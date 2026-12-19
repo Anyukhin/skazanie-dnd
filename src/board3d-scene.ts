@@ -1,3 +1,5 @@
+import { mountArenaDressing } from './combat-lab-dressing'
+import { arenaScenery } from './combat-lab-scenery'
 import { createLibraryLeaf } from './board3d-library-leaf'
 import * as THREE from 'three'
 
@@ -36,7 +38,7 @@ import { createFireGlow, flameAnchor, type FireGlowDetail, type FirePoint } from
 import { createSeeThrough, type SeeThrough } from './board3d-see-through'
 import { createTerrainSideGeometry, propTerrainHeight, terrainHeightAt } from './board3d-terrain'
 import { createPlinthGeometry, fogVeilTexture, plinthShadow } from './board3d-plinth'
-import { createBoard3DRoofs, structuralRoofRolesForMap, type Board3DRoofMode } from './board3d-roofs'
+import { createBoard3DRoofs, type Board3DRoofMode } from './board3d-roofs'
 import { createMasonryDressing, masonryStyleFor, MASONRY_COLORS, type MasonryRun } from './board3d-masonry'
 import { createBridgeRails, createFogCapGeometry, createGrassTufts, createRockClusters, createTileGroundGeometry, createLavaMaterial, createLavaSurfaceGeometry, createWaterMaterial, createWaterPlants, createWaterSurfaceGeometry, isRockCell, lavaGlowPoints, landscapeWantsModels, structuralBridgeRolesForMap, type LandscapeDetail, type LandscapeInstances } from './board3d-landscape'
 import { acquireLandscapeKit, type LandscapeKitHandle } from './landscape-model-assets'
@@ -985,7 +987,8 @@ function addProps(map: TacticalMap, parent: THREE.Group, lighting: boolean, poin
     // Видимое пламя — у каждого горящего источника, даже сверх числа огней
     // сцены; опрокинутая и разбитая утварь не горит.
     if (!lighting || !sourceId) continue
-    const anchor = flameAnchor(model)
+    const burningObject = prop.state === 'burning-object' || prop.state === 'burning-intact'
+    const anchor = burningObject ? new THREE.Box3().setFromObject(model).getCenter(new THREE.Vector3()) : flameAnchor(model)
     if (!anchor) continue
     const profile = LIGHT_SOURCE_ASSETS[sourceId]
     const zone = zoneOfCell(map, cellAt(map, Math.floor(prop.x), Math.floor(prop.y)))
@@ -1028,9 +1031,10 @@ function addProps(map: TacticalMap, parent: THREE.Group, lighting: boolean, poin
   const dropScenery = map.generator.id === 'astohan-landing' ? undefined : dressAstohan(propsGroup, map, propsById, models, BOARD3D_WALL_THICKNESS, seeThrough)
   propsGroup.updateMatrixWorld(true)
   const pickTargets: Board3DPropPickTarget[] = visibleProps.flatMap((prop) => {
-    if (!prop.interactive && !collectWalkBounds?.(prop)) return []
+    if (!prop.interactive && !prop.looseWeightLb && !prop.destructible && !collectWalkBounds?.(prop)) return []
     const object = models.get(prop.id)
     if (!object) return []
+    if (prop.looseWeightLb) object.userData.static = false
     object.userData.propId = prop.id
     object.updateMatrixWorld(true)
     const bounds = new THREE.Box3().setFromObject(object)
@@ -1221,6 +1225,8 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
   const resources: OwnedResources = { geometries: new Set(), materials: new Set(), textures: new Set() }
   const group = new THREE.Group()
   group.name = 'board-3d-scene'
+  const tacticalMap = map
+  map = arenaScenery(map)
   const landing = mountLanding(group, map, options.propTemplates)
   if (landing) {
     // Коллизии оставляем серверу. Столы и колодцы уже есть в авторской
@@ -1399,6 +1405,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
   const edgeLayer = new THREE.Group()
   edgeLayer.name = 'edge-layer'
   const seeThrough = createSeeThrough()
+  const arenaDressing = mountArenaDressing(group, tacticalMap, seeThrough, options.onReady)
   const wallWindows = (root: THREE.Group) => {
     for (const name of ['cutaway-walls', 'wall-caps', 'wall-stone-courses']) {
       root.getObjectByName(name)?.traverse((object) => {
@@ -1445,7 +1452,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
     : Promise.resolve(null)
   const bridgeRoles = structuralBridgeRolesForMap(map)
   const edgeRoles = structuralEdgeRolesForMap(map)
-  const roofRoles = structuralRoofRolesForMap(map)
+  const roofRoles = roofs.structuralRoles
   const structuralRoles = [...new Set<StructuralRole>([...bridgeRoles, ...edgeRoles, ...roofRoles])]
   let resolvedStylePack = initialPack
   if (typeof window !== 'undefined') {
@@ -1710,6 +1717,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
     }
     if (landing || authoritativeArtLoaded) return
     const built = buildStyledFloors(floorMap, pack, {
+      continuous: options.showGrid === false,
       parallax: options.floorParallax !== false,
       loadTexture: loadFloor,
       relief: landscapeDetail === 'minimal' ? null : options.floorRelief ?? null,
@@ -1765,6 +1773,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
     group.removeFromParent()
     disposed = true
     landing?.dispose()
+    arenaDressing?.dispose()
     propAbort.abort()
     storyFrescoAbort.abort()
     props.dispose()

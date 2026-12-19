@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import test from 'node:test'
 
+import { canonicalCombatSpellFor, spellCatalogInfo } from '../server/combat-spells.mjs'
 import { DiceService, SequenceDiceRng } from '../server/dice-service.mjs'
 import { applyGameEvent, normalizeCampaignState, resolveCommand } from '../server/rules-engine.mjs'
 import { createTacticalMap, serializeTacticalMap, setCell } from '../server/tactical-map.mjs'
@@ -575,15 +576,24 @@ test('семантические семьи покрывают каталог, �
   const overrides = JSON.parse(readFileSync(join(repositoryRoot, 'data', 'dndsu-spell-mechanics-overrides.json'), 'utf8')).spells
   const allowed = new Set(['fire', 'cold', 'lightning', 'thunder', 'acid', 'poison', 'necrotic', 'radiant', 'force', 'psychic', 'healing', 'protection', 'control', 'teleport', 'summon', 'earth', 'wind', 'water', 'swarm', 'weapon', 'illusion', 'divination', 'light', 'darkness', 'environment', 'enchantment', 'restoration', 'invisibility', 'flight', 'mobility', 'transmutation', 'communication', 'utility', 'school'])
   const families = new Set(catalog.map((spell) => effects.spellEffectPalette(spell.id).family))
-  const isExecutable = (spell) => overrides[spell.id] && ['partial', 'verified'].includes(overrides[spell.id].mechanicsSupport ?? 'partial')
-  const executable = catalog.filter(isExecutable)
-  const schoolFallback = executable.filter((spell) => effects.spellEffectPalette(spell.id).family === 'school').map((spell) => spell.id)
-  const unsupported = catalog.filter((spell) => !isExecutable(spell))
   assert.ok(catalog.length > 400)
-  assert.equal(executable.length, 255, 'исполняемый набор должен совпадать с partial/verified override-карточками')
-  assert.equal(unsupported.length, 184, 'heuristic/ruling-only карточки не входят в реализованный набор')
   assert.ok(catalog.every((spell) => allowed.has(effects.spellEffectPalette(spell.id).family)))
-  assert.deepEqual(schoolFallback, [], 'каждая executable-карточка должна иметь semantic family')
+  for (const ruleset of ['srd_5_2_1', 'dnd_5e_2014']) {
+    const expected = catalog.filter(({ id }) => {
+      const row = overrides[id]
+      const edition = ruleset === 'dnd_5e_2014' ? row?.mechanics2014 : undefined
+      const shared = row && (!row.mechanics2014 || 'kind' in row)
+      return ['partial', 'verified'].includes(edition?.mechanicsSupport ?? row?.mechanicsSupport ?? (shared ? 'partial' : 'heuristic'))
+    })
+    const executable = catalog.filter(({ id }) => ['partial', 'verified'].includes(canonicalCombatSpellFor(id, ruleset)?.mechanicsSupport))
+    const summary = spellCatalogInfo(ruleset)
+    assert.deepEqual(effects.spellVisualAudit(ruleset).map(({ id, mechanicsSupport }) => [id, mechanicsSupport]),
+      catalog.map(({ id }) => [id, canonicalCombatSpellFor(id, ruleset).mechanicsSupport]), ruleset)
+    assert.deepEqual(executable.map(({ id }) => id), expected.map(({ id }) => id), ruleset)
+    assert.equal(executable.length, summary.partialMechanics + summary.verifiedMechanics, ruleset)
+    assert.equal(catalog.length - executable.length, summary.heuristicMechanics + summary.rulingOnlyMechanics, ruleset)
+    assert.deepEqual(executable.filter(({ id }) => effects.spellEffectPalette(id).family === 'school'), [], ruleset)
+  }
   for (const family of ['fire', 'cold', 'lightning', 'thunder', 'acid', 'poison', 'necrotic', 'radiant', 'force', 'psychic', 'healing', 'protection', 'control', 'teleport', 'summon', 'earth', 'wind', 'water', 'swarm', 'weapon', 'illusion', 'divination', 'light', 'darkness', 'environment', 'enchantment', 'restoration', 'invisibility', 'flight', 'mobility', 'transmutation', 'communication', 'utility']) {
     assert.ok(families.has(family), `каталог не дал семейство ${family}`)
   }
@@ -1739,4 +1749,22 @@ test('семьи визуала: колючки, метка, лозы, вода,
     payload: { spell_id: 'fire-shield', kind: 'buff', damage_type: 'fire', spell_option: 'chill' } }])
   assert.equal(chill.visualFamily, 'cold')
   assert.equal(effects.spellEffectPalette('elemental-weapon', { damageType: 'thunder' }).family, 'thunder', 'стихия оружия берётся из выбранного типа')
+})
+
+test('у спутника и заклинателя разные точки переноса, а при столкновении нет прибытия', () => {
+  const cast = { event_id: 'pair', command_id: 'door', event_type: 'SpellCast', actor_id: 'mage', target_ids: ['ally'],
+    payload: { spell_id: 'dimension-door', kind: 'teleport', from: { x: 1, y: 2 }, to: { x: 8, y: 2 } } }
+  const move = (actor, y) => ({ event_id: actor, command_id: 'door', event_type: 'ActorMoved', actor_id: actor, target_ids: [actor],
+    payload: { from: { x: 1, y }, to: { x: 8, y }, teleport: true, spell_id: 'dimension-door' } })
+  const arrivals = events => animation.combatAnimationCuesFromEvents(events).filter(cue => cue.channelType === 'teleport')
+  const cues = arrivals([cast, move('mage', 2), move('ally', 3)])
+  assert.equal(cues.length, 2)
+  for (const [actor, y] of [['mage', 2], ['ally', 3]]) {
+    const cue = cues.find(entry => entry.actorId === actor)
+    assert.equal(cue.targetId, actor)
+    assert.deepEqual(cue.from, { x: 1, y })
+    assert.deepEqual(cue.position, { x: 8, y })
+  }
+  assert.equal(arrivals([cast, { event_id: 'hurt', command_id: 'door', event_type: 'DamageApplied', actor_id: 'mage',
+    target_ids: ['mage'], payload: { trigger: 'teleport-collision', applied_amount: 10, damage_type: 'force' } }]).length, 0)
 })

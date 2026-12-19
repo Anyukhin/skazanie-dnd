@@ -64,7 +64,7 @@ export function createFigureContacts() {
     },
     visible(model: THREE.Object3D & { profile: string }, kind: string, conditions?: readonly { id: string }[]) {
       if (!model.visible || kind === 'summon' || model.profile === 'ghost-maid'
-        || conditions?.some(({ id }) => ['invisible', 'fly', 'flying', 'levitate', 'levitating'].includes(id))) return false
+        || conditions?.some(({ id }) => ['invisible', 'magic-flight', 'fly', 'flying', 'levitate', 'levitating'].includes(id))) return false
       if (!grounded.has(model)) {
         let floating = false
         model.traverse(part => { if (part.userData.floating === true) floating = true })

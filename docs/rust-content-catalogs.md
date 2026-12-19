@@ -19,10 +19,15 @@
 
 ## Проверяемые каталоги
 
-«Новое» — проверка, которой до урока в Rust не было.
+В [реестре сервера](../rust/crates/sk-server/src/content_check.rs) 27 проверок.
+Одна проверка может охватывать несколько файлов. «Новое» — проверка, которой до урока в Rust не было.
 
 | Файл | Крейт, модуль | Представление | Что проверяется | Как грузился до урока |
 | --- | --- | --- | --- | --- |
+| `data/open-world-residents.json` | `sk-rules` · `geometry::stormberg::residents` | `Resident` | Имена и роли, место, земля и помещение по геометрии города, контур маршрута | `LazyLock` |
+| `data/world-chests-2014.json` | `sk-rules` · [`world_chests`](../rust/crates/sk-rules/src/world_chests.rs) | `HashMap<String, Chest>` | Непустая ведомость, формат и уникальность id, название, границы координат и этаж. У запертых сундуков список пуст, у остальных проверяются число строк, количество и предметы из `practical-gear` без настройки | Новый каталог, чтение с диска из корня данных через `LazyLock<Result>` |
+| `data/stormberg-errands.json` | `sk-rules` · `resolve::errands` | `Errand` | Поручения, участники встреч и варианты решений | `LazyLock` |
+| `data/stormberg-shops.json` | `sk-economy` · `merchant_economy::stormberg` | `Value` | Идентификаторы продавцов, позиции, цена и предмет из `sk_items::item_catalog` | `LazyLock` |
 | `data/campaign-scenarios-v1.json` | `sk-scenario` `campaign_scenario` | `Vec<Value>` | перенос `validateScenario` JS: версия схемы, id, места, тайны, узлы, условия, рыцарь, внимание, развязки, один сценарий на мир | `LazyLock`, паника |
 | `data/scenario-skeletons-v1.json` (этап В1) | `sk-scenario` `scenario_builder` (каталог), `scenario_boss` (лист противника) | `Value` | новое: версии каталога и сборщика; виды мест (падежи, облик и роль хранителя, тема встречи из словаря сборщика, запасной `landmark`); не меньше восьми имён хранителей и четырёх скелетов; противник — в бестиарии MM14, с опасностью, падежами, основами тем, тактикой и исполнимой атакой; у скелета — карточки всех ролей мест, ровно заданное число тайн на слот с навыком поиска на месте, косвенное наблюдение не из своих навыков, узлы, три развязки; подстановки шаблонов — только известные. Затем для обеих редакций каждый скелет с каждым доступным противником собирается в каждом мире без авторского сценария для отряда 1-го и 10-го уровня. Сценарий проходит проверку каталога сценариев и тем тайн, лист — проверку авторского NPC (`content_check::scenario_skeletons`) | — (новый каталог) |
 | `data/campaign-dialogues-v1.json` | `sk-story` `campaign_dialogues` | типы `Dialogue`, `DialogueOption` (`normalize_dialogues`) | версия, id, `scenario_id`/`npc_id`, приветствие, варианты, проверки, флаги; позиции `stances` (id, тема из русских начал слов, ответ, повтор `again` — непустой и не равный ответу) | `LazyLock`, паника |
@@ -30,7 +35,7 @@
 | `data/authored-location-maps-v1.json` | `sk-map-core` `authored_location_maps` | `IndexMap<id, Value>` (сериализованная карта) | версия, id места, маркер `tilesetId`, `validate_tactical_map` | `LazyLock`, паника |
 | `data/campaign-worlds-v1.json` | `sk-world-time` `world_template_catalog` | `Vec<Value>` | перенос проверки JS: четыре шаблона, граф карты мира, NPC, картинки в `public/` корня данных | `LazyLock<Result>`, 500 запроса |
 | `data/backgrounds-srd-5-2-1.json`, `data/backgrounds-dnd-5e-2014.json` | `sk-ruleset` `backgrounds` | `Value` | новое: схема, `rulesetId`, `id` (уникален) и `name` предыстории, группа инструментов есть в `toolChoiceGroups` | `LazyLock`, битый JSON — молча `null` |
-| `data/character-creation-policy-v1.json`, `data/character-creation-dnd-5e-2014.json` | `sk-ruleset` `character_creation_catalog` | `Value` | `assertPolicy` JS (было только в тестах); новое: `ruleset_id`, `id` видов и профилей прибавок, группы выбора вида — id уникален, варианты в группе или в `choice_catalogs`, не меньше `count` | `LazyLock`, битый JSON — молча `null` |
+| `data/character-creation-policy-v1.json`, `data/character-creation-dnd-5e-2014.json` | `sk-ruleset` `character_creation_catalog` | `Value` | `assertPolicy` JS (было только в тестах); новое: `ruleset_id`, `id` видов и профилей прибавок, группы выбора вида — id уникален, варианты в группе или в `choice_catalogs`, не меньше `count`. Для 2014 проверены типы избранного врага, расы гуманоидов и ссылки на языки в `ranger_enemies` | `LazyLock`, битый JSON — молча `null` |
 | `data/dndsu-class-build-rules-1-12.json` + `data/character-rules-manifest.json` | `sk-ruleset` `character_progression` | `Catalog` (индексы над `Value`) | сверка с манифестом — хеш, размер, предельный уровень (было только в тестах); новое: `id` и `ability` навыков, `classKey` классов, `id` групп выбора | `LazyLock`, битый JSON — молча `null` |
 | `data/starter-equipment-dnd-5e-2014.json` | `sk-chargen` `starter_kit` | `Value` | новое: версия 2, редакция, `class_id` и `background_id` профилей, группы выбора и варианты; `dynamic_source` — известный источник (иначе выбор молча пуст) | `LazyLock`, паника |
 | `data/starter-item-presentation.json` | `sk-chargen` `starter_kit` | `Value` | новое: версия, `items` — объект «имя → оформление» | `LazyLock`, паника |

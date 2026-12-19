@@ -6,11 +6,19 @@
    проекции, и вызывает только существующие команды: своей механики здесь нет.
    Чего сервер не знает (вдохновение, наборы оружия, варианты реплик), того
    здесь и не рисуется. */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { TacticalMap } from './types'
+import { FateDialog } from './FateDialog'
+import { TipTerms } from './TipTerms'
+import { isTipPinKey, tipPosition } from './hud-tip-model'
+import { CompassBezel, RestButton } from './CompassBezel'
+import { diameter, minimapTerrain, minimapView, zoomLevels } from './board-minimap'
+import { exactAnchor } from './board3d-metric'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { CombatSpell, TacticalMap } from './types'
+import { ribbonEffect } from './ribbon-upcast'
+import './ribbon-upcast.css'
 import type { BoardAnimationActor } from './TacticalBoard'
-import { passableAt, revealedAt } from './tactical-map-client'
-import { Palette } from 'lucide-react'
+import { revealedAt } from './tactical-map-client'
+import { Crosshair, Minus, Palette, Plus } from 'lucide-react'
 import { applyPalette, loadPalette, PALETTES, type PaletteId } from './ui-palette'
 
 /* ---------------- хранилище настроек зрителя ---------------- */
@@ -63,18 +71,9 @@ export function useMinimapPreference() {
   return [visible, toggle] as const
 }
 
-// Круг, как в макете стола: квадратный холст, а карта вписана в круг целиком —
-// по диагонали, чтобы углы локации не срезало кольцом.
-const MINIMAP_WIDTH = 176
-const MINIMAP_HEIGHT = 176
-const MINIMAP_INNER = MINIMAP_WIDTH - 10
-
-/**
- * Мини-карта поверх поля: раскрытые клетки (проходимые светлее стен) и фишки
- * тех, кого игрок и так видит на доске. Нераскрытое не рисуется — туман войны
- * на мини-карте тот же, что на поле. Клик ставит выбранную клетку в центр поля.
- */
-export function BoardMiniMap({ map, actors, focusActorId, onPick, caption }: {
+export function BoardMiniMap({ map, actors, focusActorId, onPick, caption, positions, onRequestRest }: {
+  onRequestRest?: () => void
+  positions?: import('./board3d-metric').FreeCombat['positions']
   map: TacticalMap
   actors: readonly BoardAnimationActor[]
   focusActorId?: string
@@ -85,73 +84,135 @@ export function BoardMiniMap({ map, actors, focusActorId, onPick, caption }: {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const probeRef = useRef<HTMLSpanElement | null>(null)
   const paletteVersion = usePaletteVersion()
-  const scale = Math.max(1, MINIMAP_INNER / Math.max(1, Math.hypot(map.width, map.height)))
-  const offsetX = (MINIMAP_WIDTH - map.width * scale) / 2
-  const offsetY = (MINIMAP_HEIGHT - map.height * scale) / 2
-  const actorSignature = actors.map((actor) => `${actor.id}:${actor.x},${actor.y}:${actor.kind}:${actor.defeated ? 1 : 0}`).join('|')
+  const [level, setLevel] = useState(1)
+  const home = { x: map.width / 2, y: map.height / 2 }
+  const [center, setCenter] = useState(home)
+  const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null)
+  const terrain = useMemo(() => minimapTerrain(map), [map])
+  const { scale, offsetX, offsetY, pick } = minimapView(map, level, center)
+  const zoom = useCallback((step: number) => {
+    setLevel(value => Math.min(zoomLevels.length - 1, Math.max(0, value + step)))
+  }, [])
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const wheel = (event: WheelEvent) => {
+      event.preventDefault()
+      event.stopPropagation()
+      zoom(-Math.sign(event.deltaY))
+    }
+    canvas.addEventListener('wheel', wheel, { passive: false })
+    return () => canvas.removeEventListener('wheel', wheel)
+  }, [zoom])
+
+  const actorSignature = actors.map((actor) => `${actor.id}:${actor.x},${actor.y}:${positions?.[actor.id]?.x},${positions?.[actor.id]?.z}:${actor.kind}:${actor.defeated ? 1 : 0}`).join('|')
 
   useLayoutEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
     const ratio = Math.min(2, window.devicePixelRatio || 1)
-    canvas.width = Math.round(MINIMAP_WIDTH * ratio)
-    canvas.height = Math.round(MINIMAP_HEIGHT * ratio)
+    canvas.width = Math.round(diameter * ratio)
+    canvas.height = Math.round(diameter * ratio)
     const context = canvas.getContext('2d')
     if (!context) return
     context.setTransform(ratio, 0, 0, ratio, 0, 0)
     const probe = probeRef.current
     const colors = {
       back: resolveCssColor(probe, 'var(--well)', '#0c0a08'),
-      floor: resolveCssColor(probe, 'color-mix(in srgb, var(--text2) 34%, var(--raise))', '#5a534b'),
-      wall: resolveCssColor(probe, 'var(--frame)', '#4a3a28'),
       hero: resolveCssColor(probe, 'var(--ally)', '#7fb38a'),
       self: resolveCssColor(probe, 'var(--acc2)', '#e8bf82'),
       enemy: resolveCssColor(probe, 'var(--enemy)', '#d8695c'),
       npc: resolveCssColor(probe, 'var(--npc)', '#7fb3a6'),
     }
     context.fillStyle = colors.back
-    context.fillRect(0, 0, MINIMAP_WIDTH, MINIMAP_HEIGHT)
-    for (let y = 0; y < map.height; y += 1) {
-      for (let x = 0; x < map.width; x += 1) {
-        if (!revealedAt(map, x, y)) continue
-        context.fillStyle = passableAt(map, x, y) ? colors.floor : colors.wall
-        context.fillRect(offsetX + x * scale, offsetY + y * scale, Math.ceil(scale), Math.ceil(scale))
-      }
-    }
-    const dot = Math.max(2.5, scale * .9)
-    for (const actor of actors) {
+    context.fillRect(0, 0, diameter, diameter)
+    context.save()
+    context.translate(offsetX, offsetY)
+    context.scale(scale, scale)
+    terrain(context, scale)
+    context.restore()
+
+    // Своего героя рисуем последним, чтобы кольцо оставалось на виду.
+    for (const actor of [...actors].sort((a, b) => Number(a.id === focusActorId) - Number(b.id === focusActorId))) {
       if (actor.defeated || !revealedAt(map, actor.x, actor.y)) continue
       const own = actor.id === focusActorId
-      context.fillStyle = own ? colors.self : actor.kind === 'enemy' ? colors.enemy : actor.kind === 'neutral' ? colors.npc : colors.hero
-      const size = (actor.footprint?.size ?? 1) * scale
-      const radius = own ? dot * .75 + 1 : dot * .6
+      const enemy = actor.kind === 'enemy'
+      const point = exactAnchor(positions?.[actor.id], actor)
+      const half = (actor.footprint?.size ?? 1) / 2
+      const cx = (point ? point.x - .5 : actor.x) + half
+      const cy = (point ? point.y - .5 : actor.y) + half
+      if (!revealedAt(map, Math.floor(cx), Math.floor(cy))) continue
+      const x = offsetX + cx * scale
+      const y = offsetY + cy * scale
+      const radius = Math.max(3, Math.min(8, half * scale * .8))
+      context.save()
+      context.translate(x, y)
       context.beginPath()
-      context.arc(offsetX + actor.x * scale + size / 2, offsetY + actor.y * scale + size / 2, Math.max(radius, size * .35), 0, Math.PI * 2)
+      if (enemy) {
+        context.rotate(Math.PI / 4)
+        context.rect(-radius, -radius, 2 * radius, 2 * radius)
+      } else {
+        context.arc(0, 0, radius, 0, Math.PI * 2)
+      }
+      context.strokeStyle = '#211009'
+      context.lineWidth = 3.5
+      context.stroke()
+      context.fillStyle = own ? colors.self : enemy ? colors.enemy : actor.kind === 'neutral' ? colors.npc : colors.hero
       context.fill()
+      context.strokeStyle = enemy ? '#ffb389' : '#fff8cc'
+      context.lineWidth = 1
+      context.stroke()
+      if (own) {
+        context.beginPath()
+        context.arc(0, 0, radius + 3, 0, Math.PI * 2)
+        context.strokeStyle = '#ffe470'
+        context.lineWidth = 2
+        context.stroke()
+      }
+      context.restore()
     }
-  }, [map, actorSignature, focusActorId, paletteVersion, scale, offsetX, offsetY])
+  }, [map, terrain, actorSignature, focusActorId, paletteVersion, scale, offsetX, offsetY])
 
-  const pick = (event: React.MouseEvent<HTMLCanvasElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect()
-    const x = Math.floor(((event.clientX - rect.left) * MINIMAP_WIDTH / rect.width - offsetX) / scale)
-    const y = Math.floor(((event.clientY - rect.top) * MINIMAP_HEIGHT / rect.height - offsetY) / scale)
-    if (x < 0 || y < 0 || x >= map.width || y >= map.height) return
-    onPick(x, y)
-  }
-
-  return <div className="board-minimap">
+  return <div className="board-minimap tactical-compass" role="group" aria-label="Мини-карта">
     <span ref={probeRef} className="board-minimap-probe" aria-hidden="true" />
-    <span className="board-minimap-disc">
-    <canvas
-      ref={canvasRef}
-      style={{ width: MINIMAP_WIDTH, height: MINIMAP_HEIGHT }}
-      onClick={pick}
-      role="img"
-      aria-label="Мини-карта: раскрытая часть локации и участники. Щелчок ставит место в центр поля"
-      title="Мини-карта. Щелчок — показать это место на поле"
-    />
-    </span>
-    {caption && <span className="board-minimap-caption">{caption}</span>}
+    <div className="compass-face">
+      <canvas ref={canvasRef} role="img"
+        aria-label="Мини-карта открытой части локации и участников"
+        title="Щелчок — показать место на поле. Перетаскивание — сдвинуть мини-карту"
+        onPointerDown={event => {
+          if (event.button !== 0 || !event.isPrimary) return
+          event.currentTarget.setPointerCapture(event.pointerId)
+          drag.current = { x: event.clientX, y: event.clientY, moved: false }
+        }}
+        onLostPointerCapture={() => { drag.current = null }}
+        onPointerMove={event => {
+          const last = drag.current
+          if (!last || !event.currentTarget.hasPointerCapture(event.pointerId)) return
+          const dx = last.x - event.clientX, dy = last.y - event.clientY
+          if (!last.moved && Math.hypot(dx, dy) < 3) return
+          const k = diameter / event.currentTarget.getBoundingClientRect().width / scale
+          drag.current = { x: event.clientX, y: event.clientY, moved: true }
+          setCenter(c => ({
+            x: Math.max(0, Math.min(map.width, c.x + dx * k)),
+            y: Math.max(0, Math.min(map.height, c.y + dy * k)),
+          }))
+        }}
+        onPointerUp={event => {
+          if (!drag.current || drag.current.moved || !event.currentTarget.hasPointerCapture(event.pointerId)) return
+          const rect = event.currentTarget.getBoundingClientRect()
+          const point = pick((event.clientX - rect.left) * diameter / rect.width, (event.clientY - rect.top) * diameter / rect.height)
+          if (point) onPick(point.x, point.y)
+        }}
+      />
+      {level !== 1 && <span className="compass-scale">×{zoomLevels[level].toLocaleString('ru-RU')}</span>}
+      <CompassBezel />
+      <button type="button" className="compass-plus" aria-label="Приблизить" title="Приблизить" disabled={level === zoomLevels.length - 1} onClick={() => zoom(1)}><Plus /></button>
+      <button type="button" className="compass-reset" aria-label="Вернуть центр и масштаб" title="Вернуть центр и масштаб" onClick={() => { setLevel(1); setCenter(home) }}><Crosshair /></button>
+      <button type="button" className="compass-minus" aria-label="Отдалить" title="Отдалить" disabled={!level} onClick={() => zoom(-1)}><Minus /></button>
+    </div>
+    {caption && <span className="board-minimap-caption" title={caption}>{caption}</span>}
+    {onRequestRest && <RestButton onClick={onRequestRest} />}
   </div>
 }
 
@@ -206,101 +267,112 @@ export function spellSlotPools(resources: Readonly<Record<string, { current?: nu
  * Щелчок по кругу оставляет в колоде заклинаний только заклинания, которые
  * этим кругом можно сотворить, — это экранная выборка, ресурс не тратится.
  */
-export function SpellSlotBar({ resources, filterLevel, spendLevel = null, concentration, onToggleLevel }: {
+export function SpellSlotBar({ resources, filterLevel, spendLevel = null, pactLevel, spendPact, concentration, onToggleLevel }: {
   resources: Readonly<Record<string, { current?: number; max?: number } | undefined>>
   filterLevel: number | null
-  /** Круг ячейки, которую потратит выбранное заклинание: её ромб — пунктиром. */
   spendLevel?: number | null
+  pactLevel?: number | null
+  spendPact?: boolean
   concentration?: string | null
   onToggleLevel: (level: number) => void
 }) {
   const { levels, pact } = spellSlotPools(resources)
-  const barRef = useRef<HTMLDivElement | null>(null)
-  const [compact, setCompact] = useState(false)
-  const signature = levels.map((pool) => `${pool.level}:${pool.current}/${pool.max}`).join('|') + (pact ? `|p${pact.current}/${pact.max}` : '') + (concentration ?? '')
-  useLayoutEffect(() => {
-    const bar = barRef.current
-    if (!bar) return
-    const measure = () => {
-      bar.classList.remove('compact')
-      const overflow = bar.scrollWidth > bar.clientWidth + 1
-      if (overflow) bar.classList.add('compact')
-      setCompact(overflow)
-    }
-    measure()
-    const observer = new ResizeObserver(measure)
-    observer.observe(bar)
-    return () => observer.disconnect()
-  }, [signature])
   if (!levels.length && !pact) return null
-  return <div ref={barRef} className={`hud-slotbar${compact ? ' compact' : ''}`} role="group" aria-label="Ячейки заклинаний">
+  const pactRoman = pactLevel && SPELL_LEVEL_ROMANS[pactLevel - 1]
+  const pactText = pact && `Ячейки договора${pactRoman ? ' ' + pactRoman + ' круга' : ''}: ${pact.current} из ${pact.max}`
+  return <div className="hud-slotbar ribbon-gems" role="group" aria-label="Ячейки заклинаний">
     {levels.map((pool) => {
       const roman = SPELL_LEVEL_ROMANS[pool.level - 1]
       const pressed = filterLevel === pool.level
-      return <button
-        key={pool.level}
-        type="button"
-        className="hud-slot"
-        aria-pressed={pressed}
+      const label = `Ячейки ${roman} круга: ${pool.current} из ${pool.max}`
+      return <button key={pool.level} type="button" className="hud-slot" aria-pressed={pressed}
         onClick={() => onToggleLevel(pool.level)}
-        title={`Ячейки ${roman} круга: ${pool.current} из ${pool.max}. ${pressed ? 'Щелчок — показать все заклинания' : 'Щелчок — показать заклинания, доступные этому кругу'}`}
-        aria-label={`Ячейки ${roman} круга: ${pool.current} из ${pool.max}`}
-      >{roman}{Array.from({ length: pool.max }, (_, index) => <i key={index} className={index < pool.current ? (spendLevel === pool.level && index === pool.current - 1 ? 'spend' : '') : 'off'} aria-hidden="true" />)}<em>{pool.current}/{pool.max}</em></button>
+        title={`${label}. ${pressed ? 'Показать все заклинания' : 'Показать заклинания этого круга'}`}
+        aria-label={label}>
+        {roman}<SlotGems pool={pool} spend={!spendPact && spendLevel === pool.level} />
+      </button>
     })}
-    {pact && <span className="hud-slot pact" title={`Ячейки договора: ${pact.current} из ${pact.max}. Восстанавливаются после короткого отдыха`} aria-label={`Ячейки договора: ${pact.current} из ${pact.max}`}>Договор{Array.from({ length: pact.max }, (_, index) => <i key={index} className={index < pact.current ? '' : 'off'} aria-hidden="true" />)}<em>{pact.current}/{pact.max}</em></span>}
+    {pact && pactText && <span className="hud-slot pact" role="img" tabIndex={0}
+      title={`${pactText}. Восстанавливаются после короткого отдыха`} aria-label={pactText}>
+      {pactRoman || 'Договор'}<SlotGems pool={pact} spend={spendPact} />
+    </span>}
     {concentration && <span className="hud-slot concentration" title={`Концентрация: ${concentration}. Урон требует спасброска Телосложения`}>◎ {concentration}</span>}
   </div>
 }
 
-/* ---------------- выбор круга ячейки ---------------- */
+function SlotGems({ pool, spend }: { pool: Pick<SpellSlotPool, 'max' | 'current'>; spend?: boolean }) {
+  return <span className="slot-gems" aria-hidden="true">
+    {Array.from({ length: pool.max }, (_, index) =>
+      <i key={index} className={index >= pool.current ? 'off' : spend && index === pool.current - 1 ? 'spend' : ''} />)}
+  </span>
+}
 
-/**
- * Всплывающий выбор круга, как `.upc` макета: появляется, когда заклинание
- * можно сотворить ячейками нескольких кругов. Выбор кладётся в тот же
- * `slot_level` команды `CastSpell`, что и список «Ячейка» в параметрах действия.
- */
-export function UpcastPopover({ spellName, baseLevel, pools, selectedLevel, anchor, onPick, onClose }: {
+/* Выбор меняет только подготовленную команду. Списание произойдёт при подтверждении. */
+export function UpcastPopover({ spell, spellName, baseLevel, pools, selectedLevel, anchor, onPick, onClose }: {
+  spell: CombatSpell
   spellName: string
   baseLevel: number
   pools: readonly SpellSlotPool[]
   selectedLevel: number | null
-  anchor: DOMRect
+  anchor: HTMLElement | DOMRect
   onPick: (level: number) => void
   onClose: () => void
 }) {
   const ref = useRef<HTMLDivElement | null>(null)
-  const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
+  const usable = pools.filter(pool => pool.level >= baseLevel && pool.current > 0)
   useLayoutEffect(() => {
-    const element = ref.current
-    if (!element) return
-    const width = element.offsetWidth
-    const height = element.offsetHeight
-    const left = Math.min(window.innerWidth - width - 8, Math.max(8, anchor.left + anchor.width / 2 - width / 2))
-    const top = Math.max(8, anchor.top - height - 10)
-    setPosition({ left, top })
-  }, [anchor])
-  useEffect(() => {
-    const first = ref.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]:not(:disabled)')
-      ?? ref.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')
-    first?.focus()
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.stopPropagation(); onClose() } }
-    const onDown = (event: PointerEvent) => { if (ref.current && !ref.current.contains(event.target as Node)) onClose() }
-    window.addEventListener('keydown', onKey, true)
-    window.addEventListener('pointerdown', onDown, true)
-    return () => { window.removeEventListener('keydown', onKey, true); window.removeEventListener('pointerdown', onDown, true) }
-  }, [onClose])
-  const usable = pools.filter((pool) => pool.level >= baseLevel)
-  return <div ref={ref} className="hud-upcast" role="dialog" aria-label={`Круг ячейки: ${spellName}`} style={position ? { left: position.left, top: position.top } : { visibility: 'hidden' }}>
+    const panel = ref.current
+    if (!panel || !usable.length) { onClose(); return }
+    const position = () => {
+      const rect = anchor instanceof HTMLElement ? anchor.getBoundingClientRect() : anchor
+      const point = { left: rect.left + rect.width / 2, top: rect.top, bottom: rect.bottom }
+      const { left, top } = tipPosition(point, panel.offsetWidth, panel.offsetHeight, window.innerWidth, window.innerHeight)
+      panel.style.left = left + 'px'
+      panel.style.top = top + 'px'
+    }
+    position()
+    const observer = new ResizeObserver(position)
+    observer.observe(panel)
+    const buttons = [...panel.querySelectorAll('button')]
+    const active = buttons.find(button => button.getAttribute('aria-pressed') === 'true') ?? buttons[0]
+    active?.focus({ preventScroll: true })
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault()
+        event.stopPropagation()
+        onClose()
+        if (anchor instanceof HTMLElement) anchor.focus({ preventScroll: true })
+        return
+      }
+      const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
+      if (index < 0 || !['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
+      event.preventDefault()
+      event.stopPropagation()
+      const delta = event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? -1 : 1
+      buttons[event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1 : (index + delta + buttons.length) % buttons.length].focus()
+    }
+    const outside = (event: Event) => { if (!panel.contains(event.target as Node)) onClose() }
+    const listeners = new AbortController()
+    const options = { capture: true, signal: listeners.signal }
+    window.addEventListener('keydown', onKey, options)
+    window.addEventListener('pointerdown', outside, options)
+    window.addEventListener('focusin', outside, options)
+    window.addEventListener('resize', position, options)
+    window.addEventListener('scroll', position, options)
+    return () => { observer.disconnect(); listeners.abort() }
+  }, [anchor, onClose, usable.length])
+  return <div ref={ref} className="hud-upcast ribbon-circles" role="dialog" aria-label={`Круг ячейки: ${spellName}`}>
     <h3>{spellName}</h3>
-    <p>Выберите круг ячейки. Чем выше круг, тем сильнее эффект — насколько, решает сервер по правилам заклинания.</p>
     <div className="hud-upcast-list">
-      {usable.map((pool) => <button
-        key={pool.level}
-        type="button"
-        disabled={pool.current <= 0}
-        aria-pressed={selectedLevel === pool.level}
-        onClick={() => onPick(pool.level)}
-      ><b>{SPELL_LEVEL_ROMANS[pool.level - 1]}</b><span>{pool.level === baseLevel ? 'обычный круг' : `+${pool.level - baseLevel} к кругу`}</span><span>{pool.current} / {pool.max}</span></button>)}
+      {usable.map(pool => {
+        const roman = SPELL_LEVEL_ROMANS[pool.level - 1]
+        const effect = ribbonEffect(spell, pool.level) || (pool.level === baseLevel ? 'Базовый эффект' : 'Без усиления')
+        const count = `Ячейки ${roman} круга: ${pool.current} из ${pool.max}`
+        return <button key={pool.level} type="button" title={count} aria-label={`${count}. ${effect}`}
+          aria-pressed={selectedLevel === pool.level} onClick={() => onPick(pool.level)}>
+          <b>{roman}</b><span>{effect}</span><SlotGems pool={pool} />
+        </button>
+      })}
     </div>
   </div>
 }
@@ -313,115 +385,174 @@ export function UpcastPopover({ spellName, baseLevel, pools, selectedLevel, anch
  * только показывает счёт и говорит, чего ждать.
  */
 export function DeathSavesPanel({ name, successes, failures, stable, dead, rolling }: { name: string; successes: number; failures: number; stable: boolean; dead: boolean; rolling: boolean }) {
-  const row = (count: number, tone: 'ok' | 'no', label: string) => <div className={`hud-ds-row ${tone}`} aria-label={`${label}: ${Math.min(3, count)} из 3`}>
+  const row = (count: number, tone: 'ok' | 'no', label: string) => <div className={`hud-ds-row ${tone}`} role="img" aria-label={`${label}: ${Math.min(3, count)} из 3`}>
     <span>{label}</span>{[0, 1, 2].map((index) => <i key={index} className={index < count ? 'on' : ''} aria-hidden="true" />)}
   </div>
-  return <section className="hud-death-saves" role="status" aria-label={`Спасброски от смерти: ${name}`}>
-    <div className="hud-ds-title">{name} · 0 ОЗ · {dead ? 'Смерть' : stable ? 'Состояние стабильно' : 'Без сознания'}</div>
-    {!dead && !stable && rolling && <div className="hud-ds-score">
-      {row(successes, 'ok', 'Успехи')}
-      {row(failures, 'no', 'Провалы')}
-    </div>}
-    <p className="hud-ds-note">{dead ? 'Спасброски от смерти завершены.' : stable
-      ? 'Опасность миновала. Герой без сознания, лечение поможет встать.'
-      : rolling ? 'Герой пропускает ход. Спасбросок от смерти выполняется автоматически в начале хода. Три успеха дают стабильность, три провала означают смерть.'
-      : 'Герой не может действовать. Попросите союзника о помощи.'}</p>
-  </section>
+  const [open, setOpen] = useState(false)
+  const status = dead ? 'Смерть' : stable ? 'Состояние стабильно' : 'Без сознания'
+  const note = dead ? 'Спасброски от смерти завершены.' : stable
+    ? 'Герой без сознания. Лечение поможет встать.'
+    : rolling ? 'В начале хода спасбросок от смерти выполняется автоматически. Три успеха дают стабильность, три провала означают смерть.'
+    : 'Герой не может действовать. Попросите союзника о помощи.'
+  const score = !dead && !stable && rolling && <div className="hud-ds-score">
+    {row(successes, 'ok', 'Успехи')}
+    {row(failures, 'no', 'Провалы')}
+  </div>
+  return <>
+    <section className="hud-death-saves" role="status" aria-label={`Спасброски от смерти: ${name}`}>
+      <button className="hud-ds-title fate-detail" aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        {name} · 0 ОЗ · {status}
+      </button>
+      {score}
+      <p className="hud-ds-note">{note}</p>
+    </section>
+    {open && <FateDialog scene="down" title="Спасброски от смерти" onCancel={() => setOpen(false)}>
+      <div role="status"><h1>{name}</h1><p>{status} · 0 ОЗ</p>{score}<p>{note}</p></div>
+      <footer><button className="game-action is-primary" onClick={() => setOpen(false)}>К бою</button></footer>
+    </FateDialog>}
+  </>
 }
 
 /* ---------------- подсказка плитки действия ---------------- */
 
-type TileTip = { left: number; top: number; title: string; cost: string; costKind: string; body: string; meta: string }
+type TileTip = {
+  tile: HTMLElement; title: string; cost: string; costKind: string; body: string; meta: string
+  pinned: boolean; close: () => void
+}
 
-/**
- * Подсказка плитки, как `.tip` макета: название, цена в экономике хода и
- * описание. Текст берётся из самой плитки (`title`, подпись и метка цены),
- * которую уже собрал сервер-ориентированный код колоды; пока подсказка на
- * экране, системная всплывашка браузера подавлена, чтобы не было двух.
- */
-export function useTileTooltip(containerRef: React.RefObject<HTMLElement | null>) {
+const pinnedTip = '.hud-tip-guide-panel[role="dialog"]'
+const tipSource = '.action-tile, [data-hud-tip]'
+
+/** Текст берём только с видимой игроку плитки. Пока подсказка открыта,
+ * временно убираем title, чтобы браузер не показывал вторую. */
+export function useTileTooltip(containerRef: React.RefObject<HTMLElement | null>, scope = '') {
   const [tip, setTip] = useState<TileTip | null>(null)
-  const current = useRef<{ tile: HTMLElement; title: string } | null>(null)
-  useEffect(() => {
+  useLayoutEffect(() => {
     const container = containerRef.current
     if (!container) return
+    let current: TileTip | null = null
+    let savedTitle = ''
+    const observer = new MutationObserver((records) => {
+      const tile = current?.tile
+      if (!tile) return
+      if (!tile.getClientRects().length || !container.contains(tile) || records.some(({ target }) => tile.contains(target))) release()
+    })
     const release = () => {
-      if (current.current) {
-        if (current.current.title && !current.current.tile.getAttribute('title')) current.current.tile.setAttribute('title', current.current.title)
-        current.current = null
-      }
+      if (!current) return
+      observer.disconnect()
+      if (savedTitle && !current.tile.hasAttribute('title')) current.tile.setAttribute('title', savedTitle)
+      savedTitle = ''
+      current = null
       setTip(null)
     }
-    const show = (target: EventTarget | null) => {
-      const tile = (target as HTMLElement | null)?.closest?.('.action-tile, [data-hud-tip]') as HTMLElement | null
-      if (!tile || !container.contains(tile)) return
-      if (current.current?.tile === tile) return
+    const show = (event: Event) => {
+      const tile = event.target instanceof Element && event.target.closest<HTMLElement>(tipSource)
+      if (!tile || !container.contains(tile) || current?.tile === tile || document.querySelector(pinnedTip)) return
       release()
       const title = tile.getAttribute('title') ?? ''
-      if (tile.dataset.hudTip) {
-        const rect = tile.getBoundingClientRect()
-        current.current = { tile, title: '' }
-        setTip({ left: rect.left + rect.width / 2, top: rect.top, title: tile.dataset.hudTip, body: tile.dataset.hudBody ?? '', cost: '', costKind: '', meta: '' })
-        return
-      }
-      if (!title) return
+      if (!title && !tile.dataset.hudTip) return
+      window.dispatchEvent(new Event('hud-tip-open'))
+      savedTitle = title
       tile.removeAttribute('title')
-      current.current = { tile, title }
       const name = tile.querySelector('strong')?.textContent?.trim() ?? ''
       const costElement = tile.querySelector('.action-cost')
       const cost = costElement?.textContent?.trim() ?? ''
       const costKind = [...(costElement?.classList ?? [])].find((name) => name !== 'action-cost') ?? ''
       const meta = tile.querySelector('small')?.textContent?.trim() ?? ''
       const body = name && title.startsWith(name) ? title.slice(name.length).replace(/^\s*[—:-]\s*/, '') : title
-      const rect = tile.getBoundingClientRect()
-      setTip({ left: rect.left + rect.width / 2, top: rect.top, title: name || title, cost, costKind, body, meta })
+      const close = () => {
+        tile.focus({ preventScroll: true })
+        release()
+      }
+      current = { tile, title: tile.dataset.hudTip || name || title, cost, costKind, body: tile.dataset.hudBody ?? body, meta, pinned: false, close }
+      setTip(current)
+      observer.observe(container, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden'] })
+      observer.observe(tile, { attributes: true, attributeFilter: ['title', 'data-hud-tip', 'data-hud-body'], subtree: true, characterData: true, childList: true })
     }
-    const over = (event: Event) => show(event.target)
-    const out = (event: Event) => {
-      const next = (event as PointerEvent | FocusEvent).relatedTarget as Node | null
-      if (current.current && next && current.current.tile.contains(next)) return
+    const out = (event: PointerEvent | FocusEvent) => {
+      if (!current || current.pinned || !(event.target instanceof Node) || !current.tile.contains(event.target)) return
+      if (event.relatedTarget instanceof Node && current.tile.contains(event.relatedTarget)) return
       release()
     }
-    const dismiss = (event: KeyboardEvent) => { if (event.key === 'Escape') release() }
-    container.addEventListener('keydown', dismiss)
-    container.addEventListener('pointerover', over)
-    container.addEventListener('pointerout', out)
-    container.addEventListener('focusin', over)
-    container.addEventListener('focusout', out)
-    container.addEventListener('pointerdown', release)
-    // Фокус после pointerdown может снова открыть подсказку поверх выбора цели.
-    container.addEventListener('click', release)
+    const pin = (event: Event) => {
+      if (!current) return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      current = { ...current, pinned: true }
+      setTip(current)
+    }
+    const context = (event: MouseEvent) => {
+      show(event)
+      if (event.target instanceof Node && current?.tile.contains(event.target)) pin(event)
+    }
+    const key = (event: KeyboardEvent) => {
+      if (!current) return
+      const editing = event.target instanceof Element && Boolean(event.target.closest('input, textarea, select, [contenteditable], [role="textbox"], [role="combobox"], .chat'))
+      if (!current.pinned && isTipPinKey(event, editing)) return pin(event)
+      if (event.key !== 'Escape' || editing || event.defaultPrevented || event.isComposing) return
+      if (current.pinned) {
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        current.close()
+      } else release()
+    }
+    const outside = (event: Event) => {
+      if (event instanceof MouseEvent && event.button === 2) return
+      if (event.target instanceof Element && event.target.closest(pinnedTip)) return
+      if (event.type !== 'focusin' || current?.pinned) release()
+    }
+    const listeners = new AbortController()
+    const { signal } = listeners
+    container.addEventListener('pointerover', show, { signal })
+    container.addEventListener('pointerout', out, { signal })
+    container.addEventListener('focusin', show, { signal })
+    container.addEventListener('focusout', out, { signal })
+    container.addEventListener('contextmenu', context, { signal })
+    window.addEventListener('hud-tip-open', release, { signal })
+    window.addEventListener('keydown', key, { capture: true, signal })
+    window.addEventListener('pointerdown', outside, { capture: true, signal })
+    window.addEventListener('focusin', outside, { capture: true, signal })
+    window.addEventListener('click', outside, { capture: true, signal })
+    window.addEventListener('blur', release, { signal })
     return () => {
-      container.removeEventListener('keydown', dismiss)
-      container.removeEventListener('pointerover', over)
-      container.removeEventListener('pointerout', out)
-      container.removeEventListener('focusin', over)
-      container.removeEventListener('focusout', out)
-      container.removeEventListener('pointerdown', release)
-      container.removeEventListener('click', release)
+      listeners.abort()
       release()
     }
-  }, [containerRef])
+  }, [containerRef, scope])
   return tip
 }
 
 export function TileTooltip({ tip }: { tip: TileTip | null }) {
   const ref = useRef<HTMLDivElement | null>(null)
-  const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
   useLayoutEffect(() => {
-    if (!tip || !ref.current) { setPosition(null); return }
-    const width = ref.current.offsetWidth
-    const height = ref.current.offsetHeight
-    setPosition({
-      left: Math.min(window.innerWidth - width - 8, Math.max(8, tip.left - width / 2)),
-      top: Math.max(8, tip.top - height - 10),
-    })
+    const panel = ref.current
+    if (!panel || !tip) return
+    const position = () => {
+      const rect = tip.tile.getBoundingClientRect()
+      const anchor = { left: rect.left + rect.width / 2, top: rect.top, bottom: rect.bottom }
+      const { left, top } = tipPosition(anchor, panel.offsetWidth, panel.offsetHeight, window.innerWidth, window.innerHeight)
+      panel.style.left = left + 'px'
+      panel.style.top = top + 'px'
+    }
+    position()
+    if (tip.pinned) panel.querySelector('button')?.focus({ preventScroll: true })
+    const observer = new ResizeObserver(position)
+    observer.observe(panel)
+    window.addEventListener('resize', position)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', position)
+    }
   }, [tip])
   if (!tip) return null
-  return <div ref={ref} className="hud-tip" role="tooltip" style={position ?? { visibility: 'hidden', left: 0, top: 0 }}>
+  return <div ref={ref} className="hud-tip hud-tip-guide-panel" role={tip.pinned ? 'dialog' : 'tooltip'} aria-label={tip.title}>
+    {tip.pinned && <button className="hud-tip-guide-close" type="button" onClick={tip.close} aria-label="Закрыть подсказку">×</button>}
     <div className="hud-tip-head"><h3>{tip.title}</h3>{tip.cost && <span className={`hud-tip-cost ${tip.costKind}`}><i aria-hidden="true" />{tip.cost}</span>}</div>
     {tip.meta && <p className="hud-tip-meta">{tip.meta}</p>}
     {tip.body && <p>{tip.body}</p>}
+    {tip.pinned
+      ? <TipTerms text={[tip.title, tip.meta, tip.body, tip.cost].join(' ')} costKind={tip.costKind} />
+      : <p className="hud-tip-guide-key">T или ПКМ · закрепить</p>}
   </div>
 }
 

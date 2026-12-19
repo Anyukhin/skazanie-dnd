@@ -61,7 +61,9 @@ fn repeated_player_steps_advance_one_real_post_and_replay_the_same_result() {
     let event = events.iter().find(|e| e["event_type"] == "NpcMoved").unwrap();
     assert_eq!(event["visibility"], "gm_only");
     assert_eq!(event["payload"]["from"], json!({"x":9,"y":4}));
-    let post = &state["npc_world"]["placements"][0];
+    assert_eq!(event["payload"]["npc_id"], "resident-tom");
+    // После шага пост переходит в конец очереди, первым может стать новый житель.
+    let post = sk_npc_world::npc_positioning::npc_placement_for(&state, &event["payload"]["npc_id"], Some(&event["payload"]["location_id"])).unwrap();
     assert_eq!((post["x"].as_i64().unwrap() - 9).abs() + (post["y"].as_i64().unwrap() - 4).abs(), 1);
     assert_eq!(post["anchor_prop_id"], "work");
     assert_eq!(replay_events(&initial, &events).unwrap()["npc_world"], state["npc_world"]);
@@ -322,4 +324,75 @@ fn old_tavern_first_step_keeps_the_court_downstairs_and_waits_for_free_posts() {
     assert_eq!(replay_events(&old, &first.events).unwrap()["npc_world"], first.state["npc_world"]);
     let second = run(&first.state, &[step(3)]);
     assert!(!second.events.iter().any(|event| event["event_type"] == "NpcSocialProfileUpserted"));
+}
+
+#[test]
+fn scheduled_walk_replays_every_cell_and_waits_at_an_impassable_threshold() {
+    let mut initial = village();
+    let mut field = map::deserialize_tactical_map(&initial["scene"]["map"]).unwrap();
+    map::add_prop(&mut field, &json!({"id":"meal","assetId":"table_long","x":4,"y":4,"blocksMove":true})).unwrap();
+    for y in 0..field.height {
+        if y != 4 {
+            map::set_cell_json(&mut field,7,y,&json!({"passable":false})).unwrap();
+        }
+    }
+    map::set_door(&mut field,&json!({"id":"threshold","x":7,"y":4,"dir":"e","state":"open"})).unwrap();
+    initial["scene"]["map"] = map::serialize_tactical_map(&field).unwrap();
+    initial["scene"]["cells"] = Value::Array(map::legacy_cells_from_tactical_map(&field));
+    initial["mechanics"]["world_time"]["elapsed_minutes"] = json!(239);
+    let advance = json!({"command_type":"AdvanceTime","actor_id":"hero","command_id":"lunch","amount":1,"unit":"minute"});
+    let plan = run(&initial, std::slice::from_ref(&advance));
+    let motion = moves(&plan);
+    assert!(motion.len() > 1 && motion.len() <= 12, "{motion:?}");
+    assert!(motion.iter().all(|e| e["payload"]["npc_id"] == "resident-tom"
+        && e["payload"]["placement_reason"] == "resident-route-v1" && e["visibility"] == "gm_only"));
+    assert!(motion[..motion.len()-1].iter().all(|e| e["payload"].get("recent_path").is_none()));
+    // При первом посещении добавляются соседи, а каждый шаг сдвигает пост в конец списка.
+    let post = sk_npc_world::npc_positioning::npc_placement_for(&plan.state, &json!("resident-tom"), Some(&json!("mill"))).unwrap();
+    let path = sk_npc_world::npc_positioning::recent_walk(&post).unwrap();
+    assert_eq!(path, [(9,4), (8,4), (7,4), (6,4), (5,4)]);
+    assert_eq!(path.len(), motion.len()+1);
+    assert!(path.windows(2).any(|p| p == [(8,4),(7,4)]));
+    assert_eq!(replay_events(&initial, &plan.events).unwrap(), plan.state);
+    assert_eq!(moves(&run(&initial, std::slice::from_ref(&advance))), motion);
+
+    for blocked in ["open","closed","locked","fog","fire","npc","conversation","reaction"] {
+        let mut state = initial.clone();
+        let mut room = field.clone();
+        match blocked {
+            "closed" | "locked" => {
+                map::set_door(&mut room,&json!({"id":"threshold","x":7,"y":4,"dir":"e","state":blocked})).unwrap();
+            }
+            "fog" => map::set_cell_json(&mut room,7,4,&json!({"revealed":false})).unwrap(),
+            "npc" => state["npc_world"]["placements"].as_array_mut().unwrap().push(json!({"npc_id":"local","location_id":"mill","x":7,"y":4})),
+            "conversation" => state["agentInteraction"] = json!({"id":"active"}),
+            "reaction" => state["mechanics"]["combat"]["reaction_window"] = json!({"id":"pending"}),
+            _ => {}
+        }
+        // Если до стола не дойти, остаётся обычная прогулка у верстака.
+        // Проверяем её отдельно и оставляем для проверки порога один выход.
+        if blocked == "closed" {
+            state["scene"]["map"] = map::serialize_tactical_map(&room).unwrap();
+            state["mechanics"]["world_time"]["elapsed_minutes"] = json!(240);
+            let local = plan_resident_step(&state, None, |_, _| false).unwrap();
+            assert_eq!(local["payload"]["placement_reason"], "resident-step-v1");
+            assert_eq!(local["payload"]["x"], 9);
+            assert!(matches!(local["payload"]["y"].as_i64(), Some(3 | 5)));
+        }
+        for y in [3,5] {
+            map::set_cell_json(&mut room,9,y,&json!({"passable":false})).unwrap();
+        }
+        state["scene"]["map"] = map::serialize_tactical_map(&room).unwrap();
+        state["scene"]["cells"] = Value::Array(map::legacy_cells_from_tactical_map(&room));
+        state["mechanics"]["world_time"]["elapsed_minutes"] = json!(240);
+        let steps = sk_npc_world::npc_positioning::plan_resident_steps(&state,None,12,|x,y| {
+            blocked == "fire" && (x,y) == (7,4)
+        });
+        if blocked == "open" {
+            assert_eq!(steps.len(), motion.len());
+            assert_eq!(steps.last().unwrap()["payload"]["recent_path"], post["recent_path"]);
+        } else {
+            assert!(steps.is_empty(), "{blocked}");
+        }
+    }
 }

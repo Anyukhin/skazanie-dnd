@@ -430,6 +430,9 @@ impl PropTransition {
 pub struct TacticalProp {
     pub id: String,
     pub asset_id: String,
+    /// Масса свободно лежащего предмета вместе с содержимым, в фунтах.
+    /// Без явной отметки автора перенос заклинанием запрещён.
+    pub loose_weight_lb: Option<u32>,
     pub x: f64,
     pub y: f64,
     /// Градусы.
@@ -456,6 +459,9 @@ impl TacticalProp {
         let mut object = Map::new();
         object.insert("id".into(), Value::String(self.id.clone()));
         object.insert("assetId".into(), Value::String(self.asset_id.clone()));
+        if let Some(weight) = self.loose_weight_lb {
+            object.insert("looseWeightLb".into(), Value::from(weight));
+        }
         object.insert("x".into(), js::num(self.x));
         object.insert("y".into(), js::num(self.y));
         object.insert("rotation".into(), js::num(self.rotation));
@@ -1748,6 +1754,7 @@ pub fn add_prop<'m>(map: &'m mut TacticalMap, prop: &Value) -> MapResult<&'m mut
     let record = TacticalProp {
         id: bounded_text_value(get("id"), 120, ""),
         asset_id,
+        loose_weight_lb: get("looseWeightLb").and_then(Value::as_u64).and_then(|n| u32::try_from(n).ok()).filter(|n| *n > 0),
         x: js::number(get("x")),
         y: js::number(get("y")),
         rotation: if rotation.is_finite() { rotation } else { 0.0 },
@@ -2169,6 +2176,9 @@ fn compact_prop(prop: &TacticalProp) -> Value {
     let mut result = Map::new();
     result.insert("id".into(), Value::String(prop.id.clone()));
     result.insert("assetId".into(), Value::String(prop.asset_id.clone()));
+    if let Some(weight) = prop.loose_weight_lb {
+        result.insert("looseWeightLb".into(), Value::from(weight));
+    }
     result.insert("x".into(), js::num(prop.x));
     result.insert("y".into(), js::num(prop.y));
     if prop.rotation != 0.0 {

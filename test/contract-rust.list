@@ -29,7 +29,9 @@ test/local-voices.test.mjs              # локальная озвучка, с�
 # /settings, /presence/typing и /narrate — вне списка до их задач.
 test/world-template-api.test.mjs  # GET шаблонов и POST /api/campaigns с авторским миром, серверные поля шаблона
 test/heroes-api.test.mjs          # GET /api/heroes: права, герои всех кампаний без повторов, порядок в русской локали
+test/friends-mode-api.test.mjs   # Вход владельца, пять друзей по ссылке, права и смена режима
 test/guest-invite-api.test.mjs    # гостевой вход по приглашению, права, одновременное вступление и перезапуск
+test/party-ping-api.test.mjs
 test/party-table-api.test.mjs     # лобби, общая встреча, личный доступ к вещам и отзыв в открытом потоке
 test/guest-recovery-api.test.mjs  # одноразовая ссылка на занятое место, отзыв старых сессий и SSE
 
@@ -91,7 +93,9 @@ test/continuous-walk-api.test.mjs          # непрерывная ходьба
 test/exploration-opening-strike-api.test.mjs  # удар из исследования открывает бой
 test/item-effects-api.test.mjs             # эффекты предметов, права, повтор
 test/loading-attacks-http-review.test.mjs  # перезарядка: недоверенные поля клиента
+test/world-chests-api.test.mjs            # сундуки мира, права, расстояние, повтор и replay
 test/loot-containers-api.test.mjs          # обыск: атомарность, гонка, свежий список и запись «кто успел»
+test/fighter-turn-2014-api.test.mjs # Положение лёжа и точная цена движения на стенде и в кампании
 test/attack-replacement-2014-api.test.mjs # захват и толчок вместо одной атаки, реплика, права, повтор и replay
 test/make-attack-idempotency.test.mjs      # повтор атаки после ухода цели, призыв по истории
 test/npc-combat-entry-api.test.mjs         # вход в бой с NPC — отдельной командой
@@ -109,6 +113,7 @@ test/lockpick-command-api.test.mjs          # кнопки взлома двер
 test/spell-components-api.test.mjs         # компоненты заклинаний
 test/spell-reaction-http.test.mjs          # реакция «Искусная острота» с получателем
 test/spell-source-activation-api.test.mjs  # заклинание из предмета
+test/spell-scroll-api.test.mjs             # свитки на стенде и в партии, проверки класса и источника
 test/stage1-multiplayer-api.test.mjs       # два игрока: команды и живой поток
 test/stream-viewer-isolation-api.test.mjs  # поток не выдаёт чужое после команды
 test/summon-expiry-api.test.mjs            # истечение призыва
@@ -156,6 +161,7 @@ test/longstrider-api.test.mjs         # «Скороход»: развитие, 
 test/phb-field-api.test.mjs           # PHB 2014, туман и телепорт у двух игроков, цена, права, повтор и перезапуск
 test/phb-spell-doors-api.test.mjs     # Выбор двери, замок и действие волшебной руки у двух владельцев, повтор и перезапуск
 test/phb-spell-attacks-api.test.mjs   # Цели лучей, повторные атаки, расход боеприпасов и материалов
+test/spell-wave-api.test.mjs          # Связь, ягоды, массовое лечение, видимость и помехи для атак
 test/phb-support-spells-api.test.mjs  # Концентрация, защита, лечение и воскрешение
 test/phb-control-api.test.mjs         # Управление целями, реакциями и направлением движения
 test/phb-item-spells-api.test.mjs     # Привязка нагрева к предмету и владельцу
@@ -175,6 +181,8 @@ test/director-player-entry-api.test.mjs
 
 # С5 (2026-10-24): боевой стенд администратора /api/admin/combat-lab/* — прогон боя
 # (runCombatScenario) в Rust; combat-lab-api уже в списке (С18.1, бой поверх кампании).
+test/combat-lab-room-api.test.mjs # Комната на шесть мест, сессии, согласие и права на ход
+test/combat-lab-play-api.test.mjs # Ручная партия на стенде, переход к авто и возврат
 test/combat-lab-observer-api.test.mjs  # права, справочники, оценка и генерация, асинхронный прогон, кадры, отмена, отчёт
 # С12 (2026-10-24): ассеты и картинки — портрет NPC, иллюстрация места, подготовка ассетов,
 # /generated/items и generate-image; поставщик — startFakeProvider на 127.0.0.1.
@@ -276,6 +284,29 @@ test/inquiry-proposal-recall-api.test.mjs # разбор 4 декабря 2026: 
 test/npc-dialogue-model-api.test.mjs # Настроенная модель NPC, память после перезапуска, видимость и отказ при ошибке
 test/residents-api.test.mjs # Жители нового мира, видимость постов, беседа и перезапуск с двумя игроками
 test/ambient-api.test.mjs # Фоновая речь, полномочия героя, туман, общий пакет, смена сцены и резерв
+test/guard-response-api.test.mjs # Вызов караула, движение, возвращение и повтор в Штормберге
+test/guard-inquiry-api.test.mjs # Личное дознание, объяснение, побег и розыск на авторской и процедурных картах
+test/guard-justice-api.test.mjs # Обыск, личный штраф и заключение, побег и подкуп на двух картах
 test/npc-dialogue-speech-api.test.mjs # вечер 5 декабря 2026: реплика из окна разговора — речь собеседнику без проверки; без признака окна — прежний маршрут; отказы, повтор ключа
 test/custom-images-api.test.mjs # этап В5: свой портрет и картинка вещи — права, тип по байтам, видимость второму игроку, повтор ключа, возврат прежней, перезапуск
 test/generated-scenario-api.test.mjs # В1: мир без авторского сюжета получает сценарий по сиду без модели — тайна ведущего, улика обыском и разговором с хранителем, логово, перезапуск и replay без снимков
+test/stormberg-trade-api.test.mjs # Штормберг, расстояние, стоимость, права, повтор и перезапуск
+test/world-spell-api.test.mjs # Заклинания на карте мира, проекции и повтор
+test/world-travel-api.test.mjs # Переход на западном тракте, возвращение, повтор и replay
+test/barter-api.test.mjs # Обмен с доплатой, права, единый коммит, повтор и replay
+test/modify-memory-api.test.mjs # Изменение и восстановление личной памяти жителя, повтор и границы видимости
+test/world-dialogue-api.test.mjs # Разговор в открытом мире, права, прямая видимость, повтор, учёт расхода, отсутствие последствий
+test/city-jobs-api.test.mjs # Доска Штормберга, права группы, маршрут, лагерь, доказательство и однократная выплата
+test/stormberg-errands-api.test.mjs # Поручения жителей, оба исхода, права, расстояние, повтор и replay
+test/stormberg-hours-api.test.mjs # Часы работы лавок, ночная смена караула и гости таверны
+test/stormberg-fountain-api.test.mjs # Питьевая вода, покупка тары, доступ, повтор и replay
+test/mittlayd-errand-api.test.mjs # Последний помол, обе ветки, передача квитанции между героями, разовая награда и replay
+test/mittlayd-bread-api.test.mjs # Партия зерна, помол, выпечка и расчёт за хлеб в Митглайде
+test/mittlayd-ferry.test.mjs # Переправа по сигналу с берега, проверка позиции и восстановление
+test/mittlayd-cargo.test.mjs # Доставка ржи по реке, обмен на муку и выплата за дальний рейс
+test/mittlayd-willow.test.mjs # Волок у моста, накладная и развилки Ивового Брода
+test/road-events-api.test.mjs # Караван, совместное решение и бой на дороге в той же сцене
+test/street-combat-api.test.mjs # Нападение в Штормберге, урон жителям, инициатива, наблюдение и отход
+test/party-coordination.test.mjs # Сбор у ориентира и совет спутника, видимость, согласие и отзыв
+test/throw-creature-api.test.mjs # Бросок существа, согласие союзника, защита владельца и повторы
+test/throw-item-api.test.mjs # Бросок предмета по точке и подбор, доступ и повтор

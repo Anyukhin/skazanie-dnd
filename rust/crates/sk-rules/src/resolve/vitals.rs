@@ -58,7 +58,7 @@ pub fn reduce_hit_point_maximum(r: &mut Resolve<'_>) -> Flow {
     if maximum_after == 0
         && amount > 0
         && sk_core::game::uses_2014(&r.state)
-        && player_actor(&r.state, Some(&r.target_id)).is_some()
+        && maximum_before > 0
         && !is_dead_hero(&r.state, &target_id)
         && crate::core::condition_ids_for(&r.state, &target_id).contains("death-ward")
     {

@@ -467,7 +467,16 @@ pub fn validate_character_build_command(command: &Value, state: &Value, context:
     let ids_field = |snake: &str, camel: &str| defined(nullish(command.get(snake), command.get(camel))).unwrap_or(&empty).clone();
 
     if is_str(command_type, "SetCharacterChoices") {
-        let subclass = clean(command.get("subclass"), 160);
+        // Дары первого уровня уже записаны событием создания PHB.
+        // SetCharacterChoices не пересобирает их и не может менять источник.
+        let fixed_subclass = state["ruleset_id"] == "dnd_5e_2014"
+            && matches!(actor_value["characterClass"].as_str(), Some("cleric" | "warlock" | "sorcerer"))
+            && actor_value.pointer("/phbCreation/classChoices/subclass").and_then(Value::as_str).is_some_and(|id| !id.is_empty())
+            && actor_value["subclass"].as_str().is_some_and(|name| !name.is_empty());
+        let subclass = clean(command.get("subclass").or_else(|| fixed_subclass.then_some(&actor_value["subclass"])), 160);
+        if fixed_subclass && actor_value["subclass"].as_str() != Some(subclass.as_str()) {
+            return Err(CharacterBuildValidationError::new("Подкласс первого уровня уже выбран при создании героя", "CHARACTER_CHOICE_NOT_ALLOWED"));
+        }
         // Написание навыка приводится к канону каталога сразу на входе.
         let skills_raw = unique_ids(Some(&ids_field("class_skill_proficiencies", "classSkillProficiencies")), "class_skill_proficiencies")?;
         let class_skills: Vec<String> = skills_raw.iter().map(|id| catalog_skill_id(Some(&Value::from(id.clone())))).collect::<IndexSet<_>>().into_iter().collect();
@@ -530,7 +539,11 @@ pub fn validate_character_build_command(command: &Value, state: &Value, context:
     }
 
     let known = unique_ids(Some(&ids_field("known_spell_ids", "knownSpellIds")), "known_spell_ids")?;
-    let prepared = unique_ids(Some(&ids_field("prepared_spell_ids", "preparedSpellIds")), "prepared_spell_ids")?;
+    let mut prepared = unique_ids(Some(&ids_field("prepared_spell_ids", "preparedSpellIds")), "prepared_spell_ids")?;
+    if actor_value["characterClass"] == "cleric" && state["ruleset_id"] == "dnd_5e_2014" {
+        crate::combat_spells::exclude_domain_grants(&actor_value["creationBenefits"], &known, &mut prepared)
+            .map_err(|reason| CharacterBuildValidationError::new(reason, "SPELL_SELECTION_NOT_ALLOWED"))?;
+    }
     let rules = spell_selection_rules_for(actor);
     if rules.is_none() && (!known.is_empty() || !prepared.is_empty()) {
         return Err(CharacterBuildValidationError::new("У этого героя нет доступной системы заклинаний", "SPELLCASTING_NOT_AVAILABLE"));

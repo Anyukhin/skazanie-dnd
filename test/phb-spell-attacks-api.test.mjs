@@ -59,7 +59,9 @@ async function encounter(server, admin, code, id, { level = 11, characterClass =
   }
   if (id === 'vampiric-touch') {
     state.players[0].hp = 30
-    state.enemies[1].x = 2
+    // Вторая цель должна быть в радиусе касания. По диагонали расстояние уже 2,16 м.
+    state.enemies[1].x = 1
+    state.enemies.push(enemy('diagonal', 2, 2))
   }
   if (id === 'witch-bolt') {
     state.partyMemberIds.push('observer')
@@ -248,6 +250,10 @@ test('клинок и касание повторяют рукопашную а�
     assert.equal(before.mechanics.combat.action_economy.caster.action, true)
     const refused = await use('far', { ...strike, target_id: 'far' })
     assert.equal(refused.status, 400)
+    if (!blade) {
+      const diagonal = await use('diagonal', { ...strike, target_id: 'diagonal' })
+      assert.equal(expectStatus(diagonal, 400).code, 'TARGET_OUT_OF_RANGE')
+    }
     assert.equal((await room()).state_version, before.state_version)
     const result = expectStatus(await use('strike', strike))
     assert.equal(events(result, 'DamageApplied')[0].payload.applied_amount, 24)

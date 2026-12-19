@@ -61,10 +61,13 @@ const ENGINE_SOURCE = readFileSync(new URL('./rules-engine.mjs', import.meta.url
 const FIELDS_READ_BY_ENGINE = new Set([...ENGINE_SOURCE.matchAll(/\bspell\??\.([A-Za-z_][A-Za-z0-9_]*)/gu)].map((match) => match[1]))
 // Синхронно с sk-combat-content. В изолированной проверке ошибочных
 // карточек доступен только переданный тестом исходник.
-for (const handler of ['spells/field.rs', 'resolve/spell/save.rs']) {
+// Только обработчики карточки. Поля оружия, актёра и интерфейса не
+// доказывают, что одноимённый ключ заклинания участвует в правилах.
+for (const handler of ['spells/field.rs', 'resolve/spell/save.rs', 'validate/spell.rs', 'resolve/spell/common.rs', 'areas/shape.rs']) {
   try {
     const source = readFileSync(new URL(`../rust/crates/sk-rules/src/${handler}`, import.meta.url), 'utf8')
-    for (const match of source.matchAll(/\b(?:spell\.get\(\s*|field\(\s*&?spell,\s*)"([A-Za-z_][A-Za-z0-9_]*)"/gu)) {
+    const code = source.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/gu, ' ')
+    for (const match of code.matchAll(/\b(?:spell\.get\(\s*|field\(\s*&?spell,\s*)"([A-Za-z_][A-Za-z0-9_]*)"/gu)) {
       FIELDS_READ_BY_ENGINE.add(match[1])
     }
   } catch (error) {
@@ -214,7 +217,11 @@ export function auditSpellOverrides() {
 
     for (const [field, allowed] of [['requiredCreatureTypes', CREATURE_TYPES], ['immuneCreatureTypes', CREATURE_TYPES]]) {
       for (const value of override[field] ?? []) {
-        if (!allowed.has(String(value))) problems.push({ id, code: 'UNKNOWN_CREATURE_TYPE', message: `${field}: неизвестный тип «${value}»` })
+        // spells/dominate.rs принимает оба обозначения зверя. В save.rs
+        // проверяется точное вхождение в список, поэтому нужны оба имени.
+        const beastAlias = id === 'dominate-beast' && field === 'requiredCreatureTypes' && value === 'зверь'
+          && original.mechanics2014?.requiredCreatureTypes?.includes('beast')
+        if (!beastAlias && !allowed.has(String(value))) problems.push({ id, code: 'UNKNOWN_CREATURE_TYPE', message: `${field}: неизвестный тип «${value}»` })
       }
     }
 
@@ -230,7 +237,7 @@ export function auditSpellOverrides() {
     for (const condition of new Set(declared)) {
       const marker = condition.includes(':') || condition.startsWith('spell-effect:')
       if (!marker && !ENFORCED_CONDITIONS.has(condition) && !carriesRecurringDamage) {
-        corrections.push({ id, field: 'conditions', note: `«${condition}» — маркер карточки, механических следствий у него нет` })
+        corrections.push({ id, field: 'conditions', note: `«${condition}» — состояние вне общего списка аудита. Проверьте отдельный обработчик.` })
       }
     }
 

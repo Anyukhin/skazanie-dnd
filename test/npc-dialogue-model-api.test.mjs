@@ -16,16 +16,17 @@ const MODEL = 'openai/gpt-6-luna'
 const OFFER = 'Арес, а если мы заключим с драконом договор?'
 const FIRST = 'Пусть на юге стихнет грохот. Пока что я жду решения.'
 const SECOND = 'Решения дракона. Хочу услышать, на каких условиях он готов отступить.'
+const ABOUT_MARSHAL = 'Я прислушиваюсь к ней, даже когда мы спорим.'
 const conversation = result => result.mechanics.find(event => event.event_type === 'NpcConversationRecorded')?.payload.conversation
 
 test('живая речь NPC использует модель кампании, сохраняет память и отбрасывает чужой ответ', { timeout: runnerTimeout(150_000) }, async t => {
   const calls = []
   const provider = await startFakeProvider(t, ({ path, body }) => {
     if (path !== '/chat/completions') return null
-    if (!body.messages?.[0]?.content?.includes('PROMPT_ID: npc_controller/social-v11')) return chatCompletion({ ok: true })
+    if (!body.messages?.[0]?.content?.includes('PROMPT_ID: npc_controller/social-v14')) return chatCompletion({ ok: true })
     const data = body.messages[1].content.split('<<<UNTRUSTED_DATA:npc_social_brief>>>')[1].split('<<<END_UNTRUSTED_DATA:npc_social_brief>>>')[0]
     const brief = JSON.parse(data)
-    calls.push({ model: body.model, brief })
+    calls.push({ model: body.model, brief, system: body.messages[0].content })
     const result = {
       npc_id: KING, reply: FIRST, stance: 'guarded', disclosed_fact_ids: [], disclosed_claim_ids: [],
       relationship_delta: 2, confidence: 1,
@@ -34,6 +35,7 @@ test('живая речь NPC использует модель кампании
     if (calls.length === 2) result.reply = SECOND
     if (calls.length === 3) Object.assign(result, { npc_id: 'astohan-mira', reply: 'Чужая реплика' })
     if (calls.length === 4) Object.assign(result, { disclosed_fact_ids: ['fact:secret:scenario:astohan-dragon-hunt:ares-confession'], reply: 'Закрытая разгадка' })
+    if (calls.length === 5) result.reply = ABOUT_MARSHAL
     return chatCompletion(result, { model: body.model })
   })
   const server = await startTestServer(t, {
@@ -59,9 +61,16 @@ test('живая речь NPC использует модель кампании
   const first = expectStatus(await say('first', OFFER))
   assert.equal(calls.length, 1)
   assert.equal(calls[0].model, MODEL)
+  const prompt = await readFile(new URL('../prompts/npc_controller/social_v14.txt', import.meta.url), 'utf8')
+  assert.equal(calls[0].system.replaceAll('\r\n', '\n'), prompt.replaceAll('\r\n', '\n'))
   const { brief } = calls[0]
   assert.equal(brief.npc.id, KING)
+  assert.equal(brief.npc_bond, undefined)
   assert.ok(brief.npc.public_summary && brief.npc.activity.text && brief.npc.voice)
+  const traits = ['character', 'motivation', 'speech', 'disagreement', 'trust']
+  for (const key of [...traits, 'reaction']) {
+    assert.ok(typeof brief.personality[key] === 'string' && brief.personality[key].trim(), key)
+  }
   assert.equal(brief.speaking_hero.name, 'Мирта')
   assert.match(brief.established_position, /тишина на юге/u)
   assert.ok(!JSON.stringify(brief).includes('ares-confession'))
@@ -69,7 +78,7 @@ test('живая речь NPC использует модель кампании
   assert.equal(first.narration, FIRST)
   const readTrace = async () => JSON.parse(await readFile(join(server.storageDir, 'turn-traces', CODE, first.turn_id + '.json'), 'utf8'))
   const trace = await readTrace()
-  assert.equal(trace.narration_result.prompt_version, 'npc_controller/social-v11')
+  assert.equal(trace.narration_result.prompt_version, 'npc_controller/social-v14')
   assert.equal(trace.prompt_versions.narrator, trace.narration_result.prompt_version)
   assert.equal(conversation(first).reply_source, 'model')
   assert.ok(!first.mechanics.some(event => /Promise|Relationship|Treaty/u.test(event.event_type)))
@@ -95,6 +104,7 @@ test('живая речь NPC использует модель кампании
   assert.deepEqual(follow.mechanics.map(event => event.event_type), ['NpcConversationRecorded'])
   assert.equal(calls[1].brief.player_message, 'Какого решения?')
   assert.deepEqual(calls[1].brief.recent_conversation.at(-1), { player_message: OFFER, npc_reply: FIRST, stance: 'guarded' })
+  for (const key of traits) assert.equal(calls[1].brief.personality[key], brief.personality[key], key)
   assert.deepEqual(calls[1].brief.relationship, brief.relationship)
   assert.deepEqual(calls[1].brief.open_promises, [])
   const other = await state(friend)
@@ -124,6 +134,17 @@ test('живая речь NPC использует модель кампании
   const social = Object.values(ledger.requests).filter(entry => entry.role === 'npc_social')
   assert.equal(social.length, 4, 'учтены и непригодные ответы, а повтор ключа не списывает токены второй раз')
   assert.ok(social.every(entry => entry.model === MODEL))
+
+  const about = expectStatus(await say('about-marshal', 'Арес, что вы думаете об Иваре?'))
+  assert.equal(conversation(about).reply_source, 'model')
+  assert.equal(about.narration, ABOUT_MARSHAL)
+  assert.equal(calls.length, 5)
+  const bond = calls[4].brief.npc_bond
+  assert.equal(bond.name, 'Маршал Ивара Тейн')
+  assert.ok(bond.baseline?.trim())
+  assert.ok(Object.keys(bond).every(key => ['name', 'baseline', 'attitude', 'emotion'].includes(key)))
+  assert.equal(calls[4].brief.npc.id, KING)
+  assert.ok(!JSON.stringify(calls[4].brief).includes('ivara-front-orders'))
 })
 
 test('разговор с местным жителем через угол стены не проходит даже без признака окна', { timeout: runnerTimeout(60_000) }, async t => {

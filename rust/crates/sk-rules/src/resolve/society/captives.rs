@@ -32,7 +32,7 @@ fn get<'a>(value: &'a Value, key: &str) -> Value {
 pub fn interrogate_captive(r: &mut Resolve<'_>) -> Flow {
     let captive = captive_of(r, "npc_id")?;
     let actor = sk_core::game::find_actor(&r.state, &js::s(r.command.get("actor_id"))).cloned();
-    let standing = sk_society::reputation_policy::reputation_standing_for(&r.state, &get(&captive, "npc_id"));
+    let standing = sk_society::reputation_policy::reputation_standing_for_actor(&r.state, &get(&captive, "npc_id"), &js::s(r.command.get("actor_id")));
     let mut policy_options = Map::new();
     insert_present(&mut policy_options, "skill", r.command.get("skill"));
     insert_present(&mut policy_options, "reputationShift", standing.get("social_dc_shift"));
@@ -112,12 +112,22 @@ pub fn settle_captive(r: &mut Resolve<'_>) -> Flow {
         r.events.push(event);
         return Ok(());
     }
+    let start = r.events.len();
     match kind.as_str() {
         "ReleaseCaptive" => release_captive(r, captive, king),
         "HandCaptiveToGuards" => hand_captive_to_guards(r, captive, king),
         "ExecuteCaptive" => execute_captive(r, captive),
         _ => Err(crate::pause::rule("Неизвестный исход плена", "INVALID_CAPTIVE_ACTION")),
+    }?;
+    // Старое пленение могло ещё не хранить исход в листе жителя.
+    if r.state["mechanics"]["resident_vitals"][&npc_id].is_object() {
+        for event in &mut r.events[start..] {
+            if matches!(event["event_type"].as_str(), Some("CaptiveReleased" | "CaptiveHandedOver" | "CaptiveExecuted")) {
+                event["payload"]["captive_status_version"] = json!(1);
+            }
+        }
     }
+    Ok(())
 }
 
 /// `ReleaseCaptive` (21103–21154).

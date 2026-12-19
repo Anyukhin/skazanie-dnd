@@ -186,7 +186,7 @@ async fn read_room(ctx: &mut RouteCtx) -> ApiResult {
                 let normalized = sk_rules::normalize::normalize_campaign_state_owned(room_state)?;
                 drop(normalize_span);
                 let presence_span = sk_store::perf::span("rooms.presence");
-                let present = crate::streams::normalized_state_with_live_presence(&core, &normalized, &code)?;
+                let present = crate::streams::normalized_state_with_live_presence(&core, normalized, &code)?;
                 drop(presence_span);
                 let viewer_span = sk_store::perf::span("rooms.viewer_state_for");
                 let projected = viewer_state_for(&present, &user, Some(&Value::String(actor_id)))?.unwrap_or(Value::Null);

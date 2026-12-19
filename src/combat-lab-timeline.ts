@@ -47,3 +47,26 @@ export function combatLabActionText(events: readonly GameEvent[] = []) {
   const cost = typeof move.movement_cost === 'number' && move.movement_cost !== move.distance ? ` · Потрачено ${move.movement_cost} фт.` : ''
   return `${label || 'Перемещение'} · ${move.distance} фт.${cost}`
 }
+
+/** В старых записях без event_id сервер формирует ключ из номера кадра, позиции и типа события. */
+export function labEventSource(frame: { index: number; gameEvents?: GameEvent[] }, id: string) {
+  return frame.gameEvents?.find((event, index) => (event.event_id || `${frame.index}-${index}-${event.event_type}`) === id)
+}
+
+export function labEventText(event: GameEvent | undefined, text: string) {
+  const payload = event?.payload
+  if (event?.event_type === 'ContestedCheckResolved') {
+    return payload?.success === true ? 'Состязание выиграно' : payload?.success === false ? 'Состязание проиграно' : 'Состязание завершено'
+  }
+  if (payload?.condition === 'prone') {
+    const target = event?.target_ids?.[0]
+    const prefix = target ? `${target} · ` : ''
+    if (event?.event_type === 'ConditionAdded') return prefix + 'Положение лёжа'
+    if (event?.event_type === 'ConditionRemoved') return prefix + 'Снова на ногах'
+  }
+  if (event?.event_type === 'ResourceSpent' && (payload?.resource === 'action_surge' || payload?.resource === 'second_wind')) {
+    return text.replace(payload.resource, payload.resource === 'action_surge' ? 'Всплеск действий' : 'Второе дыхание')
+  }
+  if (event?.event_type === 'HealingApplied') return text.replace('HP ', 'ОЗ ')
+  return text
+}

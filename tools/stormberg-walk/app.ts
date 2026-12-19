@@ -1,4 +1,4 @@
-import { createViewer, openWalk, type Location } from './walk'
+import { createViewer, openWalk, millId, type Location } from './walk'
 import { createNotes, type View } from './notes'
 import { cellAt, edgeList } from '../../src/tactical-map-client'
 import { tavernId, tavernName, porch, entrance } from './tavern-portal'
@@ -17,6 +17,7 @@ async function start() {
   const tavern: Location = { id: tavernId, name: tavernName, map: null }
   const viewer = createViewer()
   let active: Walk | undefined, index = 0, loadingMap = false, journal = false
+  const millIndex = entries.findIndex(entry => entry.id === millId)
   const paused = () => loadingMap || list.open || plan.open || journal
   const notes = createNotes({
     capture: () => active!.capture(),
@@ -28,10 +29,11 @@ async function start() {
       await show(n, view)
     },
   })
-  async function show(n: number, view?: View) {
+  async function show(n: number, view?: View, inn = false) {
     if (loadingMap) return
     const entry = n === entries.length ? tavern : entries[n]
-    if (active?.entry !== entry) {
+    const changing = active?.entry !== entry
+    if (!active || changing) {
       loadingMap = true
       loading.hidden = false
       loading.textContent = entry === tavern ? 'Входим в «Семь узлов»…' : 'Открываем карту «' + entry.name + '»…'
@@ -45,7 +47,7 @@ async function start() {
         active = await openWalk(viewer, entry, paused, () => {
           if (entry === tavern) void show(0, { ...porch, id: palaceId, name: entries[0].name })
           else void show(entries.length)
-        })
+        }, inn)
         index = n
         document.title = entry.name + ' — Сказание'
         get('#map-name').textContent = entry.name
@@ -63,8 +65,11 @@ async function start() {
       } finally { loadingMap = false }
     }
     loading.hidden = true
-    if (location.hash !== '#' + entry.id) history.replaceState(null, '', '#' + entry.id)
-    if (view && !active.restore(view)) throw Error('Это место занято')
+    if (view) {
+      if (!active.restore(view)) throw Error('Это место занято')
+    } else if (!changing && n === millIndex) active.enterMill(inn)
+    const hash = '#' + entry.id + (inn ? '/inn' : '')
+    if (location.hash !== hash) history.replaceState(null, '', hash)
   }
   const open = (n: number) => { void show((n + entries.length) % entries.length).catch(error => console.error(error)) }
   for (const [i, entry] of entries.entries()) {
@@ -78,26 +83,28 @@ async function start() {
     link.onclick = e => { e.preventDefault(); list.close(); open(i) }
     get('#map-list').append(link)
   }
+  get('#mill-link').onclick = e => { e.preventDefault(); list.close(); void show(millIndex, undefined, true) }
   get('#tavern-link').onclick = e => { e.preventDefault(); list.close(); void show(entries.length) }
+  const unavailable = () => paused() || active?.talking()
   const toggleMaps = () => {
-    if (paused()) return
+    if (unavailable()) return
     active?.stop()
     list.showModal()
     list.querySelector<HTMLAnchorElement>('[aria-current]')?.focus()
   }
   get('#choose').onclick = get('#maps-open').onclick = toggleMaps
-  get('#prev').onclick = () => open(index - 1)
-  get('#next').onclick = () => open(index === entries.length ? 0 : index + 1)
-  get('#notes-open').onclick = () => { if (!paused() && active) notes.toggle() }
+  get('#prev').onclick = () => { if (!unavailable()) open(index - 1) }
+  get('#next').onclick = () => { if (!unavailable()) open(index === entries.length ? 0 : index + 1) }
+  get('#notes-open').onclick = () => { if (!unavailable() && active) notes.toggle() }
   function showPlan() {
-    if (!active || paused()) return
+    if (!active || unavailable()) return
     active.stop()
     drawPlan(active)
     plan.showModal()
   }
   get('#plan-open').onclick = showPlan
   window.addEventListener('keydown', e => {
-    if (paused() || active?.talking() || e.ctrlKey || e.metaKey || e.altKey || e.repeat || !active) return
+    if (unavailable() || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.repeat || !active) return
     if (e.code === 'KeyM') toggleMaps()
     if (e.code === 'KeyP') showPlan()
     if (e.code === 'KeyN') { e.preventDefault(); notes.toggle() }
@@ -105,7 +112,8 @@ async function start() {
   })
   function route() {
     if (paused()) return
-    if (location.hash === '#' + tavernId) void show(entries.length)
+    if (location.hash === '#' + millId + '/inn') void show(millIndex, undefined, true)
+    else if (location.hash === '#' + tavernId) void show(entries.length)
     else open(Math.max(0, entries.findIndex(entry => '#' + entry.id === location.hash)))
   }
   window.addEventListener('hashchange', route)
@@ -163,6 +171,17 @@ function drawPlan(walk: Walk) {
     const label = entry.id === palaceId ? 'Семь узлов' : 'Во двор'
     c.strokeText(label, door.x, door.z - .45)
     c.fillText(label, door.x, door.z - .45)
+  }
+  if (walk.millSpawn) {
+    const { x, z } = walk.millSpawn
+    c.fillStyle = '#ffe4a8'
+    c.strokeStyle = '#27160a'
+    c.lineWidth = .4
+    c.font = 'bold 2px Alegreya, Georgia, serif'
+    c.textAlign = 'center'
+    c.strokeText('Жернова и весла', x, z - 1.5)
+    c.fillText('Жернова и весла', x, z - 1.5)
+    c.fillRect(x - .5, z - .5, 1, 1)
   }
   for (const stair of walk.stairs()) {
     c.fillStyle = '#ffe4a8'

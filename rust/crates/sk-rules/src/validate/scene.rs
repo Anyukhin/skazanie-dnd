@@ -81,6 +81,26 @@ pub fn check_rebuild_location_map(v: &mut Validation<'_>) -> Step {
 
 /// Общая проверка до предложения маршрута и при исполнении перехода.
 pub fn assert_scene_change_available(state: &Value) -> Result<(), sk_core::RuleError> {
+    assert_world_walk_available(state)?;
+    if state["mechanics"]["city_justice"].as_object().is_some_and(|records|
+        records.keys().any(|id| crate::core::same_campaign_party(state,id) && crate::resolve::city_justice::held_at(state,id).is_some())) {
+        return Err(rule("Сначала завершите слушание или дождитесь освобождения участника отряда", "CITY_JUSTICE_PENDING"));
+    }
+    // На улице герой идёт сам. Смена места перемещает весь отряд, поэтому
+    // предложение маршрута и его исполнение ждут каждого участника аудиенции.
+    if state["ares_departure_required"] == true && state["players"].as_array().into_iter().flatten().any(|player| {
+        let id = js::s(player.get("id"));
+        crate::core::same_campaign_party(state, &id) && sk_core::game::is_living_actor(player)
+            && player["characterSetupRequired"] != true
+            && sk_story::campaign_dialogues::awaits_departure(state, &id)
+    }) {
+        return Err(rule("Перед общим путешествием каждому герою нужно завершить аудиенцию у Ареса и выбрать «Отправиться».", "WORLD_DEPARTURE_REQUIRED"));
+    }
+    Ok(())
+}
+
+/// Условия, общие для прогулки отдельного героя и перехода всей партии.
+pub fn assert_world_walk_available(state: &Value) -> Result<(), sk_core::RuleError> {
     if crate::resolve::crown_trial::held(state) {
         return Err(rule("Под стражей нельзя отправиться в путь", "CROWN_CUSTODY"));
     }

@@ -76,7 +76,7 @@ impl Journal for CoreJournal {
         let previous = self.0.get_by_idempotency_key(campaign_id, key)?;
         // Повтор личной команды допустим только в её маршруте. Обычный
         // ход иначе вернул бы чужую запись как готовую механику повтора.
-        if previous.as_ref().is_some_and(|commit| commit.events.iter().any(sk_rules::bestiary::is_private)) {
+        if previous.as_ref().is_some_and(|commit| commit.events.iter().any(|e| sk_rules::bestiary::is_private(e) || e["event_type"] == "WorldConversationRecorded")) {
             return Err(sk_store::StoreError::new("IDEMPOTENCY_CONFLICT", "Ключ запроса уже использован для другого действия"));
         }
         Ok(previous)

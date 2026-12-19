@@ -25,8 +25,8 @@ test('матрица поимённо покрывает рабочий ката
   assert.equal(report.spells.length, 439)
   assert.deepEqual(report.spells.map((spell) => spell.spellId).sort(), catalog.spells.map((spell) => spell.id).sort())
   assert.equal(report.summary.accepted, 0)
-  assert.deepEqual(report.summary.support, { heuristic: 148, partial: 274, verified: 12, 'ruling-only': 5 })
-  assert.equal(report.summary.blocked, 153)
+  assert.deepEqual(report.summary.support, { heuristic: 128, partial: 168, verified: 141, 'ruling-only': 2 })
+  assert.equal(report.summary.blocked, 130)
   assert.equal(canonicalCombatSpellFor('thaumaturgy', 'dnd_5e_2014').mechanicsSupport, 'partial')
   assert.equal(canonicalCombatSpellFor('thaumaturgy', 'srd_5_2_1').mechanicsSupport, 'heuristic')
   assert.equal(report.summary.specifications['pilot-draft'], 4)
@@ -196,9 +196,9 @@ test('обязательные ветки приёмки нельзя объяв
 
 test('сложные компоненты выводятся из карточек вместе с конкретными требованиями и зависимостями', () => {
   const unresolved = report.spells.filter((spell) => spell.componentRequirements?.material?.unresolved)
-  assert.equal(unresolved.length, 13)
+  assert.equal(unresolved.length, 12)
   assert.deepEqual(report.summary.components.unresolvedMaterialIds, unresolved.map((spell) => spell.spellId))
-  assert.equal(report.componentGaps.unresolvedMaterial.length, 13)
+  assert.equal(report.componentGaps.unresolvedMaterial.length, 12)
   assert.deepEqual([...report.summary.components.royaltyIds].sort(), ['gift-of-gab', 'jims-glowing-coin', 'jims-magic-missile'])
   for (const spell of unresolved) assert.ok(spell.dependencies.items.includes('unresolved-material-requirement'))
   for (const id of report.summary.components.royaltyIds) {

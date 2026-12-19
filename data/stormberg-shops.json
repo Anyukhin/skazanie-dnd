@@ -1,0 +1,510 @@
+{
+  "vendors": [
+    {
+      "id": "astohan-stormberg-tavern-3",
+      "name": "Таверна «Медный якорь»",
+      "x": 1128.31,
+      "z": 210.65,
+      "stock": [
+        {
+          "stock_id": "rations-one-day",
+          "catalog_id": "srd_5_2_1:rations-one-day",
+          "name": "Сухой паёк, 1 день",
+          "price_cp": 50
+        },
+        {
+          "stock_id": "waterskin",
+          "catalog_id": "srd_5_2_1:waterskin",
+          "name": "Бурдюк",
+          "price_cp": 20
+        },
+        {
+          "stock_id": "bedroll",
+          "catalog_id": "srd_5_2_1:bedroll",
+          "name": "Спальный мешок",
+          "price_cp": 100
+        }
+      ]
+    },
+    {
+      "id": "astohan-stormberg-shop-8",
+      "name": "Цирюльня «Медный гребень»",
+      "x": 1082.44,
+      "z": 207.35,
+      "stock": [
+        {
+          "stock_id": "healers-kit",
+          "catalog_id": "srd_5_2_1:healers-kit",
+          "name": "Набор лекаря",
+          "price_cp": 500
+        },
+        {
+          "stock_id": "herbalism-kit",
+          "catalog_id": "srd_5_2_1:herbalism-kit",
+          "name": "Набор травника",
+          "price_cp": 500
+        },
+        {
+          "stock_id": "oil-flask",
+          "catalog_id": "srd_5_2_1:oil-flask",
+          "name": "Масло, фляга",
+          "price_cp": 10
+        }
+      ]
+    },
+    {
+      "id": "astohan-stormberg-forge-9",
+      "name": "Городская кузница",
+      "x": 1084.15,
+      "z": 235.44,
+      "stock": [
+        {
+          "stock_id": "crowbar",
+          "catalog_id": "srd_5_2_1:crowbar",
+          "name": "Лом",
+          "price_cp": 200
+        },
+        {
+          "stock_id": "light-hammer",
+          "catalog_id": "srd_5_2_1:light-hammer",
+          "name": "Лёгкий молот",
+          "price_cp": 200
+        },
+        {
+          "stock_id": "shield",
+          "catalog_id": "srd_5_2_1:shield",
+          "name": "Щит",
+          "price_cp": 1000
+        },
+        {
+          "stock_id": "smiths-tools",
+          "catalog_id": "srd_5_2_1:smiths-tools",
+          "name": "Инструменты кузнеца",
+          "price_cp": 2000
+        }
+      ]
+    },
+    {
+      "id": "astohan-stormberg-shop-13",
+      "name": "Портовая лавка",
+      "x": 1145.65,
+      "z": 201.44,
+      "stock": [
+        {
+          "stock_id": "rope-hempen-50-feet",
+          "catalog_id": "srd_5_2_1:rope-hempen-50-feet",
+          "name": "Пеньковая верёвка, 50 футов",
+          "price_cp": 100
+        },
+        {
+          "stock_id": "lantern-hooded",
+          "catalog_id": "srd_5_2_1:lantern-hooded",
+          "name": "Закрытый фонарь",
+          "price_cp": 500
+        },
+        {
+          "stock_id": "oil-flask",
+          "catalog_id": "srd_5_2_1:oil-flask",
+          "name": "Масло, фляга",
+          "price_cp": 10
+        }
+      ]
+    },
+    {
+      "id": "astohan-stormberg-shop-14",
+      "name": "Рыбный ряд",
+      "x": 1157.15,
+      "z": 201.44,
+      "stock": [
+        {
+          "stock_id": "rations-one-day",
+          "catalog_id": "srd_5_2_1:rations-one-day",
+          "name": "Сухой паёк, 1 день",
+          "price_cp": 50
+        },
+        {
+          "stock_id": "cooks-utensils",
+          "catalog_id": "srd_5_2_1:cooks-utensils",
+          "name": "Кухонная утварь",
+          "price_cp": 100
+        }
+      ]
+    },
+    {
+      "id": "astohan-stormberg-shop-15",
+      "name": "Соляная лавка",
+      "x": 1140.35,
+      "z": 230.56,
+      "stock": [
+        {
+          "stock_id": "rations-one-day",
+          "catalog_id": "srd_5_2_1:rations-one-day",
+          "name": "Сухой паёк, 1 день",
+          "price_cp": 50
+        },
+        {
+          "stock_id": "waterskin",
+          "catalog_id": "srd_5_2_1:waterskin",
+          "name": "Бурдюк",
+          "price_cp": 20
+        }
+      ]
+    },
+    {
+      "id": "astohan-stormberg-shop-16",
+      "name": "Снасти и сети",
+      "x": 1152.35,
+      "z": 230.56,
+      "stock": [
+        {
+          "stock_id": "rope-hempen-50-feet",
+          "catalog_id": "srd_5_2_1:rope-hempen-50-feet",
+          "name": "Пеньковая верёвка, 50 футов",
+          "price_cp": 100
+        },
+        {
+          "stock_id": "grappling-hook",
+          "catalog_id": "srd_5_2_1:grappling-hook",
+          "name": "Крюк-кошка",
+          "price_cp": 200
+        }
+      ]
+    },
+    {
+      "id": "astohan-stormberg-tavern-19",
+      "name": "Постоялый двор «Три чайки»",
+      "x": 1110.1,
+      "z": 158.11,
+      "stock": [
+        {
+          "stock_id": "rations-one-day",
+          "catalog_id": "srd_5_2_1:rations-one-day",
+          "name": "Сухой паёк, 1 день",
+          "price_cp": 50
+        },
+        {
+          "stock_id": "waterskin",
+          "catalog_id": "srd_5_2_1:waterskin",
+          "name": "Бурдюк",
+          "price_cp": 20
+        },
+        {
+          "stock_id": "bedroll",
+          "catalog_id": "srd_5_2_1:bedroll",
+          "name": "Спальный мешок",
+          "price_cp": 100
+        }
+      ]
+    },
+    {
+      "id": "astohan-stormberg-shop-24",
+      "name": "Суконная лавка",
+      "x": 1067.65,
+      "z": 201.44,
+      "stock": [
+        {
+          "stock_id": "bedroll",
+          "catalog_id": "srd_5_2_1:bedroll",
+          "name": "Спальный мешок",
+          "price_cp": 100
+        },
+        {
+          "stock_id": "weavers-tools",
+          "catalog_id": "srd_5_2_1:weavers-tools",
+          "name": "Инструменты ткача",
+          "price_cp": 100
+        },
+        {
+          "stock_id": "backpack",
+          "catalog_id": "srd_5_2_1:backpack",
+          "name": "Рюкзак",
+          "price_cp": 200
+        }
+      ]
+    },
+    {
+      "id": "astohan-stormberg-shop-25",
+      "name": "Красильня",
+      "x": 1055.65,
+      "z": 201.44,
+      "stock": [
+        {
+          "stock_id": "painters-supplies",
+          "catalog_id": "srd_5_2_1:painters-supplies",
+          "name": "Принадлежности художника",
+          "price_cp": 1000
+        },
+        {
+          "stock_id": "weavers-tools",
+          "catalog_id": "srd_5_2_1:weavers-tools",
+          "name": "Инструменты ткача",
+          "price_cp": 100
+        }
+      ]
+    },
+    {
+      "id": "astohan-stormberg-shop-26",
+      "name": "Хлебный ряд",
+      "x": 1062.35,
+      "z": 230.56,
+      "stock": [
+        {
+          "stock_id": "rations-one-day",
+          "catalog_id": "srd_5_2_1:rations-one-day",
+          "name": "Сухой паёк, 1 день",
+          "price_cp": 50
+        },
+        {
+          "stock_id": "cooks-utensils",
+          "catalog_id": "srd_5_2_1:cooks-utensils",
+          "name": "Кухонная утварь",
+          "price_cp": 100
+        }
+      ]
+    },
+    {
+      "id": "astohan-stormberg-shop-27",
+      "name": "Свечная лавка",
+      "x": 1050.35,
+      "z": 230.56,
+      "stock": [
+        {
+          "stock_id": "torch",
+          "catalog_id": "srd_5_2_1:torch",
+          "name": "Факел",
+          "price_cp": 1
+        },
+        {
+          "stock_id": "oil-flask",
+          "catalog_id": "srd_5_2_1:oil-flask",
+          "name": "Масло, фляга",
+          "price_cp": 10
+        },
+        {
+          "stock_id": "lantern-hooded",
+          "catalog_id": "srd_5_2_1:lantern-hooded",
+          "name": "Закрытый фонарь",
+          "price_cp": 500
+        }
+      ]
+    },
+    {
+      "id": "astohan-stormberg-tavern-30",
+      "name": "Подворье «На тракте»",
+      "x": 1056.1,
+      "z": 172.11,
+      "stock": [
+        {
+          "stock_id": "rations-one-day",
+          "catalog_id": "srd_5_2_1:rations-one-day",
+          "name": "Сухой паёк, 1 день",
+          "price_cp": 50
+        },
+        {
+          "stock_id": "waterskin",
+          "catalog_id": "srd_5_2_1:waterskin",
+          "name": "Бурдюк",
+          "price_cp": 20
+        },
+        {
+          "stock_id": "bedroll",
+          "catalog_id": "srd_5_2_1:bedroll",
+          "name": "Спальный мешок",
+          "price_cp": 100
+        }
+      ]
+    },
+    {
+      "id": "astohan-stormberg-forge-34",
+      "name": "Медная мастерская",
+      "x": 1060.35,
+      "z": 255.56,
+      "stock": [
+        {
+          "stock_id": "cooks-utensils",
+          "catalog_id": "srd_5_2_1:cooks-utensils",
+          "name": "Кухонная утварь",
+          "price_cp": 100
+        },
+        {
+          "stock_id": "lantern-hooded",
+          "catalog_id": "srd_5_2_1:lantern-hooded",
+          "name": "Закрытый фонарь",
+          "price_cp": 500
+        },
+        {
+          "stock_id": "tinkers-tools",
+          "catalog_id": "srd_5_2_1:tinkers-tools",
+          "name": "Инструменты ремонтника",
+          "price_cp": 5000
+        }
+      ]
+    },
+    {
+      "id": "astohan-stormberg-shop-37",
+      "name": "Лавка кожевника",
+      "x": 1097.15,
+      "z": 235.44,
+      "stock": [
+        {
+          "stock_id": "backpack",
+          "catalog_id": "srd_5_2_1:backpack",
+          "name": "Рюкзак",
+          "price_cp": 200
+        },
+        {
+          "stock_id": "leatherworkers-tools",
+          "catalog_id": "srd_5_2_1:leatherworkers-tools",
+          "name": "Инструменты кожевника",
+          "price_cp": 500
+        },
+        {
+          "stock_id": "waterskin",
+          "catalog_id": "srd_5_2_1:waterskin",
+          "name": "Бурдюк",
+          "price_cp": 20
+        }
+      ]
+    },
+    {
+      "id": "astohan-stormberg-shop-38",
+      "name": "Алхимическая лавка «Вереск»",
+      "x": 1115.65,
+      "z": 235.44,
+      "stock": [
+        {
+          "stock_id": "herbalism-kit",
+          "catalog_id": "srd_5_2_1:herbalism-kit",
+          "name": "Набор травника",
+          "price_cp": 500
+        },
+        {
+          "stock_id": "potion-of-healing",
+          "catalog_id": "srd_5_2_1:potion-of-healing",
+          "name": "Зелье лечения",
+          "price_cp": 5000
+        },
+        {
+          "stock_id": "antitoxin",
+          "catalog_id": "srd_5_2_1:antitoxin",
+          "name": "Противоядие",
+          "price_cp": 5000
+        },
+        {
+          "stock_id": "alchemists-supplies",
+          "catalog_id": "srd_5_2_1:alchemists-supplies",
+          "name": "Алхимические принадлежности",
+          "price_cp": 5000
+        },
+        {
+          "stock_id": "platinum-ring",
+          "catalog_id": "srd_5_2_1:material-platinum-ring-50gp",
+          "name": "Платиновое кольцо",
+          "price_cp": 5000
+        },
+        {
+          "stock_id": "familiar-incense",
+          "catalog_id": "srd_5_2_1:material-familiar-incense",
+          "name": "Смесь для призыва фамильяра",
+          "price_cp": 1000
+        },
+        {
+          "stock_id": "magic-mouth-10gp",
+          "catalog_id": "srd_5_2_1:material-magic-mouth-10gp",
+          "name": "Соты и нефритовая пыль",
+          "price_cp": 1000
+        },
+        {
+          "stock_id": "ivory-statuette-1500gp",
+          "catalog_id": "srd_5_2_1:material-ivory-statuette-1500gp",
+          "name": "Портретная статуэтка",
+          "price_cp": 150000
+        }
+      ]
+    },
+    {
+      "id": "astohan-stormberg-forge-43",
+      "name": "Кузня обозников",
+      "x": 1079.85,
+      "z": 279.56,
+      "stock": [
+        {
+          "stock_id": "crowbar",
+          "catalog_id": "srd_5_2_1:crowbar",
+          "name": "Лом",
+          "price_cp": 200
+        },
+        {
+          "stock_id": "smiths-tools",
+          "catalog_id": "srd_5_2_1:smiths-tools",
+          "name": "Инструменты кузнеца",
+          "price_cp": 2000
+        },
+        {
+          "stock_id": "carpenters-tools",
+          "catalog_id": "srd_5_2_1:carpenters-tools",
+          "name": "Инструменты плотника",
+          "price_cp": 800
+        }
+      ]
+    },
+    {
+      "id": "astohan-stormberg-tavern-44",
+      "name": "Трактир «Первый привал»",
+      "x": 1092.69,
+      "z": 281.35,
+      "stock": [
+        {
+          "stock_id": "rations-one-day",
+          "catalog_id": "srd_5_2_1:rations-one-day",
+          "name": "Сухой паёк, 1 день",
+          "price_cp": 50
+        },
+        {
+          "stock_id": "waterskin",
+          "catalog_id": "srd_5_2_1:waterskin",
+          "name": "Бурдюк",
+          "price_cp": 20
+        },
+        {
+          "stock_id": "bedroll",
+          "catalog_id": "srd_5_2_1:bedroll",
+          "name": "Спальный мешок",
+          "price_cp": 100
+        }
+      ]
+    },
+    {
+      "id": "astohan-stormberg-shop-45",
+      "name": "Дорожные припасы",
+      "x": 1113.56,
+      "z": 281.65,
+      "stock": [
+        {
+          "stock_id": "torch",
+          "catalog_id": "srd_5_2_1:torch",
+          "name": "Факел",
+          "price_cp": 1
+        },
+        {
+          "stock_id": "bedroll",
+          "catalog_id": "srd_5_2_1:bedroll",
+          "name": "Спальный мешок",
+          "price_cp": 100
+        },
+        {
+          "stock_id": "rations-one-day",
+          "catalog_id": "srd_5_2_1:rations-one-day",
+          "name": "Сухой паёк, 1 день",
+          "price_cp": 50
+        },
+        {
+          "stock_id": "explorers-pack",
+          "catalog_id": "srd_5_2_1:explorers-pack",
+          "name": "Набор путешественника",
+          "price_cp": 1000
+        }
+      ]
+    }
+  ]
+}

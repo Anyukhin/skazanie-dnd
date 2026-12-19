@@ -1,0 +1,6 @@
+interface:
+  display_name: "Сказание · Проверка боя"
+  short_description: "Проверь раунд, права, расход ресурсов и восстановление"
+  default_prompt: "$skazanie-combat-review Проведи раунд двумя игроками и проверь отказ вне очереди, реакцию и повтор команды."
+policy:
+  allow_implicit_invocation: false

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 
 import { pilotImportDocument } from './kit/astohan-pilot.mjs'
-import { buildCombatLabState, replayEvents, resolveCommand, serverCall } from './kit/fixtures.mjs'
+import { buildCombatLabState, replayEvents, resolveCommand, serverBatch, serverCall } from './kit/fixtures.mjs'
 import { addPlayer, createCampaign, expectStatus, registerUser, sendCommand, setupAdmin, startTestServer } from './kit/http.mjs'
 import { runnerTimeout } from './shared-runner-timeout.mjs'
 
@@ -275,4 +275,32 @@ test('У нового героя 2024 выбор на третьем уровн�
   assert.equal(restored.subclass, choices.subclass)
   assert.equal(restored.characterSetupRequired, false)
   assert.ok(!restored.combatActions.some(card => card.id.startsWith('monk-put-')))
+})
+
+test('Все подклассы Асстохана 2014 выбираются с уровня своего класса и сохраняются событием', { timeout: runnerTimeout(120_000) }, async t => {
+  const server = await startTestServer(t, { storagePrefix: 'skazanie-all-paths-' })
+  const { client } = await setupAdmin(server)
+  const { classes } = expectStatus(await client.get(strictCatalog))
+  const levels = { barbarian: 3, bard: 3, cleric: 1, druid: 2, fighter: 3, monk: 3, paladin: 3, ranger: 3, rogue: 3, sorcerer: 1, warlock: 1, wizard: 2 }
+  assert.deepEqual(classes.map(entry => entry.id).sort(), Object.keys(levels).sort())
+  const call = (characterClass, subclass, level) => [
+    'resolveCommand',
+    { command_type: 'SetCharacterChoices', actor_id: 'hero', subclass, class_skill_proficiencies: [], selected_feature_ids: [] },
+    { ruleset_id: classic, catalog_policy_id: policyId, players: [{ id: 'hero', characterClass, level, experience: [0, 0, 300, 900][level] }] },
+    { fixed: 15, context: { allowedActorIds: ['hero'] } },
+  ]
+  assert.equal(classes.flatMap(entry => entry.subclasses).length, 114)
+  for (const { id, subclasses, subclass_level } of classes) {
+    assert.equal(subclass_level, levels[id], id)
+    const choices = await serverBatch(subclasses.map(({ name }) => call(id, name, subclass_level)))
+    assert.deepEqual(choices.map(result => result.state.players[0].subclass), subclasses.map(option => option.name), id)
+    for (const result of choices) {
+      const updated = result.events.find(event => event.event_type === 'CharacterChoicesUpdated')
+      assert.equal(updated.payload.subclass, result.state.players[0].subclass)
+    }
+    const reject = (name, level) => assert.rejects(serverCall(...call(id, name, level)), { code: 'CHARACTER_CHOICE_NOT_ALLOWED' })
+    if (subclass_level > 1) await reject(subclasses[0].name, subclass_level - 1)
+    await reject(id === 'paladin' ? 'Путь великана' : 'Клятва славы', subclass_level)
+    await reject('Воин милосердия (2024)', subclass_level)
+  }
 })

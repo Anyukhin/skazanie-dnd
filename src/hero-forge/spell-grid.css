@@ -1,0 +1,90 @@
+/* На шагах мастера у заклинания одна ячейка. Команды боевой панели живут отдельно. */
+.hero-forge .hf-spells { display:grid; gap:7px; min-width:0; color:var(--hf-text) }
+.hero-forge .hf-spell-grid {
+  display:grid; grid-template-columns:repeat(auto-fill, minmax(44px, 1fr)); gap:5px;
+  min-width:0; justify-items:center; align-items:start;
+}
+.hero-forge .hf-spells .hf-spell-grid .hf-spell-tile {
+  position:relative; display:grid; place-items:center; width:100%; min-width:0;
+  max-width:54px; aspect-ratio:1; height:auto; min-height:44px; margin:0; padding:0;
+  border:1px solid #9d723c8a; border-radius:4px;
+  color:var(--hf-text); background:#150d08; box-shadow:0 1px 3px #09050180; cursor:pointer;
+}
+.hero-forge .hf-spell-grid .hf-spell-tile :is(.combat-icon,.ribbon-glyph) { max-width:100%; max-height:100%; margin:0 }
+.hero-forge .hf-spells .hf-spell-grid .hf-spell-tile[data-marked=true] {
+  border-color:#ffce70; box-shadow:inset 0 0 0 2px #c28a30,0 0 6px #eba14562; background:#74421b;
+}
+.hero-forge .hf-spells .hf-spell-grid .hf-spell-tile:is(:hover,:focus-visible,[data-current=true]) {
+  outline:2px solid #ffe6ad; outline-offset:0; z-index:1; filter:brightness(1.13);
+}
+.hf-spell-tile>i,.hf-spell-tile>b {
+  position:absolute; display:grid; place-items:center; right:-2px; bottom:-2px;
+  background:#ffd88c; color:#281406; border:1px solid #43230c; border-radius:4px;
+  width:18px; height:18px; pointer-events:none; line-height:1;
+}
+.hf-spell-tile>i svg { color:inherit; stroke-width:3 }
+.hf-spell-tile>b { width:14px; height:16px; top:-1px; right:auto; left:-1px; background:#491b0d; color:#ffd2a1; font:bold 13px Georgia }
+.hero-forge .hf-spells .hf-spell-key,.hero-forge .hf-spell-counts { display:flex; flex-wrap:wrap; align-items:center; gap:4px 11px }
+.hero-forge .hf-spells .hf-spell-key span { display:inline-flex; align-items:center; gap:3px; color:var(--hf-muted); font:500 14px/1.2 var(--f-ui) }
+.hf-spell-key :is(b,svg) { color:var(--hf-gold) }
+.hero-forge .hf-spell-counts span { font:500 15px/1.2 var(--f-ui); color:var(--hf-muted) }
+.hero-forge .hf-spell-counts b { color:var(--hf-gold) }
+.hero-forge .hf-spell-counts .missing b { color:var(--cw-attention) }
+.hero-forge .hf-spells .hf-spell-instruction,.hero-forge .spell-development>p.preparation-guide {
+  padding:0; margin:0; font:500 15px/1.2 var(--f-ui); color:var(--hf-muted);
+}
+.hf-spell-modes { display:flex; border:1px solid var(--hf-rule); background:#150d08 }
+.hero-forge .hf-spell-modes button {
+  flex:1; color:var(--hf-muted); background:none; border:0; padding:6px; min-height:34px;
+  font:500 16px/1.1 var(--f-ui); cursor:pointer;
+}
+.hero-forge .hf-spell-modes button[aria-pressed=true] {
+  color:var(--hf-title); background:linear-gradient(#724427b5,#472616); box-shadow:inset 0 0 0 1px #cf985a;
+}
+.hero-forge .hw-magic,.hero-forge .hw-magic .hw-spell-tools { gap:8px }
+.hero-forge .hw-magic .hw-chip,.hero-forge .hw-magic .hw-spell-search input[type=search] { min-height:34px; padding:6px 9px }
+.hero-forge.hd-wizard .spell-development>header { padding-bottom:6px }
+.hero-forge.hd-wizard .spell-development>.advancement-search { margin:6px 0; min-height:34px; height:auto }
+.hero-forge.hd-wizard .spell-development>.advancement-search input { min-height:32px; height:32px }
+.hero-forge.hd-wizard .spell-development>.spell-choice-counters { padding:2px 0; gap:5px }
+.hero-forge.hd-wizard .spell-development>.advancement-level-filter { margin:4px 0; padding:0; gap:5px; flex-wrap:wrap }
+.hero-forge.hd-wizard .spell-development>.advancement-level-filter button { min-height:32px; padding:4px 10px }
+.hero-forge .hf-summary:has(>.hf-spell-reader) { display:flex; flex-direction:column; gap:14px }
+.hero-forge .hf-body .hf-summary>.hf-spell-reader {
+  order:-1; flex:none; width:100%; background:var(--hf-panel); border-bottom:1px solid var(--hf-rule); padding:12px;
+}
+.hero-forge.creation-forge .hf-body .hf-summary>.hf-spell-reader { border:1px solid var(--hf-rule); padding:16px }
+.hero-forge .hf-summary:has(>.hf-spell-reader) .creation-details:has(>.hf-choice-description:only-child:empty) { display:none }
+.hero-forge :is(.hf-spell-reader,.hf-spell-sheet-content) {
+  display:grid; align-content:start; gap:10px; min-width:0; font:500 16px/1.28 var(--f-ui);
+  color:var(--hf-text); overflow-wrap:anywhere; text-align:left;
+}
+.hero-forge .hf-spell-title { display:flex; gap:10px; align-items:center; min-width:0 }
+.hero-forge .hf-spell-title strong { display:block; font:700 clamp(21px,1.8vw,31px)/1.06 'Cormorant SC',Georgia,serif; color:var(--hf-title) }
+.hero-forge .hf-spell-title small { color:var(--hf-muted); font-size:15px }
+.hero-forge .hf-spell-action { color:var(--hf-gold); font-weight:700 }
+.hero-forge .hf-spell-support { font:500 15px/1.25 var(--f-ui); color:var(--hf-muted) }
+.hero-forge .hf-spell-support b { color:var(--hf-gold); letter-spacing:.025em; font-size:13px }
+.hero-forge :is(.hf-spell-reader,.hf-spell-sheet-content) dl { display:grid; gap:0; width:100%; margin:0 }
+.hero-forge :is(.hf-spell-reader,.hf-spell-sheet-content) dl>div { display:grid; grid-template-columns:39% 1fr; gap:8px; padding:5px 0; border-top:1px solid #c2975d44 }
+.hero-forge :is(.hf-spell-reader,.hf-spell-sheet-content) dt { color:var(--hf-muted) }
+.hero-forge :is(.hf-spell-reader,.hf-spell-sheet-content) dd { margin:0; color:var(--hf-text) }
+.hero-forge dialog.hf-spell-sheet { width:min(94vw,480px); max-height:90dvh; margin:auto; padding:16px;
+  border:1px solid #b58b51; background:#1b120d; color:var(--hf-text); overflow:hidden }
+.hero-forge dialog.hf-spell-sheet::backdrop { background:#0b0705bd }
+.hf-spell-sheet-content { max-height:calc(90dvh - 106px); overflow:auto; padding-inline:4px }
+.hf-spell-buttons { display:flex; justify-content:space-between; gap:8px; margin-top:12px }
+@media(max-width:900px) {
+  .hero-forge .hf-body .hf-summary>.hf-spell-reader { display:none }
+  .hero-forge .hf-spell-tile,.hero-forge .hf-spell-modes button { touch-action:manipulation }
+}
+.hero-forge .hf-spell-slots { display:flex; gap:4px; min-width:0; overflow-x:auto; padding-block:2px; scrollbar-width:thin }
+.hero-forge .hf-spell-slots>* { position:relative; flex:none; display:grid; place-items:center; width:34px; height:34px; padding:0; border:1px solid var(--hf-gold); border-radius:3px; background:#27190b; color:var(--hf-muted) }
+.hero-forge .hf-spell-slots>span { border-style:dashed; border-color:var(--hf-rule) }
+.hero-forge .hf-spell-slots button>b { position:absolute; top:-1px; left:0; padding:0 3px; background:#491b0d; color:#ffd2a1 }
+.hero-forge .hf-spell-now { display:flex; align-items:center; justify-content:space-between; gap:8px; line-height:1.2; min-width:0 }
+.hero-forge .hf-spell-now strong { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; color:var(--hf-title); font:600 16px var(--f-serif) }
+.hero-forge .hf-spell-now span { color:var(--hf-gold); white-space:nowrap; font-size:15px }
+.hero-forge .hf-spells { grid-template-columns:minmax(0,1fr); gap:5px }
+.hero-forge .hf-spell-grid { grid-template-columns:repeat(auto-fill,minmax(42px,1fr)); gap:4px }
+.hero-forge .hf-spells .hf-spell-grid .hf-spell-tile { min-height:42px }

@@ -677,8 +677,8 @@ fn fallback_opening(name: &str, party_name: &str, world: &Map<String, Value>, he
     let theme = fallback_theme(world, entropy, inspiration);
     let starting = world_text(world, "startingLocation");
     let location = if starting.is_empty() { theme.location.clone() } else { starting };
-    let sizes = ["одного", "двух", "трёх", "четырёх", "пяти"];
-    let unnamed = sizes[heroes.len().clamp(1, 5) - 1];
+    let sizes = ["одного", "двух", "трёх", "четырёх", "пяти", "шести"];
+    let unnamed = sizes[heroes.len().clamp(1, sizes.len()) - 1];
     let hero_names = if heroes.iter().all(|hero| js::truthy(prop(Some(hero), "characterSetupRequired"))) {
         format!("{unnamed} {}", if heroes.len() == 1 { "героя, которому игрок ещё даст имя и прошлое" } else { "героев, которым игроки ещё дадут имена и прошлое" })
     } else {

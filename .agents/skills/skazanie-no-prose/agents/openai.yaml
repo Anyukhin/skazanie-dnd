@@ -1,0 +1,6 @@
+interface:
+  display_name: "Аудит инструкций"
+  short_description: "Найди дубли и пробелы в правилах проекта без правок."
+  default_prompt: "$skazanie-no-prose Проверь инструкции проекта и обоснуй каждое предложение по сокращению."
+policy:
+  allow_implicit_invocation: false

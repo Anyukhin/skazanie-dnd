@@ -607,9 +607,10 @@ fn eyebite_sleep_breaks_on_damage_and_sickness_ignores_poison_immunity() {
     let mut sleeping = state.clone();
     step(&mut sleeping, gaze.clone(), 1);
     assert!(game::has_condition(&sleeping, "first", "unconscious"));
+    assert_eq!(sk_rules::resolve::awaken_candidates_for(&sleeping, "first"), ["eyebite"]);
     step(&mut sleeping, damage("first", "fire"), 1);
     assert!(!game::has_condition(&sleeping, "first", "unconscious"));
-    assert!(!holds(&sleeping));
+    assert!(holds(&sleeping));
     state["enemies"][0]["condition_immunities"] = json!(["poisoned"]);
     gaze["spell_option"] = json!("sickened");
     step(&mut state, gaze, 1);
@@ -618,7 +619,7 @@ fn eyebite_sleep_breaks_on_damage_and_sickness_ignores_poison_immunity() {
     assert_eq!(result.rolls[0]["mode"], "disadvantage");
     step(&mut state, end("first"), 20);
     assert!(!game::has_condition(&state, "first", "eyebite-sickened"));
-    assert!(!holds(&state));
+    assert!(holds(&state));
 }
 
 fn compel(direction: &str) -> Value {
@@ -716,3 +717,6 @@ fn compulsion_does_not_walk_into_a_damaging_area() {
     assert!(events.iter().any(|e| e["event_type"] == "ActorMoved" && e["payload"]["to"] == json!({ "x": 7, "y": 3 })));
     assert!(events.iter().all(|e| e["event_type"] != "DamageApplied"));
 }
+
+#[path = "phb_control/domination.rs"]
+mod domination;

@@ -38,7 +38,7 @@ fn map_halt(error: TacticalMapError) -> Interrupt {
 }
 
 /// Ошибка `adventure-director` / `scene-memory`: класс JS как есть.
-fn director_halt(error: sk_director::adventure_director::DirectorError) -> Interrupt {
+pub(super) fn director_halt(error: sk_director::adventure_director::DirectorError) -> Interrupt {
     let fault = Fault::new(error.name, error.message);
     match error.code {
         Some(code) => fault.with_code(code).into(),
@@ -46,7 +46,7 @@ fn director_halt(error: sk_director::adventure_director::DirectorError) -> Inter
     }
 }
 
-fn serialize(map: &TacticalMap) -> Result<Value, Interrupt> {
+pub(super) fn serialize(map: &TacticalMap) -> Result<Value, Interrupt> {
     serialize_tactical_map(map).map_err(map_halt)
 }
 
@@ -62,7 +62,7 @@ fn placement_events(command: &Value, state: &Value) -> Vec<Value> {
 }
 
 /// `{ entrance, scene: { cells, map } }` — вход новой карты для расстановки отряда.
-fn entrance_transition(ground: &TacticalMap, serialized: &Value) -> Value {
+pub(super) fn entrance_transition(ground: &TacticalMap, serialized: &Value) -> Value {
     let mut transition = Map::new();
     if let Some(entrance) = ground.spawn_points.iter().find(|point| point.role == "party") {
         transition.insert("entrance".into(), entrance.to_json());
@@ -574,6 +574,40 @@ pub(super) fn resident_arrivals(command: &Value, state: &Value) -> Result<Vec<Va
     Ok(events)
 }
 
+// У перехода отряда нет личного инициатора. Только для одиночной
+// партии можно однозначно выбрать личное дело в крае прибытия.
+fn road_guard_encounter(state: &Value, command: &Value) -> Option<Value> {
+    let mut options = json!({ "commandId": field(command, "command_id") });
+    if let [hero] = scene_advance_party_ids(state).as_slice() {
+        if sk_society::law_and_order::personal_case(state, hero).is_some() {
+            options["actor_id"] = json!(hero);
+        }
+    }
+    sk_society::law_and_order::guard_encounter_trigger_for(state, &options)
+}
+
+#[test]
+fn road_guard_selects_only_a_solo_hero_or_a_legacy_party_debt() {
+    let command = json!({"command_id":"arrival"});
+    let mut state = json!({
+        "players":[{"id":"hero"},{"id":"ally"}], "partyMemberIds":["hero"],
+        "worldMap":{"currentLocationId":"town","locations":[{"id":"town","kind":"town","regionId":"north"}]},
+        "law":{"crimes":[{"id":"crime:one","kind":"theft","points":2,"region_id":"north",
+            "actor_id":"hero","case_key":"0123456789abcdef01234567"}]}
+    });
+    assert_eq!(road_guard_encounter(&state,&command).unwrap()["actor_id"], "hero");
+    state["partyMemberIds"] = json!(["ally"]);
+    assert!(road_guard_encounter(&state,&command).is_none());
+    state["partyMemberIds"] = json!(["hero","ally"]);
+    assert!(road_guard_encounter(&state,&command).is_none());
+    state["law"]["crimes"][0]["actor_id"] = Value::Null;
+    state["law"]["crimes"][0]["case_key"] = Value::Null;
+    let legacy = road_guard_encounter(&state,&command).unwrap();
+    assert!(legacy.get("actor_id").is_none());
+    state["partyMemberIds"] = json!(["hero"]);
+    assert_eq!(road_guard_encounter(&state,&command), Some(legacy));
+}
+
 /// `AdvanceScene` (22485–22620).
 pub fn advance_scene(r: &mut Resolve<'_>) -> Flow {
     if r.state["agentInteraction"]["scenarioHostility"].is_object() {
@@ -638,6 +672,22 @@ pub fn advance_scene(r: &mut Resolve<'_>) -> Flow {
     scene_event["event_id"] = json!(scene_event_id);
     r.events.extend(crate::areas::lifecycle::expiry_events(&r.state, &r.command, None));
     r.events.push(scene_event.clone());
+    // Точка прибытия проверена геометрией шага при открытии голосования.
+    // Команда перехода не может заменить её координатами из запроса.
+    let vote = &r.state["agentInteraction"];
+    if vote["worldTravel"]["schemaVersion"] == 1 {
+        let point = &vote["worldTravel"]["point"];
+        if !sk_memory::party_decision::unanimously_approved(vote, "accept")
+            || r.command["party_decision"]["interaction_id"] != vote["id"]
+            || canonical["scene"]["location_id"] != point["location_id"]
+        {
+            return Err(rule("Отряд не подтвердил этот переход", "PARTY_DECISION_REQUIRED"));
+        }
+        for hero in scene_advance_party_ids(&r.state) {
+            let payload = json!({"world_walk_version":1,"policy_id":"skazanie:astohan-walk-v1","world":point});
+            r.events.push(event_from(&r.command, "ActorWalkAdjusted", Some(payload), Some(&json!([hero]))));
+        }
+    }
     let mut transitioned = crate::replay::apply_game_event(&r.state, &scene_event)?;
     if let Some(sky) = sk_world_time::weather::region_weather_event_draft(&r.state, &transitioned) {
         let source = command_with(&r.command, "visibility", field(&sky, "visibility"));
@@ -658,8 +708,7 @@ pub fn advance_scene(r: &mut Resolve<'_>) -> Flow {
     arrivals.extend(sk_npc_world::residents::new_scene_residents(&transitioned));
     upsert_arrivals(&r.command, &mut transitioned, &mut r.events, arrivals)?;
     r.events.extend(placement_events(&r.command, &transitioned));
-    let options = json!({ "commandId": field(&r.command, "command_id") });
-    if let Some(encounter) = sk_society::law_and_order::guard_encounter_trigger_for(&transitioned, &options) {
+    if let Some(encounter) = road_guard_encounter(&transitioned, &r.command) {
         let source = command_with(&r.command, "visibility", json!("party"));
         let payload = json!({
             "encounter": encounter,

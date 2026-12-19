@@ -24,6 +24,8 @@ export type SpellAudioPhase = 'start' | 'launch' | 'contact' | 'complete'
 
 export type SpellAudioStep = {
   phase: SpellAudioPhase
+  /** Остаток возникает только при контакте с целью. */
+  needsContact?: boolean
   /** Доля такта, в которую эффект показывает событие фазы. */
   progress: number
   /** Что в этот кадр видно на доске — для документации и сообщений проверок. */
@@ -81,7 +83,7 @@ export const SPELL_AUDIO_SIGNATURES: Readonly<Record<string, SpellAudioSignature
     step('start', 0, 'свет собирается у руки'),
     step('launch', spellProjectileTiming('guiding-bolt').launch, 'комета уходит по прямой'),
     step('contact', spellProjectileTiming('guiding-bolt').arrival, 'звезда удара на цели'),
-    step('complete', .36, 'сияющая метка над целью'),
+    { ...step('complete', .36, 'сияющая метка над целью'), needsContact: true },
   ] },
   'scorching-ray': { kind: 'beam', steps: [
     step('start', 0, 'жар у руки'),
@@ -217,6 +219,7 @@ export const SPELL_AUDIO_OFFSET_MS: Readonly<Record<string, number>> = {
 export const SPELL_AUDIO_TRIM_DB: Readonly<Record<string, number>> = {
   'spell-earth-impact': -5, 'spell-psychic-impact': -6, 'spell-thunder-impact': -5,
   'spell-thunder-cast': -4, 'spell-wind-impact': -3, 'spell-force-impact': -3,
+  'attack-net-cloth': -2,
 }
 
 /** Уход ауры и знак концентрации сохраняют профиль события.
@@ -265,6 +268,38 @@ const TEXTURE: Record<SpellMotif['shape'], readonly [string, string, string]> = 
 // волны звука у голоса, у колокола и у воды не должны одинаково плескаться.
 // Замещаем второй голос, не прибавляя третий.
 const ACCENTS: Readonly<Record<string, string>> = {
+  // Закрытие замка, утолщение коры, каменная корка, вытеснение яда.
+  'arcane-lock': 'attack-crossbow-impact', barkskin: 'attack-bow-draw',
+  stoneskin: 'spell-earth-impact', 'protection-from-poison': 'spell-restoration-cast',
+  'mage-armor': 'spell-force-impact', 'protection-from-evil-and-good': 'spell-radiant-launch',
+  bless: 'spell-restoration-cast', heroism: 'spell-radiant-impact',
+  'pass-without-trace': 'spell-invisibility-impact', alarm: 'spell-communication-impact',
+  // Проклятие уходит вниз, приказ отзывается голосом. Удержание смыкается,
+  // очарование обволакивает, подчинение пронзает.
+  bane: 'spell-necrotic-launch', command: 'spell-communication-impact',
+  'charm-monster': 'spell-enchantment-cast', 'dominate-person': 'spell-psychic-launch',
+  'hold-monster': 'attack-bow-draw', compulsion: 'spell-communication-cast',
+  'evard-s-black-tentacles': 'spell-necrotic-impact', 'wrath-of-nature': 'spell-earth-impact',
+  'spike-growth': 'attack-bow-draw', 'flesh-to-stone': 'spell-earth-impact',
+  'cordon-of-arrows': 'attack-bow-launch', 'cloud-of-daggers': 'attack-thrust-launch',
+  'conjure-volley': 'attack-bow-impact', 'magic-weapon': 'spell-transmutation-cast',
+  'heat-metal': 'attack-sword-impact', 'holy-weapon': 'attack-sword-impact',
+  // Слышна среда, которую исследуют или меняют чары.
+  'detect-poison-and-disease': 'spell-poison-cast', 'detect-evil-and-good': 'spell-radiant-launch',
+  'hunter-s-mark': 'attack-bow-draw', darkvision: 'spell-darkness-cast',
+  clairvoyance: 'spell-communication-cast', 'arcane-eye': 'spell-flight-cast',
+  'silent-image': 'spell-invisibility-impact', 'major-image': 'spell-light-impact',
+  'phantasmal-force': 'spell-psychic-impact', message: 'spell-psychic-launch',
+  sending: 'spell-teleport-in', 'wall-of-ice': 'spell-earth-impact',
+  'ray-of-frost': 'spell-wind-impact', frostbite: 'spell-wind-cast',
+  'otiluke-s-freezing-sphere': 'spell-water-impact', 'wind-wall': 'spell-force-impact',
+  'investiture-of-ice': 'spell-ward-impact', 'produce-flame': 'spell-flame-cast',
+  'hellish-rebuke': 'spell-necrotic-launch', 'arcane-gate': 'spell-radiant-launch',
+  'purify-food-and-drink': 'spell-water-cast', 'mass-cure-wounds': 'spell-radiant-cast',
+  reincarnate: 'spell-transmutation-cast', heal: 'spell-restoration-cast', harm: 'spell-darkness-impact',
+  'magic-stone': 'attack-sling-impact', infestation: 'spell-poison-launch',
+  'shocking-grasp': 'spell-electric-burst', 'thunder-step': 'spell-thunder-impact',
+  'antilife-shell': 'spell-necrotic-launch', 'contact-other-plane': 'spell-communication-impact',
   // Голос, раскат, звон.
   'vicious-mockery': 'spell-psychic-launch', 'dissonant-whispers': 'spell-illusion-impact',
   'toll-the-dead': 'spell-radiant-cast', 'thunderous-smite': 'spell-force-burst',
@@ -322,7 +357,54 @@ export type SpellAudioMix = {
   soft?: boolean
 }
 
-export function spellAudioMix(cue: SpellAnimationCue, phase: SpellAudioPhase): SpellAudioMix | undefined {
+// Когда сам предмет узнаваем на слух, он появляется ещё до контакта.
+const PREPARATION: Readonly<Record<string, string>> = {
+  // При промахе остаются лишь замах и полёт. Оружие слышно уже при
+  // извлечении, кнут и лоза натягиваются, касание собирает заряд в руке.
+  'steel-wind-strike': 'attack-sword-launch', 'ice-knife': 'attack-sword-launch',
+  'lightning-lure': 'attack-bow-draw', 'shocking-grasp': 'spell-electric-launch',
+  'thorn-whip': 'attack-bow-draw', 'grasping-vine': 'attack-bow-draw',
+  'chaos-bolt': 'spell-illusion-cast', 'ray-of-enfeeblement': 'spell-necrotic-cast',
+  'vampiric-touch': 'spell-invisibility-cast', 'investiture-of-ice': 'spell-frost-launch',
+  'lightning-arrow': 'attack-bow-draw', scatter: 'spell-force-cast',
+  'arcane-lock': 'spell-enchantment-cast', barkskin: 'spell-earth-cast',
+  'protection-from-poison': 'spell-water-cast', 'magic-stone': 'spell-earth-cast',
+  'zephyr-strike': 'spell-flight-cast', 'animate-dead': 'spell-necrotic-cast',
+  'conjure-volley': 'attack-bow-draw', 'transport-via-plants': 'spell-environment-cast',
+  'flaming-sphere': 'spell-flame-launch', 'cordon-of-arrows': 'attack-bow-draw',
+  'thunder-step': 'spell-thunder-cast',
+}
+
+// Когда движение уже звучит в основе семейства, берём другой материал
+// того же жеста. Две одинаковые записи проигрыватель намеренно не складывает.
+const MOTION_ALTERNATE: Record<SpellMotif['movement'], string> = {
+  bloom: 'spell-radiant-launch', gather: 'attack-bow-draw', orbit: 'spell-mobility-cast',
+  rise: 'spell-flight-cast', fall: 'attack-net-cloth', surge: 'spell-force-launch',
+  pulse: 'spell-light-impact', split: 'spell-psychic-launch',
+}
+
+// Время вступления второго голоса относительно раскрытия ладоней.
+// Быстрый выпад предваряет полёт, завихрение набирает силу позднее.
+const LEAD_IN: Record<SpellMotif['movement'], number> = {
+  bloom: 1.12, gather: .52, orbit: 1.35, rise: .76, fall: 1.22, surge: .88, pulse: .4, split: 1,
+}
+
+/** У коротких записей между замахом и раскрытием на длинном такте возникала
+ * пауза до 900 мс. Разносим их по такту, оставляя время на сам акцент.
+ * Быстрая очередь и контакт сохраняют исходный рисунок. */
+export function spellLayerDelayMs(mix: SpellAudioMix, phase: SpellAudioPhase, primaryMs: number, layerMs: number, windowMs: number) {
+  const natural = Math.min(mix.layerDelayMs ?? 0, Math.max(0, primaryMs - 60), windowMs * .5)
+  if (phase !== 'start' || !mix.layerDelayMs || windowMs < 900) return natural
+  const span = Math.min(layerMs, mix.tailMs)
+  // Последняя треть затухающей записи уже не держит основной тон.
+  const body = primaryMs * .7
+  const gap = windowMs - Math.max(body, natural + span)
+  if (gap < 250) return natural
+  // Делим незанятое время поровну до и после второго голоса.
+  return Math.max(natural, Math.min(windowMs * .65, (windowMs + body - span) / 2))
+}
+
+export function spellAudioMix(cue: SpellAnimationCue, phase: SpellAudioPhase, primary: readonly string[] = []): SpellAudioMix | undefined {
   // При смене стихии оставляем звук выбранной семьи без исходной фактуры.
   if (cue.visualFamily) return
   const motif = spellAudioMotif(cue)
@@ -330,14 +412,15 @@ export function spellAudioMix(cue: SpellAnimationCue, phase: SpellAudioPhase): S
   const { shape, movement, count, power } = motif
   const mental = cue.school === 'illusion' || cue.school === 'enchantment' || cue.school === 'divination'
   if (phase === 'start') {
-    const clip = MOTION[movement][mental ? 1 : 0]
+    const gesture = PREPARATION[spellIdFromEffect(cue.spellId)] ?? MOTION[movement][mental ? 1 : 0]
+    const clip = primary.includes(gesture) ? MOTION_ALTERNATE[movement] : gesture
     // Сначала слышен сбор силы. Воздух или струна вступают при раскрытии
     // рук и тянутся до контакта. В быстрой очереди оставляем короткий акцент.
-    const layerDelayMs = cue.durationMs > 1000 ? combatCastGestureShare(cue) * cue.durationMs : 0
+    const layerDelayMs = cue.durationMs > 1000 ? combatCastGestureShare(cue) * cue.durationMs * LEAD_IN[movement] : 0
     const swell = movement === 'rise' || movement === 'gather' || movement === 'bloom'
     return {
-      clip, mainDb: -1, layerDb: -9, layerDelayMs,
-      tailMs: layerDelayMs ? 1200 : 350, attackMs: swell ? (layerDelayMs ? 90 : 45) : 4,
+      clip, mainDb: -3, layerDb: -6, layerDelayMs,
+      tailMs: layerDelayMs ? (swell ? 1150 : 460 + count * 55) : 350, attackMs: swell ? (layerDelayMs ? 90 : 45) : 4,
     }
   }
   if (phase !== 'contact') return
@@ -346,7 +429,8 @@ export function spellAudioMix(cue: SpellAnimationCue, phase: SpellAudioPhase): S
   // Раскрытие оберега или знака на цели: ближе слышна фактура, за ней
   // тихо остаётся основа семьи. У снаряда и площади ведущий голос — удар.
   return {
-    clip, soft, mainDb: soft ? -10 : -2, layerDb: soft ? -5 : -8,
+    clip, soft, mainDb: soft ? -12 : -3, layerDb: (soft ? -3 : -6) + (SPELL_AUDIO_TRIM_DB[clip] ?? 0),
+    layerDelayMs: soft ? 18 + count * 9 : Math.min(24, count * 3),
     tailMs: 480 + power * 85, attackMs: soft && (movement === 'bloom' || movement === 'rise') ? 30 : 3,
   }
 }

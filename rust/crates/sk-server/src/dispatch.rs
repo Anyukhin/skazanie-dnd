@@ -452,6 +452,8 @@ pub async fn handle(state: Shared, request: Request) -> Response<Body> {
     };
     let method = parts.method.clone();
     let log_path = pathname.clone();
+    let speech_page = speech_document(&pathname, state.config.whisper_executable.is_some()
+        && state.config.whisper_model.is_some());
     let accepts_gzip = crate::compression::accepts_gzip(&parts.headers);
     let ctx = RouteCtx { state, method: parts.method, raw_url, pathname, headers: parts.headers, peer, params: Vec::new(), body };
     let perf_started = sk_store::perf::request_trace().then(std::time::Instant::now);
@@ -462,6 +464,12 @@ pub async fn handle(state: Shared, request: Request) -> Response<Body> {
     // Сжатие — последним: тело уже готово, живой поток и картинки не трогаются.
     let mut response = crate::compression::gzip_response(accepts_gzip, response).await;
     apply_security_headers(response.headers_mut());
+    // Диктовка остаётся по кнопке и с подтверждением браузера. Только документы
+    // игры с настроенным распознаванием могут запрашивать доступ у своего origin.
+    if speech_page && response.status() == StatusCode::OK {
+        response.headers_mut().insert("permissions-policy", axum::http::HeaderValue::from_static(
+            "camera=(), microphone=(self), geolocation=()"));
+    }
     if let (Some(started), Some(label)) = (perf_started, perf_label) {
         // Отрезок: [число, мс, МБ выделено за его время]; МБ — только в сборке
         // с фичей `alloc-count`, иначе 0.
@@ -506,9 +514,24 @@ async fn dispatch(mut ctx: RouteCtx) -> ApiResult {
     Ok(crate::static_files::serve(&ctx.state.config.dist_dir, &ctx.raw_url, &ctx.headers))
 }
 
+fn speech_document(path: &str, configured: bool) -> bool {
+    configured && matches!(path, "/" | "/index.html" | "/tools/open-world/index.html")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn speech_documents_require_configured_recognition() {
+        for page in ["/", "/index.html", "/tools/open-world/index.html"] {
+            assert!(speech_document(page, true));
+            assert!(!speech_document(page, false));
+        }
+        for other in ["/api/speech/status", "/generated/index.html", "/tools/open-world/other.html"] {
+            assert!(!speech_document(other, true));
+        }
+    }
 
     fn caps(template: &str, subject: &str) -> Option<Vec<String>> {
         template_match(template, subject, false)

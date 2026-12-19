@@ -24,6 +24,26 @@ test('гнолл и герой падают в границах своей кл�
         else assert.equal(model.source, 'glb')
         const root = new Group()
         root.position.set(9.5, 1.6, 10.5)
+        const free = combat.createFigurePlacement(root, 1, true)
+        free.body.add(model)
+        const snapshots = []
+        root.rotation.y = .79
+        for (const [phase, stroke] of [[.26,0],[.57,0],[.94,0],[1,0],[1,.85],[1,-.85],[1,0],[.62,0],[.2,0]]) {
+          free.setPose(model, 'prone', phase, stroke)
+          model.update(.016)
+          root.updateMatrixWorld(true)
+          const box = new Box3()
+          model.traverseVisible(mesh => {
+            if (mesh.isMesh) box.union(new Box3().setFromObject(mesh, true))
+          })
+          assert.ok(Math.abs(box.min.y - 1.6) < .002, JSON.stringify({input, phase, stroke, box}))
+          assert.equal(free.body.scale.x, 1)
+          if (phase === 1) snapshots.push(box.max.toArray())
+        }
+        assert.notDeepEqual(snapshots[1], snapshots[2])
+        assert.deepEqual(snapshots[0], snapshots[3])
+        free.setPose(model, 'idle', 0)
+        free.body.removeFromParent()
         const placement = combat.createFigurePlacement(root, 1)
         placement.body.add(model)
         for (const yaw of [0, .79, -1.57]) for (const pose of ['unconscious', 'prone', 'death']) {

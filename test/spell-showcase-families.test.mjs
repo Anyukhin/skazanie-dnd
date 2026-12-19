@@ -620,3 +620,47 @@ test('2D: у каждой карточки свой рисунок на одно
     }
   }
 })
+
+test('3D: воспоминание идёт двумя переплетёнными нитями, подчинение натягивает одну, туман скрывает связь', () => {
+  const hidden = map(value => setCell(value, 5, 6, { revealed: false }))
+  for (const [id, strands] of [['modify-memory', 2], ['dominate-person', 1]]) {
+    const cue = cueFor(catalog.find(spell => spell.id === id), { targetId: 'foe', targetIds: ['foe'] })
+    for (const board of [MAP, hidden]) {
+      const fx = board3d.createSpellEffect3D(cue, actors, board)
+      fx.update(.65)
+      const thread = fx.group.children.find(mesh => mesh.geometry?.type === 'CylinderGeometry')
+      assert.ok(thread?.isInstancedMesh)
+      if (board === hidden) assert.equal(drawn(thread), 0)
+      else {
+        const a = thread.instanceMatrix.array
+        const knots = new Map()
+        for (let i = 0; i < thread.count; i++) {
+          const offset = i * 16
+          if (!Math.hypot(a[offset], a[offset + 1], a[offset + 2])) continue
+          const x = a[offset + 12]
+          if (x <= 2.5) continue
+          if (!knots.has(x)) knots.set(x, new Set())
+          knots.get(x).add(a[offset + 13] + ',' + a[offset + 14])
+        }
+        assert.ok(knots.size > 2)
+        assert.ok([...knots.values()].every(points => points.size === strands), id)
+      }
+      fx.dispose()
+    }
+  }
+})
+
+test('3D: малая иллюзия расходится отражениями, маскировка остаётся единой маской', () => {
+  for (const [id, count] of [['minor-illusion', 3], ['disguise-self', 1]]) {
+    const cue = cueFor(catalog.find(spell => spell.id === id), { targetId: 'mage', targetIds: ['mage'] })
+    const fx = board3d.createSpellEffect3D(cue, actors, MAP)
+    fx.update(.81)
+    const masks = fx.group.getObjectByName('spell:mask')
+    assert.equal(drawn(masks), count)
+    if (count === 3) {
+      const xs = Array.from({ length: count }, (_, i) => masks.instanceMatrix.array[16 * i + 12])
+      assert.ok(Math.max(...xs) - Math.min(...xs) > 1.5)
+    }
+    fx.dispose()
+  }
+})

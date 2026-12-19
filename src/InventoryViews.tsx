@@ -1,23 +1,37 @@
+import { useSaleMarks } from './SaleMarksProvider'
+import { Tag as SaleTag } from 'lucide-react'
+import { canMark } from './sale-marks'
+import { TipTerms } from './TipTerms'
+import { ClassEmblem } from './character-creation/emblems'
+import { heroResourceLabel, heroStatusSummary, type HeroStatus } from './dungeon-map-parts'
+import './personal-sheet.css'
+import { hudMeasurements } from './world-combat-measures'
 import { AbilityIncreases, ChoiceSymbol, SubclassBook } from './DevelopmentChoices'
-import { LevelTable } from './LevelTable'
+import type { LevelTableProps } from './LevelTable'
+import { AdvancementHistory, DevelopmentList, DevelopmentSummary, DevelopmentTableDialog, LevelChanges } from './DevelopmentPanels'
+import { HeroPreview } from './character-creation/HeroPreview'
+import { FIGHTING_STYLE_COPY, skillHintFor } from './character-creation/copy'
+import { StatHelp } from './character-creation/StatHelp'
 import { focusChoice } from './character-creation/focus-choice'
 import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState, type ComponentType, type DragEvent, type ReactNode } from 'react'
 import {
   Backpack, Badge, Check, Circle, Coins, Download, Gem, ImagePlus, PackageOpen,
-  Plus, Save, Search, Shield, ShieldHalf, Shirt, Sparkles, Sword, Upload, Wind, X,
+  Plus, Save, Search, ShieldHalf, Shirt, Sparkles, Sword, Upload, Wind, X,
 } from 'lucide-react'
 import { classMilestones } from './character-creation/milestones'
-import { SKILL_LABELS, ABILITY_SHORT_LABELS, HeroFaceInitials, damageTypeLabel, hasHeroPortrait, heroFaceMode, heroFaceStyle } from './app-shared'
+import { ABILITY_LABELS, SKILL_LABELS, ABILITY_SHORT_LABELS, HeroFaceInitials, damageTypeLabel, hasHeroPortrait, heroFaceMode, heroFaceStyle } from './app-shared'
 import { DND_CLASS_OPTIONS, playerClassKey, subclassOptionsFor } from './combat-actions'
 import { fallbackCombatSpells, spellNameById, spellSelectionRules } from './combat-spells'
-import { abilityIncreaseCommand, classSkillRulesFor, featureChoiceGroupsFor, normalizedSelectedFeatures } from './character-progression'
+import { abilityIncreaseCommand, refreshDevelopmentDraft, classSkillRulesFor, featureChoiceGroupsFor, normalizedSelectedFeatures } from './character-progression'
 import { itemImageFor, starterItemPresentationFor } from './item-images'
+import { ItemCard, useItemTooltip } from './ItemCard'
 import { itemCardText } from './item-card-text'
 import type { FeatureChoiceGroup } from './character-progression'
 import type { ActorAppearance, CatalogPolicy, GameMechanics, InventoryItem, ItemUseOptions, Player } from './types'
 import { playerRoleLabel } from './player-experience'
 import { heroExperience } from './hero-experience'
-import { CombatIcon } from './CombatIcon'
+import { SpellGrid } from './hero-forge/SpellGrid'
+import { mechanicsSupportPresentation } from './tactical-ui'
 import { PhbCharacterOptions } from './PhbCharacterOptions'
 import { CustomImagePicker } from './CustomImagePicker'
 import type { PhbCharacterOptionsCatalog, PhbCharacterOptionsValue } from './phb-character-types'
@@ -28,7 +42,6 @@ import './equipment-preview.css'
 import './inventory-doll.css'
 import { BestiaryButton } from './FieldBestiary'
 import { FIELD_BOOK, type Reader } from './field-bestiary'
-import { mechanicsSupportPresentation } from './tactical-ui'
 
 // Сцена куклы — единственное место вкладки, которому нужен three. Она грузится
 // отдельным чанком, чтобы 3D-библиотека не попадала в первый экран; пока чанк
@@ -46,12 +59,13 @@ const EquipmentStage = lazy<ComponentType<EquipmentStageProps>>(() => import('./
 // с журналом боя не разъезжаются в подписях.
 const abilityNames = ABILITY_SHORT_LABELS as Record<keyof Player['abilities'], string>
 const itemTypeNames: Record<InventoryItem['type'], string> = { weapon: 'Оружие', armor: 'Доспех', consumable: 'Расходник', tool: 'Инструмент', quest: 'Задание', treasure: 'Сокровище', document: 'Документ', other: 'Прочее' }
-type InventoryCategory = 'all' | 'equipped' | InventoryItem['type']
+type InventoryCategory = 'sale' | 'all' | 'equipped' | InventoryItem['type']
 type InventorySort = 'default' | 'name' | 'type' | 'weight' | 'quantity'
 
 const inventoryCategoryOptions: Array<{ id: InventoryCategory; label: string }> = [
   { id: 'all', label: 'Все' },
   { id: 'equipped', label: 'Надето' },
+  { id: 'sale', label: 'На продажу' },
   ...Object.entries(itemTypeNames).map(([id, label]) => ({ id: id as InventoryItem['type'], label })),
 ]
 const inventorySortOptions: Array<{ id: InventorySort; label: string }> = [
@@ -72,9 +86,14 @@ const equipSlotNames: Record<string, string> = {
   'ring-fire-resistance': 'Кольцо',
 }
 
-function modifier(score: number) {
-  const value = Math.floor((score - 10) / 2)
+const sheetMeasures = hudMeasurements(true)
+
+function signedScore(value: number) {
   return value >= 0 ? `+${value}` : String(value)
+}
+
+function modifier(score: number) {
+  return signedScore(Math.floor((score - 10) / 2))
 }
 
 function Field({ label, value, onChange, type = 'text', min, max, readOnly = false }: { label: string; value: string | number; onChange: (value: string) => void; type?: string; min?: number; max?: number; readOnly?: boolean }) {
@@ -85,11 +104,12 @@ function TextField({ label, value, onChange, rows = 3 }: { label: string; value:
   return <label className="sheet-field textarea-field"><span>{label}</span><textarea rows={rows} value={value} onChange={(event) => onChange(event.target.value)} /></label>
 }
 
-type CharacterDevelopmentStage = 'class' | 'subclass' | 'abilities' | 'choices' | 'spells'
+type CharacterDevelopmentStage = 'class' | 'subclass' | 'abilities' | 'choices' | 'spells' | 'result'
 type CharacterDevelopmentStageEntry = { id: CharacterDevelopmentStage; title: string; description: string }
 
 function CharacterDevelopmentWizard({
   draft,
+  panel,
   stages,
   stage,
   onStageChange,
@@ -109,6 +129,16 @@ function CharacterDevelopmentWizard({
   summary,
 }: {
   draft: Player
+  panel: {
+    table: LevelTableProps
+    label: string
+    points: string[]
+    previous?: Player
+    saved?: Player
+    appearance?: ActorAppearance
+    open: boolean
+    setOpen: (open: boolean) => void
+  }
   stages: CharacterDevelopmentStageEntry[]
   stage: CharacterDevelopmentStage
   onStageChange: (stage: CharacterDevelopmentStage) => void
@@ -154,51 +184,58 @@ function CharacterDevelopmentWizard({
       : levelUpRequested ? 'Проверьте выборы и подтвердите повышение уровня.' : 'Изменения можно сохранить сейчас или применить при повышении уровня.'
     : hint)
 
-  return <div className="character-creation-backdrop">
-    <section className="hero-wizard character-development-wizard" role="dialog" aria-modal="true" aria-labelledby="character-development-title">
-      <header className="hw-header">
-        <div><span className="hw-kicker">{draft.character} · {draft.level}-й уровень</span><h2 id="character-development-title">{review ? 'Подготовка заклинаний' : 'Развитие героя'}</h2></div>
-        <div className="hw-header-side">
-          {stagedSetup && <div className="hw-progress">
-            <span>Уровень {draft.level} из {targetLevel}</span>
-            <div className="hw-progress-track" aria-hidden="true"><i style={{ width: `${draft.level / targetLevel * 100}%` }} /></div>
-          </div>}
-          <button type="button" className="game-action is-icon" onClick={close} disabled={saving} aria-label="Закрыть развитие" title="Закрыть"><X size={18} /></button>
+  const inGame = !stagedSetup && !completed && !review
+  const species = draft.abilityGeneration?.speciesOptionId ?? draft.species
+  const nav = useRef<HTMLElement>(null)
+  useEffect(() => {
+    nav.current?.querySelector('[aria-current=step]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [stage])
+  const preview = <div className="hf-stage">
+          <HeroPreview controls classId={draft.characterClass ?? ''} speciesId={species} raceId={species} name={draft.character}
+            appearance={panel.appearance} customization={panel.appearance?.customization ?? draft.appearanceV1}
+            equipmentIds={draft.inventory.filter(item => item.equipped && item.catalog_id).map(item => item.catalog_id!)} />
+        </div>
+  return <div className="character-creation-backdrop hd-backdrop">
+    <section className="hero-wizard hero-forge character-development-wizard hd-wizard" role="dialog" aria-modal="true" aria-labelledby="character-development-title">
+      <header className="hf-header">
+        <h1 id="character-development-title">{completed ? 'Герой готов' : review ? 'Подготовка заклинаний' : 'Развитие героя'}</h1>
+        {!completed && <nav ref={nav} className="hd-steps" aria-label="Шаги развития героя">
+          {stages.map((entry, index) => <button
+            key={entry.id} type="button" disabled={saving} title={entry.description} aria-label={entry.title}
+            data-missing={entry.id === missing?.stage} className={entry.id === stage ? 'current' : index < currentIndex ? 'done' : ''}
+            aria-current={entry.id === stage ? 'step' : undefined} onClick={() => onStageChange(entry.id)}
+          ><i>{entry.id === missing?.stage ? '!' : index < currentIndex ? <Check size={12} /> : index + 1}</i>{entry.title}</button>)}
+        </nav>}
+        <div className="hd-close">
+          <span>{draft.level}{stagedSetup ? ` из ${targetLevel}` : ' ур.'}</span>
+          <button type="button" className="hf-button" onClick={close} disabled={saving} aria-label="Закрыть развитие" title="Закрыть"><X size={18} /></button>
         </div>
       </header>
-      <nav className="hw-steps" aria-label="Шаги развития героя">
-        {stages.map((entry, index) => <button
-          key={entry.id}
-          type="button"
-          disabled={saving}
-          aria-label={entry.title}
-          data-missing={entry.id === missing?.stage} className={`hw-step ${entry.id === stage ? 'current' : index < currentIndex ? 'done' : ''}`}
-          aria-current={entry.id === stage ? 'step' : undefined}
-          onClick={() => onStageChange(entry.id)}
-        ><i>{entry.id === missing?.stage ? '!' : index < currentIndex ? <Check size={12} /> : index + 1}</i><span><b>{entry.title}</b><small>{entry.description}</small></span></button>)}
-      </nav>
-      <div className="hw-stage">
-        <main className="hw-main" ref={mainRef} inert={saving} aria-busy={saving}>{children}</main>
-        <aside className="hw-aside" aria-label="Итог развития">
-          <small className="hw-kicker">Итог развития</small>
-          <h3 className="hw-aside-title">{draft.character || 'Безымянный герой'}</h3>
-          <dl className="hw-facts">{summary.map((entry) => <Fragment key={entry.label}><dt>{entry.label}</dt><dd>{entry.value || '—'}</dd></Fragment>)}</dl>
+      <div className="hf-body" data-advancement={inGame || undefined}>
+        {inGame && <AdvancementHistory table={panel.table} />}
+        <main className="hf-options" ref={mainRef} inert={saving} aria-busy={saving}>{children}</main>
+        {!inGame && preview}
+        <aside className="hf-summary" aria-label="Итог развития">
+          {inGame && <div className="advancement-portrait">{preview}</div>}
+          <DevelopmentSummary inGame={inGame} saved={panel.saved} table={panel.table} label={panel.label} previous={panel.previous} points={panel.points}
+            facts={summary} onOpen={() => panel.setOpen(true)} showFacts={stage !== 'subclass' && stage !== 'result' && !completed} />
         </aside>
       </div>
-      <footer className="hw-footer">
-        <div key={attempt} className={`hw-footer-note${notice || !valid || confirmSkip ? ' error' : ''}`} role={notice || !valid || confirmSkip ? 'alert' : 'status'}>{confirmSkip ? 'Вы не подготовили заклинания. В бою выбрать их уже не получится. Продолжить без подготовки?' : message}</div>
-        {completed ? <span className="hw-footer-actions"><button type="button" className="primary game-action is-primary is-next" onClick={onClose}>К приключению</button></span> : <span className="hw-footer-actions">
-          <button className="game-action is-back" type="button" disabled={saving || currentIndex === 0} onClick={() => onStageChange(stages[currentIndex - 1]?.id ?? stage)}>Назад</button>
+      <footer className="hf-footer">
+        {!completed && <button className="hf-button is-back" type="button" disabled={saving || currentIndex === 0} onClick={() => onStageChange(stages[currentIndex - 1]?.id ?? stage)}>Назад</button>}
+        <div key={attempt} className={`hd-note${notice || !valid || confirmSkip ? ' error' : ''}`} role={notice || !valid || confirmSkip ? 'alert' : 'status'}>{confirmSkip ? 'Вы не подготовили заклинания. В бою выбрать их уже не получится. Продолжить без подготовки?' : message}</div>
+        {completed ? <span className="hd-actions"><button type="button" className="primary hf-button is-primary is-next" onClick={onClose}>К приключению</button></span> : <span className="hd-actions">
           {last ? review ? <>
-            <button className="game-action" type="button" disabled={saving} onClick={close}>{confirmSkip ? 'Продолжить без подготовки' : 'Пропустить'}</button>
-            <button type="button" className="primary game-action is-primary" disabled={saving || emptyReview} onClick={() => finish(false)}><Check size={15} />Сохранить выбор</button>
+            <button className="hf-button" type="button" disabled={saving} onClick={close}>{confirmSkip ? 'Продолжить без подготовки' : 'Пропустить'}</button>
+            <button type="button" className="primary hf-button is-primary" disabled={saving || emptyReview} onClick={() => finish(false)}><Check size={15} />Сохранить выбор</button>
           </> : <>
-            {!stagedSetup && !levelUpRequested && <button className="game-action" type="button" disabled={saving} onClick={() => finish(false)}>Сохранить выборы</button>}
-            {!stagedSetup && !levelUpRequested && <button type="button" className="primary game-action is-primary" disabled={saving} onClick={() => finish(true)}><Sparkles size={15} />Повысить уровень</button>}
-            {(stagedSetup || levelUpRequested) && <button type="button" className="primary game-action is-primary" disabled={saving} onClick={() => finish(true)}><Sparkles size={15} />{stagedSetup ? draft.level >= targetLevel ? 'Завершить подготовку' : 'Сохранить и продолжить' : 'Подтвердить повышение'}</button>}
-          </> : <button type="button" className="primary game-action is-primary is-next" disabled={saving} onClick={() => onStageChange(stages[currentIndex + 1]?.id ?? stage)}>{stages[currentIndex + 1]?.id === 'spells' ? 'К магии' : 'Дальше'}</button>}
+            {!stagedSetup && !levelUpRequested && <button className="hf-button" type="button" disabled={saving} onClick={() => finish(false)}>Сохранить выборы</button>}
+            {!stagedSetup && !levelUpRequested && <button type="button" className="primary hf-button is-primary" disabled={saving} onClick={() => finish(true)}><Sparkles size={15} />Повысить уровень</button>}
+            {(stagedSetup || levelUpRequested) && <button type="button" className="primary hf-button is-primary" disabled={saving} onClick={() => finish(true)}><Sparkles size={15} />{stagedSetup ? draft.level >= targetLevel ? 'Завершить подготовку' : 'Сохранить и продолжить' : 'Подтвердить повышение'}</button>}
+          </> : <button type="button" className="primary hf-button is-primary is-next" disabled={saving} onClick={() => onStageChange(stages[currentIndex + 1]?.id ?? stage)}>{stages[currentIndex + 1]?.id === 'spells' ? 'К магии' : stages[currentIndex + 1]?.id === 'result' ? 'К итогу' : 'Дальше'}</button>}
         </span>}
       </footer>
+      {panel.open && <DevelopmentTableDialog table={panel.table} onClose={() => panel.setOpen(false)} />}
     </section>
   </div>
 }
@@ -206,31 +243,46 @@ function CharacterDevelopmentWizard({
 /** Свой портрет героя (этап В5): есть только у того, кому сервер его разрешит. */
 export type CustomImageControls = { upload: (blob: Blob, key: string) => Promise<void>; reset: (key: string) => Promise<void> }
 
-export function CharacterEditor({ player, combatActive = false, progression, rulesetId, phbCatalog, catalogPolicy, targetLevel = player.level, initialTab = 'sheet', requestLevelUp = false, onClose, onSave, onImport, onLevelUp, portraitControls }: { player: Player; progression?: GameMechanics['progression']; rulesetId?: string; phbCatalog?: PhbCharacterOptionsCatalog; catalogPolicy?: CatalogPolicy; targetLevel?: number; combatActive?: boolean; initialTab?: 'sheet' | 'story' | 'advancement' | 'preparation'; requestLevelUp?: boolean; onClose: () => void; onSave: (patch: Partial<Player>) => void | Promise<void>; onImport?: (source: string) => Promise<void>; onLevelUp: () => void | Promise<{ ok?: boolean; error?: string } | void>; portraitControls?: CustomImageControls }) {
+export function CharacterEditor({ player, status, resources, appearance, combatActive = false, progression, rulesetId, phbCatalog, catalogPolicy, targetLevel = player.level, initialTab = 'sheet', requestLevelUp = false, onClose, onSave, onImport, onLevelUp, portraitControls }: { player: Player; status?: HeroStatus; resources?: NonNullable<GameMechanics['resources']>[string]; appearance?: ActorAppearance; progression?: GameMechanics['progression']; rulesetId?: string; phbCatalog?: PhbCharacterOptionsCatalog; catalogPolicy?: CatalogPolicy; targetLevel?: number; combatActive?: boolean; initialTab?: 'sheet' | 'story' | 'advancement' | 'preparation' | 'spells'; requestLevelUp?: boolean; onClose: () => void; onSave: (patch: Partial<Player>) => void | Promise<void>; onImport?: (source: string) => Promise<void>; onLevelUp: () => void | Promise<{ ok?: boolean; error?: string } | void>; portraitControls?: CustomImageControls }) {
   const [draft, setDraft] = useState<Player>(() => structuredClone(player))
-  const [tab, setTab] = useState<'sheet' | 'story' | 'advancement'>(() => player.characterSetupStage === 'leveling' || initialTab === 'preparation' ? 'advancement' : initialTab)
+  const [tab, setTab] = useState<'sheet' | 'story' | 'advancement'>(() => player.characterSetupStage === 'leveling' || initialTab === 'preparation' || initialTab === 'spells' ? 'advancement' : initialTab)
   const [notice, setNotice] = useState('')
   const [saving, setSaving] = useState(false)
   const startedAsSetup = useRef(player.characterSetupStage === 'leveling' || initialTab === 'preparation')
-  const [developmentStage, setDevelopmentStage] = useState<CharacterDevelopmentStage>('class')
+  const [developmentStage, setDevelopmentStage] = useState<CharacterDevelopmentStage>(initialTab === 'spells' ? 'spells' : 'class')
   const [levelUpRequested, setLevelUpRequested] = useState(player.characterSetupStage === 'leveling' || requestLevelUp)
   const [developmentSearch, setDevelopmentSearch] = useState('')
-  const [spellLevelFilter, setSpellLevelFilter] = useState<number | 'all'>('all')
+  const [tableOpen, setTableOpen] = useState(false)
+  const [previousLevel, setPreviousLevel] = useState<Player>()
+  const latest = useRef(player)
+  const [spellLevelFilter, setSpellLevelFilter] = useState<number | 'all' | 'combat'>('combat')
   const [portraitPreview, setPortraitPreview] = useState<string | null>(null)
   const importInput = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
-    setDraft(structuredClone(player))
-    if (player.characterSetupStage === 'leveling') setTab('advancement')
-    if (player.characterSetupStage === 'leveling') setLevelUpRequested(true)
-    setDevelopmentStage('class')
+    const previous = latest.current
+    latest.current = player
+    const changedLevel = previous.level !== player.level || previous.id !== player.id
+    if (changedLevel) {
+      setPreviousLevel(previous.id === player.id && previous.level + 1 === player.level ? previous : undefined)
+      setTableOpen(false)
+    }
+    const leveling = player.characterSetupStage === 'leveling'
+    setDraft(current => leveling ? refreshDevelopmentDraft(previous, player, current) : structuredClone(player))
+    if (leveling) {
+      setTab('advancement')
+      setLevelUpRequested(true)
+    }
+    if (changedLevel || previous.characterSetupStage !== player.characterSetupStage) setDevelopmentStage('class')
   }, [player])
   const patch = <K extends keyof Player>(key: K, value: Player[K]) => setDraft((current) => ({ ...current, [key]: value }))
   const classKey = playerClassKey(draft)
   const classOption = DND_CLASS_OPTIONS.find((entry) => entry.key === classKey)
   const subclassLevel = draft.subclassCatalogVersion === 'phb-2024-v1' ? 3 : classOption?.subclassLevel
   const milestones = classMilestones(classKey ?? '', subclassLevel, rulesetId)
-  const subclasses = subclassOptionsFor(draft, catalogPolicy)
+  const fixedSubclass = rulesetId === 'dnd_5e_2014' && subclassLevel === 1
+    && Boolean(player.phbCreation?.classChoices?.subclass && player.subclass)
+  const subclasses = subclassOptionsFor(draft, catalogPolicy).filter((entry) => !fixedSubclass || entry.name === player.subclass)
   const subclassUnlocked = Boolean(subclassLevel && draft.level >= subclassLevel)
   const selection = spellSelectionRules(draft, rulesetId)
   const spellRules = selection?.maximumSpellLevel || selection?.cantrips ? selection : null
@@ -259,7 +311,12 @@ export function CharacterEditor({ player, combatActive = false, progression, rul
     ...group,
     options: group.options.filter((option) => !developmentQuery || `${group.name} ${option.name}`.toLocaleLowerCase('ru').includes(developmentQuery)),
   })).filter((group) => group.options.length > 0)
-  const filteredDevelopmentSpells = developmentSpells.filter((spell) => (spellLevelFilter === 'all' || spell.level === spellLevelFilter) && (!developmentQuery || `${spell.name} ${spell.englishName ?? ''} ${spell.description ?? ''}`.toLocaleLowerCase('ru').includes(developmentQuery)))
+  const filteredDevelopmentSpells = developmentSpells.filter((spell) => {
+    if (spellLevelFilter === 'combat' && mechanicsSupportPresentation(spell.mechanicsSupport).blocked &&
+        !knownSpellIds.includes(spell.id) && !preparedSpellIds.includes(spell.id)) return false
+    if (typeof spellLevelFilter === 'number' && spell.level !== spellLevelFilter) return false
+    return !developmentQuery || `${spell.name} ${spell.englishName ?? ''} ${spell.description ?? ''}`.toLocaleLowerCase('ru').includes(developmentQuery)
+  })
   const skillsValid = !Object.hasOwn(draft, 'classSkillProficiencies') || !classSkillRules || selectedClassSkills.length === classSkillRules.choiceCount
   const featureChoicesRequired = Object.hasOwn(draft, 'selectedFeatureIds') || draft.level > player.level
   const featureChoicesValid = !featureChoicesRequired || featureChoiceGroups.every((group) => group.options.filter((option) => selectedFeatureIds.includes(option.id)).length === group.choiceCount)
@@ -275,9 +332,7 @@ export function CharacterEditor({ player, combatActive = false, progression, rul
   const savedPreparedLeveled = developmentSpells.filter((spell) => spell.level > 0 && (player.preparedSpellIds ?? []).includes(spell.id)).length
   const finalPreparationReview = startedAsSetup.current && !player.characterSetupRequired && player.level >= targetLevel
     && Boolean(spellRules && spellRules.mode !== 'known' && savedPreparedLeveled < spellRules.preparedLimit)
-  // Зависимость от player обязательна: эффект выше сбрасывает шаг на «Класс»
-  // при каждом обновлении листа, а после повышения их приходит несколько.
-  useEffect(() => { if (finalPreparationReview) setDevelopmentStage('spells') }, [finalPreparationReview, player])
+  useEffect(() => { if (finalPreparationReview) setDevelopmentStage('spells') }, [finalPreparationReview, player.level])
   const setupTargetLevel = Math.max(draft.level, Math.min(12, Number(targetLevel) || draft.level))
   const stagedAbilityScoreLevel = abilityScoreChoiceLevels.find((level) => level <= draft.level && !draft.abilityScoreIncreases?.[String(level)] && !draft.levelFeats?.[String(level)]) ?? null
   const [points, setPoints] = useState<string[]>([])
@@ -340,12 +395,13 @@ export function CharacterEditor({ player, combatActive = false, progression, rul
       : featChoice.feat ? '.choice-reading .creation-form' : '.choice-book' }
     : { stage: 'spells', selector: '.spell-development' }
   const developmentStages = useMemo<CharacterDevelopmentStageEntry[]>(() => [
-    { id: 'class', title: 'Класс', description: classOption?.label ?? 'Текущий класс' },
+    { id: 'class', title: 'Герой', description: classOption?.label ?? 'Текущий класс' },
     ...(subclassUnlocked ? [{ id: 'subclass' as const, title: milestones.title, description: draft.subclass || 'Выбор подкласса' }] : []),
     ...(stagedAbilityScoreLevel != null ? [{ id: 'abilities' as const, title: 'Характеристики', description: `${stagedAbilityScoreLevel} уровень · улучшение` }] : []),
     { id: 'choices' as const, title: 'Умения', description: classSkillRules ? `Навыки ${selectedClassSkills.length}/${classSkillRules.choiceCount}` : 'Навыки и особенности' },
     ...(spellRules ? [{ id: 'spells' as const, title: 'Магия', description: spellRules.mode === 'known' ? 'Известные заклинания' : 'Подготовка' }] : []),
-  ], [classOption?.label, classSkillRules, draft.subclass, milestones.title, selectedClassSkills.length, spellRules, stagedAbilityScoreLevel, subclassUnlocked])
+    ...(!finalPreparationReview ? [{ id: 'result' as const, title: 'Итог', description: 'Проверка и сохранение' }] : []),
+  ], [finalPreparationReview, classOption?.label, classSkillRules, draft.subclass, milestones.title, selectedClassSkills.length, spellRules, stagedAbilityScoreLevel, subclassUnlocked])
   useEffect(() => {
     if (!developmentStages.some((entry) => entry.id === developmentStage)) setDevelopmentStage(developmentStages[0]?.id ?? 'class')
   }, [developmentStage, developmentStages])
@@ -356,7 +412,7 @@ export function CharacterEditor({ player, combatActive = false, progression, rul
 
   useEffect(() => {
     setDevelopmentSearch('')
-    setSpellLevelFilter('all')
+    setSpellLevelFilter('combat')
     setNotice('')
   }, [developmentStage, draft.level])
 
@@ -505,21 +561,21 @@ export function CharacterEditor({ player, combatActive = false, progression, rul
       : { label: 'Подготовлено', value: `${preparedLeveled} из ${spellRules.preparedLimit}` }] : []),
     ...(preparedLeveled ? [{ label: 'Заклинания', value: preparedNames }] : []),
   ]
-  const levelTable = <LevelTable key={draft.level} player={draft} policy={catalogPolicy} rulesetId={rulesetId}
-    catalog={phbCatalog} increases={abilityScoreChoiceLevels} subclassLevel={subclassLevel} query={developmentQuery} />
+  const panel = {
+    table: { player: draft, policy: catalogPolicy, rulesetId, catalog: phbCatalog, increases: abilityScoreChoiceLevels, subclassLevel },
+    label: classOption?.label ?? draft.role, appearance, previous: previousLevel, saved: player,
+    points: improvementMode === 'abilities' ? points : [], open: tableOpen, setOpen: setTableOpen,
+  }
   const developmentContent = <div className="development-stage-content">
     {developmentStage === 'class' && <section className="advancement-block development-stage-intro">
-      <header><div><Sparkles size={17} /><span><strong>Развитие класса</strong><small>Проверьте умения и сохраните выбор</small></span></div><b>{draft.level} уровень</b></header>
-      {levelTable}
+      <LevelChanges key={draft.level} table={panel.table} label={panel.label} />
       {milestones.magic && <p>Магия {milestones.magic}. {classKey === 'paladin' ? 'У паладина нет классовых заговоров. На шаге «Магия» подготовьте заклинания до боя.' : 'На шаге «Магия» выберите известные заклинания.'}</p>}
       {milestones.difference && <p>{milestones.difference}</p>}
     </section>}
     {developmentStage === 'subclass' && <section className="advancement-block development-stage-panel">
-      <header><div><Sparkles size={17} /><span><strong>{milestones.title}</strong><small>Обязательный выбор при открытии</small></span></div><b className={!subclassValid ? 'invalid' : ''}>{draft.subclass ? 'готово' : 'нужно выбрать'}</b></header>
-      <SubclassBook options={subclasses} value={draft.subclass} onShowLevels={() => {
-        setDevelopmentStage('class')
-        setNotice('')
-      }} onChange={nextSubclass => {
+      <SubclassBook options={subclasses} value={draft.subclass}
+        classId={classKey ?? ''} classNameRu={panel.label} level={subclassLevel} locked={fixedSubclass}
+        player={draft} policy={catalogPolicy} rulesetId={rulesetId} onChange={nextSubclass => {
         setDraft((current) => {
           const next = { ...current, subclass: nextSubclass }
           return { ...next, selectedFeatureIds: normalizedSelectedFeatures(next, catalogPolicy) }
@@ -537,7 +593,9 @@ export function CharacterEditor({ player, combatActive = false, progression, rul
         <header><div><Check size={17} /><span><strong>Владение навыками</strong><small>Выберите {classSkillRules?.choiceCount ?? 0} из {classSkillRules?.options.length ?? 0}. Владения из других источников учитываются отдельно.</small></span></div>{classSkillRules && <b className={selectedClassSkills.length !== classSkillRules.choiceCount ? 'invalid' : ''}>{selectedClassSkills.length}/{classSkillRules.choiceCount}</b>}</header>
         {classSkillRules ? <div className="class-skill-list">{filteredClassSkills.map((skill) => {
           const selected = selectedClassSkills.includes(skill.id)
-          return <button key={skill.id} aria-pressed={selected} disabled={!selected && grantedSkills.includes(skill.id)} className={selected ? 'selected' : ''} onClick={() => toggleClassSkill(skill.id)}><i>{selected ? <Check size={14} /> : <Plus size={14} />}</i><span><strong>{skill.name}</strong><small>{abilityNames[skill.ability]}{grantedSkills.includes(skill.id) && ' · уже есть'}</small></span></button>
+          return <StatHelp key={skill.id} className="compact-skill" label={skill.name} hint={skillHintFor(skill.id)}>
+            <button type="button" aria-pressed={selected} disabled={!selected && grantedSkills.includes(skill.id)} className={selected ? 'selected' : ''} onClick={() => toggleClassSkill(skill.id)}><i>{selected ? <Check size={14} /> : <Plus size={14} />}</i><span><strong>{skill.name}</strong><small>{abilityNames[skill.ability]}{grantedSkills.includes(skill.id) && ' · уже есть'}</small></span></button>
+          </StatHelp>
         })}</div> : <p className="advancement-empty">Для этого класса нет отдельного выбора навыков.</p>}
       </section>
       {featureChoiceGroups.length > 0 && <section className="advancement-block feature-choice-development">
@@ -546,12 +604,19 @@ export function CharacterEditor({ player, combatActive = false, progression, rul
           const chosen = group.options.filter((option) => selectedFeatureIds.includes(option.id)).length
           return <section key={group.id}><header><span><strong>{group.name}</strong><small>Открыто на {group.unlockLevel} уровне</small></span><b className={chosen !== group.choiceCount ? 'invalid' : ''}>{chosen}/{group.choiceCount}</b></header><div>{group.options.map((option) => {
             const selected = selectedFeatureIds.includes(option.id)
-            return <button key={option.id} className={selected ? 'selected' : ''} onClick={() => toggleFeatureChoice(group, option.id)}><i>{selected ? <Check size={14} /> : <ChoiceSymbol {...option} />}</i><span><strong>{option.name}</strong>{option.minimumLevel && <small>с {option.minimumLevel} уровня</small>}</span></button>
+            return <button key={option.id} className={selected ? 'selected' : ''} onClick={() => toggleFeatureChoice(group, option.id)}><i>{selected ? <Check size={14} /> : <ChoiceSymbol {...option} />}</i><span><strong>{option.name}</strong>{rulesetId === 'dnd_5e_2014' && FIGHTING_STYLE_COPY[option.id] && <small>{FIGHTING_STYLE_COPY[option.id]}</small>}{option.minimumLevel && <small>с {option.minimumLevel} уровня</small>}</span></button>
           })}</div></section>
         })}</div>
       </section>}
-      {levelTable}
     </>}
+    {developmentStage === 'result' && <section className="hd-result">
+      <h2>Итог развития</h2>
+      <DevelopmentList facts={developmentSummary} />
+      {panel.points.length > 0 && <p>Прибавки к характеристикам — {abilityScoreChoice.map(id => abilityNames[id as keyof typeof abilityNames] + (abilityScoreChoice.length === 1 && points.length === 2 ? ' +2' : ' +1')).join(', ')}</p>}
+      {featureChoiceGroups.map(group => <p key={group.id}>{group.name} — {group.options.filter(option => selectedFeatureIds.includes(option.id)).map(option => option.name).join(', ') || 'не выбрано'}</p>)}
+      <h3>Снаряжение</h3>
+      <p>{draft.inventory.filter(item => item.equipped).map(item => item.name).join(', ') || 'Ничего не надето'}</p>
+    </section>}
     {developmentStage === 'spells' && <section className="advancement-block spell-development">
       <header><div><Sparkles size={17} /><span><strong>Заклинания</strong><small>{spellRules ? spellRules.mode === 'known' ? 'Известные заклинания' : spellRules.mode === 'spellbook' ? 'Книга и подготовка' : 'Подготовьте заклинания до боя' : 'Этот класс не использует заклинания'}</small></span></div>{spellRules && <b>до {spellRules.maximumSpellLevel} круга</b>}</header>
       {unavailableSpellIds.length > 0 && <div className="development-unavailable-spells" role="alert"><p>Эти заклинания недоступны для текущего класса, уровня или набора правил. Уберите их из выбора, чтобы продолжить.</p>{unavailableSpellIds.map((id) => <button className="game-action is-compact" key={id} type="button" onClick={() => {
@@ -561,9 +626,9 @@ export function CharacterEditor({ player, combatActive = false, progression, rul
       {spellRules ? <>
         {combatActive ? <p className="preparation-guide">Во время боя менять выбор заклинаний нельзя. Вернитесь после боя.</p>
           : spellRules.preparedLimit > 0 && <p className="preparation-guide">
-          {spellRules.mode === 'spellbook' ? 'Добавьте заклинания в книгу, затем подготовьте нужные.' : 'Нажмите «Подготовить» у нужных заклинаний.'}
-          {' '}В бою можно использовать только подготовленные заклинания и доступные заговоры. Ячейки тратятся при сотворении.
-        </p>}
+            {spellRules.mode === 'spellbook' ? 'Сначала добавьте заклинания в книгу, затем подготовьте нужные.' : 'Подготовьте заклинания до боя.'}
+            {' '}Ячейки тратятся при сотворении.
+          </p>}
         <label className="advancement-search"><Search size={16} /><input type="search" aria-label="Поиск заклинаний" value={developmentSearch} onChange={(event) => setDevelopmentSearch(event.target.value)} placeholder="Название или описание заклинания…" /></label>
         <div className="spell-choice-counters">
           {spellRules.cantrips > 0 && <span className={knownCantrips > spellRules.cantrips ? 'invalid' : ''}>Заговоры <b>{knownCantrips}/{spellRules.cantrips}</b></span>}
@@ -571,35 +636,18 @@ export function CharacterEditor({ player, combatActive = false, progression, rul
           {spellRules.mode === 'spellbook' && <span className={knownLeveled > spellbookMaximum ? 'invalid' : ''}>В книге <b>{knownLeveled}/{spellbookMaximum}</b></span>}
           {(spellRules.mode === 'prepared' || spellRules.mode === 'spellbook') && <span className={preparedLeveled > spellRules.preparedLimit ? 'invalid' : ''}>Подготовлено <b>{preparedLeveled}/{spellRules.preparedLimit}</b></span>}
         </div>
-        <nav className="advancement-level-filter"><button className={spellLevelFilter === 'all' ? 'active' : ''} onClick={() => setSpellLevelFilter('all')}>Все</button>{[...new Set(developmentSpells.map((spell) => spell.level))].sort((a, b) => a - b).map((level) => <button key={level} className={spellLevelFilter === level ? 'active' : ''} onClick={() => setSpellLevelFilter(level)}>{level === 0 ? 'Заговоры' : level}</button>)}</nav>
+        <nav className="advancement-level-filter"><button className={spellLevelFilter === 'combat' ? 'active' : ''} onClick={() => setSpellLevelFilter('combat')}>Исполняются в бою</button><button className={spellLevelFilter === 'all' ? 'active' : ''} onClick={() => setSpellLevelFilter('all')}>Все</button>{[...new Set(developmentSpells.map((spell) => spell.level))].sort((a, b) => a - b).map((level) => <button key={level} className={spellLevelFilter === level ? 'active' : ''} onClick={() => setSpellLevelFilter(level)}>{level === 0 ? 'Заговоры' : level}</button>)}</nav>
         {filteredDevelopmentSpells.length === 0 && <p className="advancement-empty" role="status">Заклинания не найдены. Измените запрос или выбранный круг.</p>}
-        <div className="development-spell-list">{filteredDevelopmentSpells.map((spell) => {
-          const known = knownSpellIds.includes(spell.id)
-          const prepared = preparedSpellIds.includes(spell.id)
-          // Тот же словарь статусов, что в мастере создания и в бою. Без него
-          // «Обнаружение магии» при создании было «НУЖНО РЕШЕНИЕ», а здесь
-          // выглядело обычной карточкой (плейтест 2026-10-04, MG-01). Изучить
-          // заклинание можно в любом статусе — исполнимость решает движок.
-          const support = mechanicsSupportPresentation(spell.mechanicsSupport, spell.supportNote)
-          return <article key={spell.id} className={`${known || prepared ? 'selected' : ''} support-${support.status}`.trim()}><CombatIcon id={spell.id} kind="spell" hint={spell.name} size={48} /><span><strong>{spell.name}</strong><small>{spell.level ? `${spell.level} круг` : 'заговор'} · {spell.castingTime || '1 действие'} · {spell.rangeText || `${spell.range} фт.`} · <b className={`mechanics-support-label support-${support.status}`} title={`${support.label}. ${support.explanation}`}>{support.shortLabel}</b></small><p>{spell.description}</p></span><div>
-            {(spell.level === 0 || spellRules.mode !== 'prepared') && <button
-              type="button" disabled={combatActive} aria-pressed={known} className={known ? 'active' : ''}
-              onClick={() => toggleDevelopmentSpell(spell.id)}
-            >{known ? <Check size={13} /> : <Plus size={13} />}
-              {spell.level === 0 ? (known ? 'Изучен' : 'Изучить') : spellRules.mode === 'spellbook' ? 'Книга' : known ? 'Выбрано' : 'Выбрать'}
-            </button>}
-            {spell.level > 0 && spellRules.mode !== 'known' && <button
-              type="button" disabled={combatActive || (spellRules.mode === 'spellbook' && !known)}
-              aria-pressed={prepared} aria-label={`${prepared ? 'Снять подготовку' : 'Подготовить'}: ${spell.name}`}
-              className={prepared ? 'active' : ''} onClick={() => toggleDevelopmentSpell(spell.id, true)}
-            >{prepared ? <Check size={13} /> : <Plus size={13} />}{prepared ? 'Подготовлено' : 'Подготовить'}</button>}
-          </div></article>
-        })}</div>
+        <SpellGrid spells={filteredDevelopmentSpells} allSpells={developmentSpells} rulesetId={rulesetId} mode={spellRules.mode}
+          resetFilters={() => { setSpellLevelFilter('all'); setDevelopmentSearch('') }} preparationLimit={spellRules.preparedLimit}
+          capacity={spellRules.cantrips + (spellRules.mode === 'known' ? spellRules.spellsKnown : spellRules.mode === 'spellbook' ? spellbookMaximum : spellRules.preparedLimit)}
+          known={knownSpellIds} prepared={preparedSpellIds} disabled={combatActive} onToggle={toggleDevelopmentSpell} />
       </> : <p className="advancement-empty">Заклинания появятся здесь автоматически, если выбран класс-заклинатель.</p>}
     </section>}
   </div>
 
   if (finalPreparationReview) return <CharacterDevelopmentWizard
+    panel={panel}
     draft={draft}
     stages={developmentStages}
     stage={developmentStage}
@@ -619,6 +667,7 @@ export function CharacterEditor({ player, combatActive = false, progression, rul
   >{developmentContent}</CharacterDevelopmentWizard>
 
   if (startedAsSetup.current && !player.characterSetupRequired && player.level >= targetLevel) return <CharacterDevelopmentWizard
+    panel={panel}
     draft={draft}
     stages={developmentStages}
     stage={developmentStage}
@@ -638,11 +687,12 @@ export function CharacterEditor({ player, combatActive = false, progression, rul
     <section className="advancement-block development-stage-intro character-development-complete">
       <header><div><Sparkles size={20} /><span><strong>Герой готов к приключению</strong><small>{playerRoleLabel(player)}</small></span></div><b>{player.level} уровень</b></header>
       <p>Все обязательные выборы сохранены. Здоровье: {player.hp} из {player.maxHp}. Можно присоединяться к отряду.</p>
-      {levelTable}
+      <DevelopmentList facts={developmentSummary} />
     </section>
   </CharacterDevelopmentWizard>
 
   if (tab === 'advancement') return <CharacterDevelopmentWizard
+    panel={panel}
     draft={draft}
     stages={developmentStages}
     stage={developmentStage}
@@ -662,11 +712,12 @@ export function CharacterEditor({ player, combatActive = false, progression, rul
 
   return (
     <div className="sheet-overlay" onMouseDown={onClose}>
-      <section className="character-editor" role="dialog" aria-modal="true" aria-label={`Лист персонажа: ${draft.character}`} onMouseDown={(event) => event.stopPropagation()}>
+      <section className={`character-editor${tab === 'sheet' ? ' personal-sheet' : ''}`} role="dialog" aria-modal="true" aria-label={`Лист персонажа: ${draft.character}`} onMouseDown={(event) => event.stopPropagation()}>
         <header className="editor-head">
           <div className="editor-avatar-column">
             <div className="editor-avatar" data-face={heroFaceMode(face)} style={heroFaceStyle(face)}>
               {!hasHeroPortrait(face) && <HeroFaceInitials hero={face} />}
+              {tab === 'sheet' && classKey && <ClassEmblem classId={classKey} />}
             </div>
             {portraitControls && <CustomImagePicker compact label="Загрузить портрет" hasCustom={Boolean(player.portraitCustom)} onPreview={setPortraitPreview} onUpload={portraitControls.upload} onReset={portraitControls.reset} />}
           </div>
@@ -684,57 +735,89 @@ export function CharacterEditor({ player, combatActive = false, progression, rul
         <nav className="editor-tabs"><button disabled={saving} className={tab === 'sheet' ? 'active' : ''} onClick={() => setTab('sheet')}>Основной лист</button><button disabled={saving} className={tab === 'story' ? 'active' : ''} onClick={() => setTab('story')}>История и особенности</button><button disabled={saving} className={String(tab) === 'advancement' ? 'active' : ''} onClick={() => setTab('advancement')}><Sparkles size={14} />Развитие</button>{!stagedSetup && <button onClick={() => { setLevelUpRequested(true); setDevelopmentStage('class'); setTab('advancement') }} disabled={saving || !developmentValid || !abilityScoreChoiceSaved}><Sparkles size={14} />Повысить уровень</button>}<span><Backpack size={14} />{draft.inventory.length} предметов</span></nav>
         <div className="editor-content">
           {tab === 'sheet' ? <>
-            <div className="sheet-section identity-grid">
-              <Field label="Имя персонажа" value={draft.character} onChange={(value) => patch('character', value)} />
-              <Field label="Имя игрока" value={draft.name} onChange={(value) => patch('name', value)} />
-              <label className="sheet-field sheet-field--readonly"><span>Класс</span><select value={classKey ?? ''} disabled onChange={(event) => {
-                const next = DND_CLASS_OPTIONS.find((entry) => entry.key === event.target.value)
-                setDraft((current) => ({
-                  ...current,
-                  characterClass: next?.key,
-                  role: next ? `${next.label} · ур. ${current.level}` : current.role,
-                  subclass: undefined,
-                  selectedFeatureIds: [],
-                  classSkillProficiencies: [],
-                  knownSpellIds: [],
-                  preparedSpellIds: [],
-                }))
-              }}><option value="">Выберите класс</option>{DND_CLASS_OPTIONS.map((entry) => <option key={entry.key} value={entry.key}>{entry.label}</option>)}</select></label>
-              <label className="sheet-field"><span>{milestones.title}{classOption ? ` · с ${subclassLevel} ур.` : ''}</span><select value={draft.subclass ?? ''} disabled={!subclassUnlocked} onChange={(event) => {
-                const nextSubclass = event.target.value || undefined
-                setDraft((current) => {
-                  const next = { ...current, subclass: nextSubclass }
-                  return { ...next, selectedFeatureIds: normalizedSelectedFeatures(next, catalogPolicy) }
-                })
-              }}><option value="">{subclassUnlocked ? 'Выберите подкласс' : 'Ещё не открыт'}</option>{subclasses.map((entry) => <option key={entry.id} value={entry.name}>{entry.name}</option>)}</select></label>
-              <Field label="Раса / вид" value={draft.species} onChange={(value) => patch('species', value)} />
-              <Field label="Предыстория" value={draft.background} onChange={(value) => patch('background', value)} />
-              <Field label="Мировоззрение" value={draft.alignment} onChange={(value) => patch('alignment', value)} />
-            </div>
-            {spellRules && spellRules.preparedLimit > 0 && <section className="sheet-preparation">
-              <div><b>Подготовлено {preparedLeveled} из {spellRules.preparedLimit}</b>
-                <p>{preparedLeveled ? preparedNames : 'Выберите заклинания до начала боя.'}</p>
+            <section className="personal-identity">
+              <h3>О герое</h3>
+              <div className="sheet-section identity-grid">
+                <Field label="Имя персонажа" value={draft.character} onChange={(value) => patch('character', value)} />
+                <Field label="Имя игрока" value={draft.name} onChange={(value) => patch('name', value)} />
+                <label className="sheet-field sheet-field--readonly"><span>Класс</span><select value={classKey ?? ''} disabled onChange={(event) => {
+                  const next = DND_CLASS_OPTIONS.find((entry) => entry.key === event.target.value)
+                  setDraft((current) => ({
+                    ...current,
+                    characterClass: next?.key,
+                    role: next ? `${next.label} · ур. ${current.level}` : current.role,
+                    subclass: undefined,
+                    selectedFeatureIds: [],
+                    classSkillProficiencies: [],
+                    knownSpellIds: [],
+                    preparedSpellIds: [],
+                  }))
+                }}><option value="">Выберите класс</option>{DND_CLASS_OPTIONS.map((entry) => <option key={entry.key} value={entry.key}>{entry.label}</option>)}</select></label>
+                <label className="sheet-field"><span>{milestones.title}{classOption ? ` · с ${subclassLevel} ур.` : ''}</span><select value={draft.subclass ?? ''} disabled={!subclassUnlocked || fixedSubclass} onChange={(event) => {
+                  const nextSubclass = event.target.value || undefined
+                  setDraft((current) => {
+                    const next = { ...current, subclass: nextSubclass }
+                    return { ...next, selectedFeatureIds: normalizedSelectedFeatures(next, catalogPolicy) }
+                  })
+                }}><option value="">{subclassUnlocked ? 'Выберите подкласс' : 'Ещё не открыт'}</option>{subclasses.map((entry) => <option key={entry.id} value={entry.name}>{entry.name}</option>)}</select></label>
+                <Field label="Раса / вид" value={draft.species} onChange={(value) => patch('species', value)} />
+                <Field label="Предыстория" value={draft.background} onChange={(value) => patch('background', value)} />
+                <Field label="Мировоззрение" value={draft.alignment} onChange={(value) => patch('alignment', value)} />
               </div>
-              {combatActive ? <span>Подготовку можно изменить после боя.</span>
-                : <button type="button" disabled={saving} className="game-action is-compact" onClick={() => { setDevelopmentStage('spells'); setTab('advancement') }}>Подготовить заклинания</button>}
-            </section>}
-            <div className="ability-editor">
-              {(Object.keys(abilityNames) as Array<keyof Player['abilities']>).map((key) => <label key={key}><span>{abilityNames[key]}</span><input type="number" min="1" max="30" value={draft.abilities[key]} readOnly aria-readonly="true" /><b>{modifier(draft.abilities[key])}</b></label>)}
-            </div>
-            <div className="sheet-section combat-grid">
-              <p className="sheet-section-note">Боевые параметры рассчитаны правилами игры.</p>
-              <Field label="Уровень" type="number" min={1} max={12} value={draft.level} readOnly onChange={(value) => {
-                const level = Math.max(1, Math.min(12, Number(value) || 1))
-                setDraft((current) => ({ ...current, level, role: classOption ? `${classOption.label} · ур. ${level}` : current.role }))
-              }} />
-              <Field label="Опыт" type="number" min={0} value={draft.experience} readOnly onChange={(value) => patch('experience', Number(value))} />
-              <Field label="Текущие хиты" type="number" min={0} value={draft.hp} readOnly onChange={(value) => patch('hp', Number(value))} />
-              <Field label="Максимум хитов" type="number" min={1} value={draft.maxHp} readOnly onChange={(value) => patch('maxHp', Number(value))} />
-              <Field label="Класс доспеха" type="number" min={0} value={draft.armor} readOnly onChange={(value) => patch('armor', Number(value))} />
-              <Field label="Скорость" type="number" min={0} value={draft.speed} readOnly onChange={(value) => patch('speed', Number(value))} />
-              <Field label="Бонус мастерства" type="number" min={0} value={draft.proficiency} readOnly onChange={(value) => patch('proficiency', Number(value))} />
-            </div>
-            <div className="currency-editor"><span><Coins size={16} />Монеты</span>{(['copper', 'silver', 'gold', 'platinum'] as const).map((key) => <Field key={key} label={{ copper: 'Медь', silver: 'Серебро', gold: 'Золото', platinum: 'Платина' }[key]} type="number" min={0} value={draft.currency[key]} readOnly onChange={(value) => patch('currency', { ...draft.currency, [key]: Number(value) })} />)}</div>
+            </section>
+            <section className="personal-abilities">
+              <h3>Характеристики</h3>
+              <table className="personal-scores">
+                <thead><tr><th>Название</th><th>Знач.</th><th>Мод.</th><th>Спасбросок</th></tr></thead>
+                <tbody>{(Object.keys(abilityNames) as Array<keyof Player['abilities']>).map(key => {
+                  const save = draft.characterSheet?.saving_throws?.[key]
+                  return <tr key={key}>
+                    <th scope="row">{ABILITY_LABELS[key]}</th>
+                    <td>{draft.abilities[key]}</td><td>{modifier(draft.abilities[key])}</td>
+                    <td>{save ? signedScore(save.total) : '—'}</td>
+                  </tr>
+                })}</tbody>
+              </table>
+              <h3>Владение навыками</h3>
+              <p>{draft.characterSheet?.skills
+                ? Object.entries(draft.characterSheet.skills).filter(([, skill]) => skill.proficient || skill.expertise)
+                  .map(([id, skill]) => `${SKILL_LABELS[id] ?? id} ${signedScore(skill.total)}`).join(' · ') || 'Нет владений'
+                : [...new Set([...grantedSkills, ...selectedClassSkills].map(id => SKILL_LABELS[id.replaceAll('-', '_')]).filter(Boolean))].join(', ') || 'Нет данных о владении навыками'}</p>
+              {draft.characterSheet?.passive_perception != null && <p>Пассивная внимательность · {draft.characterSheet.passive_perception}</p>}
+              <div className="currency-editor"><span><Coins size={16} />Монеты</span>{(['copper', 'silver', 'gold', 'platinum'] as const).map((key) => <Field key={key} label={{ copper: 'Медь', silver: 'Серебро', gold: 'Золото', platinum: 'Платина' }[key]} type="number" min={0} value={draft.currency[key]} readOnly onChange={(value) => patch('currency', { ...draft.currency, [key]: Number(value) })} />)}</div>
+            </section>
+            <section className="personal-condition">
+              <h3>Состояние</h3>
+              {status && <p>{heroStatusSummary(status) || 'Нет активных состояний'}</p>}
+              <div className="sheet-section combat-grid">
+                <p className="sheet-section-note">Боевые параметры рассчитаны правилами игры.</p>
+                <Field label="Уровень" type="number" min={1} max={12} value={draft.level} readOnly onChange={(value) => {
+                  const level = Math.max(1, Math.min(12, Number(value) || 1))
+                  setDraft((current) => ({ ...current, level, role: classOption ? `${classOption.label} · ур. ${level}` : current.role }))
+                }} />
+                <Field label="Опыт" type="number" min={0} value={draft.experience} readOnly onChange={(value) => patch('experience', Number(value))} />
+                <Field label="Текущие хиты" type="number" min={0} value={draft.hp} readOnly onChange={(value) => patch('hp', Number(value))} />
+                <Field label="Максимум хитов" type="number" min={1} value={draft.maxHp} readOnly onChange={(value) => patch('maxHp', Number(value))} />
+                <Field label="Класс доспеха" type="number" min={0} value={draft.armor} readOnly onChange={(value) => patch('armor', Number(value))} />
+                <label className="sheet-field sheet-field--readonly"><span>Скорость</span><input readOnly title={draft.speed + ' фт'} value={sheetMeasures.distance(draft.speed)} /></label>
+                <Field label="Бонус мастерства" type="number" min={0} value={draft.proficiency} readOnly onChange={(value) => patch('proficiency', Number(value))} />
+              </div>
+              {draft.characterSheet?.initiative != null && <p>Инициатива · {draft.characterSheet.initiative >= 0 ? '+' : ''}{draft.characterSheet.initiative}</p>}
+              {draft.characterSheet?.spellcaster && <p>Атака заклинанием · {draft.characterSheet.spellcaster.attack_bonus >= 0 ? '+' : ''}{draft.characterSheet.spellcaster.attack_bonus} · Сл {draft.characterSheet.spellcaster.save_dc}</p>}
+              {Object.entries(resources ?? {}).filter(([, pool]) => pool.max > 0).map(([id, pool]) =>
+                <p key={id}>{heroResourceLabel(id)} · {pool.current} / {pool.max}</p>)}
+              {spellRules && spellRules.preparedLimit > 0 && <section className="sheet-preparation">
+                <div><b>Подготовлено {preparedLeveled} из {spellRules.preparedLimit}</b>
+                  <p>{preparedLeveled ? preparedNames : 'Выберите заклинания до начала боя.'}</p>
+                </div>
+                {combatActive ? <span>Подготовку можно изменить после боя.</span>
+                  : <button type="button" disabled={saving} className="game-action is-compact" onClick={() => { setDevelopmentStage('spells'); setTab('advancement') }}>Подготовить заклинания</button>}
+              </section>}
+              {draft.combatActions?.filter(action => action.category === 'class').map(action => <details key={action.id}>
+                <summary>{action.name}</summary>
+                <p>{sheetMeasures.describeDistances(action.description)} {action.supportNote}</p>
+              </details>)}
+            </section>
           </> : tab === 'story' ? <div className="story-editor-grid">
             {player.creationBenefits && <section className="advancement-block">
               <h3>Создание по PHB 2014</h3>
@@ -759,6 +842,10 @@ export function CharacterEditor({ player, combatActive = false, progression, rul
     </div>
   )
 }
+
+import { fittingAppearance } from './inventory-fitting'
+import './inventory-workbench.css'
+import { PouchBar, type usePouches } from './InventoryPouches'
 
 function ItemImage({ item, zoom = 1 }: { item: InventoryItem; zoom?: number }) {
   const image = itemImageFor(item)
@@ -792,7 +879,7 @@ const ITEM_DRAG_TYPE = 'application/x-skazanie-item'
 const DOLL_RIGHT: DollSlotId[] = ['brooch', 'ring-1', 'ring-2']
 
 function rarityClass(item: InventoryItem): string {
-  return `rarity-edge-${item.rarity.replace(' ', '-')}`
+  return item.rarity ? `rarity-edge-${item.rarity.replace(' ', '-')}` : ''
 }
 
 function weaponLine(item: InventoryItem): string {
@@ -812,7 +899,24 @@ function weaponLine(item: InventoryItem): string {
   return `${russianDice(combat.damage)} ${damageTypeLabel(combat.damageType) || combat.damageType}${ability ? ` · ${ability}` : ''}${range}`
 }
 
+function InventoryComparison({ worn, item }: { worn: InventoryItem; item: InventoryItem }) {
+  const weapons = Boolean(worn.combat && item.combat)
+  const rows: Array<[string, (value: InventoryItem) => string]> = []
+  if (weapons) {
+    rows.push(['Базовый урон', value => russianDice(value.combat!.damage)])
+    rows.push(['Тип урона', value => damageTypeLabel(value.combat!.damageType) || value.combat!.damageType])
+  } else if (worn.properties || item.properties) {
+    rows.push(['Свойства', value => value.properties || '—'])
+  }
+  rows.push(['Вес за шт.', value => value.weight.toLocaleString('ru') + ' фнт.'])
+  return <table className="inv-comparison" aria-label="Сравнение с надетой вещью">
+    <thead><tr><th scope="col">Сравнение</th><th scope="col">{worn.name}</th><th scope="col">{item.name}</th></tr></thead>
+    <tbody>{rows.map(([label, format]) => <tr key={label}><th scope="row">{label}</th><td>{format(worn)}</td><td>{format(item)}</td></tr>)}</tbody>
+  </table>
+}
+
 export function InventoryView({
+  pouches,
   bestiaryReader,
   player,
   party,
@@ -859,10 +963,12 @@ export function InventoryView({
   campaignId?: string
   appearance?: ActorAppearance
   /** Своя картинка вещи (этап В5): владелец вещи или ведущий; иначе кнопок нет. */
+  pouches?: ReturnType<typeof usePouches>
   itemImageControls?: (itemId: string) => CustomImageControls | null
 }) {
   const [query, setQuery] = useState('')
   const [itemPreview, setItemPreview] = useState<{ itemId: string; url: string } | null>(null)
+  const sale = useSaleMarks()
   const [category, setCategory] = useState<InventoryCategory>('all')
   const [sort, setSort] = useState<InventorySort>('default')
   const [slotFilter, setSlotFilter] = useState<DollSlotId | null>(null)
@@ -872,17 +978,26 @@ export function InventoryView({
   const bagRef = useRef<HTMLElement>(null)
   const equipmentRef = useRef<HTMLElement>(null)
   const detailRef = useRef<HTMLElement>(null)
+  const [inspect, setInspect] = useState(false)
+  const [fitting, setFitting] = useState(false)
+  const itemTip = useItemTooltip(player)
   const [revealTick, setRevealTick] = useState(0)
-  // Выбор в кукле или сумке подкручивает карточку вещи в поле зрения: на
-  // невысоком экране она стоит ниже сумки и иначе осталась бы за краем.
-  const choose = (itemId: string) => { setSelectedId(itemId); setRevealTick((value) => value + 1) }
+  const choose = (itemId: string, preview = true) => {
+    setSelectedId(itemId)
+    setFitting(preview)
+    if (window.matchMedia?.('(max-width: 980px)').matches) setInspect(true)
+    setRevealTick(value => value + 1)
+  }
   const reveal = (element: HTMLElement | null, block: ScrollLogicalPosition) => {
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
     element?.focus({ preventScroll: true })
     element?.scrollIntoView({ block, behavior: reduced ? 'auto' : 'smooth' })
   }
   useEffect(() => {
-    if (revealTick) reveal(detailRef.current, 'nearest')
+    if (!revealTick || !detailRef.current) return
+    detailRef.current.scrollTop = 0
+    if (window.matchMedia?.('(max-width: 980px)').matches) reveal(detailRef.current, 'start')
+    else reveal(detailRef.current, 'nearest')
   }, [revealTick])
   const recipients = useMemo(() => party.filter((candidate) => candidate.id !== player.id), [party, player.id])
   const [recipientId, setRecipientId] = useState(recipients[0]?.id ?? '')
@@ -902,7 +1017,7 @@ export function InventoryView({
   const inventoryCapacity = player.inventoryLoad?.capacity ?? Math.max(0, player.abilities.str * 15)
   const inventoryOverloaded = player.inventoryLoad?.encumbered ?? totalWeight > inventoryCapacity
   const loadShare = inventoryCapacity > 0 ? Math.min(1, totalWeight / inventoryCapacity) : 0
-  const normalizedQuery = query.trim().toLocaleLowerCase('ru')
+  const normalizedQuery = query.trim().toLocaleLowerCase('ru').replaceAll('ё', 'е')
   const missingModels = useMemo(() => itemsWithoutModel(player, appearance), [appearance, player])
 
   // Раскладка надетого по местам куклы. Что не нашло места (вещь сюжета со
@@ -921,17 +1036,19 @@ export function InventoryView({
   const mainWeapon = doll.get('main_hand')
   const offHandBlocked = !doll.get('off_hand') && mainWeapon?.combat?.twoHanded === true
 
+  const [pouchId, setPouchId] = useState('')
+  const pouch = pouches?.bags.find(bag => bag.id === pouchId)
+  const contents = useMemo(() => pouch ? player.inventory.filter(item => pouch.items.includes(item.id)) : player.inventory, [pouch, player.inventory])
   const categoryCountFor = (value: InventoryCategory) => value === 'all'
-    ? player.inventory.length
-    : value === 'equipped'
-      ? equippedCount
-      : player.inventory.filter((item) => item.type === value).length
+    ? contents.length
+    : contents.filter(item => value === 'sale' ? !!sale?.marks[item.id] : value === 'equipped' ? item.equipped : item.type === value).length
   const visibleCategories = inventoryCategoryOptions.filter(({ id }) => id === 'all' || id === category || categoryCountFor(id) > 0)
   const slotSpec = slotFilter ? DOLL_SLOTS.find((entry) => entry.id === slotFilter) : undefined
   const items = useMemo(() => {
-    const filtered = player.inventory.filter((item) => {
-      const matchesQuery = !normalizedQuery || item.name.toLocaleLowerCase('ru').includes(normalizedQuery)
+    const filtered = contents.filter((item) => {
+      const matchesQuery = !normalizedQuery || item.name.toLocaleLowerCase('ru').replaceAll('ё', 'е').includes(normalizedQuery)
       const matchesCategory = category === 'all'
+        || category === 'sale' && !!sale?.marks[item.id]
         || category === 'equipped' && item.equipped
         || item.type === category
       const matchesSlot = !slotSpec || matchesEquipmentSlot(item, slotSpec)
@@ -944,18 +1061,43 @@ export function InventoryView({
       if (sort === 'weight') return (right.weight * right.quantity) - (left.weight * left.quantity) || left.name.localeCompare(right.name, 'ru')
       return right.quantity - left.quantity || left.name.localeCompare(right.name, 'ru')
     })
-  }, [category, normalizedQuery, player.inventory, slotSpec, sort])
+  }, [category, normalizedQuery, contents, slotSpec, sort, sale])
   const selected = selectedInventoryItem(items, selectedId)
+  const inspecting = inspect && Boolean(selected)
+  const secondHand = slotFilter === 'off_hand'
+  const comparisonSlot = selected && !selected.equipped && selected.capabilities?.equippable
+    ? secondHand && selected.capabilities.off_hand ? 'off_hand' : equipSlotOf(selected)
+    : ''
+  const worn = comparisonSlot ? player.inventory.find(entry => entry.equipped && equipSlotOf(entry) === comparisonSlot) : undefined
+  const fittingModel = useMemo(() => campaignId && selected
+    ? fittingAppearance(appearance, selected, player.inventory, secondHand)
+    : undefined, [appearance, campaignId, player.inventory, secondHand, selected])
+  const tryingOn = Boolean(fittingModel && fitting && selected?.id === selectedId)
+  const returnToBag = () => {
+    setInspect(false)
+    requestAnimationFrame(() => reveal(bagRef.current?.querySelector<HTMLElement>('.inv-tile.is-selected') ?? bagRef.current, 'nearest'))
+  }
+  useEffect(() => {
+    if (!selected || selected.id !== selectedId) setInspect(false)
+    if (!selected || selected.id !== selectedId || selected.equipped) setFitting(false)
+  }, [selected?.id, selected?.equipped, selectedId])
   const activeRecipientId = recipients.some((candidate) => candidate.id === recipientId) ? recipientId : recipients[0]?.id ?? ''
   const recipientKey = recipients.map((candidate) => candidate.id).join('|')
   useEffect(() => {
     if (!recipients.some((candidate) => candidate.id === recipientId)) setRecipientId(recipients[0]?.id ?? '')
   }, [player.id, recipientId, recipientKey, recipients])
-  useEffect(() => { setSelectedId(null); setSlotFilter(null); setQuery(''); setCategory('all') }, [player.id])
+  useEffect(() => {
+    setPouchId(''); setSelectedId(null); setSlotFilter(null); setQuery(''); setCategory('all')
+    setInspect(false); setFitting(false); setItemPreview(null)
+  }, [player.id])
   const setupRequired = player.characterSetupRequired === true
   const filtersActive = Boolean(query) || category !== 'all' || sort !== 'default' || slotFilter !== null
-  const emptyInventoryMessage = setupRequired
+  const emptyInventoryMessage = setupRequired && player.characterSetupStage === 'leveling'
+    ? { title: 'Завершите подготовку героя', text: 'После выбора стартовых уровней здесь появятся вещи.', action: 'Продолжить подготовку' }
+    : setupRequired
     ? { title: 'Герой ещё не создан', text: 'Сначала завершите создание героя — после этого здесь появятся его вещи.', action: 'Создать героя' }
+    : pouch && !contents.length
+      ? { title: 'Мешочек пуст', text: 'Откройте «Вся сумка» и перетащите вещь на подпись мешочка.', action: null }
     : filtersActive && player.inventory.length
       ? { title: 'Ничего не найдено', text: slotSpec?.id === 'off_hand' ? 'Здесь доступны щиты и лёгкое оружие ближнего боя. Хват двумя руками выбирают при атаке.' : slotSpec ? `В сумке нет вещей для места «${slotSpec.label}».` : 'Попробуйте изменить запрос или сбросить фильтры.', action: null }
       : { title: 'Сумка пуста', text: 'Предметы появятся здесь, когда герой найдёт или получит их в приключении.', action: null }
@@ -1067,11 +1209,13 @@ export function InventoryView({
   }
 
   const showAll = () => {
+    setPouchId('')
     setQuery('')
     setCategory('all')
     setSlotFilter(null)
   }
   const pickSlot = (slot: DollSlotId) => {
+    setPouchId('')
     const worn = doll.get(slot)
     setQuery('')
     setCategory('all')
@@ -1079,7 +1223,8 @@ export function InventoryView({
     setSlotFilter(slotFilter === slot || (worn && !worn.capabilities?.equippable) ? null : slot)
     if (worn) { choose(worn.id); return }
     setSelectedId(null)
-    reveal(bagRef.current, 'start')
+    setInspect(false)
+    requestAnimationFrame(() => reveal(bagRef.current, 'start'))
   }
   const slotNote = (item: InventoryItem) => {
     if (missingModels.has(item.id)) return { text: 'на фигуре не видно', tone: 'warn' }
@@ -1104,7 +1249,7 @@ export function InventoryView({
   const canDropOn = (slot: DollSlotId) => Boolean(dropChoice(slot))
   const canDropInBag = Boolean(dragItem?.equipped && dragItem.capabilities?.equippable && !busy && !dragBlockedReason)
   const startDrag = (event: DragEvent<HTMLElement>, item: InventoryItem) => {
-    if (busy || !item.capabilities?.equippable) { event.preventDefault(); return }
+    if (busy || (!item.capabilities?.equippable && !pouches?.bags.length)) { event.preventDefault(); return }
     event.dataTransfer.setData(ITEM_DRAG_TYPE, item.id)
     event.dataTransfer.setData('text/plain', item.name)
     event.dataTransfer.effectAllowed = 'move'
@@ -1139,6 +1284,7 @@ export function InventoryView({
       key={id}
       className={`doll-slot doll-slot--${hand ? 'hand' : 'body'}${item ? ` is-filled ${rarityClass(item)}` : ' is-empty'}${active ? ' is-active' : ''}${droppable ? ' can-drop' : ''}${dropTarget === id ? ' is-drop-target' : ''}`}
       aria-pressed={active}
+      aria-description={item?.rarity}
       aria-label={item ? `${spec.label}: ${item.name}` : `${spec.label}: пусто${blocked ? ', занято двуручным оружием' : ''}`}
       title={item?.combat ? `${item.name} · ${weaponLine(item)}. ${weaponGripHint(item, player.inventory)}` : undefined}
       onClick={() => pickSlot(id)}
@@ -1149,7 +1295,7 @@ export function InventoryView({
       onDragLeave={() => setDropTarget((current) => current === id ? null : current)}
       onDrop={(event) => dropOnSlot(event, id)}
     >
-      <span className="doll-slot-tile">{item ? <ItemImage item={item} /> : spec.icon}</span>
+      <span className="doll-slot-tile item-rarity-art" data-rarity={item?.rarity}>{item ? <ItemImage item={item} /> : spec.icon}</span>
       <span className="doll-slot-text">
         <small>{spec.label}</small>
         <b>{item ? item.name : blocked ? 'занята' : 'пусто'}</b>
@@ -1176,47 +1322,52 @@ export function InventoryView({
   }
   const renderDetail = (item: InventoryItem) => {
     const { description, properties, catalogDescription, focus } = itemCardText(item, starterItemPresentationFor(item)?.description, DND_CLASS_OPTIONS)
-    const combat = item.combat
-    const combatRange = combat ? combat.kind === 'melee' ? `${combat.normalRange} фт.` : `${combat.normalRange}/${combat.longRange ?? combat.normalRange} фт.` : ''
     const grip = weaponGripHint(item, player.inventory)
     const slot = equipSlotOf(item)
-    const equipSlot = equipSlotNames[slot] ?? DOLL_SLOTS.find((place) => place.accepts(slot))?.label
+    const equipSlot = equipSlotNames[comparisonSlot || slot] ?? DOLL_SLOTS.find((place) => place.accepts(slot))?.label
     const activated = item.capabilities?.activated ?? item.activated === true
-    const useDisabledReason = item.capabilities?.usable ? useDisabledReasonFor(item) : ''
+    const scroll = item.capabilities?.use?.kind === 'spell_scroll'
+    const useDisabledReason = item.capabilities?.usable && !scroll ? useDisabledReasonFor(item) : ''
     const activationDisabledReason = item.capabilities?.activatable ? activationDisabledReasonFor(item) : ''
     const attunementDisabledReason = item.capabilities?.requires_attunement ? attunementDisabledReasonFor(item) : ''
     const transferDisabledReason = transferDisabledReasonFor(item)
     const imageControls = itemImageControls?.(item.id) ?? null
     const shownItem = itemPreview?.itemId === item.id ? { ...item, image: itemPreview.url, imageCustom: true } : item
     return <article key={item.id} tabIndex={-1} ref={detailRef} className={`inv-detail ${rarityClass(item)}`} aria-label={`Вещь: ${item.name}`}>
-      <div className="inv-detail-art"><ItemImage item={shownItem} />{item.origin === 'stolen' && <i className="item-stolen-mark" title="Краденое. Это видите только вы и ведущий: за столом о находке никто не знает, пока вы не скажете сами.">КРАДЕНОЕ</i>}</div>
+      <div className="inv-inspect-tools">
+        {inspecting ? <button type="button" className="game-action is-back is-compact" onClick={returnToBag}><Backpack size={16}/>К сумке</button>
+          : <button type="button" className="game-action is-compact" onClick={() => { setInspect(true); choose(item.id, tryingOn) }}><Search size={16}/>Осмотреть</button>}
+        {fittingModel && <button type="button" className="game-action is-compact" aria-pressed={tryingOn} onClick={() => {
+          setSelectedId(item.id); setFitting(!tryingOn)
+        }}>{tryingOn ? 'Отменить примерку' : 'Примерить'}</button>}
+      </div>
+      <ItemCard item={shownItem} player={player} mark={item.origin === 'stolen' && <i className="item-stolen-mark" title="Краденое. Это видите только вы и ведущий: за столом о находке никто не знает, пока вы не скажете сами.">КРАДЕНОЕ</i>} />
       <div className="inv-detail-body">
-        <div className="inv-detail-meta"><span>{itemTypeNames[item.type]}</span><em className={`rarity ${item.rarity.replace(' ', '-')}`}>{item.rarity}</em></div>
-        <h3>{item.name}</h3>
-        {item.id.startsWith('armory:') && <p className="inv-grip">Выдано в королевской оружейной Штормберга.</p>}
-        <p className="inv-detail-description">{description}</p>
-        {focus && <p className="inv-detail-properties"><Sparkles size={13} /><span>{focus}</span></p>}
-        {properties && <p className="inv-detail-properties"><Shield size={13} /><span>{properties}</span></p>}
+        {item.id.startsWith('armory:') && <p className="inv-grip">Выдано в королевской оружейной Валедора.</p>}
+        {sale && canMark(item) && <button type="button" className="game-action is-compact" aria-pressed={!!sale.marks[item.id]}
+          onClick={() => sale.toggle(item)}>
+          {sale.marks[item.id] ? 'Снять метку «На продажу» · ×' + sale.marks[item.id].quantity : 'На продажу'}
+        </button>}
         {missingModels.has(item.id) && <p className="inv-detail-description">Предмет надет, но на фигуре его не видно.</p>}
+        {worn && <InventoryComparison worn={worn} item={item} />}
         <dl className="inv-detail-facts">
           <div><dt>в сумке</dt><dd>×{item.quantity}</dd></div>
-          <div><dt>вес</dt><dd>{(item.weight * item.quantity).toFixed(1)} фнт.</dd></div>
-          {combat && <div><dt>{item.attack_summary ? 'атака и урон' : 'базовый урон'}</dt><dd>{weaponLine(item)}</dd></div>}
-          {combat && combat.kind === 'melee' && <div><dt>досягаемость</dt><dd>{combatRange}{combat.twoHanded ? ' · двуручное' : ''}</dd></div>}
+          {!!item.water_filled && <div><dt>с питьевой водой</dt><dd>×{item.water_filled}</dd></div>}
+          {item.quantity > 1 && Number.isFinite(item.weight) && <div><dt>общий вес</dt><dd>{(item.weight * item.quantity).toLocaleString('ru')} фнт.</dd></div>}
           {equipSlot && <div><dt>{item.equipped ? 'место' : 'куда надеть'}</dt><dd>{equipSlot}</dd></div>}
-          {item.capabilities?.charges && <div><dt>заряды</dt><dd>{item.capabilities.charges.current}/{item.capabilities.charges.max}</dd></div>}
         </dl>
+        {item.capabilities?.equippable && <div className="inv-fitting-actions">
+          {renderEquipActions(item)}
+          {combatActive && <small className="item-use-hint" role="status">{equipDisabledReasonFor(item) || equipCostHintFor(item)}</small>}
+        </div>}
+        <TipTerms text={[description, focus, properties, grip, item.capabilities?.charges && 'заряды'].filter(Boolean).join(' ')} />
         {grip && <p className="inv-grip">{grip}</p>}
         {!!item.contents?.length && <section className="inv-contents">
           <h4>Состав набора</h4>
-          <ul>{item.contents.map((entry, index) => <li key={index}>{entry.name} <b>×{entry.quantity}</b></li>)}</ul>
+          <ul>{item.contents.map((entry, index) => <li key={index}>{entry.name} <b>×{entry.quantity}</b>{!!entry.water_filled && ` · с водой ×${entry.water_filled}`}</li>)}</ul>
           <p>Содержимое учитывается вместе с набором. Выбрать отдельную вещь из него нельзя.</p>
         </section>}
-        {(item.equipped || item.attuned_to === player.id || activated) && <div className="item-state-list">
-          {item.equipped && <span className="active">Надето</span>}
-          {item.attuned_to === player.id && <span className="active">Настроено</span>}
-          {activated && <span className="active">Активно</span>}
-        </div>}
+        {item.equipped && <div className="item-state-list"><span className="active">Надето</span></div>}
         {catalogDescription && <details className="item-mechanics-limitation">
           <summary>Описание из каталога</summary>
           <p>{catalogDescription}</p>
@@ -1228,8 +1379,6 @@ export function InventoryView({
       </div>
       <div className="inv-detail-actions item-actions">
         {item.id === FIELD_BOOK && item.quantity > 0 && bestiaryReader?.actorId === player.id && <BestiaryButton reader={bestiaryReader} />}
-        {item.capabilities?.equippable && renderEquipActions(item)}
-        {item.capabilities?.equippable && combatActive && <small className="item-use-hint" role="status">{equipDisabledReasonFor(item) || equipCostHintFor(item)}</small>}
         {item.capabilities?.usable && item.capabilities.use?.use_modes && <label className="item-use-target">
           <span>Режим</span>
           <select value={useModeFor(item)} disabled={busy} aria-label={`Режим использования: ${item.name}`} onChange={(event) => setUseModes((current) => ({ ...current, [item.id]: event.target.value as 'target' | 'spill' }))}>
@@ -1237,7 +1386,7 @@ export function InventoryView({
             <option value="spill">Разлить на клетку</option>
           </select>
         </label>}
-        {item.capabilities?.usable && ['party', 'enemy', 'creature'].includes(item.capabilities.use?.target ?? '')
+        {item.capabilities?.usable && !scroll && ['party', 'enemy', 'creature'].includes(item.capabilities.use?.target ?? '')
           && !(item.capabilities.use?.point_target && useModeFor(item) === 'spill') && <label className="item-use-target">
           <span>Цель</span>
           <select value={['enemy', 'creature'].includes(item.capabilities.use?.target ?? '') ? enemyTargetFor(item.id) ?? '' : partyTargetFor(item)} disabled={busy} aria-label={`Цель использования: ${item.name}`} onChange={(event) => setUseTargets((current) => ({ ...current, [item.id]: event.target.value }))}>
@@ -1265,7 +1414,8 @@ export function InventoryView({
             ).map((charges) => <option key={charges} value={charges}>{charges}</option>)}
           </select>
         </label>}
-        {item.capabilities?.usable && <button className="item-action-main game-action is-primary is-compact" disabled={busy || Boolean(useDisabledReason)} title={useDisabledReason || undefined} onClick={() => onUse(item.id, useOptionsFor(item))}>
+        {item.capabilities?.usable && scroll && <small className="item-use-hint">Выберите свиток в разделе «Вещи» на ленте действий.</small>}
+        {item.capabilities?.usable && !scroll && <button className="item-action-main game-action is-primary is-compact" disabled={busy || Boolean(useDisabledReason)} title={useDisabledReason || undefined} onClick={() => onUse(item.id, useOptionsFor(item))}>
           Использовать · {item.capabilities.use?.action_type === 'bonus_action' ? 'бонус' : item.capabilities.use?.action_type === 'action' ? 'действие' : 'вне боя'}
         </button>}
         {item.capabilities?.usable && useDisabledReason && <small className="item-use-hint" role="status">{useDisabledReason}</small>}
@@ -1286,9 +1436,15 @@ export function InventoryView({
     </article>
   }
 
-  return <section className="section-page inventory-page inventory-page--doll">
+  return <section className={`section-page inventory-page inventory-page--doll inv-workbench${inspecting ? ' is-inspecting' : ''}`}
+    onKeyDown={event => {
+      if (inspecting && event.key === 'Escape' && !event.defaultPrevented && !(event.target as Element).closest('select, input, dialog, [role="dialog"]')) {
+        event.stopPropagation()
+        returnToBag()
+      }
+    }}>
     <header className="inv-head">
-      <div><span>Инвентарь</span><h1>{player.character}</h1><p>{playerRoleLabel(player)}</p></div>
+      <div><h1>{inspecting ? 'Осмотр вещи' : 'Снаряжение'}</h1><p>{playerRoleLabel(player)}</p></div>
       {onSelectHero && heroChoices.length > 1 && <nav className="inv-heroes" aria-label="Чьи вещи показать">
         {heroChoices.map((hero) => <button type="button" key={hero.id} className={hero.id === player.id ? 'active' : ''} aria-pressed={hero.id === player.id} onClick={() => onSelectHero(hero.id)}>
           <span className="inv-hero-face" data-face={heroFaceMode(hero)} style={heroFaceStyle(hero)}>{!hasHeroPortrait(hero) && <HeroFaceInitials hero={hero} />}</span>{hero.character}
@@ -1297,11 +1453,53 @@ export function InventoryView({
     </header>
     {error && <p className="item-error" role="alert">{error}</p>}
     {setupRequired ? <div className="empty-inventory empty-inventory--setup"><Backpack size={31} /><h3>{emptyInventoryMessage.title}</h3><p>{emptyInventoryMessage.text}</p>{onCreateHero && <button className="game-action is-primary" type="button" onClick={onCreateHero}><Sparkles size={15} />{emptyInventoryMessage.action}</button>}</div> : <div className="inv-layout">
+      <section ref={bagRef} tabIndex={-1} className="inv-panel inv-bag" aria-label="Сумка">
+        <header className="inv-panel-head">
+          <h2>Сумка</h2>
+          <div className={`inv-load${inventoryOverloaded ? ' is-over' : ''}`} title={`${totalWeight.toFixed(1)} из ${inventoryCapacity} фнт.`}>
+            <span>{totalWeight.toFixed(1)} / {inventoryCapacity} фнт.</span><i aria-hidden="true"><b style={{ width: `${Math.round(loadShare * 100)}%` }} /></i>
+          </div>
+          <span className="inv-coins"><Coins size={15} />{player.currency.gold} зм · {player.currency.silver} см · {player.currency.copper} мм{player.currency.platinum ? ` · ${player.currency.platinum} пм` : ''}</span>
+        </header>
+        {pouches && <PouchBar key={pouches.key} organizer={pouches} active={pouch} selected={selected}
+          drag={dragItem} endDrag={endDrag} open={id => { showAll(); setPouchId(id) }} />}
+        <div className="inv-bag-tools">
+          <nav className="inventory-categories" aria-label="Категории инвентаря">
+            {visibleCategories.map(({ id, label }) => <button type="button" key={id} className={category === id && !slotFilter ? 'active' : ''} aria-pressed={category === id && !slotFilter} onClick={() => { setCategory(id); setSlotFilter(null) }}><span>{label}</span><b>{categoryCountFor(id)}</b></button>)}
+            {slotSpec && <button type="button" className="active inv-slot-filter" aria-pressed="true" onClick={() => setSlotFilter(null)}><span>Для места: {slotSpec.label}</span><X size={13} /></button>}
+          </nav>
+          <label className="inventory-search"><Search size={15} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Найти в сумке…" aria-label="Поиск по инвентарю" /></label>
+          <label className="inventory-sort"><select value={sort} aria-label="Сортировка инвентаря" disabled={busy} onChange={(event) => setSort(event.target.value as InventorySort)}>{inventorySortOptions.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>
+          {filtersActive && <button type="button" className="inventory-clear game-action is-compact" onClick={() => { showAll(); setSort('default') }}><X size={14} />Сбросить</button>}
+        </div>
+        <p className="inventory-result-count" aria-live="polite">{items.length === player.inventory.length ? `Всего предметов — ${totalQuantity}. Галочкой отмечено надетое.` : `Показано ${items.length} из ${player.inventory.length} стопок`}</p>
+        {items.length ? <div className={`inv-grid${dropTarget === 'bag' ? ' is-drop-target' : ''}`} role="list" onDragOver={(event) => { if (!canDropInBag) return; event.preventDefault(); event.dataTransfer.dropEffect = 'move'; if (dropTarget !== 'bag') setDropTarget('bag') }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTarget((current) => current === 'bag' ? null : current) }} onDrop={dropInBag}>{items.map((item) => <div role="listitem" key={item.id}><button
+          type="button"
+          className={`inv-tile ${rarityClass(item)}${selected?.id === item.id ? ' is-selected' : ''}`}
+          aria-pressed={selected?.id === item.id}
+          aria-description={item.rarity}
+          aria-label={`${item.name}${item.quantity > 1 ? `, ${item.quantity} шт.` : ''}${item.equipped ? ', надето' : sale?.marks[item.id] ? ', на продажу' : ''}`}
+          {...itemTip.bind(item)}
+          onClick={() => choose(item.id)}
+          draggable={Boolean(item.capabilities?.equippable || pouches?.bags.length) && !busy}
+          onDragStart={(event) => startDrag(event, item)}
+          onDragEnd={endDrag}
+        >
+          <span className="inv-tile-art item-rarity-art" data-rarity={item.rarity}><ItemImage item={item} />
+            {sale?.marks[item.id] && <i className="inv-tile-worn" aria-hidden="true" title="На продажу"><SaleTag size={12}/></i>}
+            {item.equipped && <i className="inv-tile-worn" aria-hidden="true"><Check size={12} strokeWidth={3} /></i>}
+            {item.quantity > 1 && <i className="inv-tile-qty" aria-hidden="true">×{item.quantity}</i>}
+            {item.origin === 'stolen' && <i className="inv-tile-stolen" aria-hidden="true" title="Краденое" />}
+          </span>
+          <span className="inv-tile-name">{item.name}</span>
+        </button></div>)}</div> : <div className="empty-inventory"><Backpack size={31} /><h3>{emptyInventoryMessage.title}</h3><p>{emptyInventoryMessage.text}</p></div>}
+        <button type="button" className="inv-jump game-action is-back" onClick={() => reveal(equipmentRef.current, 'start')}><Shirt size={17} />К снаряжению</button>
+      </section>
       <section ref={equipmentRef} tabIndex={-1} className="inv-panel inv-equipment" aria-label="Снаряжение">
-        <header className="inv-panel-head"><h2>Снаряжение</h2><span className={dragItem && dragBlockedReason ? 'inv-drag-hint is-blocked' : dragItem ? 'inv-drag-hint' : undefined} role={dragItem ? 'status' : undefined}>{dragItem ? dragBlockedReason || (DOLL_SLOTS.some((slot) => canDropOn(slot.id)) ? 'Отпустите на подсвеченном месте' : dragItem.equipped ? 'Отпустите в сумке, чтобы снять' : 'Эту вещь на куклу не надеть') : equippedCount ? `надето ${equippedCount}` : 'ничего не надето'}</span></header>
-        <button type="button" className="inv-jump game-action is-primary is-next" onClick={() => reveal(bagRef.current, 'start')}><Backpack size={17} />К сумке</button>
+        <header className="inv-panel-head"><h2>{player.character}</h2><span className={dragItem && dragBlockedReason ? 'inv-drag-hint is-blocked' : dragItem ? 'inv-drag-hint' : undefined} role={dragItem ? 'status' : undefined}>{dragItem ? dragBlockedReason || (DOLL_SLOTS.some((slot) => canDropOn(slot.id)) ? 'Отпустите на подсвеченном месте' : dragItem.equipped ? 'Отпустите в сумке, чтобы снять' : 'Эту вещь на куклу не надеть') : tryingOn ? 'Примерка · показатели без изменений' : equippedCount ? `надето ${equippedCount}` : 'ничего не надето'}</span></header>
+        <button type="button" className="inv-jump game-action is-primary is-next" onClick={returnToBag}><Backpack size={17} />К сумке</button>
         <div className={`doll${dragItem ? ' is-dragging' : ''}`}>
-          <div className="doll-figure">{campaignId ? <Suspense fallback={<EmptyEquipmentStage />}><EquipmentStage player={player} campaignId={campaignId} appearance={appearance} /></Suspense> : <EmptyEquipmentStage />}</div>
+          <div className="doll-figure">{campaignId ? <Suspense fallback={<EmptyEquipmentStage />}><EquipmentStage player={player} campaignId={campaignId} appearance={tryingOn ? fittingModel : appearance} /></Suspense> : <EmptyEquipmentStage />}</div>
           <div className="doll-column doll-column--left">{DOLL_LEFT.map(renderSlot)}</div>
           <div className="doll-column doll-column--right">{DOLL_RIGHT.map(renderSlot)}</div>
           <div className="doll-hands">{renderSlot('main_hand')}{renderSlot('off_hand')}</div>
@@ -1315,45 +1513,8 @@ export function InventoryView({
           <div className={inventoryOverloaded ? 'is-over' : ''}><dt>Нагрузка</dt><dd>{Math.round(loadShare * 100)}%</dd><span>{inventoryOverloaded ? 'перегруз' : `${totalWeight.toFixed(1)} из ${inventoryCapacity} фнт.`}</span></div>
         </dl>
       </section>
-      <section ref={bagRef} tabIndex={-1} className="inv-panel inv-bag" aria-label="Сумка">
-        <header className="inv-panel-head">
-          <h2>Сумка</h2>
-          <div className={`inv-load${inventoryOverloaded ? ' is-over' : ''}`} title={`${totalWeight.toFixed(1)} из ${inventoryCapacity} фнт.`}>
-            <span>{totalWeight.toFixed(1)} / {inventoryCapacity} фнт.</span><i aria-hidden="true"><b style={{ width: `${Math.round(loadShare * 100)}%` }} /></i>
-          </div>
-          <span className="inv-coins"><Coins size={15} />{player.currency.gold} зм · {player.currency.silver} см · {player.currency.copper} мм{player.currency.platinum ? ` · ${player.currency.platinum} пм` : ''}</span>
-        </header>
-        <div className="inv-bag-tools">
-          <nav className="inventory-categories" aria-label="Категории инвентаря">
-            {visibleCategories.map(({ id, label }) => <button type="button" key={id} className={category === id && !slotFilter ? 'active' : ''} aria-pressed={category === id && !slotFilter} onClick={() => { setCategory(id); setSlotFilter(null) }}><span>{label}</span><b>{categoryCountFor(id)}</b></button>)}
-            {slotSpec && <button type="button" className="active inv-slot-filter" aria-pressed="true" onClick={() => setSlotFilter(null)}><span>Для места: {slotSpec.label}</span><X size={13} /></button>}
-          </nav>
-          <label className="inventory-search"><Search size={15} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Найти в сумке…" aria-label="Поиск по инвентарю" /></label>
-          <label className="inventory-sort"><select value={sort} aria-label="Сортировка инвентаря" disabled={busy} onChange={(event) => setSort(event.target.value as InventorySort)}>{inventorySortOptions.map((option) => <option key={option.id} value={option.id}>{option.label}</option>)}</select></label>
-          {filtersActive && <button type="button" className="inventory-clear game-action is-compact" onClick={() => { showAll(); setSort('default') }}><X size={14} />Сбросить</button>}
-        </div>
-        <p className="inventory-result-count" aria-live="polite">{items.length === player.inventory.length ? `Всего предметов — ${totalQuantity}. Галочкой отмечено надетое. Выберите вещь, чтобы увидеть подробности.` : `Показано ${items.length} из ${player.inventory.length} стопок`}</p>
-        {items.length ? <div className={`inv-grid${dropTarget === 'bag' ? ' is-drop-target' : ''}`} role="list" onDragOver={(event) => { if (!canDropInBag) return; event.preventDefault(); event.dataTransfer.dropEffect = 'move'; if (dropTarget !== 'bag') setDropTarget('bag') }} onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropTarget((current) => current === 'bag' ? null : current) }} onDrop={dropInBag}>{items.map((item) => <div role="listitem" key={item.id}><button
-          type="button"
-          className={`inv-tile ${rarityClass(item)}${selected?.id === item.id ? ' is-selected' : ''}`}
-          aria-pressed={selected?.id === item.id}
-          aria-label={`${item.name}${item.quantity > 1 ? `, ${item.quantity} шт.` : ''}${item.equipped ? ', надето' : ''}`}
-          title={item.combat ? `${item.name} · ${weaponLine(item)}` : item.name}
-          onClick={() => choose(item.id)}
-          draggable={Boolean(item.capabilities?.equippable) && !busy}
-          onDragStart={(event) => startDrag(event, item)}
-          onDragEnd={endDrag}
-        >
-          <span className="inv-tile-art"><ItemImage item={item} />
-            {item.equipped && <i className="inv-tile-worn" aria-hidden="true"><Check size={12} strokeWidth={3} /></i>}
-            {item.quantity > 1 && <i className="inv-tile-qty" aria-hidden="true">×{item.quantity}</i>}
-            {item.origin === 'stolen' && <i className="inv-tile-stolen" aria-hidden="true" title="Краденое" />}
-          </span>
-          <span className="inv-tile-name">{item.name}</span>
-        </button></div>)}</div> : <div className="empty-inventory"><Backpack size={31} /><h3>{emptyInventoryMessage.title}</h3><p>{emptyInventoryMessage.text}</p></div>}
-        {selected && renderDetail(selected)}
-        <button type="button" className="inv-jump game-action is-back" onClick={() => reveal(equipmentRef.current, 'start')}><Shirt size={17} />К снаряжению</button>
-      </section>
+      {selected && renderDetail(selected)}
+      {itemTip.tooltip}
     </div>}
   </section>
 }

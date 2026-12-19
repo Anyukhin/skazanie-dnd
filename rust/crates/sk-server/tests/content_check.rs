@@ -21,6 +21,7 @@ fn real_data_passes_every_catalog_check() {
         "data/npc-voices-v1.json",
         "data/authored-location-maps-v1.json",
         "data/campaign-worlds-v1.json",
+        "data/world-chests-2014.json",
         "data/backgrounds-srd-5-2-1.json",
         "data/backgrounds-dnd-5e-2014.json",
         "data/character-creation-policy-v1.json",

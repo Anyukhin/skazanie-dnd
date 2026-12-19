@@ -3225,8 +3225,10 @@ impl AutonomousCampaignOrchestrator {
         }
         // Согласование рискованной импровизации обязательно и с автоброском:
         // проверка регистрируется в реестре бросков, коммита нет.
+        let hearing = sk_core::game::uses_2014(state) && sk_rules::preview_checks::hearing_check(reading.get("skill"), &action);
         if let (None, Some(registry)) = (verified_roll, &self.roll_registry) {
             let mut preview_options = Map::new();
+            if hearing { preview_options.insert("sense".into(), str_value("hearing")); }
             preview_options.insert("actorId".into(), str_value(actor_id.clone()));
             preview_options.insert("kind".into(), str_value("check"));
             put(&mut preview_options, "ability", reading.get("ability"));
@@ -3285,6 +3287,7 @@ impl AutonomousCampaignOrchestrator {
         check.insert("actor_id".into(), str_value(actor_id.clone()));
         put(&mut check, "ability", reading.get("ability"));
         put(&mut check, "skill", reading.get("skill"));
+        if hearing { check.insert("sense".into(), str_value("hearing")); }
         put(&mut check, "difficulty", resolution.get("difficulty"));
         put(&mut check, "difficulty_category", resolution.get("difficulty_category"));
         if let Some(payload) = verified_payload {
@@ -3577,7 +3580,7 @@ impl AutonomousCampaignOrchestrator {
             let actor_id = js::s(get(index_of(get(combat, "initiative"), get(combat, "active_index")), "actor_id"));
             let actor = game::find_actor(state, &actor_id);
             let living_enemies: Vec<&Value> = list(state.get("enemies")).iter().filter(|enemy| game::is_living_actor(enemy)).collect();
-            let living_heroes: Vec<&Value> = list(state.get("players")).iter().filter(|hero| game::is_living_actor(hero)).collect();
+            let living_heroes: Vec<&Value> = list(state.get("players")).iter().filter(|hero| game::is_living_actor(hero) && !game::world_bystander(state, &game::actor_id(hero))).collect();
             let mut hero_rule = String::new();
             let commands: Vec<Value> = if let Some(window) = get(combat, "reaction_window").filter(|window| js::truthy(Some(window))) {
                 // Выбор реакции — такая же серверная политика, как и выбор хода.

@@ -1,6 +1,7 @@
 import buildRules from '../data/dndsu-class-build-rules-1-12.json'
 import type { CatalogPolicy, CombatAction, Player } from './types'
 import { classFeatureCatalogFor, playerClassKey } from './combat-actions'
+import { FIGHTING_STYLE_COPY } from './character-creation/copy'
 
 export type DndSkill = { id: string; name: string; ability: keyof Player['abilities'] }
 export type ClassSkillRule = { classKey: string; choiceCount: number; skills: string[]; sourceUrl: string }
@@ -47,13 +48,33 @@ const actionAliases: Record<string, string> = {
   'monk-uskorennoe-istselenie': 'quickened-healing',
 }
 
+// Название стиля в справочнике действий не всегда совпадает с id выбора.
+// Все варианты перечисляются в форме выбора. В таблицу попадает только взятый.
+const styleSuffixes = new Set([
+  'zaschita', 'srazhenie-bolshim-oruzhiem', 'srazhenie-dvumya-oruzhiyami',
+  'blagoslovennyy-voin', 'perehvat', 'srazhenie-vslepuyu', 'srazhenie-golymi-rukami', 'voin-druid',
+])
+
+export function fightingStyleRows(player: Player, rulesetId?: string, policy?: CatalogPolicy) {
+  if (rulesetId !== 'dnd_5e_2014') return []
+  const group = featureChoiceGroupsFor(player, policy).find(item => item.id.endsWith('-fighting-style'))
+  if (!group) return []
+  return group.options.filter(option => player.selectedFeatureIds?.includes(option.id)).map(option => ({
+    ...option, level: group.unlockLevel,
+    description: FIGHTING_STYLE_COPY[option.id] ?? 'Выбранный стиль отмечен в листе. Автоматическое применение не подтверждено.',
+  }))
+}
+
 export function developmentActions(player: Player, rulesetId?: string, policy?: CatalogPolicy) {
-  const projection = (player.combatActions ?? []).filter(action => action.category === 'class')
+  const key = playerClassKey(player)
+  const isStyle = (id: string) => rulesetId === 'dnd_5e_2014' && !!key && id.startsWith(key + '-') && styleSuffixes.has(id.slice(key.length + 1))
+  const projection = (player.combatActions ?? []).filter(action => action.category === 'class'
+    && (!isStyle(action.id) || (action.id === key + '-zaschita' && player.selectedFeatureIds?.includes('fighting-style-protection'))))
   const ids = new Set(projection.map(action => action.id))
   const projected = projection.filter(action => !ids.has(actionAliases[action.id]))
   const names = new Set(projected.map(action => normalizedName(action.name)))
   const reference = classFeatureCatalogFor(player, true, rulesetId, policy)
-    .filter(action => !ids.has(action.id) && !ids.has(actionAliases[action.id]) && !names.has(normalizedName(action.name)))
+    .filter(action => !isStyle(action.id) && !ids.has(action.id) && !ids.has(actionAliases[action.id]) && !names.has(normalizedName(action.name)))
   return [
     ...projected.map((action: CombatAction) => ({ action, projected: true })),
     ...reference.map((action: CombatAction) => ({ action, projected: false })),
@@ -62,4 +83,18 @@ export function developmentActions(player: Player, rulesetId?: string, policy?: 
 
 export function abilityIncreaseCommand(points: string[]) {
   return points.length === 2 && points[0] === points[1] ? [points[0]] : points
+}
+
+
+/** При обновлении комнаты сохраняем местный выбор, если его серверная основа та же. */
+export function refreshDevelopmentDraft(previous: Player, incoming: Player, draft: Player) {
+  const next = structuredClone(incoming)
+  if (previous.id !== incoming.id || previous.level !== incoming.level
+    || previous.characterClass !== incoming.characterClass || previous.characterSetupStage !== incoming.characterSetupStage) return next
+  const fields = ['subclass', 'classSkillProficiencies', 'selectedFeatureIds', 'knownSpellIds', 'preparedSpellIds'] as const
+  if (fields.some(key => JSON.stringify(previous[key]) !== JSON.stringify(incoming[key]))) return next
+  for (const key of fields) {
+    if (JSON.stringify(previous[key]) !== JSON.stringify(draft[key])) Object.assign(next, { [key]: draft[key] })
+  }
+  return next
 }

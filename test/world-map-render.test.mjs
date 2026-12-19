@@ -110,3 +110,34 @@ test('подписи плана города обходят точки, сосе
     assert.equal(labelOffset(rect(110, 150, 100, 18), bounds, [bounds], false), null)
   }
 })
+
+test('поиск по карте учитывает район и занятие независимо от порядка слов и написания ё', async () => {
+  const { mapMatch, mapBearing } = await import(pathToFileURL(join(buildDir, 'map-search.mjs')).href)
+  assert.ok(mapMatch('  рынок ТРЕХ  ', 'Площадь Трёх Молотов', 'Рынок'))
+  assert.ok(!mapMatch('рынок порт', 'Рынок Трёх Молотов'))
+  assert.ok(mapMatch('  ', 'Гавань'))
+  assert.equal(mapBearing(0, -50), 'Север')
+  assert.equal(mapBearing(10, 10), 'Юго-восток')
+  assert.equal(mapBearing(-40, 0), 'Запад')
+  assert.equal(mapBearing(0, 0), 'На месте')
+})
+
+test('Карта дорог даёт соседей и свободное решение, эпилог оставляет карту только для чтения',()=>{
+  const worldMap={name:'Мир',width:900,height:600,regions:[],currentLocationId:'port',
+    locations:[{id:'port',name:'Порт',x:200,y:150,kind:'city'},
+      {id:'village',known:true,name:'Деревня',x:380,y:240,kind:'village'},
+      {id:'secret',name:'Тайное место',x:640,y:200,kind:'city',cityOverview:{}}],
+    routes:[{id:'path',from:'port',to:'village',distance:2,kind:'road',danger:'низкая',discovered:true},
+      {id:'other',from:'port',to:'secret',distance:1,kind:'road',danger:'высокая',discovered:true}]}
+  const state={worldMap,scene:{},campaign:'Проверка'}
+  const render=props=>renderToStaticMarkup(createElement(WorldMapView,{state,busy:false,...props}))
+  const active=render({onTravel(){},onNarratorDecides(){},initialCity:'village'})
+  assert.match(active,/Ближайшие дороги/u)
+  assert.match(active,/Пусть решит Рассказчик/u)
+  assert.match(active,/Предложить отряду этот путь/u)
+  assert.doesNotMatch(active,/Тайное место/u)
+  assert.doesNotMatch(render({initialCity:'secret'}),/Пусть решит Рассказчик|Тайное место|city-overview-page/u)
+  const readonly=render({initialCity:'village'})
+  assert.match(readonly,/Выбранный путь/u)
+  assert.doesNotMatch(readonly,/travel-button|travel-warning|travel-note|Пусть решит Рассказчик/u)
+})

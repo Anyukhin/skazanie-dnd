@@ -1,3 +1,4 @@
+import { exactAnchor } from './board3d-metric'
 import * as THREE from 'three'
 import { createAstohanSpellLook3D, usesPrimaryAstohanSpellLook3D } from './astohan-spell-look-3d'
 import { createShowcaseSpellEffect3D } from './spell-showcase-3d'
@@ -14,7 +15,7 @@ import { hasAuthoredSpellLook, isSpellAnimationCue, projectileEndpoints, project
 import type { ActorFootprint, TacticalMap } from './types'
 import type { BoardPoint, CombatAnimationCue, SpellAnimationCue } from './combat-animation'
 
-type SpellEffectActor = BoardPoint & { id: string; footprint?: ActorFootprint }
+type SpellEffectActor = BoardPoint & { id: string; combatPoint?: import('./world-combat-measures').CombatPoint; footprint?: ActorFootprint }
 type SpellEffect3D = {
   group: THREE.Group
   update: (progress: number) => void
@@ -64,6 +65,11 @@ export function actorGroundHeight(map: TacticalMap, actor: SpellEffectActor, anc
 
 export function visualPoint(map: TacticalMap, point: BoardPoint, actor?: SpellEffectActor | null, height = .7) {
   const center = actor ? actorPresentationCenter(map, actor, point) : { x: point.x + .5, y: point.y + .5 }
+  const exact = exactAnchor(actor?.combatPoint, point)
+  if (exact) {
+    center.x += exact.x - point.x - .5
+    center.y += exact.y - point.y - .5
+  }
   const ground = actor ? actorGroundHeight(map, actor, point) : terrainHeightAt(map, point.x, point.y)
   return new THREE.Vector3(center.x, ground + height, center.y)
 }
@@ -305,8 +311,6 @@ function createFireball(
 
   const detail = detailOf(cue)
   const footprint = burstFootprint(map, cue, actors)
-  // Выборка ограничивает только тлеющие клетки. Контур строится по всем
-  // видимым клеткам footprint, иначе в нём появляются разрывы.
   const visibleCells = footprint.visible
   const emberCells = sampledCells(visibleCells, detail === 'full' ? 22 : detail === 'reduced' ? 14 : 6)
   if (!footprint.present.length || !visibleCells.length) return null
@@ -343,8 +347,7 @@ function createFireball(
   const ground = terrainHeightAt(map, center.x, center.y)
   const from = visualPoint(map, origin, sourceActor, .78)
   const to = areaVisualPoint(map, cue, center, .78)
-  const footprintRadius = visibleCells.reduce((maximum, cell) => Math.max(maximum, Math.hypot(cell.x + .5 - to.x, cell.y + .5 - to.z) + .5), 0)
-  const blastRadius = Math.max(1.2, Math.min(5, footprintRadius || (Number(cue.sizeFeet) || 10) / 5))
+  const blastRadius = Math.max(.2, (Number(cue.sizeFeet) || 10) / 5)
   const emberMaterial = material(additive('#ff6121', .74, { vertexColors: true }))
   const coal = batch(group, track(softDiscGeometry(detail === 'full' ? 12 : 7)), emberMaterial, emberCells.length)
   const embers = emberCells.map((cell, index) => {
@@ -355,17 +358,20 @@ function createFireball(
     const reach = clamp01(Math.hypot(cell.x + .5 - to.x, cell.y + .5 - to.z) / blastRadius)
     return { position, reach, seed: noise(index + 1) }
   })
-  const contourKeys = new Set(visibleCells.map((cell) => `${cell.x},${cell.y}`))
+  // Радиус задан заклинанием. Сетка используется только как маска видимости.
   const contourPoints: THREE.Vector3[] = []
-  const edge = (x1: number, z1: number, x2: number, z2: number, y: number) => {
-    contourPoints.push(new THREE.Vector3(x1, y, z1), new THREE.Vector3(x2, y, z2))
+  const rimSegments = detail === 'full' ? 144 : 96
+  const rim = (i: number) => {
+    const angle = i * Math.PI * 2 / rimSegments
+    const x = to.x + Math.cos(angle) * blastRadius, z = to.z + Math.sin(angle) * blastRadius
+    if (!revealedAt(map, Math.floor(x), Math.floor(z))) return null
+    return new THREE.Vector3(x, terrainHeightAt(map, x, z) + .06, z)
   }
-  for (const cell of visibleCells) {
-    const x = cell.x, y = cell.y, level = terrainHeightAt(map, x, y) + .06
-    if (!contourKeys.has(`${x},${y - 1}`)) edge(x, y, x + 1, y, level)
-    if (!contourKeys.has(`${x + 1},${y}`)) edge(x + 1, y, x + 1, y + 1, level)
-    if (!contourKeys.has(`${x},${y + 1}`)) edge(x + 1, y + 1, x, y + 1, level)
-    if (!contourKeys.has(`${x - 1},${y}`)) edge(x, y + 1, x, y, level)
+  let previous = rim(0)
+  for (let i = 1; i <= rimSegments; i++) {
+    const next = rim(i)
+    if (previous && next && rim(i - .5)) contourPoints.push(previous, next)
+    previous = next
   }
   const contour = contourPoints.length
     ? new THREE.LineSegments(track(new THREE.BufferGeometry().setFromPoints(contourPoints)), contourMaterial)

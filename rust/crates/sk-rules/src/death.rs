@@ -48,7 +48,8 @@ pub fn death_saving_throw_at_turn_start(state: &Value, command: &Value, actor_id
     let mut modifier_rolls = Vec::new();
     let mut modifier_events = Vec::new();
     let aura = saving_throw_modifier_with_aura(state, actor_id, Some(&Value::from(0)))?;
-    let mut modifier = aura.modifier;
+    let bond = crate::spells::warding_bond::owner(state, actor_id).is_some();
+    let mut modifier = aura.modifier + if bond { 1.0 } else { 0.0 };
     let visibility = visibility_of(command);
     let id_value = Value::String(actor_id.into());
     let bless = bless_bonus_enabled(state, actor_id);
@@ -79,6 +80,9 @@ pub fn death_saving_throw_at_turn_start(state: &Value, command: &Value, actor_id
     let roll = roll_d20_with_species_luck(state, dice, actor_id, &Value::Object(options), D20Method::RollD20)?;
     let natural = js::safe_int(roll.get("kept"), 0);
     let mut sources = Vec::new();
+    if bond {
+        sources.push(crate::spells::warding_bond::SPELL);
+    }
     if aura.item_saving_throw_bonus > 0.0 {
         sources.push("item-passive-effect");
     }

@@ -73,7 +73,7 @@ export function merchantSession({
       .map((name) => [name, (value) => writes.push([name, value])])),
   }
   const factory = new Function(...Object.keys(context), `${callbacks}
-    return { loadMerchant, executeMerchantCommand, buyFromMerchant, sellToMerchant,
+    return { loadMerchant, executeMerchantCommand, buyFromMerchant, sellToMerchant, barterWithMerchant,
       appraiseWithMerchant, purchaseMerchantService, bargainWithMerchant }`)
   const render = () => factory(...Object.values(context))
   return { context, render, hook: render(), sent, writes, respond }

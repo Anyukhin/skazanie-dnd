@@ -33,7 +33,7 @@ pub fn is_private(event: &Value) -> bool {
 }
 
 pub fn public_history(mut events: Vec<Value>) -> Vec<Value> {
-    events.retain(|e| !is_private(e));
+    events.retain(|e| !is_private(e) && !crate::spells::modify_memory::private_event(e));
     events
 }
 

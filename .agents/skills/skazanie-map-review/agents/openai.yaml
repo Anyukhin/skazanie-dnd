@@ -1,0 +1,6 @@
+interface:
+  display_name: "Сказание · Проверка карты"
+  short_description: "Проверь маршрут, интерьеры, видимость и оценку карты"
+  default_prompt: "$skazanie-map-review Проверь одну карту на игровом сайте, пройди маршрут туда и обратно и обоснуй оценку."
+policy:
+  allow_implicit_invocation: false

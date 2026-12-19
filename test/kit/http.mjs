@@ -207,6 +207,7 @@ export function isolatedServerEnv({ port, storageDir, setupToken, env = {} }) {
     ...env,
     AGENT_PORT: String(port),
     DND_STORAGE_DIR: storageDir,
+    DND_FRIENDS_OWNER_KEY: String(env.DND_FRIENDS_OWNER_KEY ?? ''),
     ROUTERAI_API_KEY: String(callerKey),
     ROUTERAI_BASE_URL: String(callerBaseUrl),
     DND_AI_OLLAMA_MODEL: String(callerOllama),

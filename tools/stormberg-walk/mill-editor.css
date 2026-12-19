@@ -1,0 +1,148 @@
+body.mill-editing { --inspector: min(415px, 47vw) }
+body.mill-editing > canvas { width: calc(100% - var(--inspector)); cursor: crosshair }
+body.mill-editing > :is(header, nav, footer, #interact, #speech) { display: none }
+#mill-editor {
+  --gold: #e5b46d;
+  --mute: #c6b8a2;
+  --line: #cba96b35;
+  color: #f2e7d5;
+  color-scheme: dark;
+  text-shadow: none;
+  font: 14px/1.35 "Segoe UI", sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+#mill-editor * { box-sizing: border-box }
+#mill-editor [hidden] { display: none }
+#mill-editor :is(button, select, input, textarea) {
+  font: inherit;
+  color: inherit;
+  accent-color: var(--gold);
+}
+#mill-editor :is(button, select, textarea) {
+  padding: 6px 9px;
+  min-height: 34px;
+  border-radius: 4px;
+  border: 1px solid var(--line);
+  background: #100e0c88;
+}
+#mill-editor :is(button, select, input) { cursor: pointer }
+#mill-editor button:disabled, #mill-editor input:disabled { opacity: .48; cursor: default }
+#mill-editor button:enabled:hover { background: #453629; color: #fff3db }
+#mill-editor aside button[aria-pressed=true] { color: #ffda99; background: #c9934423; border-color: #ca9e5e55 }
+#mill-editor :focus-visible { outline: 2px solid #ffd397; outline-offset: 1px }
+#mill-editor kbd { font: 12px "Segoe UI", sans-serif; margin: 0 0 0 4px; background: none; border-color: #e5b46d77 }
+#mill-editor .me-open {
+  position: fixed;
+  top: 84px;
+  right: 28px;
+  z-index: 1;
+  background: #1b1712ed;
+  border-color: #dcb37977;
+}
+#mill-editor aside {
+  position: fixed;
+  z-index: 2;
+  right: 0;
+  top: 0;
+  height: 100dvh;
+  width: var(--inspector);
+  background: linear-gradient(112deg, #35271b88, transparent 36%), #1b1916;
+  border-left: 1px solid #99764c;
+  box-shadow: -8px 0 34px #0005;
+  display: grid;
+  grid-template: auto auto minmax(0, 1fr) auto / 80px minmax(0, 1fr);
+}
+.me-tabs {
+  grid-row: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 12px 5px;
+  background: #131210;
+  border-right: 1px solid var(--line);
+  overflow: auto;
+}
+#mill-editor .me-tabs button {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 5px;
+  min-height: clamp(54px, 8vh, 68px);
+  background: transparent;
+  border-color: transparent;
+  color: var(--mute);
+  font-size: 11px;
+  padding: 4px;
+}
+.me-tabs svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round }
+.me-top, .me-tools, .me-bottom { display: flex; gap: 6px; align-items: center; padding: 13px 15px; border-bottom: 1px solid var(--line) }
+#mill-editor :is(h2,h3) { margin: 0; font: 500 23px/1.12 var(--f-serif) }
+.me-top div { flex: 1 }
+.me-top small, .me-fps { color: var(--gold); font-size: 12px }
+#mill-editor .me-close { padding: 2px; background: none; border-color: transparent }
+.me-tools { justify-content: space-between; padding: 5px 9px; font-size: 12px }
+#mill-editor .me-tools button { background: transparent; padding: 3px 5px; border-color: transparent }
+.me-body, .me-tabs { scrollbar-width: thin; scrollbar-color: #835d36 transparent }
+.me-body { padding: 18px; overflow: auto }
+.me-options { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; margin-top: 18px }
+.me-day { display: flex; gap: 3px; font-size: 13px }
+#mill-editor .me-day button { flex: 1; padding-inline: 3px }
+.me-options label { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 5px }
+.me-options output { color: #fed291 }
+.me-options select { width: 100%; min-width: 0 }
+.me-options option { background: #191714 }
+.me-options input[type=color] { padding: 0; background: none; border: 0; width: 52px; height: 28px }
+.me-options input[type=range] {
+  min-width: 0;
+  grid-column: 1 / -1;
+  appearance: none;
+  width: 100%;
+  height: 18px;
+  margin: 0;
+  background: linear-gradient(90deg, var(--gold) var(--fill), #534b3e var(--fill)) center / 100% 3px no-repeat;
+}
+.me-options input[type=range]::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ffe5ac;
+  box-shadow: 0 0 0 2px #4e3822;
+}
+.me-note textarea { display: block; margin: 8px 0; width: 100%; resize: vertical }
+.me-body small, .me-bottom span { color: var(--mute); font-size: 13px }
+.me-stats { margin-top: 18px; color: var(--gold) }
+.me-bottom { border-top: 1px solid var(--line); background: #100e0c52; flex-wrap: wrap }
+.me-bottom span { width: 100% }
+.me-bottom span:empty { display: none }
+.me-bottom button { flex: 1; white-space: nowrap }
+#mill-editor .me-save { color: #24190e; background: linear-gradient(#f0c98e, #d5a25c); border-color: #f5ce94; font-weight: 600 }
+#mill-editor .me-save:enabled:hover { background: #ffdc9e; color: #261a0b }
+.me-marker {
+  position: fixed;
+  transform: translate(-50%, -100%);
+  pointer-events: none;
+  padding: 5px 10px;
+  color: #fed898;
+  background: #161310ef;
+  border: 1px solid #dcb37999;
+  border-radius: 4px;
+  white-space: nowrap;
+  z-index: 1;
+}
+@media (max-width: 800px) {
+  body.mill-editing > canvas { width: 100%; height: 44dvh }
+  #mill-editor aside {
+    width: 100%;
+    top: 44dvh;
+    height: 56dvh;
+    grid-template: auto auto minmax(0, 1fr) auto / 70px minmax(0, 1fr);
+  }
+  #mill-editor .me-open { top: 123px; right: 12px }
+  .me-body { padding: 10px }
+  .me-tools, .me-top, .me-bottom { padding: 3px 6px; gap: 2px }
+  .me-top small { display: none }
+  #mill-editor h2 { font-size: 18px }
+  #mill-editor .me-bottom button { font-size: 12px; padding: 4px }
+  #mill-editor .me-tools button { padding: 2px }
+}

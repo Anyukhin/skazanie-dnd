@@ -178,12 +178,23 @@ mod tests {
     #[test]
     fn late_pair_waits_for_next_window_and_is_never_split() {
         let speaker = |id: &str| super::super::Speaker {
-            id: id.into(), role: String::new(), voice: String::new(), activity: "Перебирает травы".into(), kind: "tend".into(),
+            id: id.into(), role: String::new(), manner: String::new(), tone: pair::Tone::Neutral, activity: "Перебирает травы".into(), kind: "tend".into(),
         };
         let batch = Batch { pair: true, room: "A".into(), location: "yard".into(), seed: String::new(), level: 0,
             speakers: vec![speaker("b"), speaker("a")] };
         let ambient = Ambient::default();
         let fallback = ambient.exchange(&batch, 1);
+        // Даже внутри одного окна смена отношения меняет ключ пакета.
+        let mut changed = batch.clone();
+        changed.speakers[0].tone = pair::Tone::Concerned;
+        let caring = ambient.exchange(&changed, 1);
+        assert_ne!(caring[0].text, fallback[0].text);
+        assert_eq!(ambient.exchange(&changed, 1)[0].text, caring[0].text);
+        changed.speakers[1].tone = pair::Tone::Guarded;
+        let distant = ambient.exchange(&changed, 1);
+        assert_eq!(distant[0].text, caring[0].text);
+        assert_ne!(distant[1].text, caring[1].text);
+        assert_eq!(ambient.exchange(&batch, 1)[0].text, fallback[0].text);
         let (_, keys) = speech::input(&batch, 0);
         let question = "Почему эти травы так пахнут?";
         let generate = |answer: &str| speech::validate(&batch, &keys, &serde_json::json!({"n1":question, "n2":answer}).to_string());

@@ -173,7 +173,8 @@ fn explicit_narration_npc_id(state: &Value, user: &Value, player_id: &str, raw: 
     let viewer = json!({ "playerId": player_id, "isAdmin": user.get("role").and_then(Value::as_str) == Some("admin"), "isPartyMember": true, "state": state });
     let visible = npc_social_for_viewer(&social, &viewer);
     let listed = |social: &Value| social.get("npcs").and_then(Value::as_array).cloned().unwrap_or_default();
-    if !listed(&visible).iter().any(|npc| js::string(npc.get("id")) == npc_id) {
+    if sk_projection::viewer_projection::street_resident_unavailable(state, &npc_id)
+        || !listed(&visible).iter().any(|npc| js::string(npc.get("id")) == npc_id) {
         return Err(policy_error("Выбранный собеседник не виден этому игроку", "NPC_NOT_VISIBLE"));
     }
     let profile = listed(&social).into_iter().find(|npc| js::string(npc.get("id")) == npc_id).map(|persisted| npc_profile_at_world_time(&persisted, state));
@@ -528,6 +529,14 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
         let raw_action = js::s(body.get("action"));
         let mut validate = |context: &Value| -> Result<(), sk_core::RuleError> {
             let kind = context.get("kind").and_then(Value::as_str);
+            if kind == Some("custody-escape") {
+                let escape = sk_orchestrator::game_orchestrator::inquiry_intent(&raw_action).is_some_and(|(verb, _)| verb == "escape");
+                let current = sk_society::law_and_order::custody_for(state, player_id);
+                if !escape || context["actor_id"] != *player_id || context["policy"] != sk_society::law_and_order::JUSTICE_POLICY_ID
+                    || (previous.is_none() && !current.is_some_and(|case| case["case_key"] == context["case_key"])) {
+                    return Err(sk_core::RuleError::new("ROLL_CONTEXT_MISMATCH", "Кость относится к другому делу или действию"));
+                }
+            }
             if kind == Some("free_action") {
                 assert_free_action_confirmation(Some(context), &raw_action, before.as_ref()).map_err(|error| sk_core::RuleError::new(error.code.unwrap_or_default(), error.message))?;
             }
@@ -551,6 +560,9 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
     let mut director_resolution: Option<Value> = None;
     let mut director_replay: Option<(sk_store::CommitResult, Value)> = None;
     let previous = core.events.get_by_idempotency_key(campaign_id, idempotency_key).map_err(Failure::from)?;
+    if let Some(commit) = previous.as_ref().filter(|_| user["role"] == "admin") {
+        crate::access::check_street_replay(app, user, campaign_id, state, &commit.events).await?;
+    }
     if previous.is_none() && sk_rules::resolve::crown_trial::held(state) {
         return Err(policy_error("Стража не выпускает отряд. Предложите защиту или побег в окне суда.", "CROWN_CUSTODY").into());
     }
@@ -706,12 +718,11 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
         let mut patch = Map::new();
         let treaty_voters = crate::access::scenario_treaty_voter_snapshot(app, campaign_id, state, player_id).await?;
         patch.insert("scenarioTreatyVoters".into(), treaty_voters);
-        // Перекрыть и заведомо подложенное клиентом поле вне сцены Ареса.
-        let hostility_voters = if !conversation_only && sk_scenario::protected_npcs::astohan_adventure(state)
-            && (sk_scenario::protected_npcs::ares_held(state) || sk_rules::scene_view::npcs_here(state).iter().any(|npc| npc["id"] == sk_scenario::protected_npcs::ARES_ID))
-            && !js::truthy(state.pointer("/mechanics/combat/active"))
+        // Состав для нападения определяет сервер независимо от сценария.
+        let hostility_voters = if !conversation_only && (!js::truthy(state.pointer("/mechanics/combat/active"))
+            || state["world_assault"].is_object() || state["road_fight"].is_object())
         {
-            crate::access::unanimous_voter_snapshot(app, campaign_id, state).await?
+            crate::access::hostility_voter_snapshot(app, user, campaign_id, state).await?
         } else {
             Value::Null
         };
@@ -744,6 +755,10 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
         patch.insert("manualRoll".into(), Value::Bool(body.get("manual_roll") == Some(&Value::Bool(true))));
         patch.insert("confirmedProposalId".into(), body.get("confirmed_proposal_id").filter(|value| value.is_string()).cloned().unwrap_or(Value::Null));
         patch.insert("user".into(), user.clone());
+        let consent = if !conversation_only {
+            crate::access::spell_consent_actors(app, campaign_id, state, allowed.as_array().map(Vec::as_slice).unwrap_or_default()).await?
+        } else { Value::Null };
+        patch.insert("spellConsentActors".into(), consent);
         patch.insert("allowedActorIds".into(), allowed);
         let mut fields = js::spread(body, Value::Object(patch));
         // `/api/narrate` принимает только прозу: пакет команд, его отпечаток и
@@ -853,7 +868,11 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
             "speaker": "player",
             "author": nullish(nullish(get(player.as_ref(), "character"), get(player.as_ref(), "name")), None).cloned().unwrap_or_else(|| json!("Герой")),
         });
-        if result["narration_visibility"] == "specific_player" && result["request_kind"] == "question" {
+        let personal_explanation = result["mechanics"].as_array().is_some_and(|events| events.iter().any(|event| {
+            event["event_type"] == "PersonalJusticeResolved"
+                || (event["event_type"] == "GuardInquiryResolved" && event["payload"]["resolution"] == "explain")
+        }));
+        if personal_explanation || (result["narration_visibility"] == "specific_player" && result["request_kind"] == "question") {
             entry["knowledge_gate"] = json!({ "visibility": "specific_player", "player_ids": [player_id], "fact_ids": [], "source_event_ids": [] });
         }
         entry

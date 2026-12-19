@@ -79,7 +79,8 @@ pub fn spend_hit_point_die(r: &mut Resolve<'_>) -> Flow {
     let roll = r.dice.roll(&[Value::String(format!("1d{}", pool.die_size)), Value::String("short-rest-hit-point-die".into()), actor_id.clone(), visibility])?;
     let total = js::number(roll.get("total"));
     let healing_total = if sk_core::game::uses_2014(&r.state) {
-        crate::tactical_geometry::js_max(0.0, total + constitution as f64)
+        let healing = crate::damage::resolved_healing_roll(&r.state, &js::s(Some(&actor_id)), Some(&json!(format!("1d{}", pool.die_size))), roll.get("total"));
+        crate::tactical_geometry::js_max(0.0, js::number(healing.get("amount")) + constitution as f64)
     } else {
         crate::tactical_geometry::js_max(1.0, total + constitution as f64)
     };
@@ -170,7 +171,10 @@ pub fn complete_rest(r: &mut Resolve<'_>) -> Flow {
                 ));
             }
         }
-        let maximum_bonus = hit_point_maximum_bonus_of(&r.state, &actor_key);
+        // В старых журналах срок «Подмоги» ограничен отдыхом, в новых — часами мира.
+        let maximum_bonus = if crate::spells::local_magic::strongest(&r.state, &actor_key, "aid") > 0 {
+            0
+        } else { hit_point_maximum_bonus_of(&r.state, &actor_key) };
         if maximum_bonus > 0 {
             let resting = sk_core::game::find_actor(&r.state, &actor_id);
             let maximum_before = actor_max_hp(resting);

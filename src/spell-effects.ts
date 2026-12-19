@@ -179,6 +179,7 @@ type CatalogSpell = {
   projectileCount?: number
   beams?: number
   mechanicsSupport?: 'verified' | 'partial' | 'heuristic' | 'ruling-only'
+  mechanics2014?: Pick<CatalogSpell, 'mechanicsSupport'>
   createsAreaEffect?: unknown
   requiresWeaponAttack?: boolean
   attackKind?: string
@@ -901,9 +902,12 @@ export type SpellVisualAuditEntry = {
 }
 
 /** Машиночитаемый обзор всех карточек каталога, включая неподдержанные. */
-export function spellVisualAudit(): SpellVisualAuditEntry[] {
+export function spellVisualAudit(rulesetId = 'srd_5_2_1'): SpellVisualAuditEntry[] {
   return catalogSpells.map((spell) => {
     const override = overrideSpells[spell.id]
+    // Уточнение для 2014 года само по себе не открывает заклинание в SRD.
+    const shared = override && (!('mechanics2014' in override) || 'kind' in override)
+    const edition = rulesetId === 'dnd_5e_2014' ? override?.mechanics2014 : undefined
     const profile = spellVisualProfile(spell.id)
     const look = astohanSpellLook(spell.id, profile.family, profile.kind === 'channel' ? 'cast' : undefined)
     if (!profile.familyNote || !profile.soundFamily) throw new Error(`Нет audit metadata для ${spell.id}`)
@@ -918,7 +922,7 @@ export function spellVisualAudit(): SpellVisualAuditEntry[] {
       signature: look.key,
       channelForm: look.channel,
       note: profile.familyNote,
-      mechanicsSupport: override?.mechanicsSupport ?? (override ? 'partial' : 'heuristic'),
+      mechanicsSupport: edition?.mechanicsSupport ?? override?.mechanicsSupport ?? (shared ? 'partial' : 'heuristic'),
     }
   })
 }

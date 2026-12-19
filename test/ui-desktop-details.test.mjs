@@ -32,7 +32,7 @@ test('Карточка героя показывает скорость с се�
     readFile(new URL('../src/campaign-pages.css', import.meta.url), 'utf8'),
   ])
   // Карточка героя в разделе «Отряд» (`PartyPage.tsx`) — скорость с сервера, не координаты.
-  assert.match(appSource, /<dt>Скорость<\/dt><dd>\{player\.speed\} фт<\/dd>/)
+  assert.match(appSource, /<dt>Скорость<\/dt><dd>\{distance\(player\.speed\)\}<\/dd>/)
   assert.doesNotMatch(appSource, /player\.x\}:\{player\.y/)
   assert.match(appSource, /item\('tasks', 'Задачи'/)
   assert.match(appSource, /<h2>Цель сцены<\/h2>\s*<p>\{state\.scene\.objective/)

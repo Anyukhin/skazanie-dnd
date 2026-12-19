@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 
 import { combatClassCatalogInfo } from './combat-actions.mjs'
 import { spellCatalogInfo } from './combat-spells.mjs'
-import { ITEM_CATALOG, ITEM_SHOP_CATALOG_IDS } from './item-catalog.mjs'
+import { ITEM_CATALOG } from './item-catalog.mjs'
 import { loadRulePack } from './rule-pack.mjs'
 import { backgroundCatalogInfo } from './backgrounds.mjs'
 import { characterCreationOriginCatalogInfo, characterCreationPolicyFor } from './character-creation-catalog.mjs'
@@ -246,6 +246,34 @@ export function readSrdMonsters(rootDir = projectRoot) {
   return monsters
 }
 
+// sk-items хранит сюжетные предметы отдельно от общего каталога и лавки.
+export function readItemCoverageCounts(rootDir = projectRoot) {
+  const path = 'rust/data/item-catalog.json'
+  const catalog = readJson(safeProjectFile(rootDir, path))
+  if (!catalog || typeof catalog !== 'object' || Array.isArray(catalog)) {
+    throw new ContentIntegrityError(`Неверная структура ${path}`, 'CONTENT_MANIFEST_INVALID')
+  }
+  const missing = new Set(Object.keys(ITEM_CATALOG))
+  const statuses = new Set(['verified', 'partial', 'heuristic', 'ruling-only'])
+  let equipment = 0
+  let commerce = 0
+  for (const [id, item] of Object.entries(catalog)) {
+    if (!id.trim() || item?.catalog_id !== id || typeof item.name !== 'string' || !item.name.trim()
+      || typeof item.manifest_section !== 'string' || !item.manifest_section.trim()
+      || typeof item.availability?.shop !== 'boolean' || !statuses.has(item.mechanics_status)) {
+      throw new ContentIntegrityError(`Некорректный предмет ${id} в ${path}`, 'CONTENT_MANIFEST_INVALID')
+    }
+    if (item.manifest_section === 'scenario-item') continue
+    missing.delete(id)
+    equipment++
+    if (item.availability.shop && item.mechanics_status !== 'ruling-only') commerce++
+  }
+  if (missing.size) {
+    throw new ContentIntegrityError(`В ${path} отсутствуют предметы общего каталога: ${[...missing].join(', ')}`, 'CATALOG_REFERENCE_INVALID')
+  }
+  return { equipment, commerce_equipment: commerce }
+}
+
 function runtimeCoverageCounts(rootDir, rulePack) {
   const actions = readJson(safeProjectFile(rootDir, 'data/dndsu-class-actions-1-12.json'))
   return {
@@ -253,8 +281,7 @@ function runtimeCoverageCounts(rootDir, rulePack) {
     subclasses: actions.classes.reduce((total, entry) => total + entry.subclasses.length, 0),
     spells: spellCatalogInfo().count,
     monsters: Object.keys(readSrdMonsters(rootDir)).length,
-    equipment: Object.keys(ITEM_CATALOG).length,
-    commerce_equipment: ITEM_SHOP_CATALOG_IDS.length,
+    ...readItemCoverageCounts(rootDir),
     feats: 0,
     glossary: rulePack.glossary.length,
   }

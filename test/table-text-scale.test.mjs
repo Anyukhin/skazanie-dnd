@@ -52,3 +52,17 @@ test('предпросмотр показывает реплику без слу
   assert.match(html, /Сбросить «Текст хроники» до 100%/u)
   assert.match(html, /Сбросить «Подписи нижней панели» до 100%/u)
 })
+
+test('предпросмотр показывает только переданную иллюстрацию и отделяет пример от реплики', () => {
+  const props = { location: 'Башня у реки', scale: { chronicle: 100, hud: 100 }, onChange: () => {} }
+  const plain = renderToStaticMarkup(createElement(TableTextControls, props))
+  assert.doesNotMatch(plain, /<img|Рассказчик/u)
+  assert.match(plain, /Пример текста/u)
+  const scene = renderToStaticMarkup(createElement(TableTextControls, {
+    ...props, illustration: '/assets/scenes/road-01.webp', narration: 'С реки потянуло холодом.',
+  }))
+  assert.match(scene, /<img[^>]+src="\/assets\/scenes\/road-01\.webp"/u)
+  assert.match(scene, /Башня у реки/u)
+  assert.match(scene, /С реки потянуло холодом/u)
+  assert.doesNotMatch(scene, /Пример текста/u)
+})

@@ -30,6 +30,22 @@ pub(super) fn knows(state: &Value, hero: &str, clue: &str) -> bool {
     })
 }
 
+fn chose(state: &Value, hero: &str, option: &str) -> bool {
+    state["dialogues"][ARES_ID]["chosen"][option].as_array()
+        .is_some_and(|ids| ids.iter().any(|id| id == hero))
+}
+
+/// Метка ставится при создании новой партии. Старый журнал не требует
+/// повторной аудиенции, а независимая ветка не зависит от доступности короля.
+pub fn awaits_departure(state: &Value, hero: &str) -> bool {
+    state["ares_departure_required"] == true
+        && !hero.is_empty()
+        && state["scene"]["location_id"] == "astohan-stormberg"
+        && !chose(state, hero, "depart")
+        && sk_scenario::protected_npcs::astohan_adventure(state)
+        && sk_social::court::audience_refusal(state, hero).is_none()
+}
+
 fn attempted(state: &Value, option: &str, hero: &str) -> bool {
     state["dialogues"][ARES_ID]["attempted"][option].as_array()
         .is_some_and(|ids| ids.iter().any(|id| id == hero))
@@ -39,6 +55,9 @@ fn attempted(state: &Value, option: &str, hero: &str) -> bool {
 /// признаться использует ту же проверку и попытку, что и разговор наедине.
 /// Факт слушания не равен признанию вины или подписи под ним.
 fn hearing(option: &mut DialogueOption, confession: Option<&DialogueOption>, signed: bool) {
+    // Вариант без материалов остаётся простым обвинением. На слушании
+    // эти же две записи можно предъявить через журнал разговора.
+    option.requires.clues_all = vec!["camp-gedrik".into(), "stormberg-journal-page".into()];
     let flag = PUBLIC_HEARING.to_owned();
     if let Some(personal) = confession {
         option.check.clone_from(&personal.check);
@@ -78,6 +97,8 @@ pub fn dialogue_for_hero(state: &Value, npc_id: Option<&Value>, hero: &str) -> O
     let signed = state["dialogues"][ARES_ID]["flags"].as_array()
         .is_some_and(|flags| flags.iter().any(|id| id == "ares-signed-confession"));
     let mut dialogue = source.clone();
+    let pending = npc == ARES_ID && awaits_departure(state, hero);
+    let ready = pending && chose(state, hero, "task");
     let apology = npc == ARES_ID && needs_apology(state, hero);
     let conflict = crown_conflict(state);
     let greeting = match npc {
@@ -85,6 +106,7 @@ pub fn dialogue_for_hero(state: &Value, npc_id: Option<&Value>, hero: &str) -> O
         ARES_ID if estranged || conflict => Some("Арес велит страже остаться у дверей. — Моего поручения у вас нет. Если принесли доказательства, предъявите их при дворе."),
         ARES_ID if refused_service(state, hero) => Some("Арес сворачивает грамоту. — Вы решили идти своим путём. Слушаю. Что удалось узнать?"),
         ARES_ID if denied => Some("Арес откладывает печать. — Ваш отряд действует самостоятельно. С чем пришли?"),
+        ARES_ID if ready => Some("Арес ждёт у стола с картами. — Готовы ли вы отправляться?"),
         IVARA if crown_holder(state) == Some(IVARA) => Some("Ивара кладёт на стол печать Валедора. — Теперь донесения короне принимаю я. Говорите, что видели сами."),
         IVARA if ares_dead(state) => Some("На рукаве Ивары траурная повязка. — Арес погиб. Пока престол пуст, за гарнизон отвечаю я. Если у вас новости с равнин, я слушаю."),
         IVARA if absent => Some("Ивара отодвигает пустое кресло. — Арес не может вас принять. За дозоры отвечаю я. Что вы узнали?"),
@@ -104,6 +126,12 @@ pub fn dialogue_for_hero(state: &Value, npc_id: Option<&Value>, hero: &str) -> O
     dialogue.options.retain_mut(|item| {
         let id = item.id.as_str();
         if npc == ARES_ID {
+            if id == "depart" {
+                return ready;
+            }
+            if id == "task" && pending {
+                item.success.reply.push_str(" — Арес протягивает вам карту. — Готовы ли вы отправляться?");
+            }
             if id == "reconcile" {
                 return apology;
             }

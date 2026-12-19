@@ -1,5 +1,91 @@
 # Игровые правила и проверки по темам
 
+Для Митглайда запустите `node --test tools/open-world/mittlayd*.test.mjs`.
+Соберите прогулку командой `node tools/open-world/build.mjs --mittlayd`,
+затем запустите `node tools/open-world/serve.mjs --mittlayd` на свободном порту.
+В адресе задайте `?view=mittlayd`, `?view=market-mitt`, `?view=mill`, `?view=inn-mitt` или `?view=river`.
+Проверьте вход с площади, чтение доски с обеих сторон камеры, паузу и повтор помола.
+На обоих берегах нажмите E. Проверьте ожидание, посадку, рейс, высадку и возврат.
+У прилавков осмотрите товары и убедитесь, что они не закрывают проход.
+В партии запустите HTTP-контракт `test/mittlayd-errand-api.test.mjs` с тестовым
+Rust-сервером. Сверьте обе развилки и однократное получение пяти серебряных.
+Проверьте `test/mittlayd-bread-api.test.mjs` и `test/mittlayd-ferry.test.mjs`.
+После сборки клиента и Rust с тестовыми командами запустите
+`node eval/open-world-mittlayd-party.mjs`. Два игрока должны разделить
+работу, увидеть расчёт в журнале после обновления и независимо пересечь реку.
+Для повторяемого замера в прогулке используйте `node eval/mittlayd-walk-profile.mjs after`.
+
+Для режима друзей запустите `node --test test/friends-entry.test.mjs`, затем
+с Rust test-hooks выполните `node --test test/friends-mode-api.test.mjs test/guest-invite-api.test.mjs test/table-of-five-api.test.mjs`.
+Проверьте вход по личному ярлыку и в другом браузере по приглашению,
+возврат после обновления и отказ гостю в административных действиях.
+
+## Город, тактика и разговоры
+
+Команды Cargo запускайте из `rust/`, остальные из корня. Для HTTP и браузера
+нужны `SKAZANIE_RUST_SERVER_BIN` с test-hooks и `DND_DATA_DIR` с собранным клиентом.
+
+- **Осмотр и отряд.** `node --test test/open-world-approach.test.mjs test/open-world-group-follow.test.mjs test/party-meeting.test.mjs test/party-coordination.test.mjs`, `cargo test --release --locked -p sk-server --lib streams::coordination`, `node eval/open-world-city-features.mjs`. Сверьте Alt, подписи людей и входов, подход отдельно от входа и разговора, отказ и повтор ответа, 120 секунд, отсутствие перемещения до команды, «Догнать» и возобновление следования.
+- **Старые позиции и плен.** `cargo test --release --locked -p sk-rules --test world_walk --test world_captives`, `node --test tools/open-world/resident-patrol.test.mjs test/street-combat-api.test.mjs`, `node eval/open-world-captive.mjs --edge` и `node eval/open-world-captive.mjs --table --walk`. Проверьте выход у стены и прилавка без прохода сквозь мебель, отсутствие пленника у обоих игроков, возврат после освобождения, торговлю и 60 игровых минут после повторного нокаута.
+- **Патруль в разговоре.** `node --test test/open-world-conversation-pause.test.mjs test/world-dialogue-api.test.mjs`. Сверьте остановку для двух игроков, отмену подхода, чужой запрос, продление на 75 секунд после подтверждённой реплики, закрытие и обрыв связи.
+- **Лента и угроза.** `node --test test/combat-threat-alt.test.mjs test/combat-planning.test.mjs test/ambush.test.mjs test/ui-hotbar-keys.test.mjs test/pickup-choices.test.mjs`, `node eval/combat-choices.mjs` и `node eval/open-world-tactics.mjs`. Сверьте подписи вне боя, удержание Alt, потерю фокуса, туман, неизвестную скорость и досягаемость, C и Z с прицелом и в движении. Отдельно проверьте вручную стоимость прыжка в бою 2014, подбор через U и толчок через V.
+- **Броски.** `cargo test --release --locked -p sk-rules --lib throw_weight`, `cargo test --release --locked -p sk-rules --test throw_creature --test throw_item`, `node --test test/throw-motion.test.mjs test/throw-creature-api.test.mjs`, `node eval/throw-actors-browser.mjs` и `node eval/throw-items-browser.mjs`. Через X проверьте предел массы, дальность, стену, согласие, отказ, отзыв и сопротивление. Сверьте расход действия, повтор и восстановление, одну вещь на земле и её подбор без раскрытия чужого инвентаря.
+- **Тревога.** `cargo test --release --locked -p sk-rules --test bandit_camp wharf_alarm`, `cargo test --release --locked -p sk-turns --test semantics alarm::`, `node --test test/alarm-bell.test.mjs`, `node eval/alarm-encounter-browser.mjs`. На `salt-wharf` и в заказе соляного обоза выберите рынду по модели и по метке. Проверьте предупреждение, нижнюю кнопку, доступ с 1,5 м, преграду и звон со второго раунда. Подмога приходит один раз.
+- **Разговор.** `node --test test/dialogue-advice.test.mjs test/dialogue-check.test.mjs test/dialogue-roll.test.mjs test/dialogue-evidence.test.mjs`, `cargo test --release --locked -p sk-projection --test viewer_projection social_explanation`, `cargo test --release --locked -p sk-story --lib only_known_sources_can_be_pinned_or_cited`, `node eval/dialogue-features-browser.mjs`. Сравните общие реплики и отзыв совета, прогноз до ответа, расчёт в истории и ссылку на известное свидетельство. У второго игрока не должно быть чужого расчёта и частной улики.
+- **Продажа.** `node --test test/sale-marks.test.mjs test/stormberg-trade-api.test.mjs`, `node eval/marked-sale-browser.mjs`. Сверьте прирост стопки из сундука, личные метки, изменение количества, цены и списание только при подтверждении.
+
+## Открытый мир и торговля
+
+Для сценариев с сундуком, отрядом и заклинанием выполните `pnpm build` и укажите
+`SKAZANIE_RUST_SERVER_BIN` по [инструкции для test-hooks](../rust/AGENTS.md) §4.
+Если задана `DND_DATA_DIR`, проверьте, что она указывает на корень этой сборки.
+Команды Node запускайте из корня проекта, Cargo — из `rust/`.
+
+- **Общий сундук.** Выполните `cargo test --release --locked -p sk-rules --test world_chests`, `node --test test/open-world-chest-sites.test.mjs` и `node --test test/world-chests-api.test.mjs`. Сверьте подход к сундукам, отказ с другого этажа, из боя и за чужого героя. Вдали содержимое и идентификаторы вещей скрыты в комнате и открытом потоке SSE. Повтор и перезапуск не должны возвращать добычу.
+- Запустите `node eval/open-world-chest.mjs`, затем `node eval/open-world-chest.mjs --double`. Два игрока открывают сундук клавишей E. Первый забирает часть стопки, второй видит остаток и забирает всё. В варианте `--double` двойной щелчок по названию переносит одну вещь одной командой и сохраняет выбор в другой стопке.
+- **Отряд.** Выполните `node --test test/open-world-group-follow.test.mjs` и `node eval/open-world-party-ribbon.mjs`. Проверьте следование по G и остановку при повторном нажатии, команды только за своего героя, личные вещи на вкладках отряда, масштаб мини-карты и привал. Вручную откройте отряд клавишей Tab и вернитесь повторным нажатием, когда фокус вне элементов управления.
+- **Сигнал отряду.** Запустите `node --test test/party-ping-api.test.mjs`. На прогулке и тактической карте поставьте метку сочетанием Alt + ПКМ. Сверьте доставку через SSE ближайшему напарнику, отсутствие метки мира у дальнего игрока и неизменность версии комнаты и журнала.
+- **Панель действий.** Выполните `node --test test/ui-hotbar-keys.test.mjs test/hud-tip.test.mjs test/combat-floating-result.test.mjs`. На русской раскладке проверьте оба ряда клавиш `1234567890-=` с Shift и без него. На прогулке сверьте I (вещи), J (задачи), K (заклинания), L (реакции), Shift + Пробел (пошаговый режим). Сверните и разверните ленту, сравните её вид в бою и на прогулке. При вводе текста действия не должны срабатывать.
+- **Заклинание вне боя.** Выполните `cargo test --release --locked -p sk-projection --test world_spell`, `node --test test/field-casting.test.mjs test/field-effects.test.mjs` и `node --test test/world-spell-api.test.mjs`. Проверьте видимость заклинателя и обеих точек в комнате и событиях, отказ союзника без расхода ячейки, однократный урон после согласия, повтор и перезапуск.
+- **Нападение на улице.** Из `rust/` выполните `cargo test --release --locked -p sk-rules --test world_weapon --test world_cast --test world_bystanders --test world_vote --test world_scorches`. Проверьте дальность до броска, расход стрелы при промахе, безоружный удар, инициативу и отход. Для второго взрыва сверьте новое голосование при угрозе прохожим, урон и след по реальным координатам и этажу. Отказ и смена целей не должны расходовать ресурсы.
+- Патруль и свидетелей проверяют `cargo test --release --locked -p sk-rules --lib residents::patrol` и `cargo test --release --locked -p sk-rules --lib world_impact`. Из корня выполните `node --test test/open-world-party.test.mjs tools/open-world/street-reactions.test.mjs tools/open-world/street-camera.test.mjs tools/open-world/resident-patrol.test.mjs`. С сервером test-hooks запустите `node --test test/street-combat-api.test.mjs`. Сверьте повтор, перезапуск и недоступность подробностей для дальнего наблюдателя в комнате, потоке и истории после отхода.
+- С собранной игрой, `DND_DATA_DIR` и `SKAZANIE_RUST_SERVER_BIN` запустите `node eval/open-world-free-cast.mjs` по очереди с флагами `--street` (взрыв), `--weapon` (Ctrl + ЛКМ), `--decline` (отказ) и `--aftermath` (пошаговая прогулка без противников). Сверьте сохранение сцены и очередь на ленте.
+- Запустите `node eval/open-world-free-cast.mjs`. Сценарий проверяет отмену прицеливания без запроса, звука и расхода ячейки, затем выстрел «Огненным шаром» в свободную точку. Оба игрока видят один взрыв и слышат звук, у заклинателя потрачена одна ячейка, бой не начинается.
+
+- Пошаговое движение, возврат из боя и метры проверяются через `cargo test --release --locked -p sk-rules --test world_walk --test bandit_camp --test city_jobs` из rust/, `node --test test/world-combat-measures.test.mjs test/open-world-party.test.mjs tools/open-world/camp-battle.test.mjs`, а с тестовым сервером через `node --test test/world-travel-api.test.mjs` и `node eval/open-world-manual-turn.mjs`. Проверить выбор точки внутри старой клетки, цену десяти коротких шагов, отставшего союзника, границу отхода, повтор и перезапуск с двумя игроками.
+- [План приёмки 13 локаций и переноса механик в генератор](astohan-location-plan.md).
+
+- Для городских занятий и внешности запустите `node --test tools/open-world/resident-activities.test.mjs test/stormberg-wardrobe.test.mjs test/resident-meeting.test.mjs`, затем `node tools/open-world/check-schedule.mjs`.
+- Архитектуру, погоду, гавань и склад проверяют `node --test tools/open-world/building-details.test.mjs tools/open-world/weather.test.mjs tools/open-world/harbor-props/dock-life.test.mjs tools/open-world/cellar.test.mjs`. В собранной прогулке 18945 выполните `node tools/open-world/cellar-check.mjs` и `node eval/stormberg-seven.mjs forge docks wharf rain storm`. Для сравнения фасадов с сохранённой сборкой на 18957 запустите `node eval/open-world-facades.mjs`.
+- Для «Изменения памяти» проверьте `cargo test --release --locked -p sk-rules --test modify_memory_2014` и `cargo test --release --locked -p sk-projection --test modify_memory` из `rust/` и `node --test test/modify-memory-api.test.mjs` с сервером test-hooks. Проверьте два круга, прерывание описания, частный разговор с жителем, идемпотентность и восстановление подлинной памяти.
+- Для молвы используйте `node --test test/world-dialogue-api.test.mjs test/stormberg-errands-api.test.mjs` и `node eval/open-world-rumors.mjs` с сервером test-hooks и собранным клиентом. Два игрока у одного NPC должны получить ответы по собственной репутации, а вопрос кнопкой и текстом — одинаковый ответ.
+
+- Для города запустите `node tools/open-world/check-schedule.mjs`, `node --test tools/open-world/city-interactions.test.mjs tools/open-world/city-model-audit.test.mjs tools/open-world/atmosphere.test.mjs`. С тестовым сервером проверьте `node --test test/stormberg-hours-api.test.mjs test/stormberg-fountain-api.test.mjs` и `node eval/open-world-water.mjs`. Проверьте два героя у фонтана, отказ при отсутствии тары, доступность лавок и диалогов в часы смен.
+- На образце 18945 выполните `node eval/open-world-seating.mjs`. Убедитесь, что при посадке камера обходит фонтан, а герой встаёт на прежнем месте. Для парных кадров `eval/open-world-life.mjs` и `eval/open-world-rays.mjs` принимают `before` для локального снимка 18957 и `after` для 18945. Реестр моделей и листы создаёт `node tools/open-world/city-model-audit.mjs`.
+
+- Время суток проверяет `node --test tools/open-world/daylight.test.mjs`. При запущенном образце на 18945 выполните `node eval/open-world-sunset.mjs cycle`. У ратуши должны меняться свет на камне, небо, окна и факелы. Пятое нажатие T возвращает автоматический режим. В сборке сайта с тестовым сервером проверьте `node eval/open-world-keep.mjs --night`. В 22 часа оба игрока должны видеть ночь, а локальная смена света не сдвигает серверное время.
+- До изменения сборки выполните `node eval/open-world-sunset.mjs before`. После него по очереди запустите тот же сценарий с `day` и `night`. Не запускайте другие графические тесты и сборки во время замера. Сравните оба прохода по среднему FPS, p95 интервала кадров, максимуму и количеству интервалов дольше 50 мс. Снимки делаются отдельно от движения. Для старых позиций на перестроенной площади проверьте `old_square_positions_can_exit_only_their_own_relocated_obstacle` в наборе Rust `world_walk`.
+
+- После изменения крепости, порта или жителей выполните `node tools/open-world/resident-catalog.mjs`, `node --test tools/open-world/citadel.test.mjs tools/open-world/harbor-props/harbor.test.mjs test/open-world-party.test.mjs`. На 18945 выполните `node eval/open-world-city-video.mjs` для проверки прыжка, подписей, настилов и склада. С сервером test-hooks и собранным сайтом выполните `node --test test/stormberg-errands-api.test.mjs test/world-travel-api.test.mjs`, затем `node eval/open-world-keep.mjs` и `node eval/open-world-errands.mjs`. Допуск одного героя не должен открывать штаб второму.
+
+- Для северной рощи запустите `node --test tools/open-world/northern-lod.test.mjs test/world-graphics-range.test.mjs`, затем `node eval/open-world-scenery.mjs` на образце 18945. Проверьте рассвет, закат и границу леса у южных ворот. Тонкие ветви не должны превращаться в сплошную стену, а трава на склоне висеть в воздухе. В образце `/?view=meadow&time=day` пройдите через высокую траву, остановитесь, поверните камеру. Проверьте короткую примятую полосу и восстановление травы. Параметр `view` доступен только в отдельном просмотре. Для сравнения дальности стеблей без записи экрана запустите `node eval/open-world-meadow.mjs after fps 24 64` на 18945. Команда `node eval/open-world-grass-range.mjs` проверяет независимые настройки травы и деревьев, сохранение после перезагрузки и сброс.
+- После изменений зелени выполните `node tools/open-world/check-trees.mjs`, `node tools/open-world/check-guide.mjs` и `node tools/open-world/city-geometry.mjs`. Сверьте проходы у жителей, деревья за восточной башней и переходы между уровнями детализации при перемещении камеры. Для сравнения запустите `node eval/open-world-trees.mjs before` на образце 18945 до новой сборки и `node eval/open-world-trees.mjs after` после. Проверяйте оба берега, поворот над гаванью, вид с площади и землю вблизи.
+
+- На 18945 выполните `node eval/open-world-port.mjs` для двух молов, моряков и маршрута F, затем `node eval/open-world-ao.mjs` для парных кадров с затенением и без. Не запускайте несколько графических замеров одновременно.
+- Для суда и тюрьмы выполните `cargo test --release --locked -p sk-rules --lib city_justice` из `rust/`. С тестовым бинарём из корня выполните `node --test test/guard-justice-api.test.mjs test/guard-inquiry-api.test.mjs test/crown-trial-api.test.mjs` и `node eval/open-world-justice.mjs`. Сверьте место заключённого после перезагрузки, доступ к объяснению, побегу, освобождению и независимому ходу второго героя.
+
+- Для Штормберга выполните `node tools/open-world/check-guide.mjs` (подсказки о дорогах и 12 путей с площади). На образце 18945 выполните `node eval/open-world-graphics.mjs` для смены графики и сброса. Для сравнения версий запустите `node eval/open-world-visual.mjs before` и `node eval/open-world-performance.mjs before` до изменения сборки, затем повторите обе команды с `after`. Для сравнимых замеров оставьте один активный прогон.
+- Диктовка в общей форме возможна только при настроенном локальном распознавании и разрешении браузера. Проверьте `cargo test --release --locked -p sk-server --lib speech_documents_require_configured_recognition` из `rust/`. Доступ для посторонних документов остаётся закрытым.
+
+- `node tools/open-world/resident-catalog.mjs` сверяет жителей, их имена, место и маршрут с клиентской сценой. `node --test test/dialogue-emotion.test.mjs` проверяет выражения лица и их сброс. С тестовым сервером выполните `node --test test/world-dialogue-api.test.mjs` для прав доступа, близости, недоступного провайдера и контекста разговора.
+- В браузерном сценарии проверьте длинный ответ Ареса, историю, дружелюбную и сердитую реакции алхимика. Сравните котировки списка и сетки, переключите вид при непустых корзинах, наведите мышь и откройте действия прикосновением. Необходимы одно и то же предложение, количество и цены.
+
+- Для заказов у ратуши выполните из `rust/` команду `cargo test --release --locked -p sk-rules --test city_jobs --test bandit_camp`. Из корня с сервером `test-hooks` запустите `node --test test/city-jobs-api.test.mjs`. Сверьте четыре предложения первого уровня, ограничение по уровню, путь до улик, доступ второго героя, возврат из лагеря, доказательство в журнале отряда и единственную выплату у портового писаря после перезапуска и полного replay.
+- Из корня выполните `node tools/open-world/check.mjs` и `node tools/open-world/city-geometry.mjs`. Они проверяют доступность 47 входов города, дороги, двери, соответствие серверной геометрии рельефу и координатам прилавков.
+- В `rust/` выполните `cargo test --release --locked -p sk-rules --test world_walk --test world_travel --test stormberg_trade --test barter`. Проверьте блокировки, цену пути, видимость, повтор перехода и атомарность обеих корзин.
+- С сервером `test-hooks` по [инструкции](../rust/AGENTS.md) выполните `node --test test/campaign-dialogues-api.test.mjs test/world-travel-api.test.mjs test/stormberg-trade-api.test.mjs test/barter-api.test.mjs`. Проверьте отъезд после аудиенции, попытку уйти раньше, запрет чужой покупки, отказ издалека, баланс, выдачу, перезапуск, повтор и конфликт при подмене заказа.
+- В браузере после `pnpm build` запустите `node eval/open-world-browser.mjs --departure` с тем же серверным бинарём. Для проверок без сервера выполните `node --test test/open-world-party.test.mjs test/merchant-session-ui.test.mjs test/open-world-barter.test.mjs`.
+
 Справочник к [правилам работы](../AGENTS.md) §§4–6. Выбери разделы, которые
 затрагивает изменение. Для новой ветки поведения добавь свой пример, даже
 если соседние сценарии уже проходят. Для контента и интерфейса сверь
@@ -16,20 +102,32 @@
 
 ## Правила, броски и вещи
 
+Для меню и журнала выполните `node --test test/entry-route.test.mjs test/journal-workspace.test.mjs`.
+Проверьте обычный вход и возврат по ссылке комнаты, разделение личных записей по читателю,
+кампании и герою, сохранение правок при запоздалом подтверждении отправки и поиск по летописи.
+
+Запустите `node --test test/inventory-fitting.test.mjs test/item-images.test.mjs test/dice-renderer.test.mjs`.
+Примерка двуручного оружия и оружия второй руки меняет только вид героя.
+Сверьте выбор рисунка в инвентаре и лавке, сохранение авторской картинки,
+ориентацию граней после остановки и результат 100 для пары `00 + 0`.
+
 | Что должно сохраниться | Rust и модульные тесты | HTTP |
 | --- | --- | --- |
 | Владелец выбирает редакцию до первого игрового события. После начала игры она закреплена | `sk-ruleset/tests/campaign_ruleset.rs` | `ruleset-selection-api` |
 | Мастер героя в обеих редакциях. Убедись, что видны все классы, навык можно снять при полном лимите, а рисунок и цена предмета относятся к выбранному варианту | `test/character-creation-draft.test.mjs`, `test/hero-creation-art.test.mjs`, `test/hero-equipment-picker.test.mjs` | `character-creation-api`, `world-template-api` |
 | Сверь расу, прибавки, рост и сроки развития в обеих редакциях. Для 4к6 проверь четыре грани, отброшенный минимум и итог после возврата | `sk-ruleset/tests/character_creation_catalog.rs`, `test/hero-ability-rolls.test.mjs`, `test/character-catalog-policy.test.mjs` | `character-creation-api` |
+| Воин 2014 на уровнях 4–12. Сверь лимит атак до и после «Всплеска действий», «Второе дыхание», толчок от центра фигуры до стены или края карты, модификаторы атак по лежащему, ползание, цену подъёма и повтор без снимка | `sk-rules/tests/fighter_turn_2014.rs` | [fighter-turn-2014-api](../test/fighter-turn-2014-api.test.mjs) |
 | В 2014 замени первый или второй удар захватом либо толчком. Проверь кнопку, фразу, отказ при неясной цели, «Ускорение», старый replay и редакцию 2024 | `test/ui-hud-actions.test.mjs` | [attack-replacement-2014-api](../test/attack-replacement-2014-api.test.mjs) |
 | Сверь подсветку предметов по Alt с туманом. Опрокинь предмет, проверь поджог с огнём и без него, расход действия и повтор без нового броска | `test/board3d-swings.test.mjs`, `sk-combat-content/tests/scene_hazards.rs` | [scene-object-hazards-api](../test/scene-object-hazards-api.test.mjs) |
 | [Базовый каталог 2014](core-catalog-2014.md) закрепляется при новом старте Асстохана. Проверь смену комнаты и аккаунта, доступ класса, старые сохранения и редакцию 2024 | `test/character-catalog-policy.test.mjs`, `test/character-catalog-request.test.mjs`, `test/character-creation-draft.test.mjs` | `core-catalog-policy-api`, `random-hero-start-level-api` |
+| Все 114 веток редакции 2014. Сверь вехи развития, выбранный стиль, выдачи домена без повторной оплаты местом подготовки и доступность заклинаний своего покровителя. При смене подкласса исключи чужие заклинания | `test/subclass-levels-2014.test.mjs`, `test/character-creation-class-options.test.mjs`, `test/character-catalog-policy.test.mjs` | `core-catalog-policy-api`, `random-hero-start-level-api` |
+| Для нового героя проверь владения и языки от расы, класса и предыстории, допустимые виды врагов следопыта, состав стартового набора и скорость в броне. Повтори старый импорт без дополнительных предметов и даров задним числом | `sk-ruleset/tests/character_creation_catalog.rs`, `sk-ruleset/tests/character_creation_class_options.rs`, `sk-chargen/tests/starter_kit.rs`, `sk-chargen/tests/character_creation_wealth.rs`, `sk-character/tests/character_lifecycle.rs` | `character-creation-api` |
 | После перезапуска оба игрока сохраняют ход и выбор реакции без таймера. Проверь ручное завершение и отказ, в том числе при незаконченном повышении уровня, быстрые реакции, запрет ответа за другого и пропуск свободного места | `sk-turns/tests/semantics.rs`, `sk-server/tests/c17_golden.rs` (прежний режим) | `authoritative-combat-api`, `pending-attack-idempotency-api`, `reaction-preferences-api` |
 | Серия шагов не вытесняет диалог и итог боя. Открой «Вся лента», прокрути шаги и броски, проверь фильтры и личную сводку паладина у двух игроков | `test/ui-desktop-chronicle.test.mjs` | `combat-sense-ready-api` |
 | Измени ширину колонок и высоту нижней панели. После изменения числа рядов проверь доступность действий и независимую прокрутку хроники | `test/ui-hud-table.test.mjs`, `test/ui-desktop-chronicle.test.mjs` | — |
 | Повтор атаки с тем же ключом до и после реакции возвращает исходный ответ. Смена цели или источника заявки даёт конфликт. Повтор после перезапуска не расходует ресурсы заново | `sk-server/tests/command_guard.rs` | `pending-attack-idempotency-api` |
 | Новый герой требует выборов первого уровня, для 2014 — `phbCreation`. Импортом нельзя перезаписать готового героя | `sk-character/tests/character_lifecycle.rs`, `sk-heroes/tests/character_creation_phb.rs` | `heroes-api` |
-| В 2014 проверь выбор подкласса по уровню и отсутствие чужих умений у монаха Пути милосердия. В 2024 выбери специализацию на третьем уровне. После перезапуска сверь лист и отсутствие механики одноимённого подкласса 2014 | `sk-character/tests/character_lifecycle.rs`, `sk-combat-content/tests/character_build.rs`, `sk-rules/tests/combat_r3.rs`, `test/character-creation-class-options.test.mjs` | `core-catalog-policy-api` |
+| В 2014 сверь перечень и уровень выбора для каждого из 12 классов с [DnD.su, 5e14](https://www.dnd.su/class/). Проверь запись всех допустимых веток, отказ при раннем выборе и подстановке чужой ветки. Отдельно проверяй доступные умения. В 2024 выбери специализацию на третьем уровне. После перезапуска сверь лист и отсутствие механики одноимённого подкласса 2014 | `sk-character/tests/character_lifecycle.rs`, `sk-combat-content/tests/character_build.rs`, `sk-rules/tests/combat_r3.rs`, `test/character-creation-class-options.test.mjs` | `core-catalog-policy-api` |
 | В мастере открой будущий уровень и вернись без потери черновика. У минотавра и кентавра сверь портрет, броню и шаг. Старая локальная замена модели героя действует только в лаборатории, превращение на карте имеет приоритет | `test/hero-species.test.mjs`, `test/board3d-ui.test.mjs`, `test/inventory-doll-ui-contract.test.mjs` | `hero-appearance-api` |
 | Внешность героя необязательна. Рост ограничен выбранным видом, остальные параметры берутся из каталога. Сверь фигурки двух игроков после смены брони, повышения уровня и перезапуска, а также повтор старого импорта без внешности | `sk-chargen/src/hero_appearance.rs`, `sk-character/tests/character_lifecycle.rs`, `sk-projection/tests/viewer_projection.rs` | `hero-appearance-api` |
 | Медальон, карточки отряда и инициатива используют один снимок облика. Проверь смену героя, отсутствие WebGL, приоритет своей картинки и прежний спрайт | `test/game-hero-portrait.test.mjs`, `test/game-session-state.test.mjs` | — |
@@ -78,6 +176,7 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 | Сервер проверяет членство и владельца героя, заново определяет цель, путь и дальность | `sk-tactics/tests/security.rs`, `sk-server/tests/command_guard.rs`, `test/tactical-command-guard.test.mjs` | `api-integration` |
 | Гость входит по приглашению и свободному никнейму. Проверь отзыв и срок ссылки, повторный вход, старый аккаунт, одновременное занятие последнего места, личные сведения и команды двух игроков, перезапуск, выход и истечение сессии | `sk-store/tests/accounts.rs`, `test/invite-link.test.mjs` | `guest-invite-api` |
 | Лобби и отряд. Проверь готовность каждого, чат, запуск только хозяином, запрет раннего хода, скрытие героев в ответах и SSE до общей аудиенции, согласие на вещи только для запрашивающего, отказ, отзыв и перезапуск | `sk-projection/src/viewer_projection/table.rs`, `sk-server/src/routes/table.rs` | `party-table-api` |
+| Доступ к кошельку требует отдельного согласия владельца. Сверь суммы по номиналам, скрытие разрешения от третьего игрока, отзыв в открытом потоке SSE и отказ при устаревшей версии разрешения | `sk-projection/src/viewer_projection/table.rs`, `sk-server/src/routes/table.rs` | `party-table-api` |
 | В галерее Штормберга проверь обе створки на входе и одиночную дверь кабинета, туман, паузы Ареса, подход вплотную к столу с WASD, посадку и вставание по E у двух игроков. Сверь библиотеку в восточном архиве | `sk-rules/tests/stormberg_gallery.rs`, `test/board3d-astohan-maps.test.mjs`, `test/astohan-audience.test.mjs` | `council-seats-api`, `authored-map-movement` |
 | В бою выбери приём на себя и атаку. При наведении нет маршрута и цены шага, иконка появляется у подходящей цели. После Esc маршрут возвращается без сдвига камеры. При возврате из настроек на той же карте сохраняется холст | `test/spell-targeting.test.mjs`, `test/board3d-ui.test.mjs`, `test/move-preview.test.mjs` | Проверка в браузере с двумя игроками |
 | Вне боя с WASD сверяй точную позицию героя 1×1 у двух игроков и после переподключения. Проверь углы, двери, видимость, переходы и повтор ключа. В бою доступны только клетки | `test/exploration-walk.test.mjs`, `sk-rules/src/geometry/walk.rs` | [continuous-walk-api](../test/continuous-walk-api.test.mjs) |
@@ -88,6 +187,8 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 | Два игрока до разведки не получают врага из тумана через комнату, команду, инициативу, журнал, прогноз или открытый поток. После разведки проверь появление цели, порядок хода и раскрытую часть крупной фигуры | `sk-projection/tests/viewer_projection.rs` (`enemy_fog_`, `private_actor_`), `sk-projection/tests/p1.rs` | `enemy-decisions-api` |
 | Под туманом и на открытой клетке закрытый враг даёт тот же отказ, что отсутствующая цель. Сверь атаку, опознание, заклинание, боевое действие и предмет, повтор и конфликт ключей. После атаки ведущего имя закрытого врага не попадает в системную строку игрока, собственные заметки не меняются | `sk-server/tests/command_guard.rs` (`private_enemy_`), `sk-projection/tests/viewer_projection.rs` (`private_names_`) | `enemy-decisions-api` |
 | Полевой бестиарий. Проверь доступ к архиву, покупку, выписку, ответ Ареса о Саргате (2014) и опознание. Сверь источники без лишних побед, личные наблюдения и заметки, смену героя, повтор, SSE и восстановление | `sk-rules/tests/field_bestiary.rs`, `test/field-bestiary-ui.test.mjs` | `field-bestiary-api` |
+| Проверь подход тигра, удар и безопасное отступление в рамках одной скорости. Дробное списание должно сохраниться в прогнозе, а бой с пассивными героями завершиться за 40 шагов | `sk-turns/tests/n1.rs` (`tiger_keeps_its_attack_and_only_retreats_within_the_remaining_speed`) | — |
+| Проверь подход крупного врага к цели внутри клетки, отказ за пределами досягаемости, обход воды и атаку без Рывка. Контроль фанатика должен затрагивать только допустимого видимого противника | `sk-turns/tests/semantics.rs` | `enemy-decisions-api`, `npc-turn-fallback-api`, `chuul-combat-api` |
 | Личное наблюдение об иммунитете не переходит другому герою. Запас ячеек врага закрыт в комнате, ответе команды и уже открытом потоке | `sk-projection/tests/viewer_projection.rs`, `sk-rules/tests/observed_immunity.rs` | `enemy-decisions-api` |
 | У медленного читателя очередь ограничена. Комната и присутствие обновляются до последнего состояния, отзыв доступа доставляется напрямую | `sk-infra/tests/narration_stream.rs` | `stream-backpressure-api` |
 | Слова игрока, ход и критическая реплика идут по порядку до автохода врага и переживают устаревшую проекцию и перезапуск | — | `combat-journal-order-api` |
@@ -101,7 +202,7 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 ## Роли модели и повествование
 
 Отдельный [локальный маршрут фоновых реплик](ambient.md) встраивает
-`prompts/npc_controller/ambient_v2.txt` и `prompts/npc_controller/ambient_pair_v1.txt`
+`prompts/npc_controller/ambient_v3.txt` и `prompts/npc_controller/ambient_pair_v3.txt`
 через `sk-server/src/routes/ambient/speech.rs` и `pair.rs`.
 Эти промпты не участвуют в маршрутизации игровых действий и реестре ролей ведущего.
 
@@ -113,8 +214,9 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 | --- | --- | --- |
 | `director_agent.rs` | `prompts/director/v4_story.txt`, `prompts/director/v4_chaos.txt` | темп, развилки, переходы. Вариант по `improv_mode` в `choose()` |
 | `npc_controller.rs` | `prompts/npc_controller/v1.txt` | мораль и перелом боя NPC |
-| `npc_social_controller.rs`, `npc_social_controller/dialogue.rs` | `prompts/npc_controller/social_v11.txt` | социальные сцены. Зацепки карты о собеседнике (`public_hooks_naming_npc`), встречные зацепки (`leads`), карточка героя (`speaking_hero`), антиповтор (`already_said`) |
-| `narrator.rs` | `prompts/narrator/v15.txt` | ответ на цель и оговорки игрока по видимым событиям, памяти, ориентирам и сценарию |
+| `world_dialogue.rs` | `prompts/npc_controller/world_v1.txt` | Житель на прогулке. Публичная карточка, слова героя и до трёх последних пар реплик. Проверки доступа, расхода, повтора и режима без модели — `test/world-dialogue-api.test.mjs` |
+| `npc_social_controller.rs`, `npc_social_controller/dialogue.rs` | `prompts/npc_controller/social_v14.txt` | Разговор. Характер и цели (`personality`), отношение к названному персонажу (`npc_bond`), зацепки карты о собеседнике (`public_hooks_naming_npc`), встречные зацепки (`leads`), карточка героя (`speaking_hero`), антиповтор (`already_said`) |
+| `narrator.rs` | `prompts/narrator/v16.txt` | ответ на цель и оговорки игрока по видимым событиям, памяти, ориентирам и сценарию |
 | `scene_architect.rs` | `prompts/map_architect/v9.txt` | новые области, заготовки (`secrets`), якоря (`map.design.landmarks`) |
 | `campaign_bootstrap.rs` | `prompts/campaign_creator/v9.txt` | исходная ситуация, заготовки (`secrets`), якоря первой карты |
 | `action_adjudicator.rs` | `prompts/action_adjudicator/v10.txt` | прочтение свободного действия, маршрут (`check`/`travel`/`talk`/`clarify`) и деталь успеха (`success_detail`) |
@@ -162,11 +264,19 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 
 | Что должно сохраниться | Rust | HTTP |
 | --- | --- | --- |
+| В «пластине» нет запрета, а «не трогая» и «без шума» сохраняют оговорки. Уточнение продолжает беседу той же пары. Проверь исход обещания, смену героя, опровергнутый слух, досье и проверку ссылок после сокращения ответа. Ведущий отличает слух от факта, попытку от изменения прохода | `cargo test --release --locked -p sk-agents --lib --test npc_personal_memory --test narrator_evidence`, `cargo test --release --locked -p sk-orchestrator --lib constraint_tests`, `cargo test --release --locked -p sk-social --test npc_social_behaviour --test social_memory` | `npc-dialogue-model-api` |
+| Личное дело. Проверь обыск с подлинной записью, чужую вещь и одноимённый предмет, два разных долга, обе ветки взятки, оплату, арест, течение времени, повтор, выход, ручную и автоматическую кость, сокрытие данных второго героя | `cargo test --release --locked -p sk-society --test personal_justice --test law_and_order`, `cargo test --release --locked -p sk-rules --test guard_inquiry --test protected_npc`, `node --test test/guard-inquiry-ui.test.mjs` | `guard-justice-api`, `guard-inquiry-api`, `law-api` |
+| Прибытие и показания, личный ответ и публичный исход. Сравни объяснение и побег в Штормберге, случайном городе и на рынке. Проверь права второго игрока, SSE, старый ключ, повтор и перезапуск | `cargo test --release --locked -p sk-rules --test guard_inquiry`, `cargo test --release --locked -p sk-projection --lib guard_inquiry`, `node --test test/guard-inquiry-ui.test.mjs` | `guard-inquiry-api`, `guard-response-api` |
+| В новом мире проверь фактические посты, доступность каждого маршрута, разные характеры одной профессии, отдельный случай без жителей и повторное посещение | `cargo test --release --locked -p sk-agents --test generated_residents`, `cargo test --release --locked -p sk-npc-world --test generated_posts` | `residents-api`, `guard-inquiry-api` |
+| Смена занятия и переход через открытую дверь, занятый стол, возврат к рабочему месту. Караул реагирует на замеченную кражу, обходит людей и возвращается. Проверь туман, запрет прохода, повтор, сохранение и два клиента | `cargo test --release --locked -p sk-npc-world --test resident_journeys --test resident_routines --test guard_response`, `cargo test --release --locked -p sk-rules --test resident_walk`, `cargo test --release --locked -p sk-projection --lib npc_path`, `node --test test/resident-route.test.mjs` | `guard-response-api`, `residents-api` |
+| На 3D-доске сравни встречу без события и после замеченной попытки кражи. Два зрителя, разворот, подход, два говорящих, возврат, прерывание боем и занятый маршрут. Проверь прежние посты, отсутствие новых записей и подавление повтора | `cargo test --release --locked -p sk-agents --lib npc_social_controller::bonds`, `node --test test/npc-meeting-motion.test.mjs test/resident-meeting.test.mjs test/resident-motion.test.mjs` | `ambient-api` |
+| Участники пары могут относиться друг к другу по-разному. Сверь исход при свидетеле и без него, направление обещания, повтор, истечение часа, неизвестную пару и скрытого жителя. Для разговора соседей проверь обратный порядок и отсутствие причины в открытом сообщении модели | `cargo test --release --locked -p sk-agents --lib npc_social_controller`, `cargo test --release --locked -p sk-agents --test a4_semantics`, `cargo test --release --locked -p sk-server --lib ambient` | `social-memory-api`, `npc-dialogue-model-api`, `ambient-api` |
+| У каждого собеседника Асстохана свой характер, цель, речь и поведение в споре и при доверии. После смены отношения или перезапуска портрет сохраняется, меняется тон. В фоновом запросе только безопасная манера, без имени, целей и частной истории | `cargo test --release --locked -p sk-agents --lib npc_social_controller`, `cargo test --release --locked -p sk-server --lib ambient` | `npc-dialogue-model-api`, `ambient-api` |
 | NPC знает своё, публичное, увиденное и секреты, хранителем которых назначен. В карточке слух помечен `reported`. В длинной беседе проверь авторство, вторую фразу с условием и встречный отказ. Чужие личные реплики скрыты. Сервер отсеивает повторы. Отказ оставляет зацепку | `sk-social/tests/npc_social_behaviour.rs`, `sk-agents/tests/a4_semantics.rs` | `gm-fallback-api` |
 | Речь без модели из `data/npc-voices-v1.json` сохраняет набор открытых фактов и видимость. Только сервер включает `with_living_voice`. Рассказчик не подменяет исход названием навыка или числом броска | `sk-agents/tests/living_voice.rs` | `npc-voices-api` |
 | Локальная речь мирных жителей. Проверь общий обмен вопросом и ответом для двух игроков, собственное место ведущего, автономный ответ, видимость соседей друг для друга, туман, стены, владельца героя, отказ модели, выход из сессии, шаг, начало боя и переход во время ожидания. В журнале кампании не должно появиться событий генерации | `cargo test --release --locked -p sk-server --lib ambient`, `test/resident-motion.test.mjs` | `ambient-api` |
 | Два героя занимают стулья совета командой и фразой. Убедись, что подход не усаживает героя, шаг освобождает стул, чужая команда отклоняется. Сверь препятствия, туман, опрокидывание, обход придворных, пост Ареса, перезапуск и replay | `sk-rules/tests/stormberg_gallery.rs`, `sk-rules/tests/resident_walk.rs` | [council-seats-api](../test/council-seats-api.test.mjs) |
-| После поражения у Ареса проверь стражу, единогласие при выборе побега и защиты, продолжение пути и отсутствие суда при окончательной гибели отряда | `sk-rules/tests/protected_npc.rs` | [crown-trial-api](../test/crown-trial-api.test.mjs) |
+| Начни бой на расстоянии. Арес должен сойти с поста и дойти до отряда. Проверь занятость соседнего поста, плен выживших, единогласие при выборе побега и защиты, продолжение пути и отсутствие суда при окончательной гибели отряда | `sk-npc-world/tests/npc_positioning_behaviour.rs`, `sk-rules/tests/protected_npc.rs` | [crown-trial-api](../test/crown-trial-api.test.mjs) |
 | Проверь жителей в новых кампаниях Асстохана и «Своего мира». Сверь 14 авторских карт, 12 сидов, маршруты 13 жителей, обычный шаг на трёх сидах, остановку в бою, туман, чужие тайны, возвращение и replay старых кампаний | `sk-npc-world/tests/residents.rs`, `sk-npc-world/tests/resident_routes.rs`, `sk-agents/tests/resident_campaign.rs`, `sk-rules/tests/resident_walk.rs`, `sk-projection/tests/viewer_projection.rs`, `test/resident-motion.test.mjs` | `residents-api` |
 | На Озере Двух Отражений фоновый житель не подменяет сюжетную подсказку или очевидца. Проверь прямое обращение, выбор хранителя тайны и отсутствие внутренних меток поста и этажа в карточке игрока | `sk-agents/tests/a2_semantics.rs`, `sk-social/tests/npc_social_behaviour.rs` | `director-acts-api`, `residents-api` |
 | После пропуска пролога спроси у Ареса «Что делать?», выбери одно из трёх донесений и переспроси. Ответ должен назвать следующего собеседника без выдачи улики. Сравни кнопку, цифру и свободную реплику | `sk-story/tests/campaign_dialogues.rs`, `sk-agents/tests/a4_semantics.rs` | `npc-dialogue-speech-api`, `authored-dialogue-narrate-api` |
@@ -290,6 +400,7 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 | --- | --- | --- |
 | Порядок лучей, суточный лимит существа на залп, материалы и продолжение атаки | `phb_spell_attacks` | `phb-spell-attacks-api` |
 | Обе цели «Брызг кислоты» с учётом защиты Ареса и Ивары | `protected_npc` | `phb-spell-attacks-api` для видимости второй цели |
+| Согласие владельца на «Охраняющую связь», отказ, отзыв, ответ после перезапуска, запрет подмены. «Героизм» на себя и двух игроков | `warding_bond` | `spell-wave-api` |
 | Области защиты, лечение, смерть и её срок при replay | `phb_support` | `phb-support-spells-api` |
 | Спасброски, реакции, принудительные действия | `phb_control` | `phb-control-api` |
 | Переправа, туман, преграды и телепорт | `phb_field` | `phb-field-api` |
@@ -309,13 +420,14 @@ Rust](../rust/AGENTS.md) §4. Для рабочего тома действуе�
 
 В `sk-combat-content/tests/spell_acceptance_audit.rs` тест
 `fixture_matches_working_tree` сравнивает хеши зависимостей с рабочим деревом.
-Если проверка выявила намеренное изменение, для пересборки `spell-acceptance-audit.json`
-временно скопируй из `archive/js-server/rust/` в `rust/` с сохранением путей
-`fixtures-env.mjs` и два файла из `crates/sk-combat-content/fixtures/` —
-`gen-spell-acceptance-audit.mjs` и `common.mjs`. Из корня выполни
-`node rust/crates/sk-combat-content/fixtures/gen-spell-acceptance-audit.mjs`.
-Не затирай существующие файлы. Убери только свои временные копии,
-проверь diff эталона и повтори тест.
+Если зависимости изменились намеренно, из корня выполни
+`node rust/crates/sk-combat-content/tests/spell_acceptance_audit_fixture.mjs`.
+Скрипт использует архивный генератор во временном каталоге, рабочую
+библиотеку `server/` и индивидуальные сценарии каждой карточки партии.
+Проверь diff эталона и повтори из `rust/`
+`cargo test --release --locked -p sk-combat-content --test spell_acceptance_audit`.
+Вариант `basic:current` проверяет синтетические подтверждения.
+В основном отчёте без подтверждений число принятых заклинаний остаётся нулевым.
 
 ## Автотактика и иммунитеты в бою 2014
 

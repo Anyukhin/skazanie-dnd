@@ -192,6 +192,27 @@ export const PARLEY_TERM_LABELS: Record<ParleyOutcome, { label: string; summary:
  * раз: пока они жили только тут, «колющего» в строке журнала не было вовсе.
  */
 export const SPELL_OPTION_LABELS: Record<string, string> = {
+  line: 'Прямая', ring: 'Кольцо', dome: 'Купол · радиус 3 м', auto: 'По свободному месту',
+  ...Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`panels-${i + 1}`, `${(i + 1) * 3} м`])),
+  chest: 'Сундук', barrel: 'Бочка', footsteps: 'Шаги', bell: 'Звон колокола', knight: 'Рыцарь',
+  dodge: 'Уклоняться', attack: 'Атаковать ближайшего врага в ближнем бою',
+  'cr-quarter': '8 существ до ПО 1/4', 'cr-half': '4 существа до ПО 1/2',
+  'cr-one': '2 существа до ПО 1', 'cr-two': '1 существо до ПО 2',
+  tiny: 'Крошечные', small: 'Маленькие', medium: 'Средние', large: 'Большие', huge: 'Огромные',
+  land: 'Суша', air: 'Воздух', water: 'Вода', earth: 'Земля',
+  skeletal: 'Скелетный', ghostly: 'Призрачный', putrid: 'Гнилой',
+  fury: 'Ярость', despair: 'Уныние', fear: 'Страх',
+  fuming: 'Разъярённая', mirthful: 'Весёлая', tricksy: 'Хитрая',
+  beholder: 'Бехолдер', slaad: 'Слаад', 'star-spawn': 'Звёздное порождение',
+  clay: 'Глина', metal: 'Металл', stone: 'Камень',
+  chromatic: 'Цветной', metallic: 'Металлический', gem: 'Самоцветный',
+  avenger: 'Мститель', defender: 'Защитник',
+  demon: 'Демон', devil: 'Дьявол', yugoloth: 'Юголот',
+  'flame-throw': 'Метнуть сразу',
+  'flame-hold': 'Оставить в ладони',
+  'pull-10': 'Притянуть на 10 футов',
+  'pull-5': 'Притянуть на 5 футов',
+  'pull-0': 'Не притягивать',
   blinded: 'Ослепление',
   deafened: 'Глухота',
   asleep: 'Сон',
@@ -201,6 +222,8 @@ export const SPELL_OPTION_LABELS: Record<string, string> = {
   paralyzed: 'Паралич',
   petrified: 'Окаменение',
   poisoned: 'Отравление',
+  diseased: 'Болезнь',
+  'random-poison': 'Случайный яд',
   exhaustion: 'Истощение',
   curse: 'Проклятие',
   'attacks-against-caster': 'Помеха атаке по заклинателю',
@@ -232,6 +255,13 @@ export const SPELL_OPTION_LABELS: Record<string, string> = {
   'sleight-of-hand': 'Ловкость рук',
   stealth: 'Скрытность',
   survival: 'Выживание',
+  wolf: 'Волк', 'brown-bear': 'Бурый медведь', 'dire-wolf': 'Лютый волк', lion: 'Лев',
+  'giant-spider': 'Гигантский паук', 'giant-boar': 'Гигантский кабан',
+  wait: 'Ждите', follow: 'Следуйте за мной', leave: 'Уходите', escort: 'Сопровождайте меня',
+  withdraw: 'Отступайте', north: 'На север', south: 'На юг', east: 'На восток', west: 'На запад',
+  'damage-mirror': 'При уроне · Отражения', 'half-mirror': 'Половина ОЗ · Отражения', 'combat-mirror': 'Начало боя · Отражения',
+  'damage-warm': 'При уроне · Тёплый щит', 'half-warm': 'Половина ОЗ · Тёплый щит', 'combat-warm': 'Начало боя · Тёплый щит',
+  'damage-cold': 'При уроне · Холодный щит', 'half-cold': 'Половина ОЗ · Холодный щит', 'combat-cold': 'Начало боя · Холодный щит',
   approach: 'Подойди',
   drop: 'Брось',
   flee: 'Убегай',
@@ -389,8 +419,9 @@ export type CombatDeck = 'all' | 'common' | 'weapon' | 'magic' | 'class' | 'item
    секцией, как у заклинателя в BG3: их много, и они живут по кругам ячеек. */
 export type HotbarSection = 'action' | 'spell' | 'bonus' | 'items'
 export type PendingCombatCommand =
-  | { kind: 'target'; targetId: string; attackMode?: WeaponAttackChoice['attackMode']; attackAbility?: WeaponAttackChoice['attackAbility']; sneakAttack?: boolean }
-  | { kind: 'area'; x: number; y: number }
+  | { kind: 'target'; targetId: string; attackMode?: WeaponAttackChoice['attackMode']; attackAbility?: WeaponAttackChoice['attackAbility']; sneakAttack?: boolean; zephyrStrike?: boolean }
+  | { kind: 'area'; x: number; y: number; combatPoint?: import('./world-combat-measures').CombatPoint }
+  | { kind: 'teleport'; x: number; y: number; combatPoint?: import('./world-combat-measures').CombatPoint; id: string; passengerId?: string }
   | { kind: 'spell-target'; targetId: string }
   | { kind: 'spell-targets'; targetIds: string[] }
   | { kind: 'action-target'; targetId: string }
@@ -586,7 +617,10 @@ export function NpcPortrait({ campaignId, npcId, name }: { campaignId: string; n
  * `HARMFUL_SPELL_KINDS` из rules-engine: решает всё равно сервер, здесь он
  * нужен, чтобы не предлагать игроку плитку, которая заведомо вернёт отказ.
  */
-export const castableOutOfCombat = (spell: { kind?: string } | null | undefined) => Boolean(spell && !HARMFUL_SPELL_KINDS.has(String(spell.kind)))
+export const castableOutOfCombat = (spell: { id?: string; target?: string; kind?: string; spellOptions?: string[] } | null | undefined) =>
+  Boolean(spell && (spell.spellOptions?.includes('flame-hold')
+    || spell.target === 'creature' && ['animal-friendship', 'charm-person', 'charm-monster', 'polymorph'].includes(spell.id ?? '')
+    || !HARMFUL_SPELL_KINDS.has(String(spell.kind))))
 
 /**
  * Шапка колонки описания: название, рядом с ним — метки самого действия

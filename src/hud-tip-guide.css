@@ -1,0 +1,30 @@
+.hud-tip.hud-tip-guide-panel {
+  box-sizing: border-box;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.hud-tip-guide-panel .hud-tip-head { flex-wrap: wrap; }
+.hud-tip-guide-panel[role=dialog] { pointer-events: auto; }
+.hud-tip-guide-panel .hud-tip-guide-close {
+  float: right;
+  width: 28px;
+  min-height: 28px;
+  padding: 0;
+  margin-left: 6px;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font-size: 21px;
+}
+.hud-tip-guide, .hud-tip-guide-panel .hud-tip-guide-key {
+  margin-top: 8px;
+  border-top: 1px solid var(--line2);
+  padding-top: 5px;
+  font: 500 var(--fs-sm)/1.45 var(--f-ui);
+  color: var(--text2);
+}
+.hud-tip-guide summary { cursor: pointer; color: var(--acc2); padding-block: 4px; }
+.hud-tip-guide details p { margin: 0 0 6px; color: var(--text2); }
+.hud-tip-guide summary:focus-visible, .hud-tip-guide-close:focus-visible { outline: 2px solid var(--acc2); }

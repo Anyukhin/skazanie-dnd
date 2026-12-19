@@ -11,6 +11,14 @@ import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
 
 const ITEM_DIR = new URL('../public/assets/items/', import.meta.url)
 const MANIFEST = new URL('../src/item-images.ts', import.meta.url)
+// Для компонентов без отдельного изображения используем уже выпущенный
+// предмет или значок заклинания. Свой рисунок предмета всегда приоритетнее.
+const MATERIAL_ART = Object.freeze({
+  'srd-5-2-1-material-familiar-incense': '/assets/items/starter-2014/incense.png',
+  'srd-5-2-1-material-platinum-ring-50gp': '/assets/ui/action-icons/warding-bond.png',
+  'srd-5-2-1-material-magic-mouth-10gp': '/assets/ui/action-icons/magic-mouth.png',
+  'srd-5-2-1-material-ivory-statuette-1500gp': '/assets/ui/action-icons/contingency.png',
+})
 const STARTER_PRESENTATIONS = new URL('../data/starter-item-presentation.json', import.meta.url)
 
 function starterPresentationItems() {
@@ -74,11 +82,17 @@ export function resolveItemImagePath(item, manifest = itemAssetsOnDisk(), entrie
   const runtime = String(item?.image ?? '').trim()
   if (runtime) return runtime
   const available = new Set(manifest.itemIds)
+  if (!item?.catalog_id && (item?.capabilities?.use?.kind === 'goodberry' || item?.source_spell_id === 'goodberry')
+    && available.has('item-goodberry')) return '/assets/items/item-goodberry.png'
   for (const value of [item?.id, item?.stock_id, item?.catalog_id]) {
     const normalized = normalizeItemIdentifier(value)
     if (normalized && available.has(`item-${normalized}`)) {
       return `/assets/items/item-${normalized}.png`
     }
+  }
+  for (const value of [item?.catalog_id, item?.stock_id, item?.id]) {
+    const key = normalizeItemIdentifier(value)
+    if (Object.hasOwn(MATERIAL_ART, key)) return MATERIAL_ART[key]
   }
   const starter = starterItemPresentationFor(item, entries)
   if (starter?.image) return starter.image
@@ -94,6 +108,8 @@ export function manifestSource({ itemIds, typeIds }) {
 // Конкретный предмет выбирается по id/catalog_id, затем используется рисунок
 // его вида. Файлы лежат в public/assets/items/<asset-id>.png.
 import starterPresentation from '../data/starter-item-presentation.json'
+
+const MATERIAL_ART: Readonly<Record<string, string>> = ${JSON.stringify(MATERIAL_ART, null, 2)}
 
 export const ITEM_IMAGE_IDS: ReadonlySet<string> = new Set([
 ${itemIds.map((id) => `  '${id}',`).join('\n')}
@@ -113,6 +129,8 @@ export type ItemImageInput = {
   imagePosition?: string
   /** Картинку загрузил игрок или ведущий (этап В5): она важнее любой заготовки. */
   imageCustom?: boolean
+  source_spell_id?: string
+  capabilities?: { use?: { kind: string } | null }
 }
 
 type StarterPresentation = { description: string; image: string; imagePosition?: string; legacy_images?: string[] }
@@ -149,10 +167,16 @@ export function itemImageFor(item: ItemImageInput): string | null {
   if (legacyStarter?.image) return legacyStarter.image
   const runtime = String(item.image ?? '').trim()
   if (runtime) return runtime
+  if (!item.catalog_id && (item.capabilities?.use?.kind === 'goodberry' || item.source_spell_id === 'goodberry')
+    && ITEM_IMAGE_IDS.has('item-goodberry')) return '/assets/items/item-goodberry.png'
   for (const value of [item.id, item.stock_id, item.catalog_id]) {
     const normalized = normalizeItemIdentifier(value)
     const imageId = normalized ? \`item-\${normalized}\` : ''
     if (imageId && ITEM_IMAGE_IDS.has(imageId)) return \`/assets/items/\${imageId}.png\`
+  }
+  for (const value of [item.catalog_id, item.stock_id, item.id]) {
+    const key = normalizeItemIdentifier(value)
+    if (Object.hasOwn(MATERIAL_ART, key)) return MATERIAL_ART[key]
   }
   const starter = starterItemPresentationFor(item)
   if (starter?.image) return starter.image

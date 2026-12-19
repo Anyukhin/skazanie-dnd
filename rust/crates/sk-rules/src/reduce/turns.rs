@@ -97,11 +97,26 @@ pub fn turn_started(state: &mut Value, event: &Event) {
             }
         }
     }
+    let started = if truthy(combat(state).get("group_initiative")) { initiative_group_ids(state) } else { vec![target.clone()] };
+    // В групповой инициативе фаза начинается одновременно для всех её участников.
+    if started.len() > 1 {
+        for member in started.iter().filter(|id| *id != &target) {
+            if !["mind-whip", "haste-lethargy"].iter().any(|id| sk_core::game::has_condition(state, member, id)) { continue; }
+            for entry in sk_core::game::conditions_mut(state, member) {
+                if (entry["id"] == "mind-whip" || entry["id"] == "haste-lethargy") && entry["duration"] == "until-next-target-turn-end" {
+                    entry["duration"] = json!("until-own-turn-end");
+                }
+            }
+        }
+    }
     let round_now = combat_round(state);
     {
         let mechanics = mechanics_mut(state);
         let effects = mechanics.get("active_effects").and_then(Value::as_array).cloned().unwrap_or_default();
-        let kept: Vec<Value> = effects.into_iter().filter(|effect| safe_int(effect.get("expires_round"), 9_007_199_254_740_991) > round_now).collect();
+        let kept: Vec<Value> = effects.into_iter().filter(|effect| {
+            safe_int(effect.get("expires_round"), 9_007_199_254_740_991) > round_now
+                && !((effect["dust_cloud_version"] == 1 || effect["web_burn_version"] == 1) && started.contains(&s(effect.get("source_actor"))))
+        }).collect();
         mechanics.insert("active_effects".into(), Value::Array(kept));
     }
     if target.is_empty() {
@@ -114,10 +129,16 @@ pub fn turn_started(state: &mut Value, event: &Event) {
         *conditions = items
             .into_iter()
             .flat_map(|condition| -> Vec<Value> {
+                if condition["mark_version"] == 1 && condition["id"] == "transfer-mark" {
+                    return vec![sk_core::js::spread(&condition, json!({ "mark_ready": true }))];
+                }
                 if condition.get("true_strike_version").and_then(Value::as_f64) == Some(1.0) {
                     return vec![sk_core::js::spread(&condition, json!({ "true_strike_armed": true }))];
                 }
                 let duration_text = duration(&condition).unwrap_or("").to_string();
+                if duration_text == "until-next-target-turn-end" {
+                    return vec![sk_core::js::spread(&condition, json!({ "duration": "until-own-turn-end" }))];
+                }
                 if duration_text == "until-next-turn" {
                     return Vec::new();
                 }
@@ -258,10 +279,14 @@ pub fn crown_custody_changed(state: &mut Value, event: &Event) -> super::Reduced
 }
 
 pub fn combat_ended(state: &mut Value, event: &Event) {
+    let recovery = sk_core::js::num(world_time_seconds(state) + 6.);
     // У прежних событий «Божественного чувства» срок until-next-turn.
     // Снимаем только новую разновидность, чтобы она не перешла в новый бой.
     if let Some(conditions) = mechanics_mut(state).get_mut("conditions").and_then(Value::as_object_mut) {
         for list in conditions.values_mut().filter_map(Value::as_array_mut) {
+            for entry in list.iter_mut().filter(|c| c["id"] == "haste-lethargy" && c["expires_at_seconds"].is_null()) {
+                entry["expires_at_seconds"] = recovery.clone();
+            }
             list.retain(|condition| condition.get("id").and_then(Value::as_str) != Some("divine-sense") || !matches!(duration(condition), Some("source-turns:1" | "source-turns:2")));
         }
     }
@@ -347,7 +372,7 @@ fn effect_ids_with<F: Fn(&Value) -> bool>(state: &Value, predicate: F) -> bool {
     mechanics(state).get("conditions").and_then(Value::as_object).is_some_and(|all| all.values().any(|list| list.as_array().is_some_and(|items| items.iter().any(&predicate))))
 }
 
-pub fn time_advanced(state: &mut Value, event: &Event) {
+pub fn time_advanced(state: &mut Value, event: &Event) -> super::Reduced {
     let payload = &event.payload;
     let seconds_clock = number(payload.get("clock_version")) == 2.0;
     let elapsed = if seconds_clock {
@@ -378,12 +403,24 @@ pub fn time_advanced(state: &mut Value, event: &Event) {
         }
     }
     let mut expired_effects: Vec<String> = Vec::new();
-    map_conditions(state, |_, condition| {
+    let mut expired_maximum = std::collections::BTreeMap::<String, Vec<Value>>::new();
+    let mut expired_temporary_hp = Vec::new();
+    let mut ended_charms = Vec::new();
+    map_conditions(state, |owner, condition| {
         let active = if present(condition.get("expires_at_seconds")) {
             normalized_clock_seconds_of(condition.get("expires_at_seconds")) > total_seconds
         } else {
             !present(condition.get("expires_at_minutes")) || safe_int(condition.get("expires_at_minutes"), total_minutes) > total_minutes
         };
+        if !active && crate::spells::charm::active(condition) {
+            ended_charms.push((owner.to_owned(), condition.clone()));
+        }
+        if !active && condition["maximum_version"] == 1 {
+            expired_maximum.entry(owner.to_string()).or_default().push(condition.clone());
+        }
+        if !active && super::vitals::timed_temporary_hp(condition) {
+            expired_temporary_hp.push(owner.to_string());
+        }
         let expires_concentration = condition.get("expiry_policy").and_then(Value::as_str) == Some(PROTECTION_FROM_ENERGY_EXPIRY_POLICY)
             || (number(condition.get("skill_buff_version")) == 1.0 && condition.get("spell_id").and_then(Value::as_str) == Some("skill-empowerment"));
         if !active && expires_concentration && present(condition.get("effect_id")) {
@@ -395,6 +432,12 @@ pub fn time_advanced(state: &mut Value, event: &Event) {
         if active { vec![condition.clone()] } else { Vec::new() }
     });
     let concentration: Vec<(String, Value)> = mechanics(state).get("concentration").and_then(Value::as_object).map(|map| sk_core::js::entries(map).into_iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
+    if let Some(hp) = mechanics_mut(state).get_mut("temporary_hp").and_then(Value::as_object_mut) {
+        for owner in expired_temporary_hp { hp.shift_remove(&owner); }
+    }
+    for (owner, removed) in expired_maximum {
+        crate::spells::local_magic::ended(state, &owner, &removed);
+    }
     for (owner, record) in concentration {
         let effect = s(record.get("effect_id"));
         if effect.is_empty() || !expired_effects.contains(&effect) {
@@ -405,6 +448,22 @@ pub fn time_advanced(state: &mut Value, event: &Event) {
             clear_concentration_effect(state, &owner, Some(&Value::String(effect)), false);
         }
     }
+    for (owner, entry) in ended_charms {
+        crate::spells::charm::remember(sk_core::game::conditions_mut(state, &owner), &entry);
+    }
+    let mut changed = Vec::new();
+    for player in state.get_mut("players").and_then(Value::as_array_mut).into_iter().flatten() {
+        let Some(items) = player.get_mut("inventory").and_then(Value::as_array_mut) else { continue };
+        let before = items.len();
+        items.retain(|item| !(item["conjured_item_version"] == 1 && item["expires_at_seconds"].as_f64().is_some_and(|end| end <= total_seconds)));
+        if items.len() != before {
+            changed.push(sk_core::game::actor_id(player));
+        }
+    }
+    if !changed.is_empty() {
+        super::items::refresh_player_derived_state(state, &changed)?;
+    }
+    Ok(())
 }
 
 /// `RestCompleted`: ресурсы — по правилам восстановления класса; после
@@ -445,7 +504,7 @@ pub fn rest_completed(state: &mut Value, event: &Event) {
         sk_core::js::object_mut(&mut state["mechanics"], "temporary_hp").insert(target.clone(), Value::from(0));
         sk_core::game::conditions_mut(state, &target).retain(|condition| {
             let duration = sk_core::text::lower(sk_core::text::trim(&s(condition.get("duration"))));
-            duration.is_empty() || matches!(duration.as_str(), "permanent" | "until-removed" | "until-dispelled")
+            condition["maximum_version"] == 1 || crate::spells::charm::active(condition) || duration.is_empty() || matches!(duration.as_str(), "permanent" | "until-removed" | "until-dispelled")
         });
         if let Some(saves) = state["mechanics"].get_mut("death").and_then(|death| death.get_mut("saving_throws")).and_then(Value::as_object_mut) {
             saves.shift_remove(&target);

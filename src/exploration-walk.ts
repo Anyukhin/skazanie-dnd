@@ -5,8 +5,14 @@ import type { TacticalMap } from './types'
 
 /** Расстояние на сцене считаем в ширинах плитки. Начало координат в углу карты. */
 export type WalkRoute = StepPoint & { from: StepPoint; via?: StepPoint[]; location_id: string; level_index: number }
-export type WalkPositions = Record<string, StepPoint & { walk?: StepPoint }>
+export type WalkPositions = Record<string, StepPoint & {
+  altitude_ft?: number
+  walk?: StepPoint
+  world?: { x: number; z: number; location_id: string; floor?: 1 }
+  combat_point?: { x: number; z: number }
+}>
 export type ExplorationWalk = {
+  surfaceView?: boolean
   enabled: boolean
   setEnabled: (enabled: boolean) => void
   combat: boolean
@@ -58,7 +64,7 @@ const same = (a: StepPoint, b: StepPoint) => distance(a, b) < 1e-6
 /** Проходимость каждой занятой части тела и всех рёбер между ними.
  * paths исключает мебель и занятые клетки. Достижимость в обход не даёт
  * пройти через стену напрямую. Последнее слово всегда за движком. */
-export function walkFits(walk: ExplorationWalk, x: number, y: number) {
+export function walkFits(walk: Pick<ExplorationWalk, 'area' | 'hero' | 'paths'>, x: number, y: number) {
   const { area: map, hero } = walk
   if (!map || !hero) return false
   const x0 = Math.floor(x - HALF_WIDTH), x1 = Math.floor(x + HALF_WIDTH)

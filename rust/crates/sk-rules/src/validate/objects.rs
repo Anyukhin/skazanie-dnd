@@ -42,6 +42,9 @@ pub fn check_scene_object(v: &mut Validation<'_>) -> Step {
     if !intent.is_some_and(|intent| SCENE_OBJECT_INTENTS.contains(&intent)) {
         return Err(rule("Неизвестный способ взаимодействия с объектом сцены", "SCENE_OBJECT_INTENT_NOT_ALLOWED"));
     }
+    if v.command["prop_id"] == crate::resolve::alarm::ROPE {
+        return crate::resolve::alarm::validate(v);
+    }
     if intent == Some("pray") && game::combat_active(v.state) {
         return Err(rule("Посреди боя благословений не раздают", "BLESSING_DURING_COMBAT"));
     }

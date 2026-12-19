@@ -45,6 +45,17 @@ export function npcConversationHistory(social: GameState['social'], npcId: strin
   return { lastReply, previousConversations }
 }
 
+/** История общая. При раннем ответе SSE не показываем результат до показа кости. */
+export function npcTranscript(history: ReturnType<typeof npcConversationHistory>['previousConversations'],
+  heroId: string, pending?: { after?: string }) {
+  const transcript = history.slice().reverse()
+  const visibleTranscript = pending
+    ? transcript.slice(0, transcript.findIndex(entry => entry.id === pending.after) + 1)
+    : transcript
+  const lastLine = visibleTranscript.filter(entry => entry.hero_id === heroId).at(-1)
+  return { transcript, visibleTranscript, lastLine }
+}
+
 /** Берём только доступные цели из обычного предпросмотра хода. Маршрут проверит сервер. */
 export function merchantApproach(map: TacticalMap | null, hero: Player, npc: SceneNpcProjection,
   paths: ReadonlyMap<string, MovementPath>, reachable: ReadonlySet<string>) {

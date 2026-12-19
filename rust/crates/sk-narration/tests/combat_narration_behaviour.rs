@@ -125,6 +125,7 @@ fn encounter_end_is_named_in_russian() {
     let text = |value: Value| encounter_end_text(Some(&value));
     assert_eq!(text(json!("enemies_defeated")), "противники повержены");
     assert_eq!(text(json!("party_defeated")), "отряд пал");
+    assert_eq!(text(json!("party_retreated")), "отряд оторвался от преследователей");
     assert_eq!(encounter_end_text(None), "исход подтверждён");
     assert_eq!(text(json!("some_new_code")), "исход подтверждён");
     assert_eq!(text(json!("стража разняла драку")), "стража разняла драку");

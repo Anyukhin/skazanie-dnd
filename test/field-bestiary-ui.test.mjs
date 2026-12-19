@@ -76,3 +76,14 @@ test('Повтор покупки после обрыва использует �
   assert.equal(new Set(writes.map(request => request.key)).size, 3)
   assert.deepEqual(writes[3].body, { actorId: reader.actorId, action: 'note', entryId: 'wolf', note: '' })
 })
+
+test('Отбор по источникам, встречам и заметкам не расширяет доступ к книге', () => {
+  const story = { ...common, sources: ['Рассказ Ареса'] }
+  const pages = { ...book, entries: [wolf, story, { id: 'bear', name: 'Медведь' }] }
+  assert.deepEqual(client.visiblePages(pages, false, '', 'sources'), [story])
+  assert.deepEqual(client.visiblePages(pages, true, '', 'met'), [wolf])
+  assert.deepEqual(client.visiblePages(pages, false, 'вол', 'notes'), [wolf])
+  assert.deepEqual(client.visiblePages(pages, true, 'сова', 'notes'), [])
+  assert.deepEqual(client.visiblePages({ ...pages, owned: false }, true, '', 'notes'), [])
+  assert.deepEqual(client.visiblePages({ ...pages, library: { accessible: false } }, true, '', 'all'), [wolf, story])
+})

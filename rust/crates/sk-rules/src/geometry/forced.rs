@@ -83,6 +83,16 @@ pub fn forced_push_path(state: &Value, mover_id: &str, origin: Option<Point>, di
 /// прямой к источнику («Терновый кнут», «Лассо молнии»), пока не окажется рядом.
 pub fn forced_pull_path(state: &Value, mover_id: &str, origin: Option<Point>, distance_feet: f64) -> Vec<Point> {
     let (Some(from), Some(origin)) = (actor_point(state, mover_id), origin) else { return Vec::new() };
+    pull_towards(state, mover_id, from, origin, distance_feet, 1.0)
+}
+
+/// Центр области в отличие от самого заклинателя может быть свободен.
+pub(crate) fn pull_to_center_path(state: &Value, mover_id: &str, center: Option<Point>, feet: f64) -> Vec<Point> {
+    let (Some(from), Some(center)) = (actor_point(state, mover_id), center) else { return Vec::new() };
+    pull_towards(state, mover_id, from, center, feet, 0.0)
+}
+
+fn pull_towards(state: &Value, mover_id: &str, from: Point, origin: Point, distance_feet: f64, stop_distance: f64) -> Vec<Point> {
     let mover = Mover::new(state, mover_id);
     let mut path = Vec::new();
     let mut cursor = from;
@@ -91,7 +101,7 @@ pub fn forced_pull_path(state: &Value, mover_id: &str, origin: Option<Point>, di
     while index < steps {
         let dx = origin.x - cursor.x;
         let dy = origin.y - cursor.y;
-        if js_max(dx.abs(), dy.abs()) <= 1.0 {
+        if js_max(dx.abs(), dy.abs()) <= stop_distance {
             break;
         }
         let next = if dx.abs() >= dy.abs() { Point::new(cursor.x + sign(dx), cursor.y) } else { Point::new(cursor.x, cursor.y + sign(dy)) };

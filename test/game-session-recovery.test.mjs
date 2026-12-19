@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import test from 'node:test'
 
+import { compileClientModules } from './kit/client-ts.mjs'
 import * as recovery from '../src/tactical-command-recovery.mjs'
 import * as roomStream from '../src/room-stream.mjs'
 import * as gameSessionState from '../src/game-session-state.mjs'
@@ -28,6 +29,7 @@ import { withLootTakenRecord } from '../src/loot-panel-rules.mjs'
  * React, поэтому это проверка порядка колбэков, а не браузерный сценарий.
  */
 
+const { modules: [{ worldVote, canAnswerWorldVote }] } = await compileClientModules(['src/open-world-party.ts'])
 const root = fileURLToPath(new URL('..', import.meta.url))
 const compiler = join(root, 'node_modules', 'typescript', 'bin', 'tsc')
 const buildDir = mkdtempSync(join(tmpdir(), 'skazanie-game-session-'))
@@ -222,7 +224,7 @@ function mountSession({ campaign = 'A', accountId = 'account-a', initialCampaign
     forgetSceneMaps: () => {},
     latestSceneMapHash: () => '',
     resolveSceneMap: (scene) => scene,
-    canIssueUiTacticalCommand,
+    canIssueUiTacticalCommand, worldVote, canAnswerWorldVote,
     isAutomaticWorldTravel,
     ...recovery,
     ...merchantRecovery,
@@ -581,6 +583,34 @@ test('UI-08/REC-03: исключение при показе принятого 
 
   const second = await session.submitAction('Открываю дверь', 'hero')
   assert.deepEqual(second, { ok: true })
+  harness.unmount()
+})
+
+test('Риск для мирных жителей в бою блокирует ход и допускает только один ответ на открытую карточку', async () => {
+  const vote = {id:'street',type:'vote',status:'open',options:[{id:'accept'},{id:'decline'}],votes:{ally:'accept'},
+    eligibleActorIds:['hero','ally'],scenarioHostility:{schemaVersion:1,npcId:'world-assault'}}
+  const response = deferred()
+  const votes = []
+  const harness = mountSession({routes:[
+    [/\/party-decisions\/street\/votes$/u, ({body})=>{votes.push(body);return response.promise}],
+  ]})
+  harness.render()
+  const room = agentInteraction => roomState('A',{agentInteraction,mechanics:{combat:{active:true,initiative:[{actor_id:'hero'}]}}})
+  streamFor('A').emit('room',{version:5,state:room(vote)})
+  const session=harness.render()
+  const blocked = await session.attackEnemy('hero','target')
+  assert.equal(blocked.ok,false)
+  assert.match(blocked.error,/решения отряда/)
+  const answer = () => session.voteAgentInteraction('hero','accept','street')
+  const first = answer()
+  await answer()
+  assert.equal(votes.length,1)
+  response.resolve(json(200,{version:6,state:room({...vote,votes:{...vote.votes,hero:'accept'}})}))
+  await first
+  await answer()
+  streamFor('A').emit('room',{version:7,state:room({...vote,id:'other'})})
+  await answer()
+  assert.equal(votes.length,1)
   harness.unmount()
 })
 

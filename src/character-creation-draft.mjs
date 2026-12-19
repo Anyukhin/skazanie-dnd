@@ -373,7 +373,7 @@ export function dropDuplicateClassSkills(classSkillIds, grantedElsewhere) {
 export function creationSkillSources({ classSkillIds = [], species = null, speciesChoices = {}, backgroundSkillIds = [], replacementSkillIds = [], classChoices = {}, feat = null }) {
   const strings = (/** @type {unknown} */ value) => Array.isArray(value) ? value.map(String) : []
   const fixed = strings(species?.mechanics?.skill_proficiencies)
-  const chosen = (species?.choice_groups ?? []).filter((group) => group.kind === 'skill').flatMap((group) => speciesChoices[group.id] ?? [])
+  const chosen = chosenSpeciesSkills(species?.choice_groups, speciesChoices)
   return {
     class: classSkillIds.map(skillKey),
     species: [...fixed, ...chosen].map(skillKey),
@@ -539,4 +539,21 @@ export function alignBackgroundEquipmentWithTools(groups = [], choices = {}, pre
     if (automatic && current[0] !== owned) result[group.id] = [owned]
   }
   return result
+}
+
+
+/**
+ * При покупке вещи лежат в рюкзаке. В бесплатном наборе учитываем только
+ * надетые доспехи и присланный сервером порог Силы.
+ * @param {{base: number, strength: number, bonus?: number, ignorePenalty?: boolean, items?: Array<{equipped?: boolean, strength_requirement?: number}>}} input
+ */
+export function creationSpeed({ base, strength, bonus = 0, ignorePenalty = false, items = [] }) {
+  const slowed = !ignorePenalty && items.some(item => item.equipped && strength < (item.strength_requirement ?? 0))
+  return Math.max(0, base + bonus - (slowed ? 10 : 0))
+}
+
+/** У смешанного наследия вид владения определяет выбранный вариант. */
+export function chosenSpeciesSkills(groups = [], choices = {}) {
+  return groups.flatMap((group) => (choices[group.id] ?? []).filter((id) =>
+    (group.options?.find((option) => option.id === id)?.kind ?? group.kind) === 'skill'))
 }

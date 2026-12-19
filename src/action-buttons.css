@@ -1,7 +1,7 @@
 /* Единая оправа для действий. Контур на псевдоэлементах оставляет всю
    прямоугольную область доступной для нажатия и не обрезает рамку фокуса.
    Локально можно задавать --action-size, --action-pad и --action-height. */
-:is(#root, body > dialog) .game-action {
+:is(#root, body > dialog, #world-conversation :where(.world-say)) .game-action {
   --frame-rim: linear-gradient(#c19961, #795433 60%, #b48a51);
   --frame-fill: linear-gradient(#372919, #21190f);
   --frame-shape: polygon(0 6px, 6px 0, calc(100% - 6px) 0, 100% 6px, 100% calc(100% - 6px), calc(100% - 6px) 100%, 6px 100%, 0 calc(100% - 6px));
@@ -34,10 +34,10 @@
   cursor: pointer;
   touch-action: manipulation;
 }
-:is(#root, body > dialog) .game-action:not([hidden]) { display: inline-flex }
-:is(#root, body > dialog) .game-action > svg { flex: none }
-:is(#root, body > dialog) .game-action::before,
-:is(#root, body > dialog) .game-action::after {
+:is(#root, body > dialog, #world-conversation :where(.world-say)) .game-action:not([hidden]) { display: inline-flex }
+:is(#root, body > dialog, #world-conversation :where(.world-say)) .game-action > svg { flex: none }
+:is(#root, body > dialog, #world-conversation :where(.world-say)) .game-action::before,
+:is(#root, body > dialog, #world-conversation :where(.world-say)) .game-action::after {
   content: '';
   position: absolute;
   inset: 0;
@@ -46,48 +46,48 @@
   background: var(--frame-rim);
   clip-path: var(--frame-shape);
 }
-:is(#root, body > dialog) .game-action::after { inset: 2px; background: var(--frame-fill) }
-:is(#root, body > dialog) .game-action:is(.is-back, .is-next) {
+:is(#root, body > dialog, #world-conversation :where(.world-say)) .game-action::after { inset: 2px; background: var(--frame-fill) }
+:is(#root, body > dialog, #world-conversation :where(.world-say)) .game-action:is(.is-back, .is-next) {
   --frame-shape: polygon(0 50%, 15px 0, calc(100% - 6px) 0, 100% 6px, 100% calc(100% - 6px), calc(100% - 6px) 100%, 15px 100%);
   --frame-pad: 26px;
   --frame-size: 18px;
 }
-:is(#root, body > dialog) .game-action.is-next::before,
-:is(#root, body > dialog) .game-action.is-next::after { transform: scaleX(-1) }
-:is(#root, body > dialog) .game-action:is(.is-primary, [aria-pressed=true]) {
+:is(#root, body > dialog, #world-conversation :where(.world-say)) .game-action.is-next::before,
+:is(#root, body > dialog, #world-conversation :where(.world-say)) .game-action.is-next::after { transform: scaleX(-1) }
+:is(#root, body > dialog, #world-conversation :where(.world-say)) .game-action:is(.is-primary, [aria-pressed=true]) {
   --frame-rim: linear-gradient(#ffdf96, #bd853d, #eabc6c);
   --frame-fill: linear-gradient(#87512c, #542914);
   color: #ffe7b0;
 }
-:is(#root, body > dialog) .game-action.is-danger {
+:is(#root, body > dialog, #world-conversation :where(.world-say)) .game-action.is-danger {
   --frame-rim: linear-gradient(#e9aa81, #924637, #c38562);
   --frame-fill: linear-gradient(#743a2a, #411814);
   color: #ffddc6;
 }
-:is(#root, body > dialog) .game-action.is-compact {
+:is(#root, body > dialog, #world-conversation :where(.world-say)) .game-action.is-compact {
   --frame-height: 36px;
   --frame-pad: 12px;
   --frame-size: 15px;
 }
-:is(#root, body > dialog) .game-action.is-compact:is(.is-back, .is-next) { --frame-pad: 19px }
-:is(#root, body > dialog) .game-action.is-icon {
+:is(#root, body > dialog, #world-conversation :where(.world-say)) .game-action.is-compact:is(.is-back, .is-next) { --frame-pad: 19px }
+:is(#root, body > dialog, #world-conversation :where(.world-say)) .game-action.is-icon {
   width: var(--action-height, var(--frame-height));
   flex: none;
   padding: 0;
 }
-:is(#root, body > dialog) .game-action:focus-visible { outline: 2px solid #ffdc96; outline-offset: 3px }
-:is(#root, body > dialog) .game-action:hover:not(:disabled, [aria-disabled=true], [aria-busy=true]) {
+:is(#root, body > dialog, #world-conversation :where(.world-say)) .game-action:focus-visible { outline: 2px solid #ffdc96; outline-offset: 3px }
+:is(#root, body > dialog, #world-conversation :where(.world-say)) .game-action:hover:not(:disabled, [aria-disabled=true], [aria-busy=true]) {
   color: #fff3cd;
   filter: brightness(1.25);
 }
-:is(#root, body > dialog) .game-action:active:not(:disabled, [aria-disabled=true], [aria-busy=true]) { translate: 0 1px }
-:is(#root, body > dialog) .game-action:is(:disabled, [aria-disabled=true]) {
+:is(#root, body > dialog, #world-conversation :where(.world-say)) .game-action:active:not(:disabled, [aria-disabled=true], [aria-busy=true]) { translate: 0 1px }
+:is(#root, body > dialog, #world-conversation :where(.world-say)) .game-action:is(:disabled, [aria-disabled=true]) {
   opacity: .62;
   filter: saturate(.35);
   cursor: not-allowed;
 }
-:is(#root, body > dialog) .game-action[aria-busy=true] { opacity: .86; cursor: progress }
+:is(#root, body > dialog, #world-conversation :where(.world-say)) .game-action[aria-busy=true] { opacity: .86; cursor: progress }
 @media (forced-colors: active) {
-  :is(#root, body > dialog) .game-action { border: 1px solid ButtonText }
-  :is(#root, body > dialog) .game-action:focus-visible { outline-color: Highlight }
+  :is(#root, body > dialog, #world-conversation :where(.world-say)) .game-action { border: 1px solid ButtonText }
+  :is(#root, body > dialog, #world-conversation :where(.world-say)) .game-action:focus-visible { outline-color: Highlight }
 }

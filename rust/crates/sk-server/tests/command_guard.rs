@@ -45,6 +45,28 @@ fn code(result: &GuardResult<Value>) -> Option<&str> {
 }
 
 #[test]
+fn throw_item_keeps_only_the_owned_item_and_precise_destination() {
+    let user = owner();
+    let caller = Caller::new(&user, &false);
+    let sanitize = |input: &Value| guard::sanitize_player_combat_command(&caller, &state(), input, false);
+    let command = json!({"command_type":"UseCombatAction","actor_id":"hero","action_id":"throw-item",
+        "item_id":"torch","to":{"x":2,"y":1},"combat_point":{"x":3.05,"z":1.52}});
+    let mut forged = command.clone();
+    forged["range_feet"] = json!(999);
+    forged["container"] = json!({"id":"fake"});
+    let mut expected = command.clone();
+    expected["server_authoritative"] = json!(true);
+    assert_eq!(sanitize(&forged).unwrap(), expected);
+    for (field, invalid) in [("actor_id", json!("mage")), ("target_id", json!("goblin")),
+        ("item_id", json!("")), ("combat_point", json!({"x":2,"z":"1"})), ("to", json!({"x":1.5,"y":0}))]
+    {
+        let mut bad = command.clone();
+        bad[field] = invalid;
+        assert!(sanitize(&bad).is_err(), "{field}");
+    }
+}
+
+#[test]
 fn move_keeps_only_target_cell() {
     let user = owner();
     let caller = Caller::new(&user, &false);
@@ -67,6 +89,22 @@ fn attack_fields_are_rebuilt_by_server() {
     assert!(sanitized.get("sneak_attack").is_none(), "строка вместо true не включает скрытую атаку");
     assert!(sanitized.get("damage").is_none() && sanitized.get("range").is_none());
     assert_eq!(sanitized["request_fingerprint"], fp::make_attack_command_fingerprint(&sanitized));
+}
+
+#[test]
+fn zephyr_is_an_explicit_attack_choice_bound_to_the_request() {
+    let user = owner();
+    let caller = Caller::new(&user, &false);
+    let sanitize = |choice: Value| {
+        let attack = json!({"command_type":"MakeAttack","actor_id":"hero","target_id":"goblin","item_id":"sword","zephyr_strike":choice});
+        guard::sanitize_player_combat_command(&caller, &state(), &attack, false).unwrap()
+    };
+    let armed = sanitize(json!(true));
+    let plain = sanitize(json!(false));
+    assert_eq!(armed["zephyr_strike"], true);
+    assert!(plain.get("zephyr_strike").is_none());
+    assert_eq!(plain, sanitize(json!("true")));
+    assert_ne!(armed["request_fingerprint"], plain["request_fingerprint"]);
 }
 
 #[test]
@@ -93,6 +131,28 @@ fn private_enemy_is_not_a_direct_target_even_on_a_revealed_cell() {
     state["enemies"][0]["visibility"] = json!("gm_only");
     assert!(guard::private_enemy_target_error(&state, &json!({"command_type":"MakeAttack","actor_id":"hero","target_id":"goblin"})).is_some());
     assert!(guard::private_enemy_target_error(&state, &json!({"command_type":"CastSpell","actor_id":"hero","to":{"x":1,"y":0}})).is_none());
+}
+
+#[test]
+fn street_attack_binds_resident_and_rejects_mixed_targets() {
+    let user = owner();
+    let caller = Caller::new(&user, &false);
+    let state = state();
+    let clean = |input: &Value| guard::sanitize_player_combat_command(&caller, &state, input, false);
+    let mut input = json!({"command_type":"MakeAttack","actor_id":"hero","resident_id":"first","hit":true,"request_fingerprint":"forged"});
+    let first = clean(&input).unwrap();
+    assert!(first.get("hit").is_none() && first.get("target_id").is_none());
+    assert_eq!(first["request_fingerprint"], fp::make_attack_command_fingerprint(&first));
+    input["resident_id"] = json!("second");
+    assert_ne!(first["request_fingerprint"], clean(&input).unwrap()["request_fingerprint"]);
+    input["actor_id"] = json!("mage");
+    assert!(clean(&input).is_err());
+    input["actor_id"] = json!("hero");
+    for key in ["target_id", "targetIds", "world_from", "world_to", "combat_point"] {
+        let mut mixed = input.clone();
+        mixed[key] = json!("goblin");
+        assert_eq!(code(&clean(&mixed)), Some("INVALID_ATTACK_TARGET"));
+    }
 }
 
 #[test]
@@ -355,4 +415,103 @@ fn players_cannot_settle_promises_or_write_line_outcomes() {
     assert_eq!(code(&guard::sanitize_player_scenario_line_command(&caller, &state(), &forged)), Some("SCENARIO_LINE_COMMAND_UNKNOWN_FIELD"));
     let foreign = json!({ "command_type": "ProposeScenarioLine", "actor_id": "mage", "line_id": "lomar", "choice": "break_barrier" });
     assert!(guard::sanitize_player_scenario_line_command(&caller, &state(), &foreign).is_err(), "чужим героем не предлагают");
+}
+
+#[test]
+fn world_walk_preserves_only_the_owned_route_and_rejects_mixed_coordinates() {
+    let user = owner();
+    let caller = Caller::new(&user, &false);
+    let sanitize = |input: &Value| guard::sanitize_player_combat_command(&caller, &state(), input, false);
+    let walk = json!({"version":1,"path":[{"x":1104.5,"z":224}]});
+    let mut command = json!({"command_type":"MoveActor","actor_id":"hero","world_walk":walk,"distance":1,"world":{"x":4,"z":8}});
+    assert_eq!(sanitize(&command).unwrap(), json!({"command_type":"MoveActor","actor_id":"hero","server_authoritative":true,"world_walk":walk}));
+    command["actor_id"] = json!("mage");
+    assert_eq!(code(&sanitize(&command)), Some("ACTOR_FORBIDDEN"));
+    command["actor_id"] = json!("hero");
+    command["to"] = json!({"x":1,"y":1});
+    assert_eq!(code(&sanitize(&command)), Some("INVALID_WORLD_WALK"));
+    command.as_object_mut().unwrap().remove("to");
+    command["world_walk"]["path"][0]["location_id"] = json!("astohan-ash-watch");
+    assert_eq!(code(&sanitize(&command)), Some("INVALID_WORLD_WALK"));
+}
+
+#[test]
+fn spell_guard_rejects_duplicate_creatures_but_preserves_beam_order() {
+    let user = owner();
+    let mut campaign = state();
+    campaign["ruleset_id"] = json!("dnd_5e_2014");
+    let caller = Caller::new(&user, &false);
+    for spell in ["mass-healing-word", "prayer-of-healing", "mass-cure-wounds", "longstrider", "chain-lightning", "destructive-wave"] {
+        let input = json!({"command_type":"CastSpell","actor_id":"hero","spell_id":spell,"target_ids":["mage"," mage "]});
+        assert_eq!(code(&guard::sanitize_player_combat_command(&caller, &campaign, &input, false)), Some("INVALID_SPELL_TARGETS"), "{spell}");
+    }
+    for spell in ["scorching-ray", "eldritch-blast"] {
+        let input = json!({"command_type":"CastSpell","actor_id":"hero","spell_id":spell,"target_ids":["goblin","imp"],"beam_target_ids":["goblin","imp","goblin"]});
+        let sanitized = guard::sanitize_player_combat_command(&caller, &campaign, &input, false).unwrap();
+        assert_eq!(sanitized["beam_target_ids"], input["beam_target_ids"]);
+    }
+    campaign["ruleset_id"] = json!("srd_5_2_1");
+    for spell in ["mass-healing-word", "prayer-of-healing", "mass-cure-wounds", "destructive-wave"] {
+        let input = json!({"command_type":"CastSpell","actor_id":"hero","spell_id":spell,"target_ids":["mage","mage"]});
+        let sanitized = guard::sanitize_player_combat_command(&caller, &campaign, &input, false).unwrap();
+        assert_eq!(sanitized["target_ids"], json!(["mage"]));
+    }
+}
+
+#[test]
+fn far_step_accepts_only_the_destination_coordinates_in_2014() {
+    let user = owner();
+    let caller = Caller::new(&user, &false);
+    let mut campaign = state();
+    let mut command = json!({
+        "command_type":"UseCombatAction", "actor_id":"hero", "action_id":"far-step-repeat",
+        "to":{"x":4,"y":3,"revealed":true}, "range":500, "teleport":true
+    });
+    campaign["ruleset_id"] = json!("dnd_5e_2014");
+    let clean = guard::sanitize_player_combat_command(&caller, &campaign, &command, false).unwrap();
+    assert_eq!(clean["to"], json!({"x":4,"y":3}));
+    assert!(clean.get("range").is_none() && clean.get("teleport").is_none());
+    for (edition, action) in [("srd_5_2_1", "far-step-repeat"), ("dnd_5e_2014", "dash")] {
+        campaign["ruleset_id"] = json!(edition);
+        command["action_id"] = json!(action);
+        let clean = guard::sanitize_player_combat_command(&caller, &campaign, &command, false).unwrap();
+        assert!(clean.get("to").is_none());
+    }
+}
+
+#[test]
+fn end_turn_can_decline_only_the_optional_enfeeblement_save_in_2014() {
+    let user = owner();
+    let caller = Caller::new(&user, &false);
+    let mut campaign = state();
+    campaign["ruleset_id"] = json!("dnd_5e_2014");
+    let mut command = json!({"command_type":"EndTurn","actor_id":"hero","skip_enfeeblement_save":true,"skip_all_saves":true});
+    let clean = guard::sanitize_player_combat_command(&caller, &campaign, &command, false).unwrap();
+    assert_eq!(clean["skip_enfeeblement_save"],true);
+    assert!(clean.get("skip_all_saves").is_none());
+    command["actor_id"] = json!("mage");
+    assert!(guard::sanitize_player_combat_command(&caller, &campaign, &command, false).is_err());
+    command["actor_id"] = json!("hero");
+    campaign["ruleset_id"] = json!("dnd_5e_2024");
+    assert!(guard::sanitize_player_combat_command(&caller, &campaign, &command, false).unwrap().get("skip_enfeeblement_save").is_none());
+}
+
+#[test]
+fn scout_actions_accept_only_grid_destinations_in_2014() {
+    let user = owner();
+    let caller = Caller::new(&user, &false);
+    let mut campaign = state();
+    for action in ["move-arcane-eye", "move-familiar", "recall-familiar", "see-familiar", "dismiss-familiar"] {
+        let command = json!({"command_type":"UseCombatAction","actor_id":"hero","action_id":action,"to":{"x":3,"y":2,"revealed":true},"scout":{"version":1}});
+        for edition in ["dnd_5e_2014", "srd_5_2_1"] {
+            campaign["ruleset_id"] = json!(edition);
+            let clean = guard::sanitize_player_combat_command(&caller, &campaign, &command, false).unwrap();
+            assert!(clean.get("scout").is_none());
+            if edition == "dnd_5e_2014" && matches!(action,"move-arcane-eye"|"move-familiar"|"recall-familiar") {
+                assert_eq!(clean["to"],json!({"x":3,"y":2}));
+            } else {
+                assert!(clean.get("to").is_none());
+            }
+        }
+    }
 }

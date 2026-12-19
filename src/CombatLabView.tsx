@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight, Pause, Play, Square } from 'lucide-react'
 import { CombatLabSetup, type ArenaConfig } from './CombatLabSetup'
 import { CombatLabBoard } from './CombatLabBoard'
@@ -7,10 +7,13 @@ import { CombatEffectsLab } from './CombatEffectsLab'
 import type { CombatAudio } from './combat-audio'
 import { LabRequestError, labRequest as request } from './combat-lab-client'
 import { heroResourceLabel } from './DungeonMap'
-import { conditionPresentation } from './tactical-ui'
+import { combatDistanceFeet, hudMeasurements } from './world-combat-measures'
+import { actorFootprintSize, conditionPresentation } from './tactical-ui'
 import type { ActorFootprint, GameEvent, SerializedTacticalMap } from './types'
+import { CombatSandbox } from './CombatSandbox'
 import './combat-lab.css'
 import './combat-lab-observer.css'
+import { LabReview } from './LabReview'
 
 type Actor = {
   id: string
@@ -18,6 +21,8 @@ type Actor = {
   side: 'party' | 'enemy'
   hp: number
   maxHp: number
+  healthHidden?: boolean
+  combat_point?: import('./world-combat-measures').CombatPoint
   x: number
   y: number
   image?: string
@@ -26,7 +31,7 @@ type Actor = {
   resources?: Record<string, { current: number; max: number }>
 }
 type FrameEvent = { id: string; text: string; actorId: string | null }
-type Frame = {
+export type LabFrame = {
   index: number
   round: number
   activeActorId: string | null
@@ -36,9 +41,8 @@ type Frame = {
   cells: { x: number; y: number; type: string; difficult?: boolean }[]
   events: FrameEvent[]
 }
-type Run = { id: string; status: 'running' | 'passed' | 'failed' | 'cancelled'; scenario: string; seed: number; frames: Frame[]; error?: string }
+type Run = { id: string; status: 'running' | 'passed' | 'failed' | 'cancelled'; scenario: string; seed: number; frames: LabFrame[]; error?: string }
 type Scenario = { id: string; name: string }
-type JournalFilter = 'all' | 'tactics'
 
 const statusText: Record<Run['status'], string> = {
   running: 'Бой идёт',
@@ -68,10 +72,6 @@ function healthPercent(actor: Actor) {
   return Math.round(100 * Math.max(0, Math.min(1, actor.hp / Math.max(1, actor.maxHp))))
 }
 
-function isTacticEvent(event: FrameEvent) {
-  return event.id.startsWith('tactic-') || event.text.trimStart().startsWith('Тактика:')
-}
-
 function arsenalStatus(status: string) {
   if (status === 'verified') return 'Исполняется сервером'
   if (status === 'partial') return 'Частичная поддержка'
@@ -79,11 +79,22 @@ function arsenalStatus(status: string) {
   return status
 }
 
-export function CombatLabView({ combatAudio, soundMuted, onSoundMutedChange }: {
+type LabProps = {
   combatAudio?: CombatAudio
   soundMuted?: boolean
   onSoundMutedChange?: (muted: boolean) => void
-} = {}) {
+  roomCode?: string
+  nonAdmin?: boolean
+  guest?: boolean
+}
+
+export function CombatLabView(props: LabProps = {}) {
+  return props.nonAdmin || props.roomCode || new URLSearchParams(window.location.search).get('sandbox') === '1'
+    ? <CombatSandbox combatAudio={props.combatAudio} nonAdmin={props.nonAdmin} guest={props.guest} roomCode={props.roomCode} />
+    : <CombatObserver {...props} />
+}
+
+function CombatObserver({ combatAudio, soundMuted, onSoundMutedChange }: LabProps) {
   const [scenarios, setScenarios] = useState<Scenario[]>([])
   const [mode, setMode] = useState<'custom' | 'scenarios'>('custom')
   const [config, setConfig] = useState<ArenaConfig | null>(null)
@@ -100,10 +111,7 @@ export function CombatLabView({ combatAudio, soundMuted, onSoundMutedChange }: {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [selectedActorId, setSelectedActorId] = useState<string | null>(null)
-  const [journalFilter, setJournalFilter] = useState<JournalFilter>('all')
   const [labView, setLabView] = useState<'battle' | 'effects'>('battle')
-  const journal = useRef<HTMLDivElement>(null)
-
   useEffect(() => {
     const abort = new AbortController()
     void request<{ scenarios: Scenario[] }>('/api/admin/combat-lab/scenarios', { signal: abort.signal })
@@ -191,29 +199,6 @@ export function CombatLabView({ combatAudio, soundMuted, onSoundMutedChange }: {
   const actorNames = useMemo(() => new Map((frame?.actors ?? []).map((actor, index, actors) => [actor.id,
     actors.filter((other) => other.name === actor.name).length > 1 ? `${actor.name} ${index + 1}` : actor.name])), [frame?.actors])
   const actorLabel = (actor: Actor) => actorNames.get(actor.id) ?? actor.name
-  const displayEventText = (text: string) => [...actorNames].sort(([left], [right]) => right.length - left.length)
-    .reduce((result, [id, name]) => result.replaceAll(id, name), text)
-  const visibleMoments = useMemo(() => {
-    const moments = run?.frames.slice(Math.max(0, cursor - 99), cursor + 1) ?? []
-    return moments.map((moment) => ({
-      ...moment,
-      events: moment.events.filter((event) => event.text !== 'CombatRoundTimeMarked' && (journalFilter === 'all' || isTacticEvent(event)))
-        .map(event => {
-          // У TurnStarted actor_id — тот, кто закончил ход, а target_ids —
-          // тот, кому он переходит. Не подписываем начало хода именем соседа.
-          const source = moment.gameEvents?.find(item => item.event_id === event.id)
-          if (source?.event_type === 'DeathSavingThrowRolled') return { ...event, actorId: source.actor_id ?? event.actorId, text: combatLabActionText([source]) }
-          if (source?.event_type === 'TurnStarted') return { ...event, actorId: source.target_ids?.[0] ?? moment.activeActorId }
-          return event
-        }),
-    })).filter((moment) => moment.events.length > 0)
-  }, [run?.frames, cursor, journalFilter])
-  const visibleEventCount = visibleMoments.reduce((total, moment) => total + moment.events.length, 0)
-
-  useEffect(() => {
-    journal.current?.scrollTo({ top: journal.current.scrollHeight })
-  }, [cursor, journalFilter])
-
   const start = async () => {
     setBusy(true)
     setError('')
@@ -227,7 +212,6 @@ export function CombatLabView({ combatAudio, soundMuted, onSoundMutedChange }: {
       setRun(null)
       setCursor(0)
       setSelectedActorId(null)
-      setJournalFilter('all')
       setPlaying(true)
       setRunId(result.id)
       setSetupOpen(false)
@@ -267,18 +251,18 @@ export function CombatLabView({ combatAudio, soundMuted, onSoundMutedChange }: {
     }
   }
 
-  return <section className="combat-lab-page combat-lab-observer-page">
+  return <section className={`combat-lab-page combat-lab-observer-page ${labView === 'effects' || !setupOpen ? 'lab-review-page' : ''}`}>
     <header className="combat-lab-observer-header">
       <div>
-        <h1>Боевой стенд</h1>
+        <h1>Автобой и эффекты</h1>
         <p>D&amp;D 2014</p>
       </div>
-      <nav className="combat-lab-observer-view-tabs" role="tablist" aria-label="Раздел боевого стенда">
+      <nav className="combat-lab-observer-view-tabs" role="tablist" aria-label="Автобой и эффекты">
         <button type="button" role="tab" aria-selected={labView === 'battle' && setupOpen} aria-controls="combat-lab-setup-panel" onClick={() => { setLabView('battle'); setSetupOpen(true) }}>
           Настройка
         </button>
         <button type="button" role="tab" aria-selected={labView === 'battle' && !setupOpen} aria-controls="combat-lab-battle-panel" disabled={!runId} onClick={() => { setLabView('battle'); setSetupOpen(false) }}>
-          Бой{run?.status === 'running' ? ' идёт' : ''}
+          {run?.status === 'running' ? 'Бой идёт' : 'Разбор'}
         </button>
         <button type="button" role="tab" aria-selected={labView === 'effects'} aria-controls="combat-lab-effects-panel" onClick={() => setLabView('effects')}>
           Эффекты
@@ -342,28 +326,28 @@ export function CombatLabView({ combatAudio, soundMuted, onSoundMutedChange }: {
           </div>}
           <p className="combat-lab-observer-frame-count">Запись {cursor + 1} из {run?.frames.length ?? 1}</p>
         </div>
-        <div className="combat-lab-observer-playback" aria-label="Управление просмотром боя">
-          <button type="button" onClick={() => { if (atEnd) setCursor(0); setPlaying(atEnd || !playing) }} aria-label={atEnd ? 'Смотреть сначала' : playing ? 'Приостановить просмотр' : 'Продолжить просмотр'}>
-            {playing && !atEnd ? <Pause size={16} /> : <Play size={16} />}{atEnd ? 'Сначала' : playing ? 'Пауза' : 'Продолжить'}
-          </button>
-          <button type="button" aria-label="Предыдущая запись" disabled={cursor === 0} onClick={() => { setPlaying(false); setCursor((value) => Math.max(0, value - 1)) }}><ChevronLeft size={18} /></button>
-          <div className="combat-lab-observer-range">
-            <input aria-label="Запись боя" type="range" min="0" max={Math.max(0, (run?.frames.length ?? 1) - 1)} value={cursor} onChange={(event) => { setPlaying(false); setCursor(Number(event.target.value)) }} />
-          </div>
-          <button type="button" aria-label="Следующая запись" disabled={cursor >= (run?.frames.length ?? 1) - 1} onClick={() => { setPlaying(false); setCursor((value) => Math.min((run?.frames.length ?? 1) - 1, value + 1)) }}><ChevronRight size={18} /></button>
-          <label className="combat-lab-observer-speed">Темп
-            <select value={delay} onChange={(event) => setDelay(Number(event.target.value))}><option value="1400">Медленно</option><option value="800">Обычно</option><option value="250">Без анимаций</option></select>
-          </label>
-          <button type="button" onClick={() => { setPlaying(false); setCursor(Math.max(0, (run?.frames.length ?? 1) - 1)) }}>К последнему</button>
-        </div>
-
         <div className="combat-lab-observer-battle-grid">
           <div className="combat-lab-observer-arena-column">
             <div className="combat-lab-observer-board-heading"><h3>Карта боя</h3><span>{frame.actors.length} участников</span></div>
             <div className="combat-lab-observer-board-shell">
               <CombatLabBoard map={frame.map} cells={frame.cells} actors={frame.actors.map((actor) => ({
                 ...actor, name: actorLabel(actor), footprint: actor.side === 'enemy' ? footprints.get(actor.name) : undefined,
-              }))} activeActorId={activeActor?.id} selectedActorId={selectedActorId} onSelectActor={setSelectedActorId} events={frame.gameEvents} frameId={`${run?.id}:${frame.index}`} animate={animate} onAnimationChange={setAnimating} />
+              }))} activeActorId={activeActor?.id} selectedActorId={selectedActorId} onSelectActor={setSelectedActorId} events={frame.gameEvents} frameId={`${run?.id}:${frame.index}`} animate={animate} combatAudio={animate && !soundMuted ? combatAudio : undefined} onAnimationChange={setAnimating} />
+            </div>
+
+            <div className="combat-lab-observer-playback" aria-label="Управление просмотром боя">
+              <button type="button" onClick={() => { if (atEnd) setCursor(0); setPlaying(atEnd || !playing) }} aria-label={atEnd ? 'Смотреть сначала' : playing ? 'Приостановить просмотр' : 'Продолжить просмотр'}>
+                {playing && !atEnd ? <Pause size={16} /> : <Play size={16} />}{atEnd ? 'Сначала' : playing ? 'Пауза' : 'Продолжить'}
+              </button>
+              <button type="button" aria-label="Предыдущая запись" disabled={cursor === 0} onClick={() => { setPlaying(false); setCursor((value) => Math.max(0, value - 1)) }}><ChevronLeft size={18} /></button>
+              <div className="combat-lab-observer-range">
+                <input aria-label="Запись боя" type="range" min="0" max={Math.max(0, (run?.frames.length ?? 1) - 1)} value={cursor} onChange={(event) => { setPlaying(false); setCursor(Number(event.target.value)) }} />
+              </div>
+              <button type="button" aria-label="Следующая запись" disabled={cursor >= (run?.frames.length ?? 1) - 1} onClick={() => { setPlaying(false); setCursor((value) => Math.min((run?.frames.length ?? 1) - 1, value + 1)) }}><ChevronRight size={18} /></button>
+              <label className="combat-lab-observer-speed">Темп
+                <select value={delay} onChange={(event) => setDelay(Number(event.target.value))}><option value="1400">Медленно</option><option value="800">Обычно</option><option value="250">Без анимаций</option></select>
+              </label>
+              <button type="button" onClick={() => { setPlaying(false); setCursor(Math.max(0, (run?.frames.length ?? 1) - 1)) }}>К последнему</button>
             </div>
 
             <section className="combat-lab-observer-participants" aria-labelledby="combat-lab-participants-title">
@@ -379,8 +363,8 @@ export function CombatLabView({ combatAudio, soundMuted, onSoundMutedChange }: {
                         const selected = actor.id === focusedActor?.id
                         return <li key={actor.id}><button type="button" className={`combat-lab-observer-actor-row ${selected ? 'selected' : ''} ${actor.id === activeActor?.id ? 'active' : ''}`} aria-pressed={selected} onClick={() => setSelectedActorId(selectedActorId === actor.id ? null : actor.id)}>
                           <span className={`combat-lab-observer-actor-mark ${actor.side}`} aria-hidden="true">{actor.image?.startsWith('/assets/') ? <img src={actor.image} alt="" /> : actorInitial(actor.name)}</span>
-                          <span className="combat-lab-observer-actor-copy"><strong>{actorLabel(actor)}</strong><span>{actor.id === activeActor?.id ? 'Ход сейчас' : actor.hp <= 0 ? 'Выведен из боя' : `${actor.hp} / ${actor.maxHp} ОЗ`}</span><span className="combat-lab-observer-hp-bar"><i style={{ width: `${healthPercent(actor)}%` }} /></span></span>
-                          <span className="combat-lab-observer-actor-hp">{healthPercent(actor)}%</span>
+                          <span className="combat-lab-observer-actor-copy"><strong>{actorLabel(actor)}</strong><span>{actor.id === activeActor?.id ? 'Ход сейчас' : actor.hp <= 0 ? 'Выведен из боя' : actor.healthHidden ? 'В строю' : `${actor.hp} / ${actor.maxHp} ОЗ`}</span>{!actor.healthHidden && <span className="combat-lab-observer-hp-bar"><i style={{ width: `${healthPercent(actor)}%` }} /></span>}</span>
+                          {!actor.healthHidden && <span className="combat-lab-observer-actor-hp">{healthPercent(actor)}%</span>}
                         </button></li>
                       })}
                     </ul>
@@ -393,9 +377,14 @@ export function CombatLabView({ combatAudio, soundMuted, onSoundMutedChange }: {
               <header>
                 <span className={`combat-lab-observer-detail-mark ${focusedActor.side}`} aria-hidden="true">{focusedActor.image?.startsWith('/assets/') ? <img src={focusedActor.image} alt="" /> : actorInitial(focusedActor.name)}</span>
                 <div><h3>{actorLabel(focusedActor)}</h3><p>{focusedActor.side === 'party' ? 'Отряд' : 'Противник'}{focusedActor.id === activeActor?.id ? ' · ход сейчас' : ''}</p></div>
-                <strong>{focusedActor.hp} / {focusedActor.maxHp} ОЗ</strong>
+                {!focusedActor.healthHidden && <strong>{focusedActor.hp} / {focusedActor.maxHp} ОЗ</strong>}
               </header>
-              <dl className="combat-lab-observer-detail-facts"><div><dt>Клетка</dt><dd>{focusedActor.x}, {focusedActor.y}</dd></div><div><dt>Состояние</dt><dd>{focusedActor.hp <= 0 ? 'Выведен из боя' : 'В строю'}</dd></div></dl>
+              <dl className="combat-lab-observer-detail-facts">{
+                activeActor && activeActor.id !== focusedActor.id && <div><dt>До действующего</dt><dd>{hudMeasurements(true).distance(
+                  combatDistanceFeet({ ...activeActor, combatPoint: activeActor.combat_point },
+                    { ...focusedActor, combatPoint: focusedActor.combat_point }, {}, actorFootprintSize)
+                )}</dd></div>
+              }<div><dt>Состояние</dt><dd>{focusedActor.hp <= 0 ? 'Выведен из боя' : 'В строю'}</dd></div></dl>
               {focusedActor.conditions && focusedActor.conditions.length > 0 && <p className="combat-lab-observer-conditions"><strong>Состояния</strong> {focusedActor.conditions.map((condition) => conditionPresentation(condition).label).join(', ')}</p>}
               <div className="combat-lab-observer-details-body">
                 <section><h4>Способности</h4><ul className="combat-lab-observer-arsenal-list">{focusedActor.arsenal?.length ? focusedActor.arsenal.map((item, index) => <li key={`${item.name}:${index}`}><span>{item.name}</span><em>{arsenalStatus(item.status)}</em></li>) : <li>Способности не переданы в этот кадр.</li>}</ul></section>
@@ -404,21 +393,7 @@ export function CombatLabView({ combatAudio, soundMuted, onSoundMutedChange }: {
             </article>}
           </div>
 
-          <aside className="combat-lab-observer-journal-panel">
-            <div className="combat-lab-observer-journal-heading"><div><h2>Журнал боя</h2><p>События до выбранного момента</p></div><strong>{visibleEventCount}</strong></div>
-            <div className="combat-lab-observer-journal-filters" role="tablist" aria-label="Фильтр журнала">
-              <button type="button" role="tab" aria-selected={journalFilter === 'all'} onClick={() => setJournalFilter('all')}>Все события</button>
-              <button type="button" role="tab" aria-selected={journalFilter === 'tactics'} onClick={() => setJournalFilter('tactics')}>Тактики</button>
-            </div>
-            <div className="combat-lab-journal combat-lab-observer-journal-scroll" ref={journal} tabIndex={0} aria-label="Журнал боя">
-              {cursor >= 100 && <p className="combat-lab-observer-journal-note">Показаны последние 100 моментов до выбранного. Для более ранних событий переместите ползунок.</p>}
-              {visibleMoments.map((moment) => <section className="combat-lab-observer-journal-moment" key={moment.index}>
-                <div className="combat-lab-observer-moment-heading"><h3>Раунд {timeline[moment.index]?.round || moment.round || 1}</h3><span>Запись {moment.index + 1}</span></div>
-                <ul>{moment.events.map((event, index) => <li key={`${event.id}:${index}`}><span className="combat-lab-observer-event-actor">{event.actorId ? actorNames.get(event.actorId) ?? 'Участник' : 'Система'}</span><p>{displayEventText(event.text)}</p></li>)}</ul>
-              </section>)}
-              {!visibleEventCount && <p className="combat-lab-observer-journal-empty">До этого момента нет событий выбранного типа.</p>}
-            </div>
-          </aside>
+          {run && <LabReview frames={run.frames} cursor={cursor} seek={position => { setPlaying(false); setCursor(position) }} />}
         </div>
         <p className="combat-lab-note combat-lab-observer-note">За один ход может появиться несколько записей. На паузе расчёт боя продолжается.</p>
       </>}

@@ -180,6 +180,8 @@ pub const COMMAND_RULES: &[(&str, &[&str])] = &[
 
 /// `COMMAND_RULES[commandType]` (без ключей прототипа).
 pub fn command_rules_for(command_type: &str) -> Option<&'static [&'static str]> {
+    // Для обмена действуют оба правила обычной продажи.
+    let command_type = if command_type == "BarterItems" { "SellItem" } else { command_type };
     COMMAND_RULES.iter().find(|(kind, _)| *kind == command_type).map(|(_, rules)| *rules)
 }
 

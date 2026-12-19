@@ -124,7 +124,7 @@ pub fn damage_applied(state: &mut Value, event: &Event) {
         }
     }
     if safe_int(payload.get("temporary_hp_before"), 0) > 0 && safe_int(payload.get("temporary_hp_after"), 0) == 0 {
-        conditions_mut(state, &target).retain(|condition| !condition_id(condition).starts_with("armor-of-agathys:"));
+        conditions_mut(state, &target).retain(|condition| !condition_id(condition).starts_with("armor-of-agathys:") && condition_id(condition) != "false-life");
     }
     let applied = safe_int(payload.get("applied_amount"), 0);
     let hp_before = safe_int(payload.get("hp_before"), 0);
@@ -520,9 +520,24 @@ pub fn hero_resurrected_or_replaced(state: &mut Value, event: &Event) {
     heroes.insert(target, Value::Object(record));
 }
 
+pub(super) fn timed_temporary_hp(entry: &Value) -> bool {
+    entry["timing_version"] == 2 && (entry["id"] == "false-life" || entry["spell_id"] == "armor-of-agathys")
+}
+
 pub fn temporary_hit_points_granted(state: &mut Value, event: &Event) {
     let target = target_of(event);
-    temporary_hp_set(state, &target, safe_int(p(event, "temporary_hp_after"), 0).max(0));
+    let after = safe_int(p(event, "temporary_hp_after"), 0).max(0);
+    if after > safe_int(p(event, "temporary_hp_before"), 0) {
+        let heroism = event.payload["spell_id"] == "heroism";
+        if let Some(list) = state["mechanics"]["conditions"].get_mut(&target).and_then(Value::as_array_mut) {
+            // Отслеживаем принадлежность хитов только у новых эффектов со сроком.
+            list.retain(|entry| !timed_temporary_hp(entry));
+            for entry in list.iter_mut().filter(|entry| entry["id"] == "heroism" && entry["timing_version"] == 2) {
+                entry["owns_temporary_hp"] = Value::Bool(heroism);
+            }
+        }
+    }
+    temporary_hp_set(state, &target, after);
 }
 
 pub fn hit_points_reduced_to_zero(state: &mut Value, event: &Event) {

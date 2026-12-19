@@ -88,6 +88,8 @@ fn handle(ctx: &mut RouteCtx) -> RouteFuture<'_> {
 async fn update(ctx: &RouteCtx, code: String, user: Value, body: Option<Value>) -> ApiResult<Value> {
     let membership = campaign_membership(&user, &code).ok_or_else(denied)?;
     let hero = membership["heroIds"][0].as_str().ok_or_else(denied)?.to_owned();
+    let accounts = ctx.state.accounts.clone();
+    let session = accounts.session_key(&ctx.session_token().unwrap_or_default());
     let owner = membership["role"] == "owner";
     ctx.state.core.call(move |core| Box::pin(async move {
         let room = get_room(&core, &code)?;
@@ -100,7 +102,13 @@ async fn update(ctx: &RouteCtx, code: String, user: Value, body: Option<Value>) 
         let seat = seats.iter().position(|m| m["user"] == user["id"] && m["hero"] == hero);
         if let Some(body) = body {
             let index = seat.ok_or_else(denied)?;
-            if body["action"] == "chat" {
+            if matches!(body["action"].as_str(), Some("requestPurse" | "grantPurse" | "closePurse" | "inspectPurse")) {
+                state["party_table"] = table;
+                if let Some(result) = purse(&mut state, &accounts, session, index, &body)? {
+                    return Ok(result);
+                }
+                table = state["party_table"].take();
+            } else if body["action"] == "chat" {
                 let text = body["text"].as_str().unwrap_or("").trim();
                 let key = body["id"].as_str().unwrap_or("");
                 if text.is_empty() || text.chars().count() > 500 || key.trim().is_empty() || key.len() > 80 {
@@ -219,5 +227,72 @@ fn apply(state: &Value, table: &mut Value, index: usize, owner: bool, body: &Val
         }
         _ => return Err(denied()),
     }
+    Ok(None)
+}
+
+/// Согласие относится к двум живым сессиям и конкретной паре героев.
+/// В накладку попадают только служебные ключи (хеши), сумма читается заново.
+fn purse(state: &mut Value, accounts: &sk_store::accounts::Accounts, session: String, index: usize, body: &Value) -> ApiResult<Option<Value>> {
+    let table = &state["party_table"];
+    let peer = body["peer"].as_u64().and_then(|n| usize::try_from(n).ok()).filter(|n| *n != index).ok_or_else(denied)?;
+    let action = body["action"].as_str().ok_or_else(denied)?;
+    let (viewer, holder) = if matches!(action, "requestPurse" | "inspectPurse") { (index, peer) } else { (peer, index) };
+    let seats = &table["members"];
+    let party = state["partyMemberIds"].as_array().ok_or_else(denied)?;
+    if table["met"] != true || seats[index]["hero"] != body["from"] || seats[peer]["hero"] != body["to"]
+        || ![viewer, holder].iter().all(|&n| seats[n]["arrived"] == true && party.contains(&seats[n]["hero"]) && prepared(state, &seats[n]))
+    {
+        return Err(denied());
+    }
+    let key = format!("{viewer}-{holder}");
+    let old = &table["purses"][&key];
+    let revision = old["revision"].as_u64().unwrap_or(0);
+    if body["revision"].as_u64() != Some(revision) {
+        return Err(conflict("Запрос изменился. Обновите отряд."));
+    }
+    let mut keys = vec![session.clone()];
+    if matches!(action, "grantPurse" | "inspectPurse") {
+        keys.push(old[if action == "grantPurse" { "viewerKey" } else { "holderKey" }].as_str().ok_or_else(denied)?.to_owned());
+    }
+    let users = accounts.users_for_session_keys(&keys)?;
+    for (i, key) in keys.iter().enumerate() {
+        let n = if i == 0 { index } else { peer };
+        let other = if i == 0 { peer } else { index };
+        let (_, user) = users.iter().find(|(k, u)| k == key && u["id"] == seats[n]["user"]).ok_or_else(denied)?;
+        let hero = &seats[n]["hero"];
+        let member = campaign_membership(user, state["sessionCode"].as_str().ok_or_else(denied)?).ok_or_else(denied)?;
+        if member["heroIds"][0] != *hero { return Err(denied()); }
+        let view = sk_projection::viewer_projection::campaign_state_for_viewer(Some(state), Some(user), Some(hero))?.ok_or_else(denied)?;
+        if view["partyTable"]["me"] != n || !view["players"].as_array().is_some_and(|players| players.iter().any(|p| p["id"] == seats[other]["hero"])) {
+            return Err(denied());
+        }
+    }
+    let mut link = json!({ "viewer": viewer, "holder": holder, "revision": revision + 1,
+        "viewerHero": seats[viewer]["hero"], "holderHero": seats[holder]["hero"] });
+    if action != "requestPurse" && (link["viewerHero"] != old["viewerHero"] || link["holderHero"] != old["holderHero"]) {
+        return Err(denied());
+    }
+    match (action, old["status"].as_str()) {
+        ("requestPurse", _) => {
+            link["status"] = json!("pending");
+            link["viewerKey"] = json!(session);
+        }
+        ("grantPurse", Some("pending")) => {
+            link["status"] = json!("granted");
+            link["viewerKey"] = old["viewerKey"].clone();
+            link["holderKey"] = json!(session);
+        }
+        ("closePurse", Some("pending" | "granted")) => link["status"] = json!("closed"),
+        ("inspectPurse", Some("granted")) if old["viewerKey"] == session => {
+            let money = &player(state, &seats[holder])?["currency"];
+            let mut coins = json!({ "gold": money["gold"], "silver": money["silver"], "copper": money["copper"] });
+            if money["platinum"].as_u64().is_some_and(|count| count > 0) {
+                coins["platinum"] = money["platinum"].clone();
+            }
+            return Ok(Some(json!({ "purse": coins })));
+        }
+        _ => return Err(denied()),
+    }
+    state["party_table"]["purses"][key] = link;
     Ok(None)
 }

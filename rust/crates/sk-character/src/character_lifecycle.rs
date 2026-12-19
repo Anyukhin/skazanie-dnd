@@ -30,7 +30,7 @@ use sk_combat_content::combat_actions::{
 };
 use sk_combat_content::combat_spells::{combat_spells_for, normalized_spell_selections_for, spell_selection_rules_for, spell_slot_maximums_for};
 use sk_core::{js, text};
-use sk_heroes::character_creation_phb::{phb_creation_catalog, phb_first_level_spells, resolve_phb_creation, PhbCreationError, PHB_FIGHTING_STYLES};
+use sk_heroes::character_creation_phb::{creation_spell_card, subclass_first_level_spells, phb_creation_catalog, phb_first_level_spells, resolve_phb_creation_import, PhbCreationError, PHB_FIGHTING_STYLES};
 use sk_items::item_catalog::ITEM_ARMOR_PROFILES;
 use sk_items_life::item_lifecycle::{active_item_effect_totals, ItemLifecycleError};
 use sk_ruleset::backgrounds::{
@@ -38,7 +38,7 @@ use sk_ruleset::backgrounds::{
     with_background_benefits, BackgroundError,
 };
 use sk_ruleset::character_creation_catalog::{
-    character_creation_policy_for, default_species_choices, origin_bonus_profile_for, resolve_species_choices, species_benefits_for, species_option_for,
+    character_creation_policy_for, default_species_choices_import, origin_bonus_profile_for, resolve_species_choices_import, species_benefits_for_import, species_option_for,
     validate_species_origin_bonuses,
 };
 use sk_ruleset::character_creation_class_options::{additional_subclasses, class_option_for};
@@ -940,6 +940,9 @@ pub fn character_creation_catalog(ruleset_id: &str) -> LifecycleResult<Value> {
                 options.extend(additional_subclasses(&id).cloned());
             }
         }
+        if let Some(spells) = phb.get_mut("spells").and_then(Value::as_array_mut) {
+            spells.extend(subclass_first_level_spells()?.iter().map(creation_spell_card));
+        }
         phb.insert("skills".into(), Value::Array(skill_names));
         catalog.insert("phb".into(), Value::Object(phb));
     }
@@ -1773,8 +1776,21 @@ pub fn validate_character_import_command(command: Option<&Value>, state: Option<
     if js::is_true(actor.get("characterSetupRequired")) && !strict_eq(parsed.patch.get("level"), Some(&int(1))) {
         return invalid("Новый герой должен начинать с первого уровня; последующие уровни проходят по одному в мастере подготовки", "IMPORT_LEVEL_MUST_START_AT_ONE");
     }
+    // Прежние события не содержат вид гения. Новый герой выбирает его
+    // до проверки расширенного списка, старые записи читаются как прежде.
+    if ruleset_id == DND_2014_RULESET_ID && js::is_true(actor.get("characterSetupRequired")) {
+        let choices = path(parsed.creation.as_ref(), &["value", "classChoices"]);
+        if is_str(prop(choices, "subclass"), "warlock-geniy") && prop(choices, "genie_kind").and_then(Value::as_str).is_none() {
+            return invalid("Выберите вид гения для расширенного списка заклинаний", "IMPORT_PHB_CHOICES_INVALID");
+        }
+    }
     if state.is_some_and(sk_ruleset::catalog_policy::active) {
-        let hero = Value::Object(parsed.patch.clone());
+        // В patch нет вычисленных даров. Для проверки политики берём
+        // проверенный сервером итог создания, никогда не поля клиента.
+        let mut hero = Value::Object(parsed.patch.clone());
+        if let Some(benefits) = prop(parsed.creation.as_ref(), "benefits") {
+            hero["creationBenefits"] = benefits.clone();
+        }
         if !sk_combat_content::combat_spells::core_policy::subclass_allowed(&hero)
             || array_of(hero.get("selectedFeatureIds")).iter().filter_map(Value::as_str).any(|id| !sk_ruleset::catalog_policy::FEATURES.contains(&id))
         {
@@ -1934,6 +1950,9 @@ pub fn character_import_event(command: Option<&Value>) -> LifecycleResult<Value>
     payload.insert("species_policy_version".into(), or_null("species_policy_version"));
     payload.insert("patch".into(), field("patch").cloned().unwrap_or(Value::Null));
     if js::truthy(field("creation_result")) {
+        if is_str(field("ruleset_id"), DND_2014_RULESET_ID) {
+            payload.insert("phb_equipment_revision".into(), int(2));
+        }
         payload.insert("phb_creation_result".into(), field("creation_result").cloned().unwrap_or(Value::Null));
     }
     let mut event = Map::new();
@@ -2022,7 +2041,7 @@ fn apply_import(next: &Value, actor: &Value, payload: &Value, event_ruleset_id: 
     let was_character_slot = js::is_true(actor.get("characterSetupRequired"));
     let ability_generation = patch.get("abilityGeneration").filter(|value| js::truthy(Some(value)));
     let mut species_benefits = match ability_generation {
-        Some(generation) => species_benefits_for(&js::s(generation.get("speciesOptionId")), event_ruleset_id, patch.get("speciesChoices"))?,
+        Some(generation) => species_benefits_for_import(&js::s(generation.get("speciesOptionId")), event_ruleset_id, patch.get("speciesChoices"), true)?,
         None => None,
     };
     let version_source = nullish(field("species_policy_version"), path(ability_generation, &["policyVersion"]));
@@ -2136,6 +2155,9 @@ fn apply_import(next: &Value, actor: &Value, payload: &Value, event_ruleset_id: 
             recorded: true,
         };
         updated = with_starter_kit(Some(&Value::Object(base)), &options)?;
+        if event_ruleset_id == DND_2014_RULESET_ID && field("phb_equipment_revision").and_then(Value::as_i64) == Some(2) {
+            sk_chargen::starter_kit::complete_phb_inventory(&mut updated);
+        }
         set_initials(&mut updated)?;
     }
     let sheet = derive_character_sheet(Some(&updated), Some(&json!({ "rulesetId": event_ruleset_id })))?;
@@ -2341,7 +2363,7 @@ fn resolve_import_phb(source: &mut Map<String, Value>, class_id: &str, options: 
     let mut phb = if options.allow_legacy_ability_policy && js::truthy(options.recorded_creation) {
         options.recorded_creation.cloned()
     } else {
-        resolve_phb_creation(Some(&source_value))?
+        resolve_phb_creation_import(Some(&source_value), options.allow_legacy_ability_policy)?
     };
     if js::truthy(phb.as_ref()) {
         let creation = source.get("phbCreation");
@@ -2457,12 +2479,12 @@ pub fn parse_character_import(raw: Option<&Value>, options: &ImportOptions<'_>) 
         }
         let raw_species_choices = match defined(source.get("speciesChoices")) {
             Some(value) => value.clone(),
-            None => default_species_choices(&option_id, ruleset_id)?.filter(|value| !value.is_null()).unwrap_or_else(|| json!({})),
+            None => default_species_choices_import(&option_id, ruleset_id, options.allow_legacy_ability_policy)?.filter(|value| !value.is_null()).unwrap_or_else(|| json!({})),
         };
         if !raw_species_choices.is_object() {
             return invalid("speciesChoices должен быть объектом", "IMPORT_SPECIES_CHOICE_INVALID");
         }
-        let resolved = resolve_species_choices(&option_id, Some(&raw_species_choices), ruleset_id)?;
+        let resolved = resolve_species_choices_import(&option_id, Some(&raw_species_choices), ruleset_id, options.allow_legacy_ability_policy)?;
         if !js::truthy(resolved.get("ok")) {
             return invalid(js::s(resolved.get("reason")), "IMPORT_SPECIES_CHOICE_INVALID");
         }
@@ -2487,7 +2509,7 @@ pub fn parse_character_import(raw: Option<&Value>, options: &ImportOptions<'_>) 
                 }
             }
         }
-        resolved_species_benefits = species_benefits_for(&option_id, ruleset_id, choices.as_ref())?;
+        resolved_species_benefits = species_benefits_for_import(&option_id, ruleset_id, choices.as_ref(), options.allow_legacy_ability_policy)?;
     }
     let mut provisional = Map::new();
     if phb_present {
@@ -2509,7 +2531,16 @@ pub fn parse_character_import(raw: Option<&Value>, options: &ImportOptions<'_>) 
     let class_skills = unique_in_order(unique_identifiers(Some(&list("classSkillProficiencies")), "character.classSkillProficiencies", 100)?.iter().map(|id| catalog_skill_id(Some(&json!(id)))).collect());
     let selected_features = unique_identifiers(Some(&list("selectedFeatureIds")), "character.selectedFeatureIds", 100)?;
     let known_spells = unique_identifiers(Some(&list("knownSpellIds")), "character.knownSpellIds", 100)?;
-    let prepared_spells = unique_identifiers(Some(&list("preparedSpellIds")), "character.preparedSpellIds", 100)?;
+    let mut prepared_spells = unique_identifiers(Some(&list("preparedSpellIds")), "character.preparedSpellIds", 100)?;
+    // В прежних событиях повтор мог занимать место. При replay исходный
+    // выбор и записанное распределение мест должны остаться прежними.
+    if phb_present && class_id == "cleric" && !options.allow_legacy_ability_policy {
+        if let Some(benefits) = provisional.get("creationBenefits") {
+            if let Err(message) = sk_combat_content::combat_spells::exclude_domain_grants(benefits, &known_spells, &mut prepared_spells) {
+                return invalid(message, "IMPORT_PHB_SPELL_COUNT_INVALID");
+            }
+        }
+    }
     provisional.insert("classSkillProficiencies".into(), strings(&class_skills));
     provisional.insert("selectedFeatureIds".into(), strings(&selected_features));
     provisional.insert("knownSpellIds".into(), strings(&known_spells));
@@ -2536,7 +2567,7 @@ pub fn parse_character_import(raw: Option<&Value>, options: &ImportOptions<'_>) 
         let mut rules_actor = provisional.clone();
         rules_actor.insert("abilities".into(), abilities.to_value());
         let rules = spell_selection_rules_for(Some(&Value::Object(rules_actor)));
-        let selected: Vec<Value> = phb_first_level_spells()?.into_iter().filter(|spell| spell.get("id").and_then(Value::as_str).is_some_and(|id| known_spells.iter().any(|known| known == id))).collect();
+        let selected: Vec<Value> = phb_first_level_spells()?.into_iter().chain(subclass_first_level_spells()?).filter(|spell| spell.get("id").and_then(Value::as_str).is_some_and(|id| known_spells.iter().any(|known| known == id))).collect();
         if let Some(rules) = &rules {
             let cantrips = selected.iter().filter(|spell| strict_eq(spell.get("level"), Some(&int(0)))).count() as f64;
             if cantrips != rules.cantrips {

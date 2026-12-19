@@ -133,6 +133,7 @@ pub fn end_turn(r: &mut Resolve<'_>) -> Flow {
     let skip_reason = command.get("auto_skip_reason").and_then(Value::as_str).unwrap_or("");
     let automatic_skip = js::is_true(command.get("server_authoritative")) && r.context.server_authoritative_combat()
         && (skip_reason == "turn-timeout" || skip_reason == NPC_NO_TARGET_SKIP && r.context.is_npc_scheduler() && sk_core::game::is_enemy_actor(&state, &actor_id));
+    super::spell::summon::idle_spirit_dodge(r, &actor_id);
     let mut turn_end = Map::new();
     if let Some(round) = combat.get("round") {
         turn_end.insert("round".into(), round.clone());
@@ -149,10 +150,18 @@ pub fn end_turn(r: &mut Resolve<'_>) -> Flow {
     let area_end = r.area_turn_consequences(&state, command.get("actor_id"), Some("turn-end"))?;
     r.events.extend(area_end);
     let uses_2014 = sk_core::game::uses_2014(&state);
+    r.events.extend(crate::spells::strikes::end_true_strike(&state, &command, &actor_id));
     let mut silvery_consumed = false;
     let mut repeat_state = state.clone();
     let repeating: Vec<Value> = conditions_list(&state, &actor_id)?.into_iter().filter(|condition| condition.get("repeat_save_timing").and_then(Value::as_str) == Some("turn-end")).collect();
     for condition in repeating {
+        // Отказ касается только добровольного спасброска самого участника
+        // против «Луча слабости» в этом ходу. Остальные эффекты независимы.
+        if uses_2014 && condition["spell_id"] == "ray-of-enfeeblement" && condition["id"] == "enfeebled"
+            && js::is_true(command.get("skip_enfeeblement_save")) {
+            turn_end.insert("skipped_enfeeblement_save".into(), Value::Bool(true));
+            continue;
+        }
         // По «Принуждению» спасаются только после выполненного перемещения.
         if uses_2014 && condition["spell_id"] == "compulsion" && !sk_core::game::conditions(&repeat_state, &actor_id).iter().any(|entry| {
             entry["id"] == "compulsion-direction" && entry["spell_option"] == "moved" && entry["effect_id"] == condition["effect_id"]
@@ -175,16 +184,19 @@ pub fn end_turn(r: &mut Resolve<'_>) -> Flow {
         let silvery = if auto_failed.is_none() && !silvery_consumed { silvery_fortune_for(&repeat_state, &actor_id) } else { None };
         let spell_id = condition.get("spell_id").cloned();
         let tentacles = crate::combat::monster_grapple::is_tentacle_poison(&condition);
-        let options = save_options(
+        let mut options = save_options(
             &ability,
             modifier,
             if tentacles { format!("monster_repeat_save:tentacles:{ability}") } else { format!("spell_repeat_save:{}:{ability}", js::string(spell_id.as_ref())) },
             Some(silvery.is_some() || crate::spells::protection::repeat_advantage(&repeat_state, &actor_id, &condition)),
             Some(auto_failed.is_none()),
             Some(condition.get("id").and_then(Value::as_str) == Some("poisoned")),
-            false,
+            uses_2014 && condition["id"] == "frightened",
             visibility.clone(),
         );
+        if uses_2014 {
+            options["avoid_or_end_condition"] = condition["id"].clone();
+        }
         let save = r.roll_saving_throw(&repeat_state.clone(), command.get("actor_id"), &options)?;
         let difficulty = js::safe_int(condition.get("save_dc"), 10).max(1);
         let saved = saving_throw_succeeded(Some(&save), difficulty as f64);
@@ -214,8 +226,15 @@ pub fn end_turn(r: &mut Resolve<'_>) -> Flow {
             let failures = js::safe_int(condition.get("tally_failures"), 0) + i64::from(!saved);
             let failure_condition = condition.get("tally_failure_condition").filter(|value| js::truthy(Some(value))).cloned();
             if !saved && failures >= tally && failure_condition.is_some() {
+                if condition["spell_id"] == "flesh-to-stone" && condition["ongoing_version"] == 1
+                    && (crate::damage::stat_block_condition_immunities(&repeat_state, &actor_id).contains("petrified")
+                        || sk_core::game::has_condition(&repeat_state, &actor_id, "immune:petrified")) {
+                    let removed = json!({"condition":condition["id"],"effect_id":condition["effect_id"],"trigger":"petrification-immunity"});
+                    push_applied(r, &mut repeat_state, event_from(&command_with_rules(&command, &[rule_ids::CONDITIONS]), "ConditionRemoved", Some(removed), Some(&actor_targets)))?;
+                    continue;
+                }
                 let removed = object(vec![("condition", condition.get("id").cloned()), ("effect_id", effect_field(&condition)), ("trigger", Some(Value::String("save-tally".into())))]);
-                let added = object(vec![
+                let mut added = object(vec![
                     ("condition", Some(Value::String(js::string(failure_condition.as_ref())))),
                     ("duration", Some(coalesce(&[condition.get("duration")]).cloned().unwrap_or_else(|| Value::String("concentration".into())))),
                     ("source_actor", condition.get("source_actor").cloned()),
@@ -223,6 +242,7 @@ pub fn end_turn(r: &mut Resolve<'_>) -> Flow {
                     ("spell_id", spell_id.clone()),
                     ("trigger", Some(Value::String("save-tally".into()))),
                 ]);
+                crate::spells::control_wave::carry_deadline(&condition, &mut added);
                 let source = command_with_rules(&command, &[rule_ids::CONDITIONS]);
                 push_applied(r, &mut repeat_state, event_from(&source, "ConditionRemoved", Some(removed), Some(&actor_targets)))?;
                 push_applied(r, &mut repeat_state, event_from(&source, "ConditionAdded", Some(added), Some(&actor_targets)))?;
@@ -254,7 +274,9 @@ pub fn end_turn(r: &mut Resolve<'_>) -> Flow {
                 if let Some(failure) = failure_condition {
                     fields.push(("tally_failure_condition", Some(failure)));
                 }
-                let counted = event_from(&command_with_rules(&command, &[rule_ids::CONDITIONS]), "ConditionAdded", Some(object(fields)), Some(&actor_targets));
+                let mut payload = object(fields);
+                crate::spells::control_wave::carry_deadline(&condition, &mut payload);
+                let counted = event_from(&command_with_rules(&command, &[rule_ids::CONDITIONS]), "ConditionAdded", Some(payload), Some(&actor_targets));
                 push_applied(r, &mut repeat_state, counted)?;
                 continue;
             }
@@ -263,6 +285,11 @@ pub fn end_turn(r: &mut Resolve<'_>) -> Flow {
             continue;
         }
         let source_actor = js::s(condition.get("source_actor"));
+        if condition["spell_id"] == "eyebite" && condition["ongoing_version"] == 1 {
+            let resisted = json!({"condition":"eyebite-resisted","duration":"concentration","effect_id":condition["effect_id"],
+                "source_actor":source_actor,"spell_id":"eyebite"});
+            push_applied(r, &mut repeat_state, event_from(&command_with_rules(&command, &[rule_ids::CONDITIONS]), "ConditionAdded", Some(resisted), Some(&actor_targets)))?;
+        }
         let source_concentration = concentration_of(&repeat_state, &source_actor).cloned();
         let effect = condition.get("effect_id").filter(|value| js::truthy(Some(value)));
         let ends_concentration = !js::is_false(condition.get("repeat_save_ends_concentration"));
@@ -423,12 +450,12 @@ pub fn end_turn(r: &mut Resolve<'_>) -> Flow {
     r.events.push(event_from(&command, "TurnStarted", Some(json!({ "round": js::num(next_round), "active_index": js::num(next_index), "action_economy_version": ACTION_ECONOMY_EVENT_VERSION })), Some(&next_targets)));
     // В групповой инициативе одно событие начала хода для всей стороны.
     let mut starters = vec![next_key.clone()];
-    if uses_2014 && js::truthy(combat.get("group_initiative")) && combat.get("readied").and_then(Value::as_object).is_some_and(|entries| !entries.is_empty()) {
+    if uses_2014 && js::truthy(combat.get("group_initiative")) {
         let started = r.project_events()?;
         starters.extend(crate::combat::turn::initiative_group_ids(&started).into_iter().filter(|id| id != &next_key));
     }
-    for starter in starters {
-        let Some(expiring) = combat.get("readied").and_then(|all| all.get(&starter)).filter(|value| js::truthy(Some(value))) else { continue };
+    for starter in &starters {
+        let Some(expiring) = combat.get("readied").and_then(|all| all.get(starter)).filter(|value| js::truthy(Some(value))) else { continue };
         let payload = object(vec![
             ("reason", Some(Value::String("turn-came-around".into()))),
             ("trigger", expiring.get("trigger").cloned()),
@@ -437,6 +464,16 @@ pub fn end_turn(r: &mut Resolve<'_>) -> Flow {
         r.events.push(event_from(&command_with_rules(&command, &[rule_ids::TURNS]), "ReadiedActionExpired", Some(payload), Some(&json!([starter]))));
     }
     let mut start_state = r.project_events()?;
+    if uses_2014 {
+        for starter in &starters {
+            if let Some(event) = super::spell::summon::slaad_regeneration(&start_state, &command, starter) {
+                push_applied(r, &mut start_state, event)?;
+            }
+            for event in crate::areas::overlap::drift(&start_state, &command, starter) {
+                push_applied(r, &mut start_state, event)?;
+            }
+        }
+    }
     let aura = active_aura_of_life_source(&start_state, &next_key);
     let aura_target = sk_core::game::find_actor(&start_state, &next_key).cloned();
     if let Some(aura) = aura.filter(|_| {
@@ -455,9 +492,14 @@ pub fn end_turn(r: &mut Resolve<'_>) -> Flow {
     r.events.extend(death.events);
     r.rolls.extend(death.rolls);
     start_state = r.project_events()?;
-    let area_start = r.area_turn_consequences(&start_state.clone(), Some(&next_id), Some("turn-start"))?;
-    r.events.extend(area_start);
-    start_state = r.project_events()?;
+    // В групповой фазе начало хода есть и у тех, кто не стоит первым в очереди.
+    for starter in starters {
+        let area_start = r.area_turn_consequences(&start_state, Some(&Value::String(starter)), Some("turn-start"))?;
+        if !area_start.is_empty() {
+            r.events.extend(area_start);
+            start_state = r.project_events()?;
+        }
+    }
     // Ход в горящей траве поджигает до тика урона ниже (`burning_surface`).
     let burning_start = crate::burning_surface::turn_start_events(&start_state, &command, &next_key);
     if !burning_start.is_empty() {
@@ -626,6 +668,12 @@ pub fn end_turn(r: &mut Resolve<'_>) -> Flow {
     r.events.extend(crate::combat::monsters::legendary_actions_reset_at_turn_start(&start_state, &command, Some(&next_id)));
     if uses_2014 && sk_core::game::has_condition(&start_state, &next_key, "confused") {
         super::spell::confusion::resolve_turn(r, &next_key)?;
+    } else if uses_2014 && sk_core::game::has_condition(&start_state, &next_key, "charmed") && crate::spells::dominate::order(&start_state, &next_key).is_some() {
+        super::spell::dominate::resolve_turn(r, &next_key)?;
+    } else if uses_2014 && sk_core::game::has_condition(&start_state, &next_key, super::spell::suggestion::CONDITION) {
+        super::spell::suggestion::resolve_turn(r, &next_key)?;
+    } else if uses_2014 && sk_core::game::conditions(&start_state, &next_key).iter().any(|c| c["id"] == "frightened" && c["spell_id"] == "eyebite" && c["ongoing_version"] == 1) {
+        super::spell::continued::panic_turn(r, &next_key)?;
     }
     Ok(())
 }

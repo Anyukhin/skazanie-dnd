@@ -18,8 +18,8 @@ use crate::util::{nullish, str_of, utf16_head};
 
 pub const EQUIPMENT_VISUAL_SCHEMA_VERSION: i64 = 2;
 
-pub const EQUIPMENT_VISUAL_SLOTS: [&str; 8] =
-    ["body", "main_hand", "off_hand", "focus", "cloak", "brooch", "ring-protection", "ring-fire-resistance"];
+pub const EQUIPMENT_VISUAL_SLOTS: [&str; 9] =
+    ["body", "main_hand", "off_hand", "focus", "cloak", "brooch", "ring-protection", "ring-fire-resistance", "ring-platinum"];
 
 pub const EQUIPMENT_VISUAL_VARIANTS: [&str; 4] = ["default", "enchanted", "adamantine", "flaming"];
 
@@ -77,6 +77,7 @@ static SLOT_MODEL_KEYS: LazyLock<IndexMap<&'static str, IndexSet<&'static str>>>
     slots.insert("focus", ["holy-amulet"].into_iter().collect());
     slots.insert("cloak", ["cloak"].into_iter().collect());
     slots.insert("brooch", ["brooch"].into_iter().collect());
+    slots.insert("ring-platinum", ["ring"].into_iter().collect());
     slots.insert("ring-protection", ["ring"].into_iter().collect());
     slots.insert("ring-fire-resistance", ["ring"].into_iter().collect());
     slots
@@ -253,6 +254,9 @@ fn descriptor_for_slot(slot: &str, value: &Value) -> Option<Value> {
     let Value::Object(record) = value else { return None };
     let model_key = normalize_equipment_model_key(nullish(record.get("model_key"), record.get("modelKey")))?;
     let variant = normalize_equipment_visual_variant(record.get("variant"))?;
+    if slot == "ring-platinum" && variant != "default" {
+        return None;
+    }
     if !SLOT_MODEL_KEYS.get(slot).is_some_and(|keys| keys.contains(model_key.as_str())) {
         return None;
     }
@@ -316,6 +320,10 @@ impl ItemVisual {
 /// визуального каталога.
 pub fn item_visual_for_catalog_id(catalog_id: Option<&Value>) -> Option<ItemVisual> {
     let key = clean(catalog_id, 120);
+    // Материал заклинания использует форму кольца из выпуска без зачарования.
+    if key == "srd_5_2_1:material-platinum-ring-50gp" {
+        return Some(ItemVisual { slot: Some("ring-platinum".into()), model_key: Some("ring".into()), variant: None });
+    }
     match EQUIPMENT_ITEM_VISUALS.get(&key) {
         Some(visual) => Some(ItemVisual {
             slot: Some(visual.slot.into()),

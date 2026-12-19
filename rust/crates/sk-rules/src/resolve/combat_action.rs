@@ -324,7 +324,19 @@ impl Act {
 
 /// `UseCombatAction` (15366–16684).
 pub fn use_combat_action(r: &mut Resolve<'_>) -> Flow {
+    if crate::throw_creature::handles(&r.state, &r.command) {
+        return crate::throw_creature::resolve(r);
+    }
+    if r.command["action_id"] == "throw-item" {
+        return crate::throw_item::resolve(r);
+    }
+    if r.command["action_id"].as_str().is_some_and(|id| id.starts_with("witness-")) {
+        return crate::witnesses::ask(r);
+    }
     let resume = Resume::new(r);
+    if sk_core::game::combat(&r.state)["reaction_window"]["trigger"] == "spell-consent" {
+        return resume::answer_consent(r, resume);
+    }
     if r.command.get("action_id").and_then(Value::as_str) == Some("decline-reaction") {
         return decline(r, &resume);
     }
@@ -385,12 +397,53 @@ fn run(r: &mut Resolve<'_>, a: &Act) -> Flow {
     let kind = kind.as_deref();
     let has_window = a.has_window();
     let conditions = condition_ids_for(&a.state, &a.actor_id);
+    if kind == Some("dismiss-flight") {
+        r.events.push(a.action_event(Vec::new()));
+        let payload = json!({"effect_id":a.effect_field("effect_id"),"reason":"voluntary"});
+        r.events.push(event_from(&a.rules(&[rule_ids::CONCENTRATION]), "ConcentrationEnded", Some(payload), Some(&a.actor_targets())));
+        return Ok(());
+    }
+    if kind == Some("change-altitude") {
+        super::spell::flight::change(r, &a.actor_id, &id)?;
+        r.events.push(a.action_event(Vec::new()));
+        return Ok(());
+    }
+    if kind == Some("scene-impression") {
+        r.events.push(a.action_event(vec![]));
+        return super::spell::illusions::interact(r);
+    }
     if kind == Some("compulsion-direction") {
         let direction = js::s(a.effect_field("direction"));
         let changes = crate::spells::compulsion::designate(&a.state, &a.command, &a.actor_id, &direction)?;
         a.spend(r)?;
         r.events.push(a.action_event(vec![("spell_id", json!("compulsion")), ("continuation", json!(true))]));
         r.events.extend(changes);
+        return Ok(());
+    }
+    if kind == Some("blade-grip") {
+        let event = crate::spells::strikes::blade_grip(&a.state, &a.command, &a.actor_id)?;
+        a.spend(r)?;
+        r.events.push(a.action_event(vec![("spell_id", json!("flame-blade"))]));
+        r.events.push(event);
+        return Ok(());
+    }
+    if kind == Some("transfer-mark") {
+        let changes = crate::spells::strikes::transfer(&a.state, &a.command, &a.actor_id, &a.target_key)?;
+        a.spend(r)?;
+        r.events.push(a.action_event(vec![("spell_id", a.effect_field("spell_id").cloned().unwrap_or_default())]));
+        r.events.extend(changes);
+        return Ok(());
+    }
+    if kind == Some("dismiss-defense") {
+        a.spend(r)?;
+        r.events.push(a.action_event(vec![("spell_id", a.effect_field("spell_id").cloned().unwrap_or_default())]));
+        r.events.extend(crate::spells::defense::dismiss(&a.state, &a.command, a.effect_field("effect_id")));
+        return Ok(());
+    }
+    if id == crate::spells::warding_bond::ACTION {
+        a.spend(r)?;
+        r.events.push(a.action_event(vec![("spell_id", json!(crate::spells::warding_bond::SPELL))]));
+        r.events.extend(crate::spells::warding_bond::removals(&a.state, &a.command, "dismissed", &[]));
         return Ok(());
     }
     if kind == Some("enervation-continuation") {
@@ -472,13 +525,41 @@ fn run(r: &mut Resolve<'_>, a: &Act) -> Flow {
         "ready" if a.uses_2014() => return ready_action(r, a),
         "readied-spell" if has_window => return readied_spell(r, a),
         "readied-attack" if has_window => return readied_attack(r, a),
-        "stand-up" => return stand_up(r, a, &conditions),
+        "drop-prone" if a.uses_2014() => {
+            if conditions.contains("prone") {
+                return Err(rule("Вы уже лежите", "ACTOR_ALREADY_PRONE"));
+            }
+            r.events.push(event_from(&a.rules(&[rule_ids::CONDITIONS]), "ConditionAdded", Some(json!({"condition":"prone","duration":null})), Some(&a.actor_targets())));
+            r.events.push(a.action_event(vec![("success", json!(true))]));
+            return Ok(());
+        }
+        "stand-up" => return stand_up(r, a),
+        id if crate::spells::caustic_brew::ACTIONS.contains(&id) => {
+            use crate::spells::caustic_brew as acid;
+            if !acid::valid(&a.state, &a.actor_id, id, &a.target_key) {
+                return Err(rule("Нельзя убрать кислоту с этой цели", "INVALID_COMBAT_ACTION_TARGET"));
+            }
+            let targets = if id == acid::ACTIONS[0] { a.actor_targets() } else { a.target_targets() };
+            let payload = json!({"condition":acid::CONDITION, "trigger":id});
+            r.events.push(event_from(&a.rules(&[rule_ids::CONDITIONS]), "ConditionRemoved", Some(payload), Some(&targets)));
+            r.events.push(a.action_event(vec![("success", json!(true)), ("automatic", json!(true)), ("spell_id", json!(acid::SPELL))]));
+            return Ok(());
+        }
+        crate::spells::binding_ice::ACTION => {
+            if !crate::spells::binding_ice::reachable(&a.state, &a.actor_id, &a.target_key) {
+                return Err(rule("До скованного льдом существа не дотянуться", "INVALID_COMBAT_ACTION_TARGET"));
+            }
+            let payload = json!({"condition":crate::spells::binding_ice::CONDITION, "trigger":"break-ice"});
+            r.events.push(event_from(&a.rules(&[rule_ids::CONDITIONS]), "ConditionRemoved", Some(payload), Some(&a.target_targets())));
+            r.events.push(a.action_event(vec![("success", json!(true)), ("automatic", json!(true)), ("spell_id", json!("rime-s-binding-ice"))]));
+            return Ok(());
+        }
         "break-free" if !conditions.contains("restrained") && conditions.contains("rime-encased") => {
             r.events.push(event_from(&a.rules(&[rule_ids::CONDITIONS]), "ConditionRemoved", Some(json!({ "condition": "rime-encased" })), Some(&a.actor_targets())));
             r.events.push(a.action_event(vec![("success", Value::Bool(true)), ("automatic", Value::Bool(true)), ("spell_id", Value::String("rime-s-binding-ice".into()))]));
             return Ok(());
         }
-        "break-free" => return break_free(r, a),
+        "break-free" | "free-ensnared" | crate::areas::overlap::ESCAPE => return break_free(r, a),
         "steady-nerves" if steady_nerves_save_applies(a) => return steady_nerves_save(r, a),
         "steady-nerves" => return steady_nerves_check(r, a),
         "extinguish-self" | "extinguish-ally" => return extinguish(r, a),
@@ -1236,26 +1317,33 @@ fn finish_readied_action(r: &mut Resolve<'_>, a: &Act) -> Flow {
 }
 
 /// Встать (16158–16166).
-fn stand_up(r: &mut Resolve<'_>, a: &Act, conditions: &sk_core::indexmap::IndexSet<String>) -> Flow {
-    if !conditions.contains("prone") {
-        return Err(rule("Встать можно только из состояния «сбит с ног»", "ACTOR_NOT_PRONE"));
-    }
-    let speed = crate::speed::effective_speed_feet(&a.state, a.actor().unwrap_or(&Value::Null), &a.actor_id);
-    let cost = (speed as f64 / 2.0).ceil() as i64;
-    let available = js::number(crate::geometry::movement::movement_for_actor(&a.state, &a.actor_id).get("movement_remaining"));
-    if speed == 0 || available < cost as f64 {
-        return Err(rule("Недостаточно оставшейся скорости, чтобы встать", "SPEED_EXCEEDED"));
-    }
+fn stand_up(r: &mut Resolve<'_>, a: &Act) -> Flow {
+    let cost = crate::geometry::movement::stand_up_cost(&a.state, &a.actor_id)?;
     r.events.push(event_from(&a.rules(&[rule_ids::CONDITIONS]), "ConditionRemoved", Some(json!({ "condition": "prone" })), Some(&a.actor_targets())));
-    r.events.push(a.action_event(vec![("movement_spent", Value::from(cost)), ("movement_contract_version", Value::from(2))]));
+    let mut fields = vec![("movement_spent", js::num(cost)), ("movement_contract_version", Value::from(2))];
+    if a.uses_2014() {
+        fields.push(("exact_movement_cost", Value::Bool(true)));
+    }
+    r.events.push(a.action_event(fields));
     Ok(())
 }
 
 /// Высвободиться (16172–16184).
 fn break_free(r: &mut Resolve<'_>, a: &Act) -> Flow {
-    let conditions = conditions_of(&a.state, &a.actor_id);
-    let restrained = conditions.iter().find(|condition| condition_name(condition) == "restrained")
-        .or_else(|| conditions.iter().find(|condition| crate::combat::monster_grapple::is_grip(condition))).cloned();
+    let helping = a.id() == "free-ensnared";
+    let bound = if helping { &a.target_key } else { &a.actor_id };
+    let conditions = conditions_of(&a.state, bound);
+    let dexterity = a.id() == crate::areas::overlap::ESCAPE;
+    let restrained = if helping {
+        crate::geometry::forced::assert_clear_actor_trajectory(&a.state, &a.actor_id, bound,
+            crate::tactical_geometry::actor_point(&a.state, &a.actor_id), crate::tactical_geometry::actor_point(&a.state, bound), false)?;
+        conditions.iter().find(|c| c["id"] == "restrained" && c["spell_id"] == "ensnaring-strike").cloned()
+    } else if dexterity {
+        crate::areas::overlap::tentacles(&a.state, &a.actor_id).cloned()
+    } else {
+        conditions.iter().find(|condition| condition_name(condition) == "restrained")
+            .or_else(|| conditions.iter().find(|condition| crate::combat::monster_grapple::is_grip(condition))).cloned()
+    };
     let Some(restrained) = restrained else {
         return Err(rule("Высвобождаться можно только из удерживающего эффекта", "ACTOR_NOT_RESTRAINED"));
     };
@@ -1277,12 +1365,13 @@ fn break_free(r: &mut Resolve<'_>, a: &Act) -> Flow {
     let dc_source = coalesce(&[restrained.get("escape_dc"), restrained.get("save_dc")]).or_else(|| at(effect.as_ref(), "save_dc"));
     let difficulty = js::safe_int(dc_source, 10).max(1);
     let grip = crate::combat::monster_grapple::is_grip(&restrained);
-    let (ability, modifier) = if grip { crate::checks::saves::contest_defense_check(&a.state, a.actor()) } else { ("str", ability_of(a.actor(), "str")) };
+    let (ability, modifier) = if grip { crate::checks::saves::contest_defense_check(&a.state, a.actor()) }
+        else if dexterity { ("dex", ability_of(a.actor(), "dex")) } else { ("str", ability_of(a.actor(), "str")) };
     let skill = if ability == "dex" { "acrobatics" } else { "athletics" };
     let check_options = options(vec![
         ("modifier", Value::from(modifier)),
         ("difficulty", Value::from(difficulty)),
-        ("purpose", Value::String(if grip { format!("break_free:{skill}") } else { "break_free:strength".into() })),
+        ("purpose", Value::String(if grip { format!("break_free:{skill}") } else if dexterity { "break_free:dexterity".into() } else { "break_free:strength".into() })),
         ("actorId", undef(a.command.get("actor_id"))),
         ("visibility", a.raw_visibility()),
     ]);
@@ -1310,7 +1399,7 @@ fn break_free(r: &mut Resolve<'_>, a: &Act) -> Flow {
         } else {
             let mut fields = vec![("condition", Some(Value::String(condition_name(&restrained))))];
             fields.extend(effect_id_fields(&restrained));
-            r.events.push(event_from(&a.rules(&[rule_ids::CONDITIONS]), "ConditionRemoved", Some(object(fields)), Some(&a.actor_targets())));
+            r.events.push(event_from(&a.rules(&[rule_ids::CONDITIONS]), "ConditionRemoved", Some(object(fields)), Some(&json!([bound]))));
         }
     }
     let mut details = vec![("success", check.get("success").cloned().unwrap_or(Value::String(js::UNDEFINED.into())))];
@@ -1455,10 +1544,11 @@ fn extinguish(r: &mut Resolve<'_>, a: &Act) -> Flow {
     let fallback = vec![event_from(&a.rules(&[rule_ids::CONDITIONS]), "ConditionRemoved", Some(object(removed)), Some(&json!([target_value])))];
     let events = a.end_source_effect(&flames, "extinguished", fallback);
     r.events.extend(events);
-    if own {
+    let prone = own && !(sk_core::game::uses_2014(&a.state) && flames["spell_id"] == "searing-smite");
+    if prone {
         r.events.push(event_from(&a.rules(&[rule_ids::CONDITIONS]), "ConditionAdded", Some(json!({ "condition": "prone", "duration": null, "reason": "extinguish-burning" })), Some(&a.actor_targets())));
     }
-    r.events.push(a.action_event(vec![("extinguished", Value::Bool(true)), ("target_id", target_value), ("prone", Value::Bool(own))]));
+    r.events.push(a.action_event(vec![("extinguished", Value::Bool(true)), ("target_id", target_value), ("prone", Value::Bool(prone))]));
     Ok(())
 }
 
@@ -1553,12 +1643,14 @@ fn first_aid(r: &mut Resolve<'_>, a: &Act) -> Flow {
 fn awaken_condition_allowed(spell_id: &str, condition: &str) -> bool {
     match spell_id {
         "sleep" => matches!(condition, "magical-sleep" | "unconscious"),
+        "eyebite" => condition == "unconscious",
         "hypnotic-pattern" => matches!(condition, "charmed" | "incapacitated" | "speed-zero"),
         _ => false,
     }
 }
 
 fn awaken_condition_matches(state: &Value, condition: &Value, spell_id: &str) -> bool {
+    if spell_id == "eyebite" && !sk_core::game::uses_2014(state) { return false; }
     let name = condition_name(condition);
     if !awaken_condition_allowed(spell_id, &name) {
         return false;
@@ -1578,7 +1670,7 @@ fn awaken_condition_matches(state: &Value, condition: &Value, spell_id: &str) ->
 /// Заклинания, эффект которых действие «Разбудить» может снять с цели.
 pub fn awaken_candidates_for(state: &Value, target_id: &str) -> Vec<&'static str> {
     let conditions = conditions_of(state, target_id);
-    ["sleep", "hypnotic-pattern"]
+    ["sleep", "hypnotic-pattern", "eyebite"]
         .into_iter()
         .filter(|spell_id| conditions.iter().any(|condition| awaken_condition_matches(state, condition, spell_id)))
         .collect()
@@ -1599,7 +1691,7 @@ fn awaken(r: &mut Resolve<'_>, a: &Act) -> Flow {
     };
     if !candidates.iter().any(|candidate| *candidate == spell_id) {
         let message = if candidates.len() > 1 {
-            "Нужно выбрать, какой эффект снять: «Усыпление» или «Гипнотический узор»"
+            "Выберите, от какого заклинания разбудить союзника"
         } else {
             "На союзнике нет эффекта, который можно снять действием «Разбудить»"
         };
@@ -1750,12 +1842,20 @@ fn shove(r: &mut Resolve<'_>, a: &Act) -> Flow {
         let duration = if a.uses_2014() { Value::Null } else { Value::String("until-next-turn".into()) };
         r.events.push(event_from(&a.rules(&[rule_ids::CONDITIONS]), "ConditionAdded", Some(json!({ "condition": "prone", "duration": duration })), Some(&a.target_targets())));
     }
-    // Тот же путь, что у отталкивающих заклинаний; атак по возможности
-    // вынужденное перемещение не вызывает. Расход действия — раньше движения.
-    let path = if success && push { crate::geometry::forced::forced_push_path(&state, &a.target_key, actor_point(&state, &a.actor_id), 5.0) } else { Vec::new() };
+    // Вынужденное перемещение не вызывает атак по возможности. Число
+    // пересечённых границ клеток не меняет дальность толчка.
+    let (path, precise) = if !success || !push {
+        (Vec::new(), None)
+    } else if a.uses_2014() {
+        crate::geometry::walk::combat::shove(&state, &a.actor_id, &a.target_key)
+            .map(|(path, point)| (path, Some(point))).unwrap_or_default()
+    } else {
+        (crate::geometry::forced::forced_push_path(&state, &a.target_key, actor_point(&state, &a.actor_id), 5.0), None)
+    };
+    let pushed_feet = if path.is_empty() { 0 } else { 5 };
     let success_field = success_value.unwrap_or(Value::String(js::UNDEFINED.into()));
     let extra = if push {
-        vec![("success", success_field), ("shove_mode", Value::String("push".into())), ("pushed_feet", Value::from(path.len() as i64 * 5))]
+        vec![("success", success_field), ("shove_mode", Value::String("push".into())), ("pushed_feet", Value::from(pushed_feet))]
     } else {
         vec![("success", success_field)]
     };
@@ -1764,10 +1864,14 @@ fn shove(r: &mut Resolve<'_>, a: &Act) -> Flow {
         let pushed_from = actor_point(&state, &a.target_key).map(point_json).unwrap_or(Value::Null);
         let speed = crate::speed::effective_speed_feet(&state, sk_core::game::find_actor(&state, &a.target_key).unwrap_or(&Value::Null), &a.target_key);
         let payload = json!({
-            "from": pushed_from, "to": point_json(last), "path": points_json(&path), "distance": path.len() as i64 * 5,
+            "from": pushed_from, "to": point_json(last), "path": points_json(&path), "distance": pushed_feet,
             "movement_cost": 0, "movement_spent": 0, "movement_remaining": speed,
             "spend_movement": false, "forced_movement": true, "action_id": "shove", "phase": "combat",
         });
+        let payload = match precise {
+            Some(point) => sk_core::js::spread(&payload, point),
+            None => crate::geometry::walk::combat::forced(&state, &a.target_key, payload),
+        };
         r.events.push(event_from(&a.rules(&[rule_ids::TURNS]), "ActorMoved", Some(payload), Some(&a.target_targets())));
         let entered = reduce_events(&state, &r.events)?;
         let consequences = r.forced_area_consequences(&entered, &a.target_key, actor_point(&state, &a.target_key), &path)?;
@@ -2061,6 +2165,9 @@ fn effect_heal(r: &mut Resolve<'_>, a: &Act) -> Flow {
     }
     let vitality = crate::spells::vitality::action_id(a.id());
     if vitality {
+        if target.as_ref().is_some_and(|actor| actor["kind"] == "npc-spell-proxy") {
+            payload.insert("npc_id".into(), json!(a.target_key));
+        }
         payload.insert("spell_id".into(), json!(crate::spells::vitality::SPELL));
         payload.insert("continuation".into(), Value::Bool(true));
     }

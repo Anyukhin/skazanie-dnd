@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Music, Play, Swords, Volume2 } from 'lucide-react'
-import type { AtmosphereSettings } from './atmosphere-audio'
+import { Music, Pause, Play, Swords, Volume2 } from 'lucide-react'
+import { ATMOSPHERE_MOOD_LABELS, ATMOSPHERE_MOODS, type AtmosphereSettings } from './atmosphere-audio'
+import { VoiceSettings, VoiceVolume, voiceSamples } from './VoiceSettings'
+import { useVoicePlayback } from './useVoicePlayback'
+import { chosenVoice, type LocalVoice, type VoiceRole } from './local-voices'
 import './audio-mixer.css'
+import './preferences-media.css'
 
 /**
  * Две ручки звука — музыка и эффекты — с кнопкой «Проверить» у каждой.
@@ -50,7 +54,7 @@ function AudioChannel({ id, icon, title, description, volume, muted, previewLabe
   status: PreviewStatus
   onVolume: (value: number) => void
   onMuted: (muted: boolean) => void
-  onPreview: () => void
+  onPreview?: () => void
 }) {
   const percent = Math.round(volume * 100)
   // Итог проверки встаёт на место подписи канала: плашка не растёт и не
@@ -69,14 +73,15 @@ function AudioChannel({ id, icon, title, description, volume, muted, previewLabe
       </button>
     </div>
     <div className="audio-mix-controls">
-      <input type="range" min="0" max="100" step="1" value={percent} aria-label={`${title}, громкость`} onChange={(event) => onVolume(Number(event.currentTarget.value) / 100)} />
+      <input type="range" min="0" max="100" step="1" value={percent} style={{ '--progress': percent + '%' } as React.CSSProperties} aria-label={`${title}, громкость`} onChange={(event) => onVolume(Number(event.currentTarget.value) / 100)} />
       <output>{percent}%</output>
-      <button type="button" className="audio-mix-preview game-action is-compact" aria-busy={status === 'loading'} data-sound="none" disabled={status === 'loading'} onClick={onPreview}><Play size={13} />Проверить</button>
+      {onPreview && <button type="button" className="audio-mix-preview game-action is-compact" aria-busy={status === 'loading'} data-sound="none" disabled={status === 'loading'} onClick={onPreview}><Play size={13} />Проверить</button>}
     </div>
   </div>
 }
 
-export function AudioMixControls({ settings, placeLabel, onChange, onPreviewMusic, onPreviewEffects }: {
+export function AudioMixControls({ settings, placeLabel, onChange, onPreviewMusic, onPreviewEffects, sharedPlayer }: {
+  sharedPlayer?: boolean
   settings: AtmosphereSettings
   /** Место, чей фон прозвучит при проверке музыки: «лес», «храм». */
   placeLabel: string
@@ -98,7 +103,7 @@ export function AudioMixControls({ settings, placeLabel, onChange, onPreviewMusi
       status={musicStatus}
       onVolume={(ambientVolume) => onChange({ ambientVolume })}
       onMuted={(muted) => onChange({ muted })}
-      onPreview={previewMusic}
+      onPreview={sharedPlayer ? undefined : previewMusic}
     />
     <AudioChannel
       id="effects"
@@ -111,7 +116,7 @@ export function AudioMixControls({ settings, placeLabel, onChange, onPreviewMusi
       status={effectsStatus}
       onVolume={(effectsVolume) => onChange({ effectsVolume })}
       onMuted={(effectsMuted) => onChange({ effectsMuted })}
-      onPreview={previewEffects}
+      onPreview={sharedPlayer ? undefined : previewEffects}
     />
   </div>
 }
@@ -130,4 +135,112 @@ export function AudioMixerIntro({ onDone, ...controls }: Parameters<typeof Audio
     <AudioMixControls {...controls} />
     <footer><button type="button" className="audio-mixer-done game-action is-primary" data-sound="confirm" onClick={onDone}>Готово</button></footer>
   </section>
+}
+
+const sources = { music: 'Музыка', effects: 'Эффекты', voice: 'Голос' } as const
+type SampleSource = keyof typeof sources
+
+export function AudioPreferences({ voices, ...mix }: Parameters<typeof AudioMixControls>[0] & { voices: LocalVoice[] }) {
+  const [source, setSource] = useState<SampleSource>('music')
+  const [role, setRole] = useState<VoiceRole>('narrator')
+  const [mode, setMode] = useState<PreviewStatus | 'paused'>('idle')
+  const recording = useRef<HTMLAudioElement>(null)
+  const player = useVoicePlayback()
+  const mood = ATMOSPHERE_MOODS.find(key => ATMOSPHERE_MOOD_LABELS[key] === mix.placeLabel.toLowerCase()) ?? 'forest'
+  const sample = voiceSamples.find(item => item.id === role)!
+  const voice = chosenVoice(voices, role)
+  const speech = source === 'voice'
+  const music = source === 'music'
+  const volume = music ? mix.settings.ambientVolume : mix.settings.effectsVolume
+  const scene = speech ? 'settlement-02' : music ? mood + '-01' : 'common-camp'
+  const file = music ? '/assets/audio/ambience/' + mood + '.ogg' : '/assets/audio/combat/attack-sword-impact.ogg'
+  const active = speech ? !!player.playing : mode !== 'idle' && mode !== 'failed'
+  const paused = speech ? player.status?.paused : mode === 'paused'
+  const loading = speech ? player.status?.since !== undefined : mode === 'loading'
+
+  useEffect(() => {
+    if (recording.current) recording.current.volume = volume
+  }, [volume, source, file])
+
+  useEffect(() => {
+    const audio = recording.current
+    setMode('idle')
+    return () => audio?.pause()
+  }, [source, file])
+
+  function stop() {
+    player.stop()
+    if (recording.current) {
+      recording.current.pause()
+      recording.current.currentTime = 0
+    }
+    setMode('idle')
+  }
+
+  function listen(id: VoiceRole) {
+    stop()
+    setSource('voice')
+    setRole(id)
+    const line = voiceSamples.find(item => item.id === id)!
+    player.play(id, line.example, id, chosenVoice(voices, id))
+  }
+
+  function toggle() {
+    if (speech) return active ? player.pauseOrCancel() : listen(role)
+    const audio = recording.current
+    if (!audio) return
+    if (!audio.paused) {
+      audio.pause()
+      setMode('paused')
+      return
+    }
+    setMode('loading')
+    audio.volume = volume
+    void audio.play().catch(error => {
+      if (recording.current === audio && error.name !== 'AbortError') setMode('failed')
+    })
+  }
+
+  return <>
+    <div className="media-setting-layout">
+      <div className="media-setting-scene" style={{ backgroundImage: 'url(/assets/scenes/' + scene + '.webp)' }}>
+        {!speech && <audio key={file} ref={recording} preload="none" src={file}
+          onPlaying={event => { if (!event.currentTarget.paused) setMode('playing') }}
+          onEnded={() => setMode('idle')} onError={() => setMode('failed')} />}
+        <div className="media-setting-caption">
+          <h3>{speech ? sample.label : music ? 'Фон места · ' + ATMOSPHERE_MOOD_LABELS[mood] : 'Удар меча'}</h3>
+          {speech && <p>{sample.example}</p>}
+          <div className="media-setting-buttons">
+            <button type="button" className="game-action is-primary" data-sound="none"
+              disabled={loading || (speech && !voice && !active)} onClick={toggle}>
+              {active && !paused ? <Pause size={17} /> : <Play size={17} />}
+              {loading ? 'Загрузка…' : paused ? 'Продолжить' : active ? 'Пауза' : 'Прослушать'}
+            </button>
+            {active && <button type="button" className="game-action" data-sound="none" onClick={stop}>Остановить</button>}
+          </div>
+          {speech && <small role="status">{player.status?.message || voice?.name || 'Выберите доступный голос ниже.'}</small>}
+          {!speech && mode === 'failed' && <small role="status">Не удалось воспроизвести запись.</small>}
+        </div>
+      </div>
+      <div className="media-setting-panel">
+        <h3>Что слушать</h3>
+        <div className="media-setting-sources" role="group" aria-label="Что слушать">
+          {(Object.keys(sources) as SampleSource[]).map(id => <button key={id} type="button" data-sound="none"
+            aria-pressed={id === source} onClick={() => { if (id !== source) { stop(); setSource(id) } }}>{sources[id]}</button>)}
+        </div>
+        {speech && <label>Чья реплика
+          <select value={role} onChange={event => { stop(); setRole(event.currentTarget.value as VoiceRole) }}>
+            {voiceSamples.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
+          </select>
+        </label>}
+        <AudioMixControls {...mix} sharedPlayer onChange={patch => {
+          if ((music && patch.muted) || (source === 'effects' && patch.effectsMuted)) stop()
+          mix.onChange(patch)
+        }} />
+        <VoiceVolume />
+        <small>Проверка звучит и при выключенном канале. Громкость системы не меняется.</small>
+      </div>
+    </div>
+    <VoiceSettings voices={voices} player={player} onListen={listen} />
+  </>
 }

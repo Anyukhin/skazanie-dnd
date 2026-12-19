@@ -2,7 +2,7 @@
 
 use serde_json::{json, Value};
 use sk_core::game::{actor_position, combat_active, combat_actor_kind, find_actor};
-use sk_core::js::{is_true, present, s, safe_int, truthy};
+use sk_core::js::{self, is_true, present, s, safe_int, truthy};
 use sk_core::Event;
 
 use super::{scene_turn_and_round, target_of};
@@ -143,6 +143,11 @@ pub fn attack_resolved(state: &mut Value, event: &Event) {
         .set("twoHanded", is_true(payload.get("two_handed")))
         .set("thrown", is_true(payload.get("thrown")))
         .opt("attackKind", matches!(attack_kind.as_str(), "melee" | "ranged" | "thrown").then_some(attack_kind));
+    if payload["world_weapon"] == true {
+        entry = entry.set("worldWeapon", true)
+            .set("worldFrom", payload["world_from"].clone())
+            .set("worldTo", payload["world_to"].clone());
+    }
     if let Some(visual) = attack_visual {
         entry = entry.set("attackVisual", visual);
     }
@@ -334,6 +339,12 @@ pub fn combat_action_used(state: &mut Value, event: &Event) {
                 spend_combat_economy(state, &actor_id, resource, false, is_true(payload.get("normal_action_only")));
             }
         }
+        if payload["weapon_activation_version"] == 1 {
+            let mut updated = economy_of(state, &actor_id);
+            updated["spiritual_weapon"] = payload["weapon_id"].clone();
+            updated["spiritual_weapon_created"] = payload["created"].clone();
+            set_economy(state, &actor_id, updated);
+        }
         let contract_two = payload.get("movement_contract_version").and_then(Value::as_f64) == Some(2.0);
         if safe_int(payload.get("movement_bonus"), 0) > 0 || (contract_two && payload.get("dash_count").and_then(Value::as_f64).is_some_and(|count| count > 0.0)) {
             let updated = sk_core::game::combat(state).get("action_economy").and_then(|all| all.get(actor_id.as_str())).cloned().unwrap_or(economy.clone());
@@ -344,7 +355,7 @@ pub fn combat_action_used(state: &mut Value, event: &Event) {
             }
             set_economy(state, &actor_id, with(&updated, patch));
         }
-        if safe_int(payload.get("movement_spent"), 0) > 0 {
+        if payload["exact_movement_cost"] == true || safe_int(payload.get("movement_spent"), 0) > 0 {
             let updated = sk_core::game::combat(state).get("action_economy").and_then(|all| all.get(actor_id.as_str())).cloned().unwrap_or(economy.clone());
             let spent = (safe_int(updated.get("movement_spent"), 0) + safe_int(payload.get("movement_spent"), 0)).max(0);
             let actor = find_actor(state, &actor_id).cloned().unwrap_or(Value::Null);
@@ -354,7 +365,16 @@ pub fn combat_action_used(state: &mut Value, event: &Event) {
             } else {
                 (safe_int(actor.get("speed"), 30) + safe_int(updated.get("movement_bonus"), 0)).max(0)
             };
-            set_economy(state, &actor_id, with(&updated, json!({ "movement_spent": spent, "movement": spent < total })));
+            let mut patch = json!({ "movement_spent": spent, "movement": spent < total });
+            if payload["exact_movement_cost"] == true {
+                use crate::geometry::walk::combat as metric;
+                let before = safe_int(updated.get("movement_spent"), 0) as f64 - metric::credit(&updated);
+                let exact = metric::total(before + payload["movement_spent"].as_f64().unwrap_or_default());
+                patch["movement_spent"] = js::num(exact.ceil());
+                patch["movement_rounding_credit"] = js::num(exact.ceil() - exact);
+                patch["movement"] = json!(exact < total as f64);
+            }
+            set_economy(state, &actor_id, with(&updated, patch));
         }
         let _ = action_economy;
     }

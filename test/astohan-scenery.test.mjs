@@ -40,7 +40,8 @@ for (const raw of maps) test(`${raw.locationId} — декор опираетс�
   try {
     assert.deepEqual(map.props, before)
     const targets = scene.getPropPickTargets()
-    assert.deepEqual(new Set(targets.map(t => t.propId)), new Set(map.props.filter(p => p.interactive).map(p => p.id)))
+    const selectable = map.props.filter(p => p.interactive || p.destructible || p.looseWeightLb)
+    assert.deepEqual(new Set(targets.map(t => t.propId)), new Set(selectable.map(p => p.id)))
     const boxes = sceneryBounds(scene.group)
     const reserved = [
       ...map.spawnPoints, ...map.doors.flatMap(door => [door, edgeNeighbor(door)]),
@@ -123,6 +124,14 @@ test('Прогулка измеряет видимые препятствия б
   const bench = map.props.find(p => p.id === 'west-bench')
   map.layers.revealed.fill(0)
   for (const cell of bench.footprint) show(map, cell.x, cell.y)
+  // Разрушаемая скамья доступна для атаки. Для прогулки проверяем также неподвижную декорацию.
+  const original = createBoard3DScene(map, options)
+  try {
+    assert.equal(bench.destructible, true)
+    assert.deepEqual(original.getPropPickTargets().map(t => t.propId), [bench.id])
+  } finally { original.dispose() }
+  bench.destructible = false
+  delete bench.hp
   const game = createBoard3DScene(map, options)
   const tour = createBoard3DScene(map, { ...options, collectWalkBounds: p => p.blocksMove })
   try {

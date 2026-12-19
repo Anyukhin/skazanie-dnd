@@ -1,5 +1,7 @@
 import { ABILITY_LABELS } from './app-shared'
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
+import { DialogueHistory } from './DialogueHistory'
+import { DialogueResult } from './DialogueCheck'
 import { VoiceButtons } from './VoiceButtons'
 import { kingId } from './astohan-council'
 import { chosenVoice, observeVoices, type LocalVoice } from './local-voices'
@@ -11,70 +13,54 @@ import type { Player, SocialProjection } from './types'
 
 type Conversation = NonNullable<SocialProjection['conversations']>[number]
 
-export function NpcTranscript({ entries, heroId, npcId, npcName, greeting, players, waiting }: {
-  entries: Conversation[]
-  heroId: string
-  npcId: string
-  npcName: string
-  greeting: string
-  players: Player[]
-  waiting?: string
-}) {
-  const log = useRef<HTMLDivElement>(null)
-  const latest = entries.at(-1)
+export function conversationCheck(entry: Conversation) {
+  const check = entry.check ?? entry.check_breakdown
+  if (!check) return
+  const summary = [DIALOGUE_SKILL_LABELS[check.skill] ?? 'Проверка', check.total,
+    check.success ? 'Успех' : 'Неудача'].join(' · ')
+  const saved = entry.check_breakdown
+  const matches = saved && saved.skill === check.skill && saved.total === check.total && saved.success === check.success
+  return {
+    check: summary,
+    checkDetails: <DialogueResult summary={summary} saved={matches ? saved : undefined} abilities={ABILITY_LABELS} />,
+  }
+}
+
+export function useNpcVoice(npcId?: string) {
   const role = npcId === kingId ? 'ares' : 'narrator'
   const [voices, setVoices] = useState<LocalVoice[]>([])
-  useEffect(() => observeVoices(setVoices), [])
+  useEffect(() => npcId ? observeVoices(setVoices) : undefined, [npcId])
   const player = useVoicePlayback()
   const voice = chosenVoice(voices, role)
   function playback(id: string, text: string) {
     return <VoiceButtons player={player} id={id} text={text} role={role} voice={voice} />
   }
-  useLayoutEffect(() => {
-    const box = log.current
-    if (!box) return
-    // Длинный ответ открываем с начала, короткий — вместе с предыдущей парой.
-    const current = box.lastElementChild
-    if (!current) return
-    const reveal = () => {
-      const first = current.querySelector('.npc-check-summary, .npc-answer') ?? current
-      const start = first.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop
-      box.scrollTop = Math.min(start - 6, box.scrollHeight - box.clientHeight)
-    }
-    reveal()
-    const observer = new ResizeObserver(reveal)
-    observer.observe(box)
-    observer.observe(current)
-    return () => observer.disconnect()
-  }, [latest?.id, waiting])
+  return playback
+}
 
-  return <div ref={log} className="npc-transcript" role="log" tabIndex={0} aria-label="История разговора">
-    {!entries.length && <div>
-      <p className="npc-dialogue-greeting">{greeting}</p>
-      {playback('greeting', greeting)}
-    </div>}
-    {entries.map((entry, index) => {
-      const previous = entries[index - 1]?.stance ?? 'neutral'
-      const note = [
-        entry.stance !== previous && NPC_CONVERSATION_STANCE_LABELS[entry.stance],
-        entry.visibility === 'specific_player' && 'личный разговор',
-        entry.reply_source === 'fallback' && 'резервный ответ без модели',
-        entry.reply_source === 'offline' && 'ответ без модели',
-      ].filter(Boolean).join(' · ')
-      const me = entry.hero_id === heroId
-      const speaker = me ? 'Вы' : players.find(hero => hero.id === entry.hero_id)?.character || 'Спутник'
-      return <article key={entry.id} className={entry === latest && !waiting ? 'npc-current-reply' : undefined}>
-        <p className="npc-spoken"><b>{speaker}</b> {entry.player_message}</p>
-        {entry.check && <p className="npc-check-summary">
-          {DIALOGUE_SKILL_LABELS[entry.check.skill]} · {entry.check.total} · {entry.check.success ? 'Успех' : 'Неудача'}
-        </p>}
-        <p className="npc-answer"><b>{npcName}</b> {entry.npc_reply}</p>
-        {playback(entry.id, entry.npc_reply)}
-        {note && <small>{note}</small>}
-      </article>
-    })}
-    {waiting && <article><p className="npc-spoken"><b>Вы</b> {waiting}</p><small>Ждём ответа…</small></article>}
-  </div>
+export function NpcTranscript({ entries, heroId, playback, npcName, greeting, players, waiting }: {
+  entries: Conversation[]
+  heroId: string
+  playback: ReturnType<typeof useNpcVoice>
+  npcName: string
+  greeting: string
+  players: Player[]
+  waiting?: string
+}) {
+  const exchanges = entries.map((entry, index) => {
+    const previous = entries[index - 1]?.stance ?? 'neutral'
+    const note = [
+      entry.stance !== previous && NPC_CONVERSATION_STANCE_LABELS[entry.stance],
+      entry.visibility === 'specific_player' && 'личный разговор',
+      entry.reply_source === 'fallback' && 'резервный ответ без модели',
+      entry.reply_source === 'offline' && 'ответ без модели',
+    ].filter(Boolean).join(' · ')
+    const me = entry.hero_id === heroId
+    const speaker = me ? 'Вы' : players.find(hero => hero.id === entry.hero_id)?.character || 'Спутник'
+    return { id: entry.id, speaker, question: entry.player_message, answer: entry.npc_reply, ...conversationCheck(entry), note }
+  })
+  return <DialogueHistory npcName={npcName} playback={playback} waiting={waiting}
+    exchanges={exchanges.length ? exchanges : [{ id: 'greeting', answer: greeting }]} />
 }
 
 export function NpcCheckScene({ roll, reducedMotion, onClose, onSettled }: {

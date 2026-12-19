@@ -65,9 +65,33 @@ fn supplements_keep_first_level_choices_separate_from_phb_grants() {
             assert_eq!(result["ok"], true, "{result}");
             assert_eq!(result["subclass"]["id"], entry["id"]);
             assert_eq!(result["subclass"]["features"], json!([]));
-            assert!(result["subclass"]["domain_spells"].is_null());
-            assert!(result["subclass"]["expanded_spell_list"].is_null());
+            assert_eq!(result["domain_spell_ids"].is_array(), class == "cleric");
+            assert_eq!(result["expanded_spell_list"]["1"].is_array(), class == "warlock");
+            if class == "cleric" {
+                assert_eq!(result["domain_spell_ids"].as_array().unwrap().len(), 2);
+                assert_eq!(result["domain_spells_count_against_prepared_limit"], false);
+            }
             assert!(sk_ruleset::catalog_policy::SUBCLASSES.contains(&entry["id"].as_str().unwrap()));
         }
     }
+}
+
+#[test]
+fn ranger_import_limits_races_and_unknown_languages() {
+    let check = |kind: &str, races: &[&str], language: &str, known: &[&str]| {
+        let choices = serde_json::json!({
+            "skills": ["survival", "perception", "stealth"], "natural_explorer": "forest",
+            "favored_enemy": { "type": kind, "races": races, "language": language }
+        });
+        sk_ruleset::character_creation_class_options::validate_class_choices(
+            Some(&serde_json::json!("ranger")), Some(&choices), Some(&serde_json::json!({ "known_languages": known })),
+        )["ok"] == true
+    };
+    assert!(check("humanoids", &["orc", "goblin"], "orc", &[]));
+    assert!(!check("humanoids", &["камни", "столы"], "orc", &[]));
+    assert!(!check("humanoids", &["orc", "goblin"], "celestial", &[]));
+    assert!(!check("humanoids", &["orc", "goblin"], "orc", &["orc"]));
+    assert!(!check("beasts", &[], "celestial", &[]));
+    assert!(check("beasts", &[], "", &[]));
+    assert!(check("dragons", &[], "", &["draconic"]));
 }

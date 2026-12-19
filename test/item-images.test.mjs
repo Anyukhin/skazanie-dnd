@@ -42,13 +42,15 @@ test('манифест предметов покрывает каждый Item.t
 
   // Предметы сценария живут в своём каталоге, но рисунок у каждого свой — как у SRD.
   const FULL_CATALOG = { ...ITEM_CATALOG, ...SCENARIO_ITEM_CATALOG }
-  const expectedCatalogImages = Object.keys(FULL_CATALOG)
+  // Два свитка из правил 2014 и временная ягода существуют вне товарного каталога.
+  const expectedCatalogImages = [...Object.keys(FULL_CATALOG),
+    'dnd_5e_2014:spell-scroll-magic-missile', 'dnd_5e_2014:spell-scroll-misty-step', 'goodberry']
     .map((id) => `item-${normalizeItemIdentifier(id)}`)
     .sort()
   assert.deepEqual(
     assets.itemIds,
     expectedCatalogImages,
-    'кждая запись полного каталога получает отдельный рисунок',
+    'каждая запись полного каталога получает отдельный рисунок',
   )
   for (const item of Object.values(FULL_CATALOG)) {
     assert.equal(
@@ -81,6 +83,19 @@ test('манифест предметов покрывает каждый Item.t
   const duplicatedCatalogImages = [...catalogContentOwners.values()].filter((owners) => owners.length > 1)
   assert.deepEqual(duplicatedCatalogImages, [], 'разные item-id не должны скрывать одинаковый рисунок')
   assert.equal(catalogContentOwners.size, assets.itemIds.length)
+})
+
+test('У свитков и временной ягоды есть свои иллюстрации независимо от названия', () => {
+  const assets = itemAssetsOnDisk()
+  for (const spell of ['magic-missile', 'misty-step']) {
+    const scroll = { catalog_id: 'dnd_5e_2014:spell-scroll-' + spell, type: 'consumable' }
+    assert.equal(resolveItemImagePath(scroll, assets), '/assets/items/item-dnd-5e-2014-spell-scroll-' + spell + '.png')
+  }
+  const berry = { id: 'temporary', capabilities: { use: { kind: 'goodberry' } }, type: 'consumable' }
+  assert.equal(resolveItemImagePath(berry, assets), '/assets/items/item-goodberry.png')
+  assert.equal(resolveItemImagePath({ source_spell_id: 'goodberry' }, assets), '/assets/items/item-goodberry.png')
+  assert.equal(resolveItemImagePath({ ...berry, imageCustom: true, image: '/custom.png' }, assets), '/custom.png')
+  assert.equal(resolveItemImagePath({ name: 'Чудо-ягода', type: 'consumable' }, assets), '/assets/items/type-consumable.png')
 })
 
 test('рисунок выбирается runtime → id/stock/catalog → type → нейтральный знак', () => {
@@ -160,4 +175,18 @@ test('инвентарь и торговец используют общий res
   assert.match(inventory, /const image = itemImageFor\(item\)/u)
   assert.match(merchant, /function MerchantItemArtwork/u)
   assert.match(merchant, /<MerchantItemArtwork item=\{item\}/u)
+})
+
+test('материалы заклинаний находят выпущенные иллюстрации и сохраняют приоритет личного рисунка', () => {
+  const assets = itemAssetsOnDisk()
+  for (const [material, path] of [
+    ['familiar-incense', 'items/starter-2014/incense'],
+    ['magic-mouth-10gp', 'ui/action-icons/magic-mouth'],
+    ['ivory-statuette-1500gp', 'ui/action-icons/contingency'],
+    ['platinum-ring-50gp', 'ui/action-icons/warding-bond'],
+  ]) {
+    const item = { id: 'my-item', type: 'other', catalog_id: 'srd_5_2_1:material-' + material }
+    assert.equal(resolveItemImagePath(item, assets), '/assets/' + path + '.png')
+    assert.equal(resolveItemImagePath({ ...item, imageCustom: true, image: '/custom.png' }, assets), '/custom.png')
+  }
 })

@@ -2,11 +2,13 @@ import { useMapLabels } from './map-labels'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { Castle, Check, Clock3, Compass, Map as MapIcon, MapPin, Minus, Mountain, Navigation, Plus, Route, ScrollText, Trees } from 'lucide-react'
 import type { GameState, WorldMapLocation, WorldMapRoute } from './types'
-import { ARRIVAL_WARNING, KIND_LABELS, ROUTE_LABELS, currentWorldLocation, routeDanger, shortestRoute, travelProposalText } from './world-travel'
+import { ARRIVAL_WARNING, KIND_LABELS, ROUTE_LABELS, currentWorldLocation, neighboringDestinations, routeDanger, shortestRoute, travelProposalText } from './world-travel'
 import { CityOverviewView } from './CityOverviewView'
 import { paintWorld } from './world-map-ink'
 import { roadPoints, type Landscape } from './world-map-landscape'
 import './world-map.css'
+import { mapMatch } from './map-search'
+import './map-search.css'
 
 const WORLD_MAP_BACKGROUND_URL_RE = /^\/assets\/maps\/world\/skazanie\/[a-z0-9-]+-v[1-9][0-9]*\.webp$/u
 
@@ -94,16 +96,23 @@ function LocationMarker({ location, selected, current, onSelect }: { location: W
   </g>
 }
 
-export function WorldMapView({ state, busy, onTravel }: { state: GameState; busy: boolean; onTravel: (action: string) => void }) {
+export function WorldMapView({ state, busy, onTravel, onNarratorDecides, initialCity }: {
+  state: GameState
+  busy: boolean
+  onTravel?: (action: string) => void
+  onNarratorDecides?: () => void
+  initialCity?: string
+}) {
   const map = state.worldMap
   const labels = useMapLabels()
-  const [selectedId, setSelectedId] = useState(() => map?.currentLocationId ?? '')
+  const [selectedId, setSelectedId] = useState(() => initialCity || map?.currentLocationId || '')
+  const [query, setQuery] = useState('')
   const [zoom, setZoom] = useState(1)
   const [pan, setPan] = useState<{ x: number; y: number } | null>(null)
   const [panning, setPanning] = useState(false)
   const drag = useRef<{ pointerId: number; x: number; y: number; viewX: number; viewY: number; inverse: DOMMatrix } | null>(null)
   const suppressClick = useRef(false)
-  const [cityLocationId, setCityLocationId] = useState('')
+  const [cityLocationId, setCityLocationId] = useState(initialCity ?? '')
   if (!map) return <section className="world-map-empty"><Compass size={40}/><h1>Карта мира составляется</h1><p>Хранитель мира ещё связывает места этой кампании с географией.</p></section>
 
   const cityLocation = map.locations.find((location) => location.id === cityLocationId && (location.known || location.visited || location.id === map.currentLocationId) && location.cityOverview)
@@ -143,6 +152,8 @@ export function WorldMapView({ state, busy, onTravel }: { state: GameState; busy
   const placeRank = (location: WorldMapLocation) => location.id === current?.id ? 0 : location.visited ? 1 : 2
   const placeList = [...knownLocations].sort((left, right) => placeRank(left) - placeRank(right) || left.name.localeCompare(right.name, 'ru'))
   const regionName = (id: string) => map.regions.find((region) => region.id === id)?.name ?? 'Неизведанный регион'
+  const results = placeList.filter(p => mapMatch(query, p.name, KIND_LABELS[p.kind], regionName(p.regionId)))
+  const searching = Boolean(query.trim())
   const viewWidth = map.width / zoom
   const viewHeight = map.height / zoom
   const focusX = pan?.x ?? selected?.x ?? map.width / 2
@@ -151,6 +162,7 @@ export function WorldMapView({ state, busy, onTravel }: { state: GameState; busy
   const viewY = Math.max(0, Math.min(map.height - viewHeight, focusY - viewHeight / 2))
   const combatActive = state.mechanics?.combat?.active === true
   const travelBlocked = busy || combatActive || !current
+  const neighbors = onTravel && onNarratorDecides ? neighboringDestinations(state) : []
 
   // Формат строки — договор с сервером, а не проза (`travelProposalText`,
   // `src/world-travel.ts`): `detectPartyExitRequest` читает маркер и берёт из
@@ -160,7 +172,7 @@ export function WorldMapView({ state, busy, onTravel }: { state: GameState; busy
   // без него сервер отказывается менять сцену — кнопка не работала вовсе.
   // Сторож на обе стороны — `test/party-exit-intent.test.mjs`.
   const proposeTravel = () => {
-    if (!selected || !current || selected.id === current.id || !route.locationIds.length || travelBlocked) return
+    if (!onTravel || !selected || !current || selected.id === current.id || !route.locationIds.length || travelBlocked) return
     onTravel(travelProposalText(current, selected, routeNames))
   }
 
@@ -238,7 +250,7 @@ export function WorldMapView({ state, busy, onTravel }: { state: GameState; busy
               : routePath(item, byId)}/>)}
           </g>
           <g className="world-locations">
-            {knownLocations.map((location) => <LocationMarker key={location.id} location={location} selected={selected?.id === location.id} current={current?.id === location.id} onSelect={() => { setSelectedId(location.id); setPan(null) }}/>) }
+            {(searching ? results : knownLocations).map((location) => <LocationMarker key={location.id} location={location} selected={selected?.id === location.id} current={current?.id === location.id} onSelect={() => { setSelectedId(location.id); setPan(null); setQuery('') }}/>) }
           </g>
           {!backgroundImage && <g className="compass-rose" transform={`translate(${viewX + viewWidth - 55 / zoom} ${viewY + 58 / zoom}) scale(${1 / zoom})`} aria-hidden="true"><circle r="28"/><path d="M0-25 5-5 0 0-5-5ZM25 0 5 5 0 0 5-5ZM0 25-5 5 0 0 5 5ZM-25 0-5-5 0 0-5 5Z"/><text y="-34">С</text></g>}
         </svg>
@@ -250,7 +262,10 @@ export function WorldMapView({ state, busy, onTravel }: { state: GameState; busy
       </div>
 
       <aside className="world-map-aside" aria-label="Места карты">
-      <section className="world-map-inspector world-map-location-inspector" aria-label="Выбранное место">
+      <div className="map-find">
+        <input type="search" aria-label="Поиск по карте" placeholder="Место, тип или регион" value={query} onChange={event => setQuery(event.target.value)} />
+      </div>
+      {!searching && <section className="world-map-inspector world-map-location-inspector" aria-label="Выбранное место">
         {!current && <p className="route-missing" role="status">Текущая точка отряда не совпадает с картой мира. Переход временно недоступен — обновите кампанию или обратитесь к мастеру.</p>}
         {selected && <>
           <div className="location-kind"><span>{selected.kind === 'fortress' ? <Castle size={18}/> : selected.kind === 'wilds' ? <Trees size={18}/> : selected.kind === 'ruin' || selected.kind === 'dungeon' ? <Mountain size={18}/> : <MapPin size={18}/>}</span><small>{KIND_LABELS[selected.kind]}</small></div>
@@ -264,7 +279,7 @@ export function WorldMapView({ state, busy, onTravel }: { state: GameState; busy
             {route.locationIds.length ? <>
               <div className="route-chain">{routeNames.map((name, index) => <span key={`${name}-${index}`}>{name}{index < routeNames.length - 1 && <i>→</i>}</span>)}</div>
               <dl><div><dt><Clock3 size={13}/>Путь</dt><dd>{transitionCount} {transitionCount === 1 ? 'переход' : transitionCount < 5 ? 'перехода' : 'переходов'}</dd></div><div><dt>Опасность в пути</dt><dd className={`danger-${highestDanger}`}>{highestDanger}</dd></div></dl>
-              {!combatActive && <p className="travel-warning">{ARRIVAL_WARNING}</p>}
+              {onTravel && <>{!combatActive && <p className="travel-warning">{ARRIVAL_WARNING}</p>}
               <button className="travel-button game-action is-primary" disabled={travelBlocked} onClick={proposeTravel}><Navigation size={16}/>{combatActive
                 ? 'Сначала завершите бой'
                 : busy
@@ -276,22 +291,37 @@ export function WorldMapView({ state, busy, onTravel }: { state: GameState; busy
                 ? 'Во время боя глобальное перемещение недоступно.'
                 : route.routes.length > 1 && nextStop
                   ? `Дальний путь проходит поэтапно: следующая локальная сцена откроется в точке «${nextStop.name}».`
-                : 'Группа решает вместе. Если вы один, путь начнётся сразу.'}</small>
+                : 'Группа решает вместе. Если вы один, путь начнётся сразу.'}</small></>}
             </> : <p className="route-missing">Из текущего места ещё не открыт путь к этой точке.</p>}
           </div>}
           {selected.history && <details className="location-history"><summary>История места</summary><p>{selected.history}</p></details>}
           {!!selected.storyHooks?.length && <details className="location-hooks"><summary>Сюжетные зацепки</summary><ul>{selected.storyHooks.map((hook, index) => <li key={`${selected.id}-hook-${index}`}>{hook}</li>)}</ul></details>}
         </>}
-      </section>
+        {onTravel && onNarratorDecides && <div className="world-road-choices">
+            {!!neighbors.length && <label>Ближайшие дороги
+              <select value={neighbors.some(d=>d.location.id===selected?.id)?selected?.id:''} onChange={event=>{
+                setSelectedId(event.target.value || current?.id || '')
+                setPan(null)
+              }}>
+                <option value="">Выберите место</option>
+                {neighbors.map(({location,danger})=><option key={location.id} value={location.id}>{location.name} · опасность {danger}</option>)}
+              </select>
+            </label>}
+            <button type="button" className="game-action is-compact" disabled={busy || combatActive} onClick={onNarratorDecides}>
+              Пусть решит Рассказчик
+            </button>
+        </div>}
+      </section>}
       {/* Список повторяет метки карты словами: те же известные места из
           проекции, тот же выбор. Слухов о местах без точки на карте проекция не
           отдаёт — поэтому и строки «слухи» здесь нет. */}
       <section className="world-map-places" aria-labelledby="world-map-places-title">
         <h3 id="world-map-places-title">Известные места</h3>
-        <ul>{placeList.map((location) => {
+        {!results.length && <p role="status">Мест не найдено. Измените запрос.</p>}
+        <ul>{results.map((location) => {
           const isCurrent = location.id === current?.id
           const isSelected = location.id === selected?.id
-          return <li key={location.id}><button type="button" className={`${isCurrent ? 'current' : ''} ${isSelected ? 'selected' : ''} ${location.visited ? 'visited' : ''}`} aria-pressed={isSelected} onClick={() => { setSelectedId(location.id); setPan(null) }}>
+          return <li key={location.id}><button type="button" className={`${isCurrent ? 'current' : ''} ${isSelected ? 'selected' : ''} ${location.visited ? 'visited' : ''}`} aria-pressed={isSelected} onClick={() => { setSelectedId(location.id); setPan(null); setQuery('') }}>
             <i className="place-marker" aria-hidden="true" />
             <span><strong>{location.name}</strong><small>{regionName(location.regionId)}</small></span>
             <em>{isCurrent ? 'отряд здесь' : isSelected ? 'выбрано' : location.visited ? 'посещено' : 'известно'}</em>

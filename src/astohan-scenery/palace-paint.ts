@@ -204,7 +204,7 @@ function binding() {
     p.fillStyle = linen
     p.textAlign = 'center'
     p.font = 'bold 31px Alegreya, Georgia, serif'
-    p.fillText('ШТОРМБЕРГ', 192, 385)
+    p.fillText('ВАЛЕДОР', 192, 385)
   })
 }
 

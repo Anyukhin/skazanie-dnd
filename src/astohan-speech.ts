@@ -13,7 +13,8 @@ export function sceneSpeech(button: HTMLButtonElement, king: boolean, onEnabled?
     const preparing = active && !started && !voice?.device
     button.textContent = preparing ? 'Отменить подготовку' : enabled ? 'Отключить голос' : failed ? 'Повторить озвучку' : 'Озвучить'
     button.setAttribute('aria-pressed', String(enabled))
-    button.title = enabled ? 'Отключить голос' : failed ? 'Голос недоступен. Попробовать ещё раз' : 'Озвучить на этом устройстве'
+    button.title = preparing ? 'Отменить подготовку и продолжить без голоса'
+      : enabled ? 'Отключить голос' : failed ? 'Голос недоступен. Попробовать ещё раз' : 'Озвучить на этом устройстве'
   }
   function stop() {
     active?.cancel()
@@ -63,9 +64,10 @@ export function sceneSpeech(button: HTMLButtonElement, king: boolean, onEnabled?
     },
     // Только по явному запросу ждём загрузки локальной модели. Кнопки
     // пропуска и отключения голоса остаются доступны всё это время.
-    hold(deltaMs: number) {
+    hold(deltaMs: number, atEnd = true) {
       if (!active || paused) return false
       if (!started) return !voice?.device
+      if (!atEnd) return false
       overtime += deltaMs
       return overtime < (voice?.device ? 3000 : 15000)
     },

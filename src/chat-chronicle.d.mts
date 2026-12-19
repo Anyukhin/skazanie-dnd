@@ -1,4 +1,4 @@
-export type ChronicleFilter = 'all' | 'story' | 'combat'
+export type ChronicleFilter = 'all' | 'story' | 'combat' | 'party'
 
 export const CHRONICLE_FILTERS: readonly ChronicleFilter[]
 export function recentChronicleMessages(messages: readonly import('./types').Message[]): import('./types').Message[]

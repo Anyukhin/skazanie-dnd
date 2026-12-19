@@ -4,13 +4,18 @@ import { hotbarLayout, resizeSections } from './hotbar-layout'
 
 type Layout = ReturnType<typeof hotbarLayout>
 
-export function useHotbarLayout(scope: string, counts: number[], rows: number, width: number, cell: number) {
+export function useHotbarLayout(scope: string, counts: number[], rows: number, width: number, cell: number,
+  previous?: { scope: string; convert: (old: unknown) => number[] | undefined }) {
   const key = 'skazanie-hotbar-widths:' + scope
   const [saved, setSaved] = useState<{ key: string; shares?: number[] }>({ key: '' })
   const [pages, setPages] = useState<Record<string, number>>({})
   if (saved.key !== key) {
     let shares
-    try { shares = JSON.parse(viewerStorage.get(key) ?? 'null') } catch { /* Старая настройка не мешает загрузить панель. */ }
+    try {
+      const current = viewerStorage.get(key)
+      if (current != null) shares = JSON.parse(current)
+      else if (previous) shares = previous.convert(JSON.parse(viewerStorage.get('skazanie-hotbar-widths:' + previous.scope) ?? 'null'))
+    } catch { /* Повреждённая настройка не мешает загрузить панель. */ }
     setSaved({ key, shares })
     setPages({})
   }
@@ -19,6 +24,7 @@ export function useHotbarLayout(scope: string, counts: number[], rows: number, w
     setSaved({ key, shares })
     if (!persist) return
     if (shares) viewerStorage.set(key, JSON.stringify(shares))
+    else if (previous) viewerStorage.set(key, 'null')
     else viewerStorage.remove(key)
   }
   return {

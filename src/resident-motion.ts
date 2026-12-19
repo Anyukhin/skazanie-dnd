@@ -1,4 +1,5 @@
 import * as T from 'three'
+import type { MeetingPose } from './npc-meeting-motion'
 import type { ActorModel } from './actor-models'
 import type { BoardAnimationActor } from './TacticalBoard'
 import { residentRig } from './resident-rig'
@@ -75,7 +76,7 @@ function workPose(model: ActorModel, kind: string, role?: string, court?: CourtR
   if (tools.right) rig.right.hold(rightGrip, half, tools.right)
   parent?.add(model)
   const target = new T.Vector3(), center = new T.Vector3()
-  function pose(t: number, stride: number, walk: number, effort: number, gaze: number, nod: number, gesture?: ReturnType<typeof courtGesture>, weight = 0) {
+  function pose(t: number, stride: number, walk: number, effort: number, gaze: number, nod: number, gesture?: ReturnType<typeof courtGesture>, weight = 0, meeting?: MeetingPose) {
     const cycle = stride * 2 * PI
     const sway = sin(cycle) * walk
     const breath = sin(t * 1.91)
@@ -84,7 +85,7 @@ function workPose(model: ActorModel, kind: string, role?: string, court?: CourtR
     const heave = kind === 'haunt' ? .044 + .034 * sin(t * 2) : 0
     rig.shift.set(.014 * sway + .012 * sin(.95 * t), heave - .008 - (.024 + .012 * cos(2 * cycle)) * walk, 0)
       .multiplyScalar(k)
-    rig.bend(.035 + .068 * effort + .018 * breath, turn + .07 * sway, .014 * sin(t) - .026 * sway,
+    rig.bend(.035 + (meeting?.lean ?? 0) + .068 * effort + .018 * breath, turn + .07 * sway, .014 * sin(t) - .026 * sway,
       lerp(dip * effort, gesture?.nod ?? 0, weight) + .024 * breath + nod, gaze)
     for (let i = 0; i < 2; i++) {
       const side = i === 0 ? -1 : 1
@@ -93,6 +94,21 @@ function workPose(model: ActorModel, kind: string, role?: string, court?: CourtR
       const reach = phase < .5 ? .125 - phase * .5 : .125 * cos(phase * PI * 2)
       const leg = rig.legs[i]
       target.set(side * .081 * k, leg.ankle + (heave + .068 * lift) * k, (-.041 + lerp(side * .031, reach, walk)) * k)
+      // На развороте каждая стопа остаётся в мировой точке опоры,
+      // пока вторая переступает. Большой поворот делим на четверти круга.
+      const pivot = meeting?.pivot
+      if (pivot && Math.abs(pivot.delta) > .02) {
+        const parts = Math.ceil(Math.abs(pivot.delta) / half)
+        const step = pivot.delta / parts
+        const local = (pivot.progress * parts) % 1
+        const first = side * step > 0
+        const progress = smoothstep(local, first ? 0 : .5, first ? .5 : 1)
+        const correction = (progress - local) * step
+        const { x, z } = target
+        target.x = x * cos(correction) + z * sin(correction)
+        target.z = z * cos(correction) - x * sin(correction)
+        target.y += .051 * sin(PI * progress) * Math.min(1, Math.abs(step)) * k
+      }
       leg.sole(target, lift * (.19 - .22 * cos(phase * PI * 2)))
     }
     const beat = sin(t * 3.6), wave = cos(t * 3.6)
@@ -111,7 +127,11 @@ function workPose(model: ActorModel, kind: string, role?: string, court?: CourtR
       if (kind === 'craft') target.lerp(center.set(.061, .896 + .023 * beat, .237), effort)
       if (kind === 'pray') target.lerp(center.set(.038, .875, .199), effort)
       if (gesture) target.lerp(center.set(gesture.x, gesture.y, gesture.z), weight)
-      rig.left.wrist(target.multiplyScalar(k), 1.25 - .45 * sway - effort, -.24, -half, .4)
+      // В разговоре свободная ладонь сопровождает акцент. Если в ней
+      // инструмент, сохраняем хват, а отклик читается по корпусу и голове.
+      const offer = meeting?.call ?? meeting?.hand ?? 0
+      if (offer) target.lerp(meeting?.call ? center.set(.174, 1.018, .168) : center.set(.174, .843, .291), offer)
+      rig.left.wrist(target.multiplyScalar(k), 1.25 - .45 * sway - effort - 1.49 * offer, -.24, -half + .88 * offer, .4 - .28 * offer)
     }
     if (tools.right) {
       if (kind === 'cook') {
@@ -134,6 +154,10 @@ function workPose(model: ActorModel, kind: string, role?: string, court?: CourtR
         case 'watch': center.set(-.119, 1.095, .137); break
         case 'pray': center.set(-.038, .875, .199); break
         default: center.set(-.18, .77, .124)
+      }
+      if (tools.left && kind !== 'carry' && meeting?.hand) {
+        center.set(-.174, .84, .281)
+        gesture = meeting.hand
       }
       target.lerp(center, gesture)
       rig.right.wrist(target.multiplyScalar(k), lerp(1.25 + .45 * sway, -.27, gesture),
@@ -174,8 +198,28 @@ export function createResidentMotion(model: ActorModel, actor: BoardAnimationAct
     } else if (moving && !canStep(moving.from)) moving = null
   }
   function frame(now: number, dt: number, hero: Cell | undefined, talking: boolean,
-    exchange?: { partner: Cell; speaking: boolean; elapsed: number }) {
+    exchange?: { partner: Cell; speaking: boolean; elapsed: number }, meeting?: MeetingPose) {
     if (talking || (moving && now - moving.start >= 1.04)) moving = null
+    // Любая настоящая смена клетки немедленно возвращает управление игре.
+    if (meeting && !talking && !moving) {
+      near = !!hero
+      arrived = -10
+      time += dt
+      attention = damp(attention, 1, 5, dt)
+      yaw = meeting.yaw
+      gaze = meeting.gaze
+      const scale = model.modelHeight ? model.modelHeight / 1.17 : 1
+      const stride = meeting.distance * 2 / scale
+      if (rig) rig.pose(time * (.93 + offset * .14) + offset * 13, stride, meeting.gait, 0,
+        gaze, meeting.nod, undefined, 0, meeting)
+      else {
+        if (meeting.walking) model.setPose('walk', stride % 1)
+        else if (wasWalking) model.setPose('idle')
+        model.update(dt)
+      }
+      wasWalking = meeting.walking
+      return { x: meeting.x, y: meeting.y, yaw, walking: meeting.walking, greeting: false }
+    }
     const amount = moving ? smoothstep(now - moving.start, 0, 1.04) : 1
     const gait = moving ? smoothstep(amount, 0, .1) * (1 - smoothstep(amount, .9, 1)) : 0
     const x = moving ? lerp(moving.from.x, cell.x, amount) : cell.x

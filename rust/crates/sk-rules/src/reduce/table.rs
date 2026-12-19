@@ -1,7 +1,5 @@
-//! Таблица меток редьюсера: все 190 меток `switch` в `applyGameEventCurrent`
-//! (`rules-engine.mjs`, 24238–27079) в порядке JS. Задача Р0: таблицу правит
-//! только Р0; задачи переносят тела веток в файлах доменов и убирают метки из
-//! их списков `UNPORTED`.
+//! Таблица редьюсера содержит 190 меток `applyGameEventCurrent` в порядке
+//! `switch` JS и дополнительные обработчики событий Rust.
 
 use serde_json::Value;
 use sk_core::Event;
@@ -62,6 +60,7 @@ ported! {
     combat_combat_action_used => combat::combat_action_used,
     spells_shape_changed => spells::shape_changed,
     effects_shape_reverted => effects::shape_reverted,
+    effects_spell_area_moved => effects::spell_area_moved,
     effects_spell_area_created => effects::spell_area_created,
     effects_spell_area_triggered => effects::spell_area_triggered,
     effects_spell_area_removed => effects::spell_area_removed,
@@ -83,7 +82,6 @@ ported! {
     turns_hit_point_dice_changed => turns::hit_point_dice_changed,
     turns_rest_completed => turns::rest_completed,
     effects_npc_social_event => effects::npc_social_event,
-    turns_time_advanced => turns::time_advanced,
     effects_objective_updated => effects::objective_updated,
     memory_world_memory_event => memory::world_memory_event,
     memory_quest_upserted => memory::quest_upserted,
@@ -92,7 +90,15 @@ ported! {
     effects_ruling_recorded => effects::ruling_recorded,
 }
 
-/// Метка события → ветка, в порядке `case` JS.
+/// События без аналога в `switch` JS, зарегистрированные в общей таблице.
+pub(super) const RUST_ONLY_LABELS: &[&str] = &[
+    "SpellAreaMoved",
+    "SpellObjectChanged",
+    "SpellObjectMoved",
+    "SpellTerrainShaped",
+];
+
+/// Метка события → ветка. Относительный порядок меток JS сохраняется.
 pub(super) const BRANCHES: &[(&str, Handler)] = &[
     ("PublicDieRolled", effects_public_die_rolled),
     ("CampaignActivated", effects_campaign_resumed),
@@ -177,7 +183,11 @@ pub(super) const BRANCHES: &[(&str, Handler)] = &[
     ("CombatActionUsed", combat_combat_action_used),
     ("ShapeChanged", spells_shape_changed),
     ("ShapeReverted", effects_shape_reverted),
+    ("SpellAreaMoved", effects_spell_area_moved),
     ("SpellAreaCreated", effects_spell_area_created),
+    ("SpellObjectChanged", scene::spell_object_changed),
+    ("SpellObjectMoved", scene::spell_object_moved),
+    ("SpellTerrainShaped", scene::spell_terrain_shaped),
     ("SpellAreaTriggered", effects_spell_area_triggered),
     ("SpellAreaRemoved", effects_spell_area_removed),
     ("ReactionWindowOpened", effects_reaction_window_opened),
@@ -223,7 +233,7 @@ pub(super) const BRANCHES: &[(&str, Handler)] = &[
     ("NpcRelationshipTierChanged", effects_npc_social_event),
     ("NpcPromiseRecorded", effects_npc_social_event),
     ("NpcPromiseResolved", effects_npc_social_event),
-    ("TimeAdvanced", turns_time_advanced),
+    ("TimeAdvanced", turns::time_advanced),
     ("AreaRevealed", scene::area_revealed),
     ("DoorStateChanged", scene::door_state_changed),
     ("DoorBarricaded", scene::door_barricaded),

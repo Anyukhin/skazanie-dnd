@@ -256,11 +256,50 @@ pub(crate) fn unanimous_voter_snapshot_with(memberships: &[Value], campaign_id: 
     snapshot
 }
 
+/// Включает и отключённых игроков. В одиночной игре незанятые места
+/// не требуют ответа. В старых кампаниях действуют привязки из профиля.
+pub(crate) async fn spell_consent_actors(app: &crate::state::AppState, campaign_id: &str, state: &Value, owned: &[Value]) -> Result<Value, Failure> {
+    if !sk_core::game::uses_2014(state) || party_hero_ids(state).len() < 2 {
+        return Ok(Value::Null);
+    }
+    let owners = unanimous_voter_snapshot(app, campaign_id, state).await?;
+    Ok(Value::Array(array(owners.get("eligibleHeroIds")).iter().filter(|id| !owned.contains(id)).cloned().collect()))
+}
+
 pub async fn unanimous_voter_snapshot(app: &crate::state::AppState, campaign_id: &str, state: &Value) -> Result<Value, Failure> {
     let accounts = app.accounts.clone();
     let code = campaign_id.to_string();
     let memberships = crate::core::blocking(move || accounts.list_campaign_memberships(&code)).await??;
     Ok(unanimous_voter_snapshot_with(&memberships, campaign_id, state))
+}
+
+/// Управление доской не даёт права голосовать за владельца мага.
+/// Отдельное поле контекста не входит в карточку решения и не меняет кворум.
+pub(crate) async fn hostility_voter_snapshot(app: &crate::state::AppState, user: &Value, campaign_id: &str, state: &Value) -> Result<Value, Failure> {
+    let mut voters = unanimous_voter_snapshot(app, campaign_id, state).await?;
+    let account = party_voter_id_for_account(campaign_id, &js::s(user.get("id")));
+    let initiators: Vec<Value> = array(voters.get("eligibleHeroIds")).iter().filter(|hero| {
+        let Some(id) = hero.as_str() else { return false };
+        let owner = voters["voterByHeroId"][id].as_str();
+        owner == Some(account.as_str()) || (owner.and_then(|key| key.strip_prefix("hero:")) == Some(id)
+            && array(user.get("heroIds")).contains(*hero))
+    }).cloned().collect();
+    voters["initiatorHeroIds"] = Value::Array(initiators);
+    Ok(voters)
+}
+
+/// Повтор принятого решения должен принадлежать тому же владельцу, даже
+/// если администратор управляет доской или бой уже завершился.
+pub(crate) async fn check_street_replay(app: &crate::state::AppState, user: &Value, campaign_id: &str, state: &Value, events: &[Value]) -> Result<(), Failure> {
+    let Some(event) = events.iter().find(|e| {
+        (e["event_type"] == "PartyDecisionOpened" && e["payload"]["interaction"]["scenarioHostility"]["npcId"] == "world-assault")
+            || (e["event_type"] == "NpcAssaulted" && e["payload"]["schema_version"] == 2)
+    }) else { return Ok(()) };
+    let voters = hostility_voter_snapshot(app, user, campaign_id, state).await?;
+    if !array(voters.get("initiatorHeroIds")).contains(&event["actor_id"]) {
+        return Err(crate::command_guard::policy_error("Напасть может только владелец героя", "ACTOR_FORBIDDEN"));
+    }
+    Ok(())
 }
 
 /// Для договора берём назначенных героям игроков, включая отключённых.

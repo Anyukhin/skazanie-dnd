@@ -734,6 +734,10 @@ fn safe_conversation(value: &Value, options: &Value) -> Value {
     if let Some(check) = safe_social_check(get(source, "check")) {
         conversation.insert("check".into(), check);
     }
+    // Снимок создаёт движок, в разрешённые поля команды игрока он не входит.
+    if let Some(detail) = get(source, "check_breakdown").filter(|d| d["schema_version"] == 1) {
+        conversation.insert("check_breakdown".into(), detail.clone());
+    }
     // Поступок без броска (Р24): поле есть только у новых разговоров с ним.
     if let Some(deed) = one_of(get(source, "deed"), &crate::social_words::conversation_deed::ALL) {
         conversation.insert("deed".into(), string_value(deed));
@@ -741,10 +745,19 @@ fn safe_conversation(value: &Value, options: &Value) -> Value {
     if let Some(origin) = one_of(get(source, "reply_source"), &REPLY_SOURCES) {
         conversation.insert("reply_source".into(), string_value(origin));
     }
+    if let Some(minutes) = value.get("recorded_at_minutes").filter(|v| v.as_f64().is_some_and(|n| n >= 0.0)) {
+        conversation.insert("recorded_at_minutes".into(), minutes.clone());
+    }
+    if value["subjective_recollection"] == true {
+        conversation.insert("subjective_recollection".into(), Value::Bool(true));
+    }
     Value::Object(conversation)
 }
 
 fn dossier_entry_from_conversation(conversation: &Value, event: &Value, options: &Value) -> Option<Value> {
+    // Слова о внушённом эпизоде остаются в стенограмме. Не делаем из них
+    // независимое постоянное свидетельство, способное пережить снятие чар.
+    if conversation["subjective_recollection"] == true { return None; }
     let source = Some(conversation);
     let hero_line = clean(get(source, "player_message"), 240);
     let npc_line = clean(get(source, "npc_reply"), 320);
@@ -1606,6 +1619,29 @@ pub fn npc_known_fact_ids(state: &Value, profile: &Value) -> IndexSet<String> {
     known
 }
 
+/// Слух остаётся слухом даже после подтверждения. Опровержение исключает его
+/// из следующих разговоров, сохраняя первоначальную запись в истории.
+pub fn npc_claim_is_current(claim: &Value, npc_id: &str) -> bool {
+    !npc_id.is_empty()
+        && is_str(claim.get("holder_entity_id"), npc_id)
+        && matches!(claim.get("truth_status").and_then(Value::as_str), None | Some("unknown" | "confirmed"))
+}
+
+/// Старую реплику или выжимку досье можно напомнить целиком, только если все
+/// её источники ещё действуют. Статус в досье отражает момент разговора.
+pub fn dialogue_sources_current(state: &Value, npc_id: &str, conversation: &Value) -> bool {
+    let memory = state.get("worldMemory");
+    let facts = array(get(memory, "facts"));
+    let claims = array(get(memory, "epistemic_claims"));
+    let current_claim = |id: &Value| {
+        id.as_str().is_some_and(|id| claims.iter().any(|claim| is_str(claim.get("id"), id) && npc_claim_is_current(claim, npc_id)))
+    };
+    array(conversation.get("disclosed_fact_ids")).iter().all(|id| {
+        id.as_str().is_some_and(|id| facts.iter().any(|fact| is_str(fact.get("id"), id) && is_str(fact.get("status"), "active")))
+    }) && array(conversation.get("disclosed_claim_ids")).iter().all(current_claim)
+        && array(conversation.get("disclosed_claims")).iter().all(|claim| claim.get("id").is_some_and(current_claim))
+}
+
 /// Публичные и увиденные NPC факты отряда (`npcWitnessedFactIds`) — то, что
 /// новый житель места знает, едва появившись. Тайны сюда не входят.
 pub fn npc_witnessed_fact_ids(state: &Value, profile: &Value) -> Vec<String> {
@@ -1794,15 +1830,8 @@ fn normalize_conversation_input(input: Option<&Value>, state: &Value, command: &
     }
 
     let stance = one_of(value.get("stance"), &STANCES).unwrap_or("neutral");
-    // Раскрыть можно то, что NPC знает, и, как прежде, любой факт, уже
-    // известный отряду: его повтор ничего скрытого не открывает.
-    let mut known = npc_known_fact_ids(state, &npc);
-    let facts = world_facts(state);
-    for fact in &facts {
-        if one_of(get(Some(fact), "visibility"), &["public", "party"]).is_some() {
-            known.insert(tpl(get(Some(fact), "id")));
-        }
-    }
+    // Знание отряда само по себе не делает собеседника очевидцем.
+    let known = npc_known_fact_ids(state, &npc);
     let disclosed = strict_id_list_input(value.get("disclosed_fact_ids"), 20, "conversation.disclosed_fact_ids")?;
     let active_facts: HashSet<String> = array(get(get(state_source, "worldMemory"), "facts"))
         .iter()
@@ -1815,11 +1844,11 @@ fn normalize_conversation_input(input: Option<&Value>, state: &Value, command: &
     let disclosed_claims = strict_id_list_input(value.get("disclosed_claim_ids"), 20, "conversation.disclosed_claim_ids")?;
     let speakable_claims: HashSet<String> = array(get(get(state_source, "worldMemory"), "epistemic_claims"))
         .iter()
-        .filter(|claim| tpl(get(Some(claim), "holder_entity_id")) == npc_id)
+        .filter(|claim| npc_claim_is_current(claim, &npc_id))
         .map(|claim| tpl(get(Some(claim), "id")))
         .collect();
     if disclosed_claims.iter().any(|claim_id| !speakable_claims.contains(claim_id)) {
-        return fail("NPC попытался раскрыть чужое убеждение или слух", "NPC_SOCIAL_CLAIM_FORBIDDEN");
+        return fail("NPC попытался раскрыть чужое или опровергнутое убеждение или слух", "NPC_SOCIAL_CLAIM_FORBIDDEN");
     }
     let conversation_id = identifier(value.get("id"), "conversation.id")?;
     let mut draft = Map::new();
@@ -1834,6 +1863,9 @@ fn normalize_conversation_input(input: Option<&Value>, state: &Value, command: &
     draft.insert("visibility".into(), element(value.get("visibility")));
     if let Some(check) = &canonical {
         draft.insert("check".into(), check.clone());
+        if let Some(detail) = context.get("socialCheckBreakdown") {
+            draft.insert("check_breakdown".into(), detail.clone());
+        }
     }
     // Поступок без броска (решение владельца Р24, `social_words::conversation_deed`)
     // пишет только серверный контроллер разговора и только без проверки хода.
@@ -2373,7 +2405,15 @@ fn social_for_viewer(input: &Value, viewer: &Value, state: Option<&Value>) -> Va
         .collect();
     let visible_npc_ids: IndexSet<String> = npcs.iter().map(|npc| str_field(npc, "id").to_string()).collect();
     let visible_entry = |entry: &&Value| visible_npc_ids.contains(str_field(entry, "npc_id")) && (is_str(entry.get("visibility"), "party") || str_field(entry, "hero_id") == player_id);
-    let conversations: Vec<Value> = social_part(&social, "conversations").iter().filter(visible_entry).map(clone_js).collect();
+    let conversations: Vec<Value> = social_part(&social, "conversations").iter().filter(visible_entry).map(|entry| {
+        let mut visible = clone_js(entry);
+        if str_field(entry, "hero_id") != player_id {
+            if let Some(map) = visible.as_object_mut() {
+                map.shift_remove("check_breakdown");
+            }
+        }
+        visible
+    }).collect();
     let promises: Vec<Value> = social_part(&social, "promises").iter().filter(visible_entry).map(clone_js).collect();
     let player = string_value(&player_id);
     let mut relationships = Map::new();

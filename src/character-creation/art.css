@@ -88,3 +88,35 @@
   object-fit: cover;
   object-position: center 32%;
 }
+
+/* Управление поворотом включают только мастер создания и развитие. */
+.hf-stage > .hero-preview {
+  background: transparent;
+  padding-bottom: 48px;
+  box-sizing: border-box;
+}
+.hero-preview-controls {
+  position: absolute;
+  bottom: 3px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-radius: 24px;
+  color: #ffe4b2;
+  background: #211408d9;
+  font: 600 14px var(--f-ui);
+}
+.hero-preview-controls button {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  color: inherit;
+  background: #1b100999;
+  border: 1px solid #cf9a548c;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.hero-preview-controls button:hover { background: #743b1c }

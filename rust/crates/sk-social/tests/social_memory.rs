@@ -45,6 +45,31 @@ fn mittlayd() -> Value {
     state
 }
 
+#[test]
+fn witnessed_generosity_and_cheating_affect_the_right_conversation_only() {
+    for (kind, expected, fragment) in [
+        ("generosity", "generosity_witnessed", "щедрый подарок"),
+        ("cheating", "cheating_witnessed", "уловки"),
+    ] {
+        let mut state = mittlayd();
+        state["world_deeds"] = json!({ "deeds": [{
+            "kind": kind, "actor_ids": ["hero"], "witness_ids": [LARS], "location_name": "Митглайд"
+        }] });
+        for (npc, hero) in [(OREN, "hero"), (LARS, "mirel"), (OREN, "mirel")] {
+            assert!(memory_brief_entries(&state, npc, hero).is_empty());
+            assert!(fallback_memory_line(&state, npc, hero, &[]).is_none());
+        }
+        let brief = memory_brief_entries(&state, LARS, "hero");
+        assert_eq!(brief[0]["deed"], expected);
+        assert!(brief[0]["summary"].as_str().unwrap_or_default().contains("Митглайд"));
+        let line = fallback_memory_line(&state, LARS, "hero", &[]).expect("реакция очевидца");
+        assert!(line.contains(fragment));
+        assert!(fallback_memory_line(&state, LARS, "hero", &[line]).is_none());
+        state["world_deeds"]["deeds"][0]["witness_ids"] = json!([]);
+        assert!(memory_brief_entries(&state, LARS, "hero").is_empty());
+    }
+}
+
 fn policy_for(state: &Value, npc: &str, hero: &str, message: &str) -> Value {
     build_social_outcome_policy(&json!({ "state": state, "npcId": npc, "heroId": hero, "message": message, "turnId": "t1", "bribeReferenceCp": 2_000 })).expect("политика проверки")
 }

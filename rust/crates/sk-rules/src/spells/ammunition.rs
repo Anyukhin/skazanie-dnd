@@ -37,6 +37,29 @@ pub(crate) fn quiver(state: &Value, owner: &str) -> Option<String> {
         .filter(|id| !id.is_empty())
 }
 
+pub(crate) fn flame_quiver(state: &Value, owner: &str) -> Option<String> {
+    let inventory = game::find_actor(state, owner)?.get("inventory")?.as_array()?;
+    ammunition(inventory).find_map(|(item, _)| item["id"].as_str().filter(|id| !id.is_empty()).map(str::to_owned))
+}
+
+/// Выстрел списывается даже при промахе. Повторно кладём состояние с тем
+/// же сроком и идентификатором, без повторного расхода ячейки.
+pub(crate) fn flame_shot(command: &Value, condition: &Value) -> Vec<Value> {
+    let after = js::safe_int(condition.get("shots_remaining"), 1) - 1;
+    let targets = json!([command["actor_id"]]);
+    if after <= 0 {
+        return vec![event_from(&command_with_rules(command, &[rule_ids::CONCENTRATION]), "ConcentrationEnded",
+            Some(json!({"effect_id":condition["effect_id"],"reason":"flame-arrows-spent"})), Some(&targets))];
+    }
+    let mut payload = json!({
+        "condition":condition["id"], "spell_id":"flame-arrows", "source_actor":condition["source_actor"],
+        "effect_id":condition["effect_id"], "duration":"concentration", "slot_level":condition["slot_level"],
+        "source_item_id":condition["source_item_id"], "shots_remaining":after, "save_dc":condition["save_dc"]
+    });
+    super::control_wave::carry_deadline(condition, &mut payload);
+    vec![event_from(&command_with_rules(command, &[rule_ids::CONDITIONS]), "ConditionAdded", Some(payload), Some(&targets))]
+}
+
 fn projectile_damage(item: &Value) -> Option<&'static str> {
     if !ordinary(item) {
         return None;
@@ -68,6 +91,9 @@ pub(crate) fn requirement(id: &str, inventory: &[Value], kind: Option<&str>) -> 
 }
 
 pub(crate) fn validate_choice(state: &Value, command: &Value, actor: Option<&Value>, id: &str) -> Step {
+    if id == "flame-arrows" && flame_quiver(state, &js::s(command.get("actor_id"))).is_none() {
+        return Err(rule("Нужен колчан со стрелами или арбалетными болтами", "SPELL_MATERIAL_COMPONENT_REQUIRED"));
+    }
     if matches!(id, "conjure-barrage" | "conjure-volley") {
         let inventory = spell_inventory_for(state, actor);
         if let Some(reason) = requirement(id, &inventory, command.get("spell_option").and_then(Value::as_str)) {

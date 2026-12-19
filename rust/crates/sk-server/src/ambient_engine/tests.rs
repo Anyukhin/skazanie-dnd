@@ -139,8 +139,8 @@ async fn real_inkling() {
         _ => None,
     }, dir.path()).expect("Нет локальных файлов");
     let engine = engine(dir.path(), source);
-    let input = json!({"тема":"Какая мелочь требует внимания","lines":[{"id":"n1","занятие":"Готовит угощение"}]});
-    let system = include_str!("../../../../../prompts/npc_controller/ambient_v2.txt");
+    let input = json!({"тема":"Какая мелочь требует внимания","lines":[{"id":"n1","занятие":"Готовит угощение","манера":"Коротко, по-домашнему"}]});
+    let system = include_str!("../../../../../prompts/npc_controller/ambient_v3.txt");
     let mut port = None;
     for _ in 0..2 {
         let start = Instant::now();

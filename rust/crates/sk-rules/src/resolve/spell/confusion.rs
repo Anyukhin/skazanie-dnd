@@ -23,7 +23,7 @@ fn draw(r: &mut Resolve<'_>, actor_id: &str, sides: usize, purpose: &str) -> Res
 
 /// Случайная цель выбирается из всех находящихся в досягаемости, в том числе
 /// из союзников. Величина дистанции берётся из профиля конкретной атаки.
-fn melee(r: &mut Resolve<'_>, state: &Value, id: &str) -> Result<Option<Value>, Interrupt> {
+pub(super) fn melee(r: &mut Resolve<'_>, state: &Value, id: &str, ordered: bool) -> Result<Option<Value>, Interrupt> {
     let actor = game::find_actor(state, id);
     let profile = match opportunity_attack_profile(state, actor)? {
         Some(profile) => profile,
@@ -41,11 +41,15 @@ fn melee(r: &mut Resolve<'_>, state: &Value, id: &str) -> Result<Option<Value>, 
             continue;
         }
         let to = actor_point(state, &candidate);
-        if !crate::targets::distance_between_actors(state, id, &candidate).is_some_and(|distance| distance >= 5.0 && distance <= reach)
+        if !crate::targets::distance_between_actors(state, id, &candidate).is_some_and(|distance| distance > 0.0 && distance <= reach)
             || !crate::geometry::forced::has_clear_actor_trajectory(state, id, &candidate, from, to, false)
             || !crate::geometry::footprint::actor_footprint_visible(state, &candidate, to)
             || game::conditions(state, id).iter().any(|entry| entry["id"] == "charmed" && entry["source_actor"] == candidate)
         {
+            continue;
+        }
+        if ordered && (!crate::spells::dominate::visible_enemy(state, &candidate)
+            || crate::validate::spell::check_sight(state, &json!({"requiresSight":true}), id, &candidate).is_err()) {
             continue;
         }
         candidates.push(candidate);
@@ -54,6 +58,10 @@ fn melee(r: &mut Resolve<'_>, state: &Value, id: &str) -> Result<Option<Value>, 
     let index = match candidates.len() {
         0 => return Ok(None),
         1 => 0,
+        _ if ordered => candidates.iter().enumerate().min_by(|(_, a), (_, b)| {
+            let distance = |target: &str| crate::targets::distance_between_actors(state, id, target).unwrap_or(f64::INFINITY);
+            distance(a).total_cmp(&distance(b))
+        }).unwrap().0,
         count => draw(r, id, count, "spell:confusion:target")? - 1,
     };
     let target = &candidates[index];
@@ -81,7 +89,7 @@ pub(crate) fn resolve_turn(r: &mut Resolve<'_>, id: &str) -> Flow {
             }
         }
         7 | 8 if incapacitating_condition_for(&state, id).is_none() => {
-            if let Some(attack) = melee(r, &state, id)? {
+            if let Some(attack) = melee(r, &state, id, false)? {
                 attacked = super::control::execute(r, &state, id, "confusion", attack)?;
             }
         }

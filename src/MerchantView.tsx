@@ -1,11 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
-  BadgeCheck, CircleAlert, Coins, HandCoins, LoaderCircle, MapPin,
+  ArrowLeft, ArrowLeftRight, CircleAlert, Coins, HandCoins, LoaderCircle, LayoutGrid, List, MapPin, Scale, Minus, Plus,
   PackageOpen, RefreshCw, ScrollText, Search, ShoppingBag, Sparkles, X,
 } from 'lucide-react'
+import './merchant-counter.css'
+import { useSaleMarks } from './SaleMarksProvider'
+import { saleLines } from './sale-marks'
+import { barterPreview, tradeBalances } from './merchant-preview'
 import { itemImageFor, type ItemImageInput } from './item-images'
-import type { InventoryItem, Merchant, MerchantQuote, MerchantServiceQuote, MerchantView as MerchantViewModel, Player } from './types'
+import type { InventoryItem, Merchant, MerchantQuote, MerchantServiceQuote, MerchantStockItem, MerchantView as MerchantViewModel, Player } from './types'
 
 type MerchantScreenProps = {
   merchant: Merchant
@@ -19,13 +23,14 @@ type MerchantScreenProps = {
   onLoad: (merchantId: string, actorId: string) => void
   onBargain: (merchantId: string, actorId: string) => void
   onBuy: (merchantId: string, actorId: string, stockId: string, quantity: number) => void
+  onBarter?: (merchantId: string, actorId: string, offer: Array<{ item_id: string; quantity: number }>, request: Array<{ stock_id: string; quantity: number }>, goldCp: number, expectedPayoutCp?: number) => Promise<boolean>
   onSell: (merchantId: string, actorId: string, itemId: string, quantity: number) => void
   onAppraise: (merchantId: string, actorId: string, itemId: string) => void
   onService: (merchantId: string, actorId: string, serviceId: string) => void
   onClose: () => void
 }
 
-type MerchantTab = 'buy' | 'sell' | 'services'
+type MerchantTab = 'sale' | 'trade' | 'barter' | 'services'
 type ItemCategory = 'all' | InventoryItem['type']
 
 const itemCategoryOrder: InventoryItem['type'][] = ['weapon', 'armor', 'consumable', 'tool', 'treasure', 'quest', 'document', 'other']
@@ -118,28 +123,23 @@ function MerchantFilters({
       <input value={query} onChange={(event) => onQueryChange(event.target.value)} placeholder="Найти предмет" aria-label={ariaLabel} />
       {query && <button type="button" className="merchant-search-clear" onClick={() => onQueryChange('')} aria-label="Очистить поиск" title="Очистить поиск"><X size={14} /></button>}
     </label>
-    <div className="merchant-categories" role="group" aria-label="Категория предмета">
-      {options.map((option) => <button
-        key={option.id}
-        type="button"
-        className={option.id === category ? 'active' : ''}
-        aria-pressed={option.id === category}
-        onClick={() => onCategoryChange(option.id)}
-      >{option.label}<b>{option.count}</b></button>)}
-    </div>
+    <select value={category} aria-label="Категория предмета" onChange={event => onCategoryChange(event.target.value as ItemCategory)}>
+      {options.map(option => <option key={option.id} value={option.id}>{option.label} ({option.count})</option>)}
+    </select>
     <span className="merchant-filter-count" aria-live="polite">{visibleCount} из {items.length}</span>
   </div>
 }
 
-function MerchantItemArtwork({ item, name }: { item: ItemImageInput; name: string }) {
+function MerchantItemArtwork({ item, name }: { item: ItemImageInput & { rarity?: InventoryItem['rarity'] }; name: string }) {
   const image = itemImageFor(item)
-  return <div className={`merchant-item-art${image ? '' : ' neutral'}`} role={image ? undefined : 'img'} aria-label={image ? undefined : `Предмет: ${name}`}>
+  return <span data-rarity={item.rarity} className={`merchant-item-art item-rarity-art${image ? '' : ' neutral'}`} role={image ? undefined : 'img'} aria-label={image ? undefined : `Предмет: ${name}`}>
     {image
       ? <img src={image} alt={name} style={{ objectPosition: item.imagePosition ?? 'center' }} />
       : <PackageOpen size={22} />}
-  </div>
+  </span>
 }
 
+const coinNumber = new Intl.NumberFormat('ru-RU')
 const coinLabels = [
   ['platinum', 'пм'],
   ['gold', 'зм'],
@@ -160,7 +160,7 @@ function formatCopper(value?: number) {
   const gold = Math.floor(cp / 100)
   const silver = Math.floor((cp % 100) / 10)
   const copper = cp % 10
-  const number = (amount: number) => new Intl.NumberFormat('ru-RU').format(amount)
+  const number = (amount: number) => coinNumber.format(amount)
   if (gold) parts.push(`${number(gold)} зм`)
   if (silver) parts.push(`${silver} см`)
   if (copper) parts.push(`${copper} мм`)
@@ -194,6 +194,8 @@ function QuoteBreakdown({ quote, quantity, direction, soldOut = false }: { quote
         <span><small>ПОЛИТИКА ТОРГОВЦА</small><b>{percentage(breakdown.merchant_adjustment_percent)}</b></span>
         <i>→</i>
         <span><small>РЕЗУЛЬТАТ ТОРГА</small><b>{percentage(breakdown.bargain_adjustment_percent)}</b></span>
+        {Boolean(breakdown.customer_adjustment_percent) && <span><small>Условия для героя</small><b>{percentage(breakdown.customer_adjustment_percent)}</b></span>}
+        {breakdown.resale_limit_cp != null && <span><small>Предел выкупа</small><b>{formatCopper(breakdown.resale_limit_cp)}</b></span>}
         {/* Слава показывается только когда она на что-то влияет: у торговца
             без фракций поправка нулевая, и лишний шаг цепочки её бы удлинял
             без смысла. */}
@@ -213,7 +215,6 @@ function QuoteBreakdown({ quote, quantity, direction, soldOut = false }: { quote
         <span className="merchant-final-price"><small>ЦЕНА ЗА 1</small><b>{formatCopper(breakdown.final_unit_price_cp)}</b></span>
         </div>
       </details>}
-      {!breakdown && <p className="merchant-price-note">Сервер не передал подробную раскладку этой котировки.</p>}
       <div className="merchant-quote-summary" aria-live="polite">
         <span><small>ЦЕНА ЗА 1</small><strong>{formatCopper(quote.unit_price_cp)}</strong></span>
         <span><small>{direction === 'buy' ? 'К СПИСАНИЮ' : 'К ПОЛУЧЕНИЮ'} · {Math.max(1, quantity)} шт.</small><strong>{formatCopper(total ?? undefined)}</strong></span>
@@ -223,9 +224,9 @@ function QuoteBreakdown({ quote, quantity, direction, soldOut = false }: { quote
 }
 
 function QuantityPicker({ value, max, disabled, onChange }: { value: number; max: number; disabled: boolean; onChange: (quantity: number) => void }) {
-  return <label className="merchant-quantity">
-    <span>КОЛИЧЕСТВО</span>
-    <input
+  return <div className="merchant-quantity">
+    <button type="button" aria-label="Уменьшить количество" disabled={disabled || value <= 1} onClick={() => onChange(value - 1)}><Minus size={16}/></button>
+    <input aria-label="Количество"
       type="number"
       min={1}
       max={Math.max(1, max)}
@@ -233,7 +234,8 @@ function QuantityPicker({ value, max, disabled, onChange }: { value: number; max
       disabled={disabled}
       onChange={(event) => onChange(Math.min(Math.max(1, Math.floor(Number(event.target.value) || 1)), Math.max(1, max)))}
     />
-  </label>
+    <button type="button" aria-label="Увеличить количество" disabled={disabled || value >= max} onClick={() => onChange(value + 1)}><Plus size={16}/></button>
+  </div>
 }
 
 /** Оболочка лавки: затемнение, закрытие по Escape и по клику мимо окна. */
@@ -247,7 +249,7 @@ function MerchantShell({ onClose, children }: { onClose: () => void; children: R
 
   useEffect(() => {
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    const focusSelector = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])'
+    const focusSelector = 'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, a[href], [tabindex]:not([tabindex="-1"])'
     let focusFrame = 0
     const focusFirst = () => {
       const root = panel.current
@@ -259,7 +261,8 @@ function MerchantShell({ onClose, children }: { onClose: () => void; children: R
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault()
-        close.current()
+        event.stopPropagation()
+        if (!event.repeat) close.current()
         return
       }
       if (event.key !== 'Tab') return
@@ -296,15 +299,206 @@ function MerchantShell({ onClose, children }: { onClose: () => void; children: R
   }, [])
 
   return <div className="merchant-backdrop" onMouseDown={() => close.current()}>
-    <section ref={panel} tabIndex={-1} className="merchant-page merchant-modal" role="dialog" aria-modal="true" aria-label="Торговля" onMouseDown={(event) => event.stopPropagation()}>
-      <button type="button" className="merchant-close icon-button" onClick={onClose} aria-label="Закрыть лавку" title="Закрыть лавку (Escape)"><X size={18} /></button>
+    <section ref={panel} tabIndex={-1} className="merchant-page merchant-modal merchant-counter" role="dialog" aria-modal="true" aria-label="Торговля" onMouseDown={(event) => event.stopPropagation()}>
+
       {children}
     </section>
   </div>
 }
 
-export function MerchantScreen({ merchant, player, sceneLocation, stateVersion, view, narration, busy, error, onLoad, onBargain, onBuy, onSell, onAppraise, onService, onClose }: MerchantScreenProps) {
-  const [tab, setTab] = useState<MerchantTab>('buy')
+export function MerchantScreen(props: MerchantScreenProps) {
+  return <MerchantCounter key={JSON.stringify([props.sceneLocation, props.merchant.id, props.player.id])} {...props} />
+}
+
+type Amounts = Record<string, number>
+
+const layoutPreference = 'skazanie.merchant.layout'
+
+function savedGrid() {
+  try { return localStorage.getItem(layoutPreference) === 'grid' }
+  catch { return false }
+}
+
+type EntryProps = {
+  receipt?: boolean
+  onSelect?: () => void
+  active: boolean
+  forecast: ReactNode
+  grid: boolean
+  item: InventoryItem | MerchantStockItem
+  available: number
+  price?: number
+  state: string
+  selected: number
+  unavailable: boolean
+  summary: ReactNode
+  breakdown: ReactNode
+  actions: ReactNode
+  refusal: string
+}
+
+function MerchantEntry({ receipt, onSelect, active, forecast, grid, item, available, price, state, selected, unavailable, summary, breakdown, actions, refusal }: EntryProps) {
+  const [mode, setMode] = useState<'closed' | 'peek' | 'selected'>('closed')
+  const trigger = useRef<HTMLButtonElement>(null)
+  const card = useRef<HTMLDivElement>(null)
+  const hint = useId()
+  const pinned = !onSelect && mode === 'selected'
+  const visible = !receipt && grid && mode !== 'closed'
+  const priced = price != null && price > 0
+  const cost = priced ? formatCopper(price) : '—'
+  const dismiss = () => {
+    trigger.current?.focus({ preventScroll: true })
+    setMode('closed')
+  }
+
+  useLayoutEffect(() => {
+    if (!visible || !trigger.current || !card.current) return
+    const button = trigger.current
+    const list = button.closest('.merchant-grid')
+    const popup = card.current
+    // Координаты окна, чтобы прокрутка прилавка не обрезала подсказку.
+    function position() {
+      const r = button.getBoundingClientRect()
+      const w = popup.offsetWidth, h = popup.offsetHeight
+      const rightFits = r.right + 18 + w <= innerWidth
+      const beside = rightFits || r.left >= w + 18
+      const left = rightFits ? r.right + 10 : beside ? r.left - w - 10 : (innerWidth-w)/2
+      const top = beside ? r.top + (r.height-h)/2 : r.top > h+18 ? r.top-h-10 : r.bottom+10
+      popup.style.left = Math.max(8, Math.min(innerWidth-w-8, left)) + 'px'
+      popup.style.top = Math.max(8, Math.min(innerHeight-h-8, top)) + 'px'
+    }
+    function outside(e: Event) {
+      if (e.target instanceof Node && !button.contains(e.target) && !popup.contains(e.target)) setMode('closed')
+    }
+    function scroll(e: Event) {
+      if (e.target instanceof Node && popup.contains(e.target)) return
+      const bounds = list?.getBoundingClientRect()
+      const r = button.getBoundingClientRect()
+      if (bounds && (r.bottom < bounds.top || r.top > bounds.bottom)) setMode('closed')
+      else position()
+    }
+    function escape(e: KeyboardEvent) {
+      if (e.key !== 'Escape') return
+      e.preventDefault()
+      e.stopPropagation()
+      dismiss()
+    }
+    position()
+    const observer = new ResizeObserver(position)
+    observer.observe(popup)
+    window.addEventListener('keydown', escape, true)
+    window.addEventListener('pointerdown', outside, true)
+    window.addEventListener('focusin', outside, true)
+    window.addEventListener('scroll', scroll, true)
+    window.addEventListener('resize', position)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('keydown', escape, true)
+      window.removeEventListener('pointerdown', outside, true)
+      window.removeEventListener('focusin', outside, true)
+      window.removeEventListener('scroll', scroll, true)
+      window.removeEventListener('resize', position)
+    }
+  }, [visible])
+
+  const description = <>
+    <h3>{item.name}</h3>
+    <small>{[categoryLabel(item.type), item.rarity, item.weight != null && item.weight.toLocaleString('ru') + ' фнт.', available + ' шт.'].filter(Boolean).join(' · ')}</small>
+    {item.description && <p>{item.description}</p>}
+    {item.properties && item.properties !== item.description && <p>{item.properties}</p>}
+    {'charges' in item && item.charges && <p>Заряды {item.charges.current} из {item.charges.max}</p>}
+    {'contents' in item && !!item.contents?.length && <p>Внутри — {item.contents.map(row => row.name + ' × ' + row.quantity).join(', ')}</p>}
+    <strong>{state}</strong>
+    {refusal && <p className="merchant-refusal">{refusal}</p>}
+  </>
+  if (receipt) return <>
+    <MerchantItemArtwork item={item} name={item.name} />
+    {description}
+    <div className="merchant-receipt-total">
+      {breakdown}
+      {forecast}
+      {actions}
+    </div>
+  </>
+  if (!grid && onSelect) return <button type="button" className="merchant-row" aria-pressed={active} onClick={onSelect}>
+    {summary}
+  </button>
+  if (!grid) return <article className="merchant-item" data-chosen={!!selected}>
+    <details>
+      <summary>{summary}</summary>
+      <p>{categoryLabel(item.type)} {item.rarity} · {item.description || item.properties || 'Описание отсутствует'}</p>
+      {breakdown}
+    </details>
+    {refusal && <p className="merchant-refusal">{refusal}</p>}
+    {actions}
+  </article>
+
+  function peek() {
+    if (!pinned && !trigger.current?.closest('.merchant-modal')?.querySelector('.merchant-slot[aria-expanded=true]')) setMode('peek')
+  }
+  return <article className="merchant-cell" data-chosen={active || !!selected}>
+    <button className="merchant-slot" data-id={'stock_id' in item ? item.stock_id : item.id} ref={trigger} type="button" aria-expanded={onSelect ? undefined : pinned} aria-haspopup={onSelect ? undefined : 'dialog'} aria-pressed={onSelect ? active : undefined}
+      aria-description={item.rarity}
+      aria-label={[item.name, available + ' шт.', cost, state, selected ? 'В обмене ' + selected : ''].filter(Boolean).join(', ')}
+      aria-describedby={visible && !pinned ? hint : undefined}
+      onPointerEnter={e => { if (e.pointerType === 'mouse') peek() }}
+      onPointerLeave={() => { if (!pinned) setMode('closed') }}
+      onKeyDown={event => {
+        const row = event.currentTarget.closest('.merchant-grid')
+        if (!row || !['ArrowRight','ArrowLeft','ArrowUp','ArrowDown','Home','End'].includes(event.key)) return
+        const slots = Array.from(row.querySelectorAll<HTMLButtonElement>('.merchant-slot'))
+        const index = slots.indexOf(event.currentTarget)
+        const columns = getComputedStyle(row).gridTemplateColumns.split(' ').length
+        const target = { ArrowRight:index+1, ArrowLeft:index-1, ArrowUp:index-columns,
+          ArrowDown:index+columns, Home:0, End:slots.length-1 }[event.key]
+        event.preventDefault()
+        if (target != null) slots[target]?.focus()
+      }}
+      onFocus={e => { if (e.currentTarget.matches(':focus-visible')) peek() }}
+      onClick={() => { setMode(onSelect || pinned ? 'closed' : 'selected'); onSelect?.() }}>
+      <MerchantItemArtwork item={item} name={item.name} />
+      <span className="merchant-count">×{available}</span>
+      {selected > 0 ? <span className="merchant-mark">✓ {selected}</span> : unavailable && <CircleAlert className="merchant-locked" size={16} />}
+      <b>{cost.replace(/ (зм|см|мм)/gu, '\u00a0$1')}</b>
+    </button>
+    {visible && <div ref={card} className="merchant-inspect" role={pinned ? 'dialog' : 'tooltip'} aria-label={pinned ? item.name : undefined} id={hint}>
+      {pinned && <button className="merchant-dismiss" type="button" aria-label="Закрыть сведения" onClick={dismiss}><X size={17}/></button>}
+      {description}
+      {pinned ? <>
+        {breakdown}
+        {actions}
+      </> : <p>{priced && <>За единицу · {cost}<br/></>}{onSelect ? "Выбрать предмет" : "Нажмите, чтобы открыть действия"}</p>}
+    </div>}
+  </article>
+}
+
+function MerchantCounter({ merchant, player, sceneLocation, stateVersion, view, narration, busy, error, onLoad, onBargain, onBuy, onBarter, onSell, onAppraise, onService, onClose }: MerchantScreenProps) {
+  const [grid, setGrid] = useState(savedGrid)
+  function changeLayout(next: boolean) {
+    setGrid(next)
+    try { localStorage.setItem(layoutPreference, next ? 'grid' : 'list') }
+    catch { /* В приватном окне выбор действует до закрытия лавки. */ }
+  }
+  const sale = useSaleMarks()
+  const [draft, setDraft] = useState<Amounts>({})
+  const [tab, setTab] = useState<MerchantTab>('trade')
+  const [side, setSide] = useState<'sell' | 'buy' | 'receipt'>('buy')
+  const [selection, setSelection] = useState<{ direction: 'sell' | 'buy'; id: string }>()
+  const receiptPanel = useRef<HTMLElement>(null)
+  function selectItem(direction: 'sell' | 'buy', id: string) {
+    setSelection({ direction, id })
+    setSide('receipt')
+    requestAnimationFrame(() => {
+      receiptPanel.current?.scrollTo(0, 0)
+      receiptPanel.current?.focus({ preventScroll: true })
+    })
+  }
+  const [offer, setOffer] = useState<Amounts>({})
+  const [request, setRequest] = useState<Amounts>({})
+  const [gold, setGold] = useState(0)
+  const [pending, setPending] = useState(false)
+  const [refused, setRefused] = useState(false)
+  const barter = tab === 'barter'
   const [buyQuery, setBuyQuery] = useState('')
   const [buyCategory, setBuyCategory] = useState<ItemCategory>('all')
   const [sellQuery, setSellQuery] = useState('')
@@ -313,16 +507,6 @@ export function MerchantScreen({ merchant, player, sceneLocation, stateVersion, 
   const [sellQuantities, setSellQuantities] = useState<Record<string, number>>({})
   const lastAutoLoadKey = useRef('')
 
-  useEffect(() => {
-    setTab('buy')
-    setBuyQuery('')
-    setBuyCategory('all')
-    setSellQuery('')
-    setSellCategory('all')
-    setBuyQuantities({})
-    setSellQuantities({})
-    lastAutoLoadKey.current = ''
-  }, [merchant.id])
 
   const quotedVersion = Number(view?.expected_state_version ?? view?.state_version)
   const viewMatchesContext = view?.merchant.id === merchant.id
@@ -357,15 +541,10 @@ export function MerchantScreen({ merchant, player, sceneLocation, stateVersion, 
   const sellQuoteById = useMemo(() => new Map((serverView?.sell_quotes ?? []).map((quote) => [quote.item_id, quote])), [serverView?.sell_quotes])
   const visibleStock = useMemo(() => stock.filter((item) => itemMatchesFilter(item, normalizeQuery(buyQuery), buyCategory)), [buyCategory, buyQuery, stock])
   const visibleInventory = useMemo(() => inventory.filter((item) => itemMatchesFilter(item, normalizeQuery(sellQuery), sellCategory)), [inventory, sellCategory, sellQuery])
-  const controlsDisabled = busy || Boolean(error) || shownMerchant.available !== true || !serverView
+  const controlsDisabled = busy || pending || Boolean(error) || shownMerchant.available !== true || !serverView
   const bargainAttempted = Boolean(serverView?.bargain?.attempted)
   const pricingExplanation = humanPricingExplanation(serverView?.pricing_explanation, shownMerchant.pricing.description)
   const serviceCount = serverView ? serviceQuotes.length : shownMerchant.services?.length ?? 0
-  const tabOrder: MerchantTab[] = ['buy', 'sell', 'services']
-  const moveTab = (current: MerchantTab, direction: 1 | -1) => {
-    const index = tabOrder.indexOf(current)
-    setTab(tabOrder[(index + direction + tabOrder.length) % tabOrder.length])
-  }
   const emptyFiltered = (kind: 'buy' | 'sell') => <div className="merchant-filter-empty">
     <Search size={23} />
     <b>Ничего не найдено</b>
@@ -405,123 +584,361 @@ export function MerchantScreen({ merchant, player, sceneLocation, stateVersion, 
     </article>
   }
 
-  return <MerchantShell onClose={onClose}>
-    <header className="merchant-page-head">
-      <h1>Лавка: {shownMerchant.name}</h1>
-      <div className="merchant-location"><MapPin size={15} /><span><small>ТЕКУЩАЯ ЛОКАЦИЯ</small><b>{sceneLocation}</b></span></div>
-    </header>
 
-    {!shownMerchant.available && <div className="merchant-mode-warning" role="status"><CircleAlert size={17} /><div><b>Торговец сейчас недоступен</b><p>Покупка, продажа и торг заблокированы до возвращения NPC в текущую сцену.</p></div></div>}
-    {error && <div className="merchant-error" role="alert"><CircleAlert size={15} /><span>{error}</span><button className="game-action is-compact" type="button" onClick={() => onLoad(shownMerchant.id, player.id)} disabled={busy || !shownMerchant.available}><RefreshCw size={13} />Повторить</button></div>}
+  const customer = serverView?.customer
+  const discounts = (bps: number) => (bps / 100).toLocaleString('ru', { maximumFractionDigits: 2 }) + '%'
+  // В обмене деньги нужны только на разницу. max_quantity учитывает
+  // кошелёк при прямой покупке, поэтому здесь проверяем физический остаток.
+  const selections = (direction: 'sell' | 'buy') => {
+    const selling = direction === 'sell'
+    return Object.entries(selling ? offer : request).map(([id, quantity]) => {
+      const item = selling ? inventory.find(row => row.id === id) : stock.find(row => row.stock_id === id)
+      const quote = (selling ? sellQuoteById : buyQuoteById).get(id)
+      const available = Math.min(999, item?.quantity ?? 0, quote?.available_quantity ?? Infinity)
+      const valid = !!quote && !!item && quantity <= available && quantity > 0 && !quote.appraisal_required
+        && Number.isFinite(quote.unit_price_cp) && quote.unit_price_cp > 0 && !quote.unavailable_reason
+        && (selling ? quote.can_sell !== false && !('equipped' in item && item.equipped) : quote.can_buy !== false)
+      return { id, quantity, item, valid, cost: quoteTotal(quote, quantity) ?? 0 }
+    })
+  }
+  const offered = selections('sell'), requested = selections('buy')
+  const { offeredCp, requestedCp, change, difference, both, invalid, problem } =
+    barterPreview(offered, requested, balanceCp, merchantPurseCp, gold)
 
-    <div className="merchant-layout">
-      <aside className="merchant-profile">
-        <div className="merchant-avatar">{shownMerchant.portrait ? <img src={shownMerchant.portrait} alt="" /> : <span>{shownMerchant.initials ?? shownMerchant.name.slice(0, 2).toLocaleUpperCase('ru')}</span>}<i className={shownMerchant.available ? 'available' : 'unavailable'} /></div>
-        <span className={`merchant-status ${shownMerchant.available ? '' : 'unavailable'}`}><BadgeCheck size={12} />{shownMerchant.available ? 'ДОСТУПЕН В ЭТОЙ СЦЕНЕ' : 'ТОРГОВЕЦ УЖЕ НЕДОСТУПЕН'}</span>
-        <h2>{shownMerchant.name}</h2>
-        <small>{shownMerchant.title || 'Торговец'}</small>
-        <p>{shownMerchant.description || 'NPC готов обсудить товары и услуги в этой сцене.'}</p>
-        <blockquote><MessageBubble />{narration || shownMerchant.greeting || 'Торговец молча раскладывает товар на прилавке.'}</blockquote>
-        <div className="merchant-policy">
-          <ScrollText size={16} /><span><b>Как формируется цена</b><p>{pricingExplanation}</p></span>
+  function forecast(delta: number | null) {
+    if (delta == null) return null
+    const { wallet, till } = tradeBalances(balanceCp, merchantPurseCp, delta)
+    return <div className="merchant-forecast" aria-live="polite">
+      <div>Кошелёк после сделки <b>{wallet < 0 ? 'Не хватает ' + formatCopper(-wallet) : formatCopper(wallet)}</b></div>
+      {till != null && <div>Касса после сделки <b>{till < 0 ? 'Не хватает ' + formatCopper(-till) : formatCopper(till)}</b></div>}
+    </div>
+  }
+  const warning = problem ? {
+    invalid: 'Состав или цена изменились. Проверьте выбранные вещи.',
+    incomplete: 'Выберите вещи с обеих сторон.',
+    wallet: 'У вас недостаточно монет.',
+    till: 'В кассе не хватает монет для сдачи.',
+    short: 'До равного обмена не хватает ' + formatCopper(difference - gold) + '.',
+    excess: 'Уберите лишние монеты или уравняйте предложение.',
+  }[problem] : ''
+  function adjust(direction: 'sell' | 'buy', id: string, quantity: number) {
+    const set = direction === 'sell' ? setOffer : setRequest
+    set(values => {
+      const next = { ...values }
+      if (quantity > 0) next[id] = quantity
+      else delete next[id]
+      return next
+    })
+    setGold(0)
+    setRefused(false)
+  }
+  function reset() {
+    setOffer({})
+    setRequest({})
+    setGold(0)
+    setRefused(false)
+  }
+  async function submit() {
+    if (!onBarter || controlsDisabled || problem) return
+    setPending(true)
+    try {
+      const ok = await onBarter(merchant.id, player.id,
+        offered.map(({ id, quantity }) => ({ item_id: id, quantity })),
+        requested.map(({ id, quantity }) => ({ stock_id: id, quantity })), gold)
+      if (ok) reset()
+      else setRefused(true)
+    } catch {
+      setRefused(true)
+    } finally {
+      setPending(false)
+    }
+  }
+
+  function exchangeLine(direction: 'sell' | 'buy', id: string, available: number, disabled: boolean) {
+    const entries = direction === 'sell' ? offer : request
+    const quantity = entries[id] ?? 0
+    const limit = Math.min(available,999)
+    const full = !quantity && Object.keys(entries).length >= 32
+    return <div className="merchant-stepper">
+      {quantity > 0 && <>
+        <button type="button" aria-label="Убрать одну вещь" disabled={pending} onClick={() => adjust(direction,id,quantity-1)}><Minus size={15}/></button>
+        <input aria-label="Количество для обмена" type="number" min={0} max={limit} value={quantity} disabled={pending}
+          onChange={event => adjust(direction,id,Math.min(limit, Math.max(0, Math.floor(Number(event.target.value)))))} />
+      </>}
+      <button type="button" disabled={controlsDisabled || disabled || full || quantity >= limit}
+        onClick={() => adjust(direction,id,quantity+1)} aria-label="Добавить к обмену" title={full ? 'До 32 разных предметов' : 'Добавить к обмену'}>
+        <Plus size={16} />{quantity === 0 && (full ? 'Лимит' : 'В обмен')}
+      </button>
+    </div>
+  }
+  function tray(direction: 'sell' | 'buy') {
+    const selling = direction === 'sell'
+    const rows = selling ? offered : requested
+    return <section className="merchant-tray">
+      <h3>{selling ? 'Отдаёте' : 'Получаете'} <b>{formatCopper(selling ? offeredCp : requestedCp)}</b></h3>
+      {!rows.length && <p>{selling ? 'Добавьте вещь из сумки.' : 'Добавьте товар с прилавка.'}</p>}
+      {rows.map(({ id, quantity, item, valid, cost }) => <button key={id} type="button" disabled={pending}
+        aria-label={'Убрать из обмена «' + (item?.name ?? 'Недоступный предмет') + '»'} onClick={() => adjust(direction,id,0)}>
+        {item && <MerchantItemArtwork item={item} name={item.name} />}
+        <span>{item?.name ?? 'Предмет недоступен'} × {quantity}</span>
+        <b>{valid ? formatCopper(cost) : 'Недоступно'}</b><X size={14} />
+      </button>)}
+    </section>
+  }
+  const swap = <aside className="merchant-exchange" data-active={side === 'receipt'} aria-label="Предложение обмена">
+    <h2><ArrowLeftRight size={22}/> Условия обмена</h2>
+    <div className="merchant-trays">{tray('buy')}{tray('sell')}</div>
+    <div className="merchant-settle">
+      {both && difference > 0 && <label>Доплата, мм
+        <input type="number" min={0} max={balanceCp} disabled={pending} value={gold}
+          onChange={event => { setRefused(false); setGold(Math.min(balanceCp, Math.max(0, Math.floor(Number(event.target.value))))) }} />
+      </label>}
+      <strong><Scale size={19}/>{!both ? 'Обмен' : change ? 'Сдача ' + formatCopper(change) : difference ? 'Доплатить ' + formatCopper(difference) : 'Равный обмен'}</strong>
+      {both && !invalid && forecast(difference - change)}
+      <span role="status">{refused && !error ? 'Торговец не принял предложение.' : warning}</span>
+      {both && difference > 0 && <button type="button" disabled={controlsDisabled || gold === difference || difference > balanceCp || invalid} onClick={() => {setGold(difference); setRefused(false)}}>Внести точную сумму</button>}
+      <button className="merchant-commit" type="button" disabled={controlsDisabled || !!problem} onClick={submit}>Предложить обмен</button>
+      <button type="button" disabled={pending || (!offered.length && !requested.length)} onClick={reset}>Очистить</button>
+    </div>
+  </aside>
+
+  const marked = sale ? saleLines(inventory, sale.marks, sellQuoteById, player.id) : []
+  const markedCount = Object.keys(sale?.marks ?? {}).length
+  const lines = marked.flatMap(({ item, limit, unit }) => {
+    const quantity = Math.min(draft[item.id] ?? 0, limit)
+    return quantity > 0 ? [{ item, limit, unit, quantity }] : []
+  })
+  const totalSale = lines.reduce((sum, line) => sum + line.quantity * line.unit, 0)
+  const insufficient = totalSale > (merchantPurseCp ?? Infinity)
+  const proposeButton = useRef<HTMLButtonElement>(null)
+  function cancelSale() {
+    if (pending) return
+    setTab('trade')
+    setRefused(false)
+    requestAnimationFrame(() => proposeButton.current?.focus())
+  }
+  function startSale() {
+    setDraft(Object.fromEntries(marked.map(({ item, limit }) => [item.id, limit])))
+    setTab('sale')
+    setRefused(false)
+  }
+  async function submitSale() {
+    if (!onBarter || controlsDisabled || !lines.length || insufficient) return
+    setPending(true)
+    try {
+      const ok = await onBarter(merchant.id, player.id,
+        lines.map(({ item, quantity }) => ({ item_id: item.id, quantity })), [], 0, totalSale)
+      if (ok) setTab('trade')
+      setRefused(!ok)
+    } catch {
+      setRefused(true)
+    } finally { setPending(false) }
+  }
+  const saleDraft = <section className="merchant-services merchant-sale" aria-label="Продажа отмеченного">
+    <h2>Торговля → Продажа отмеченного</h2>
+    <p>Черновик предложения · {shownMerchant.name}. Выбрано {lines.length} из {markedCount} отмеченных стопок. До 32 позиций за сделку.</p>
+    {markedCount > marked.length && <p>Остальные метки сохранятся. Проверьте оценку вещей и условия лавки.</p>}
+    {lines.map(({ item, limit, unit, quantity }) => {
+      function changeQuantity(value: number) {
+        setDraft(old => ({ ...old, [item.id]: Math.max(0, Math.min(limit, Math.floor(value))) }))
+        setRefused(false)
+      }
+      return <article key={item.id} className="merchant-sale-line">
+        <MerchantItemArtwork item={item} name={item.name} />
+        <div><h3>{item.name}</h3><small>{formatCopper(unit)} за шт. · доступно {limit}</small></div>
+        <div className="merchant-stepper">
+          <button type="button" disabled={pending || quantity === 1} aria-label={'Уменьшить · ' + item.name} onClick={() => changeQuantity(quantity - 1)}><Minus size={15}/></button>
+          <input type="number" min={1} max={limit} value={quantity} disabled={pending} aria-label={'Продать · ' + item.name}
+            onChange={event => changeQuantity(Math.max(1, Number(event.target.value)))}/>
+          <button type="button" disabled={pending || quantity >= limit} aria-label={'Увеличить · ' + item.name} onClick={() => changeQuantity(quantity + 1)}><Plus size={15}/></button>
         </div>
-        <button type="button" className="merchant-bargain game-action is-compact" onClick={() => onBargain(shownMerchant.id, player.id)} disabled={controlsDisabled || bargainAttempted}>
-          {busy ? <LoaderCircle className="spinning" size={16} /> : <Sparkles size={16} />}{busy ? 'Торговец отвечает…' : bargainAttempted ? 'Условия торга определены' : 'Попробовать поторговаться'}
-        </button>
-        {serverView?.bargain?.attempted && <div className={`merchant-bargain-result ${serverView.bargain.success ? 'success' : 'failure'}`}>
-          <b>{serverView.bargain.success ? 'Торг удался' : 'Торг не удался'}</b>
-          <span>{serverView.bargain.message || (serverView.bargain.discount_percent ? `Изменение цены: ${serverView.bargain.discount_percent}%` : 'Торговец оставил прежние условия.')}</span>
-        </div>}
-      </aside>
+        <b>{formatCopper(unit * quantity)}</b>
+        <button type="button" disabled={pending} aria-label={'Убрать из предложения · ' + item.name} onClick={() => changeQuantity(0)}><X size={16}/></button>
+      </article>
+    })}
+    <div className="merchant-settle">
+      <strong>Вы получите {formatCopper(totalSale)}</strong>
+      {forecast(-totalSale)}
+      <span role="status">{insufficient ? 'В кассе не хватает монет. Уменьшите предложение.'
+        : !lines.length ? 'В предложении нет доступных вещей.' : refused && !error ? 'Торговец не принял предложение.' : ''}</span>
+      <button type="button" className="merchant-commit" disabled={controlsDisabled || !lines.length || insufficient} onClick={submitSale}>Продать отмеченное</button>
+      <button type="button" disabled={pending} onClick={cancelSale} title="Вернуться к торговле без продажи (Esc)">Отменить предложение</button>
+    </div>
+  </section>
 
-      <div className="merchant-market">
-        <div className="merchant-wallet">
-          <div><Coins size={20} /><span><small>Кошелёк · {player.character}</small><b>{new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(balanceCp / 100)} зм всего</b></span></div>
-          <div className="merchant-purse"><HandCoins size={18} /><span><small>Касса торговца</small><b>{formatCopper(merchantPurseCp)}</b></span></div>
-          <div className="merchant-coins">{coinLabels.map(([coin, label]) => <span key={coin}><b>{currency[coin]}</b><small>{label}</small></span>)}</div>
-          <button className="game-action is-compact" type="button" onClick={() => onLoad(shownMerchant.id, player.id)} disabled={busy || !shownMerchant.available}><RefreshCw className={busy ? 'spinning' : ''} size={14} />Обновить котировки</button>
-        </div>
+  const selectedDirection = selection?.direction ?? (stock.length ? 'buy' : 'sell')
+  const selectedId = selection?.id ?? stock[0]?.stock_id ?? inventory[0]?.id
+  const selectedStock = selectedDirection === 'buy' && stock.find(item => item.stock_id === selectedId)
+  const selectedItem = selectedDirection === 'sell' && inventory.find(item => item.id === selectedId)
+  function buyEntry(item: MerchantStockItem, receipt = false) {
+    const quote = buyQuoteById.get(item.stock_id)
+    const stockAvailable = Math.max(0, quote?.available_quantity ?? item.quantity)
+    const purchaseMax = Math.max(0, Math.min(stockAvailable, quote?.max_quantity ?? stockAvailable))
+    const quantity = barter ? request[item.stock_id] ?? 1 : Math.min(buyQuantities[item.stock_id] ?? 1, Math.max(1, purchaseMax))
+    const tradeRefusal = quote?.can_buy === false ? (quote.unavailable_reason || 'Торговец отказывает отряду') : ''
+    const soldOut = stockAvailable < 1
+    const stateLabel = soldOut ? 'Нет в наличии' : tradeRefusal ? 'Отказано' : !quote ? 'Нет котировки' : quote.can_afford === false || purchaseMax < 1 ? 'Недостаточно монет' : `${stockAvailable} в наличии`
 
-        <div className="merchant-tabs" role="tablist" aria-label="Торговые операции">
-          <button type="button" id="merchant-buy-tab" role="tab" tabIndex={tab === 'buy' ? 0 : -1} aria-selected={tab === 'buy'} aria-controls="merchant-buy-panel" className={tab === 'buy' ? 'active' : ''} onClick={() => setTab('buy')} onKeyDown={(event) => { if (event.key === 'ArrowRight') moveTab('buy', 1); if (event.key === 'ArrowLeft') moveTab('buy', -1) }}><ShoppingBag size={15} />Покупка <b>{stock.length}</b></button>
-          <button type="button" id="merchant-sell-tab" role="tab" tabIndex={tab === 'sell' ? 0 : -1} aria-selected={tab === 'sell'} aria-controls="merchant-sell-panel" className={tab === 'sell' ? 'active' : ''} onClick={() => setTab('sell')} onKeyDown={(event) => { if (event.key === 'ArrowRight') moveTab('sell', 1); if (event.key === 'ArrowLeft') moveTab('sell', -1) }}><HandCoins size={15} />Продажа <b>{inventory.length}</b></button>
-          <button type="button" id="merchant-services-tab" role="tab" tabIndex={tab === 'services' ? 0 : -1} aria-selected={tab === 'services'} aria-controls="merchant-services-panel" className={tab === 'services' ? 'active' : ''} onClick={() => setTab('services')} onKeyDown={(event) => { if (event.key === 'ArrowRight') moveTab('services', 1); if (event.key === 'ArrowLeft') moveTab('services', -1) }}><ScrollText size={15} />Услуги <b>{serviceCount}</b></button>
-        </div>
+    const status = barter && quote && !tradeRefusal && !soldOut ? stockAvailable + ' в наличии' : stateLabel
+    const buyDisabled = controlsDisabled || !quote || purchaseMax < 1 || quote.can_afford === false || quote.can_buy === false
+    const active = selectedDirection === 'buy' && selectedId === item.stock_id
+    const total = quoteTotal(quote, quantity)
+    return <MerchantEntry receipt={receipt} active={active}
+      onSelect={barter ? undefined : () => selectItem('buy', item.stock_id)}
+      forecast={receipt && forecast(soldOut || tradeRefusal || total == null ? null : total)} key={item.stock_id} grid={grid} item={item}
+      available={stockAvailable} selected={barter ? request[item.stock_id] ?? 0 : 0}
+      state={status} refusal={tradeRefusal}
+      price={soldOut ? undefined : quote?.unit_price_cp}
+      unavailable={soldOut || !quote || !!tradeRefusal || (!barter && quote.can_afford === false)}
+      summary={<>
+          <MerchantItemArtwork item={item} name={item.name} />
+          <span><h3>{item.name}</h3><small>{status}</small></span>
+          <b>{soldOut ? 'Нет в наличии' : !quote ? 'Нет котировки' : formatCopper(quote.unit_price_cp)}</b>
+         </>}
+      breakdown={<QuoteBreakdown quote={quote} quantity={quantity} direction="buy" soldOut={soldOut} />}
+      actions={<div className="merchant-item-actions">
+        {barter ? exchangeLine('buy',item.stock_id,Math.min(stockAvailable,item.quantity), !quote || !!tradeRefusal || soldOut) : <>
+          <QuantityPicker value={quantity} max={purchaseMax} disabled={buyDisabled} onChange={(next) => setBuyQuantities((values) => ({ ...values, [item.stock_id]: next }))} />
+          <button className="game-action is-primary is-compact" type="button" onClick={() => onBuy(shownMerchant.id, player.id, item.stock_id, quantity)} disabled={buyDisabled} title={tradeRefusal || undefined}><ShoppingBag size={15} />{soldOut ? 'Нет в наличии' : !quote ? 'Нет котировки' : tradeRefusal ? 'Отказано' : quote.can_afford === false || purchaseMax < 1 ? 'Недостаточно монет' : `Купить · ${formatCopper(total ?? undefined)}`}</button>
+        </>}
+      </div>}
+    />
+  }
+  function sellEntry(item: InventoryItem, receipt = false) {
+    const quote = sellQuoteById.get(item.id)
+    const maximumCandidates = [item.quantity, quote?.available_quantity, quote?.max_quantity].filter((value): value is number => Number.isFinite(value))
+    const maximum = Math.max(0, maximumCandidates.length ? Math.min(...maximumCandidates) : 0)
+    const quantity = barter ? offer[item.id] ?? 1 : Math.max(1, Math.min(sellQuantities[item.id] ?? 1, Math.max(1, maximum)))
+    const canSell = quote?.can_sell !== false
+    const appraisalRequired = quote?.appraisal_required === true
+    const canAppraise = appraisalRequired && quote?.can_appraise === true
+    const merchantCanAfford = quote?.can_afford !== false
+    const sellRefusal = quote?.unavailable_reason || quote?.reason || ''
+    const stateLabel = !quote ? 'Нет котировки' : appraisalRequired ? 'Нужна оценка' : sellRefusal || !canSell ? 'Не принимает' : !merchantCanAfford ? 'У торговца нет монет' : `${maximum} доступно`
 
-        {busy && !serverView ? <div className="merchant-loading"><LoaderCircle className="spinning" size={24} /><b>Торговец пересчитывает цены…</b><span>Получаем серверные котировки для {player.character}.</span></div> : tab === 'buy' ? (
-          <section id="merchant-buy-panel" className="merchant-tab-panel" role="tabpanel" aria-labelledby="merchant-buy-tab">
-            {stock.length > 0 && <MerchantFilters items={stock} visibleCount={visibleStock.length} query={buyQuery} category={buyCategory} onQueryChange={setBuyQuery} onCategoryChange={setBuyCategory} ariaLabel="Поиск товаров для покупки" />}
-            {stock.length === 0 ? <div className="merchant-list-empty"><PackageOpen size={28} /><b>Прилавок пуст</b><span>У торговца закончились товары или сервер ещё не открыл склад.</span></div> : visibleStock.length === 0 ? emptyFiltered('buy') : <div className="merchant-items">{visibleStock.map((item) => {
-            const quote = buyQuoteById.get(item.stock_id)
-            const stockAvailable = Math.max(0, quote?.available_quantity ?? item.quantity)
-            const purchaseMax = Math.max(0, Math.min(stockAvailable, quote?.max_quantity ?? stockAvailable))
-            const quantity = Math.min(buyQuantities[item.stock_id] ?? 1, Math.max(1, purchaseMax))
-            // Отказ лавки объявляет сервер и объявляет причиной: розыск, дурная
-            // слава. Без этой ветки герой с полным кошелём читал «Недостаточно
-            // монет» — `max_quantity` при отказе равен нулю, и кнопка сваливалась
-            // в денежный текст, ни разу не назвав настоящую причину.
-            const tradeRefusal = quote?.can_buy === false ? (quote.unavailable_reason || 'Торговец отказывает отряду') : ''
-            // Остаток проверяется раньше котировки: на распроданный товар цену
-            // не называют, и игрок читал «Нет котировки» и «Торговец пока не
-            // назвал цену» даже после обновления (плейтест 2026-10-04, MP-01).
-            const soldOut = stockAvailable < 1
-            const stateLabel = soldOut ? 'Нет в наличии' : tradeRefusal ? 'Отказано' : !quote ? 'Нет котировки' : quote.can_afford === false || purchaseMax < 1 ? 'Недостаточно монет' : `${stockAvailable} в наличии`
-            return <article className="merchant-item" key={item.stock_id}>
-              <div className="merchant-item-title"><MerchantItemArtwork item={item} name={item.name} /><span><small>{categoryLabel(item.type)}{item.rarity ? ` · ${item.rarity}` : ''}</small><h3>{item.name}</h3><p>{item.description || 'Описание предмета не указано.'}</p></span><em className={`merchant-item-state ${soldOut || tradeRefusal || !quote || quote.can_afford === false ? 'warning' : 'available'}`}>{stateLabel}</em></div>
-              <QuoteBreakdown quote={quote} quantity={quantity} direction="buy" soldOut={soldOut} />
-              {tradeRefusal && <p className="merchant-refusal">{tradeRefusal}</p>}
-              <div className="merchant-item-actions">
-                <QuantityPicker value={quantity} max={purchaseMax} disabled={controlsDisabled || !quote || purchaseMax < 1 || quote.can_buy === false} onChange={(next) => setBuyQuantities((values) => ({ ...values, [item.stock_id]: next }))} />
-                <button className="game-action is-primary is-compact" type="button" onClick={() => onBuy(shownMerchant.id, player.id, item.stock_id, quantity)} disabled={controlsDisabled || !quote || purchaseMax < 1 || quote.can_afford === false || quote.can_buy === false} title={tradeRefusal || undefined}><ShoppingBag size={15} />{soldOut ? 'Нет в наличии' : !quote ? 'Нет котировки' : tradeRefusal ? 'Отказано' : quote.can_afford === false || purchaseMax < 1 ? 'Недостаточно монет' : `Купить · ${formatCopper(quoteTotal(quote, quantity) ?? undefined)}`}</button>
-              </div>
-            </article>
-          })}</div>}
-          </section>
-        ) : tab === 'sell' ? (
-          <section id="merchant-sell-panel" className="merchant-tab-panel" role="tabpanel" aria-labelledby="merchant-sell-tab">
-            {inventory.length > 0 && <MerchantFilters items={inventory} visibleCount={visibleInventory.length} query={sellQuery} category={sellCategory} onQueryChange={setSellQuery} onCategoryChange={setSellCategory} ariaLabel="Поиск предметов в инвентаре" />}
-            {inventory.length === 0 ? <div className="merchant-list-empty"><PackageOpen size={28} /><b>Нечего продавать</b><span>В инвентаре героя пока нет предметов.</span></div> : visibleInventory.length === 0 ? emptyFiltered('sell') : <div className="merchant-items">{visibleInventory.map((item) => {
-            const quote = sellQuoteById.get(item.id)
-            const maximumCandidates = [item.quantity, quote?.available_quantity, quote?.max_quantity].filter((value): value is number => Number.isFinite(value))
-            const maximum = Math.max(0, maximumCandidates.length ? Math.min(...maximumCandidates) : 0)
-            const quantity = Math.max(1, Math.min(sellQuantities[item.id] ?? 1, Math.max(1, maximum)))
-            const canSell = quote?.can_sell !== false
-            const appraisalRequired = quote?.appraisal_required === true
-            const canAppraise = appraisalRequired && quote?.can_appraise === true
-            const merchantCanAfford = quote?.can_afford !== false
-            // Причин отказа две, и они про разное: `unavailable_reason` — про
-            // отряд (розыск, слава), `reason` — про сам предмет (надет, сюжетный,
-            // не оценён). Витрина читала только вторую, поэтому отказ по розыску
-            // не показывался вовсе.
-            const sellRefusal = quote?.unavailable_reason || quote?.reason || ''
-            const stateLabel = !quote ? 'Нет котировки' : appraisalRequired ? 'Нужна оценка' : sellRefusal || !canSell ? 'Не принимает' : !merchantCanAfford ? 'У торговца нет монет' : `${maximum} доступно`
-            return <article className="merchant-item" key={item.id}>
-              <div className="merchant-item-title"><MerchantItemArtwork item={item} name={item.name} /><span><small>{categoryLabel(item.type)} · в инвентаре: {item.quantity}{item.rarity ? ` · ${item.rarity}` : ''}</small><h3>{item.name}</h3><p>{item.description || 'Описание предмета не указано.'}</p></span><em className={`merchant-item-state ${item.equipped || !quote || appraisalRequired || sellRefusal || !canSell || !merchantCanAfford ? 'warning' : 'available'}`}>{item.equipped ? 'Надето' : stateLabel}</em></div>
-              {appraisalRequired
-                ? <div className="merchant-appraisal-note"><Search size={16} /><span><b>Нужна серверная оценка</b><small>Торговец осмотрит предмет, а цену рассчитает правило кампании.</small></span></div>
-                : <QuoteBreakdown quote={quote} quantity={quantity} direction="sell" />}
-              {sellRefusal && <p className="merchant-refusal">{sellRefusal}</p>}
-              <div className="merchant-item-actions">
-                {canAppraise
-                  ? <><span className="merchant-appraisal-hint">Цена будет записана в состояние мира</span><button className="game-action is-compact" type="button" onClick={() => onAppraise(shownMerchant.id, player.id, item.id)} disabled={controlsDisabled}><Search size={15} />{busy ? 'Оценивает…' : 'Оценить'}</button></>
-                  : appraisalRequired
-                    ? <span className="merchant-appraisal-hint">{sellRefusal || 'Оценка сейчас недоступна'}</span>
-                    : <><QuantityPicker value={quantity} max={maximum} disabled={controlsDisabled || !quote || !canSell || !merchantCanAfford || maximum < 1} onChange={(next) => setSellQuantities((values) => ({ ...values, [item.id]: next }))} />
-                      <button className="game-action is-primary is-compact" type="button" onClick={() => onSell(shownMerchant.id, player.id, item.id, quantity)} disabled={controlsDisabled || !quote || !canSell || !merchantCanAfford || maximum < 1} title={canSell ? undefined : (sellRefusal || undefined)}><HandCoins size={15} />{!quote ? 'Нет котировки' : sellRefusal ? 'Отказано' : !merchantCanAfford ? 'У торговца нет монет' : canSell && maximum > 0 ? `Продать · ${formatCopper(quoteTotal(quote, quantity) ?? undefined)}` : 'Не покупает'}</button></>}
-              </div>
-            </article>
-          })}</div>}
-          </section>
-        ) : (
-          <section id="merchant-services-panel" className="merchant-tab-panel" role="tabpanel" aria-labelledby="merchant-services-tab">
-            {serviceQuotes.length > 0 ? <div className="merchant-items">{serviceQuotes.map(renderService)}</div> : <div className="merchant-list-empty"><ScrollText size={28} /><b>Услуг сейчас нет</b><span>В этой сцене торговец не предлагает доступных услуг.</span></div>}
-          </section>
-        )}
+    const status = item.equipped ? 'Надето' : barter && canSell && quote && !appraisalRequired ? item.quantity + ' в инвентаре' : stateLabel
+    const sellDisabled = controlsDisabled || !quote || !!item.equipped || !!sellRefusal || !canSell || !merchantCanAfford || maximum < 1
+    const active = selectedDirection === 'sell' && selectedId === item.id
+    const total = quoteTotal(quote, quantity)
+    return <MerchantEntry receipt={receipt} active={active}
+      onSelect={barter ? undefined : () => selectItem('sell', item.id)}
+      forecast={receipt && forecast(appraisalRequired || !canSell || item.equipped || total == null ? null : -total)} key={item.id} grid={grid} item={item}
+      available={item.quantity} selected={barter ? offer[item.id] ?? 0 : 0}
+      state={status} refusal={sellRefusal}
+      price={appraisalRequired || !canSell ? undefined : quote?.unit_price_cp}
+      unavailable={item.equipped || !quote || appraisalRequired || !canSell || (!barter && !merchantCanAfford)}
+      summary={<>
+          <MerchantItemArtwork item={item} name={item.name} />
+          <span><h3>{item.name}</h3><small>{status}</small></span>
+          <b>{appraisalRequired || !canSell || !quote ? '—' : formatCopper(quote.unit_price_cp)}</b>
+         </>}
+      breakdown={appraisalRequired ? null : <QuoteBreakdown quote={quote} quantity={quantity} direction="sell" />}
+      actions={<div className="merchant-item-actions">
+        {canAppraise ? <button type="button" onClick={() => onAppraise(shownMerchant.id, player.id, item.id)} disabled={controlsDisabled}><Search size={15} />Оценить</button>
+          : appraisalRequired ? <span>Оценка сейчас недоступна</span>
+          : barter ? exchangeLine('sell',item.id,Math.min(item.quantity,quote?.available_quantity ?? Infinity),!quote || !canSell || !!item.equipped)
+          : <>
+            <QuantityPicker value={quantity} max={maximum} disabled={sellDisabled} onChange={(next) => setSellQuantities((values) => ({ ...values, [item.id]: next }))} />
+            <button className="game-action is-primary is-compact" type="button" onClick={() => onSell(shownMerchant.id, player.id, item.id, quantity)} disabled={sellDisabled} title={canSell ? undefined : (sellRefusal || undefined)}><HandCoins size={15} />{!quote ? 'Нет котировки' : sellRefusal ? 'Отказано' : !merchantCanAfford ? 'У торговца нет монет' : canSell && maximum > 0 ? `Продать · ${formatCopper(total ?? undefined)}` : 'Не покупает'}</button>
+          </>}
+      </div>}
+    />
+  }
+
+  const receipt = <aside className="merchant-receipt" ref={receiptPanel} tabIndex={-1}
+    aria-label="Условия сделки" data-active={side === 'receipt'}>
+    {selectedStock ? buyEntry(selectedStock, true) : selectedItem ? sellEntry(selectedItem, true)
+      : <p>Выберите товар с прилавка или вещь из сумки.</p>}
+  </aside>
+
+  const buyPanel = <section className="merchant-buy-panel merchant-side" data-active={side === 'buy'} aria-label="Прилавок">
+    <div className="merchant-party">
+      <div className="merchant-avatar">{shownMerchant.portrait ? <img src={shownMerchant.portrait} alt="" /> : <span>{shownMerchant.initials ?? shownMerchant.name.slice(0, 2).toLocaleUpperCase('ru')}</span>}</div>
+      <div><h2>{shownMerchant.name}</h2><small>{shownMerchant.title || 'Торговец'}</small></div>
+      <div className="merchant-balance"><small>Касса</small><b><Coins size={16}/>{formatCopper(merchantPurseCp)}</b></div>
+    </div>
+    <MerchantFilters items={stock} visibleCount={visibleStock.length} query={buyQuery} category={buyCategory} onQueryChange={setBuyQuery} onCategoryChange={setBuyCategory} ariaLabel="Поиск товаров для покупки" />
+    <div className={grid ? "merchant-items merchant-grid" : "merchant-items"}>
+      {!stock.length ? <p>Прилавок пуст</p> : !visibleStock.length ? emptyFiltered('buy') : visibleStock.map(item => buyEntry(item))}
+    </div>
+  </section>
+  const sellPanel = <section className="merchant-sell-panel merchant-side" data-active={side === 'sell'} aria-label="Инвентарь героя">
+    <div className="merchant-party">
+      <div className="merchant-avatar">{player.portrait ? <img src={player.portrait} style={{objectPosition:player.portraitPosition}} alt=""/> : player.initials || player.character.slice(0,2)}</div>
+      <div><h2>{player.character}</h2><small>Ваш инвентарь</small></div>
+      <div className="merchant-balance"><small>Кошелёк</small><b><Coins size={16}/>{formatCopper(balanceCp)}</b>
+        <small>{coinLabels.filter(([coin]) => currency[coin] > 0).map(([coin, label]) => currency[coin] + ' ' + label).join(' · ')}</small>
       </div>
     </div>
-  </MerchantShell>
-}
+    <MerchantFilters items={inventory} visibleCount={visibleInventory.length} query={sellQuery} category={sellCategory} onQueryChange={setSellQuery} onCategoryChange={setSellCategory} ariaLabel="Поиск предметов в инвентаре" />
+    <div className={grid ? "merchant-items merchant-grid" : "merchant-items"}>
+      {!inventory.length ? <p>В инвентаре пока нет предметов</p> : !visibleInventory.length ? emptyFiltered('sell') : visibleInventory.map(item => sellEntry(item))}
+    </div>
+  </section>
 
-function MessageBubble() {
-  return <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M7 17.5 3.5 20l1.2-4.3A8 8 0 1 1 7 17.5Z" /></svg>
+  return <MerchantShell onClose={tab === 'sale' ? cancelSale : onClose}>
+    <header className="merchant-top">
+      <div className="merchant-location"><button type="button" onClick={onClose}><ArrowLeft size={17}/>К разговору</button>
+        <span><MapPin size={16}/> {sceneLocation}</span></div>
+      <nav className="merchant-tabs" aria-label="Торговые операции">
+        <button type="button" id="merchant-trade-tab" aria-pressed={tab === 'trade' || tab === 'sale'} onClick={tab === 'sale' ? cancelSale : () => setTab('trade')}><ShoppingBag size={18}/> Торговля</button>
+        {onBarter && <button type="button" id="merchant-barter-tab" aria-pressed={barter} onClick={() => setTab('barter')}><ArrowLeftRight size={18}/> Обмен</button>}
+        {serviceCount > 0 && <button type="button" id="merchant-services-tab" aria-pressed={tab === 'services'} onClick={() => setTab('services')}><ScrollText size={18}/> Услуги <span>· {serviceCount}</span></button>}
+      </nav>
+      <div className="merchant-tools">
+        {tab !== 'services' && tab !== 'sale' && <div className="merchant-layout-switch" role="group" aria-label="Вид инвентарей">
+          <button type="button" data-mode="list" aria-label="Список" title="Список" aria-pressed={!grid} onClick={() => changeLayout(false)}><List size={18}/></button>
+          <button type="button" data-mode="grid" aria-label="Сетка" title="Сетка" aria-pressed={grid} onClick={() => changeLayout(true)}><LayoutGrid size={18}/></button>
+        </div>}
+        <button type="button" title="Обновить котировки" aria-label="Обновить котировки" disabled={busy || pending || !shownMerchant.available} onClick={() => onLoad(merchant.id,player.id)}><RefreshCw size={17}/></button>
+        <button type="button" className="merchant-close" aria-label="Закрыть лавку" title={tab === 'sale' ? 'Закрыть лавку' : 'Закрыть лавку (Escape)'} onClick={onClose}><X size={21}/></button>
+      </div>
+    </header>
+    <div className="merchant-address">
+      <blockquote>{narration || shownMerchant.greeting || shownMerchant.description || shownMerchant.name}</blockquote>
+      {onBarter && markedCount > 0 && tab !== 'sale' && <button type="button" disabled={controlsDisabled}
+        ref={proposeButton} onClick={startSale}>Предложить отмеченное</button>}
+      <button className="merchant-bargain" type="button" disabled={controlsDisabled || bargainAttempted} onClick={() => onBargain(merchant.id,player.id)}>
+        {busy ? <LoaderCircle size={16}/> : <Sparkles size={16}/>}
+        {bargainAttempted ? (serverView?.bargain?.success ? 'Торг удался' : 'Торг не удался') : 'Поторговаться'}
+      </button>
+    </div>
+    <div className="merchant-conditions">
+      {customer && <div className="merchant-customer">
+        <strong>{customer.discount_bps < 0 ? 'Наценка' : 'Скидка'} {discounts(Math.abs(customer.discount_bps))}</strong>
+        <span>Харизма {customer.charisma_modifier >= 0 ? '+' : ''}{customer.charisma_modifier} <b>{discounts(customer.charisma_discount_bps)}</b></span>
+        <span>Отношение {customer.relationship} <b>{discounts(customer.relationship_discount_bps)}</b></span>
+        <span>Покупок {customer.purchases} <b>{discounts(customer.loyalty_discount_bps)}</b></span>
+      </div>}
+      <details className="merchant-policy">
+        <summary>Как формируется цена</summary>
+        <div>
+          <strong>{shownMerchant.name}</strong>
+          {shownMerchant.description && <p>{shownMerchant.description}</p>}
+          <p>{pricingExplanation}</p>
+          {customer && <p>Каждый положительный пункт модификатора Харизмы даёт 1% скидки. Каждые 20 очков отношения меняют скидку на 1%. Каждые три покупки добавляют ещё 1%. Предел каждого вклада — 5%.</p>}
+          {serverView?.bargain?.message && <p>{serverView.bargain.message}</p>}
+        </div>
+      </details>
+    </div>
+    {!shownMerchant.available && <div className="merchant-error" role="status"><CircleAlert size={17}/>Торговец сейчас недоступен</div>}
+    {error && <div className="merchant-error" role="alert"><CircleAlert size={16}/><span>{error}</span><button type="button" onClick={() => onLoad(merchant.id,player.id)} disabled={busy || !shownMerchant.available}>Повторить</button></div>}
+    {!serverView && busy ? <p className="merchant-loading" role="status">Уточняем цены для героя…</p>
+      : tab === 'sale' ? saleDraft
+      : tab === 'services' && serviceCount > 0 ? <section className="merchant-services" aria-label="Услуги">
+        <h2>{shownMerchant.name}</h2><p>Кошелёк · {formatCopper(balanceCp)}</p>
+        {serviceQuotes.length ? serviceQuotes.map(renderService) : <p>В этой сцене торговец не предлагает услуг.</p>}
+      </section> : <>
+        <nav className="merchant-mobile" aria-label="Сторона прилавка">
+          <button type="button" aria-pressed={side === 'sell'} onClick={() => setSide('sell')}>Сумка</button>
+          <button type="button" aria-pressed={side === 'buy'} onClick={() => setSide('buy')}>Прилавок</button>
+          <button type="button" aria-pressed={side === 'receipt'} onClick={() => setSide('receipt')}>Итог{barter && both ? ' · ' + formatCopper(difference || change) : ''}</button>
+        </nav>
+        <main className={barter ? 'merchant-layout exchanging' : 'merchant-layout'}>
+          {buyPanel}
+          {barter ? swap : receipt}
+          {sellPanel}
+        </main>
+      </>}
+  </MerchantShell>
 }

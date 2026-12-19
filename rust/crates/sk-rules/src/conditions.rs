@@ -123,7 +123,9 @@ pub fn area_effect_automatic_save(state: &Value, actor_id: &str, effect: Option<
     let actor = sk_core::game::find_actor(state, actor_id);
     let condition = sk_core::text::lower(&js::s(at(effect, "condition")));
     let immunities = crate::damage::stat_block_condition_immunities(state, actor_id);
-    if !condition.is_empty() && immunities.contains(&condition) {
+    // Невосприимчивость к путам не защищает от сопутствующего урона.
+    let separate_damage = at(effect, "area_lifecycle_version") == Some(&json!(1)) && js::truthy(at(effect, "damage"));
+    if !separate_damage && !condition.is_empty() && immunities.contains(&condition) {
         return json!({ "saved": true, "reason": condition });
     }
     let save_damage_type = sk_core::text::lower(&js::s(at(effect, "save_damage_type")));
@@ -214,14 +216,15 @@ pub fn save_advantage_condition_for(state: &Value, id: &str, ability: Option<&Va
 
 /// `conditionSaveBonusFor(state, id, ability)`.
 pub fn condition_save_bonus_for(state: &Value, id: &str, ability: Option<&Value>) -> i64 {
+    let bond = i64::from(crate::spells::warding_bond::owner(state, id).is_some());
     if !js::truthy(ability) {
-        return 0;
+        return bond;
     }
     let ability = ability_text(ability);
-    condition_ids_for(state, id)
+    bond + condition_ids_for(state, id)
         .iter()
         .map(|condition| js::safe_int(condition_effect(condition).and_then(|effect| effect.get("saveBonusAbilities")).and_then(|bonuses| at(Some(bonuses), &ability)), 0))
-        .sum()
+        .sum::<i64>()
 }
 
 /// Помеха «Проклятия» на проверки и спасброски одной характеристики.
@@ -360,6 +363,7 @@ pub fn exhaustion_step_down_events(state: &Value, command: &Value, target_id: &s
         if let Some(spell) = spell {
             added.insert("spell_id".into(), spell.clone());
         }
+        crate::areas::exhaustion::decrease(state, target_id, level, &mut added);
         events.push(event_from(&source, "ConditionAdded", Some(Value::Object(added)), Some(&targets)));
     }
     events
@@ -401,6 +405,7 @@ pub fn exhaustion_step_up_events(state: &Value, command: &Value, target_id: &str
             added.insert(key.into(), value);
         }
     }
+    crate::areas::exhaustion::increase(state, target_id, level, &mut added);
     events.push(event_from(&rules, "ConditionAdded", Some(Value::Object(added)), Some(&targets)));
     events
 }

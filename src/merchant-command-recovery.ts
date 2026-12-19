@@ -1,4 +1,5 @@
 export type MerchantCommand =
+  | { command_type: 'BarterItems'; actor_id: string; offer: Array<{ item_id: string; quantity: number }>; request: Array<{ stock_id: string; quantity: number }>; gold_cp: number; expected_payout_cp?: number }
   | { command_type: 'BargainWithMerchant'; actor_id: string }
   | { command_type: 'BuyItem'; actor_id: string; stock_id: string; quantity: number }
   | { command_type: 'SellItem'; actor_id: string; item_id: string; quantity: number }
@@ -13,6 +14,7 @@ type PendingTrade = {
 // Маршрут торговли может вернуть 400 и при сбое хранилища после commit.
 // Только отказ правила (sk-rules/validate/trade.rs) закрывает попытку.
 const tradeRefusals = new Set([
+  'INVALID_BARTER_PAYMENT', 'INVALID_BARTER_ITEMS', 'DUPLICATE_BARTER_ITEM', 'BARTER_PRICE_MISMATCH', 'INVALID_TRANSACTION_TOTAL',
   'ACTOR_DEFEATED', 'APPRAISAL_NOT_REQUIRED', 'BARGAIN_ALREADY_RESOLVED', 'CARRYING_CAPACITY_EXCEEDED',
   'COMBAT_ACTIVE', 'CURRENCY_LIMIT_EXCEEDED', 'EXPECTED_STATE_VERSION_REQUIRED', 'INSUFFICIENT_FUNDS',
   'INSUFFICIENT_ITEMS', 'INSUFFICIENT_MERCHANT_FUNDS', 'INSUFFICIENT_STOCK', 'INVALID_QUANTITY',

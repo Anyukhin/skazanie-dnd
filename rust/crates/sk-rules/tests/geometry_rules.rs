@@ -520,10 +520,89 @@ fn large_creature_occupies_two_by_two_for_path_distance_and_area() {
     let path = geo::shortest_tactical_path(&state, "hero", p(1.0, 1.0), PathOptions::default()).expect("путь");
     assert_eq!(path, vec![p(1.0, 1.0)]);
     assert!(geo::shortest_tactical_path(&state, "hero", p(2.0, 1.0), PathOptions::default()).is_none());
-    let close = footprint_state((1, 1), (3, 1), None);
+    let mut close = footprint_state((1, 1), (3, 1), None);
+    let distance = sk_rules::targets::distance_between_actors(&close, "ogre", "hero").unwrap();
+    assert!((distance - (2.5_f64.sqrt() - 0.5) * 5.0).abs() < 1e-10);
+    close["mechanics"]["combat"]["active"] = json!(false);
     assert_eq!(sk_rules::targets::distance_between_actors(&close, "ogre", "hero"), Some(5.0), "дистанция от ближайших клеток, а не от anchor");
     let targets = area::spell_targets_at(&state, &json!({ "actor_id": "hero", "to": { "x": 1, "y": 1 } }), &json!({ "target": "point", "kind": "area-save", "radius": 5, "areaShape": "sphere" }));
     assert_eq!(ids(&targets), vec!["hero", "ogre"]);
+}
+
+#[test]
+fn large_melee_reach_at_exact_points_on_the_same_anchor() {
+    use sk_dice::{DiceError, DiceService, Rng};
+    use sk_rules::context::{sequence_uuids, Context};
+    use sk_rules::dice_record::ServiceDice;
+    use sk_rules::outcome::Outcome;
+    use sk_rules::pause::Halt;
+    use sk_rules::preview_attack::attack_forecast;
+    use sk_rules::resolve::api::resolve_command;
+    use sk_rules::targets::{distance_between_actors, knight_distance_feet};
+
+    struct Fixed;
+    impl Rng for Fixed {
+        fn randint(&mut self, min: i64, max: i64) -> Result<i64, DiceError> {
+            Ok(10.clamp(min, max))
+        }
+    }
+    let mut initial = footprint_state((1, 1), (4, 2), None);
+    initial["partyMemberIds"] = json!(["hero"]);
+    initial["mechanics"]["positions"] = json!({"hero":{"x":4,"y":2},"ogre":{"x":1,"y":1}});
+    initial["mechanics"]["combat"]["initiative"] = json!([{"actor_id":"hero","total":20},{"actor_id":"ogre","total":10}]);
+    initial["mechanics"]["combat"]["action_economy"]["hero"] = json!({"action":true,"bonus_action":true,"reaction":true,"movement":true,"movement_spent":0});
+    let context = Context::from_json(&json!({"serverAuthoritativeCombat":true,"isAdmin":true}));
+    // Центр огра (1,5; 1,5). По горизонтали 1,5 клетки до героя дают
+    // ровно 5 футов после вычета дополнительного радиуса огра.
+    for (x, allowed) in [(4.573, false), (4.572, true), (4.571, true)] {
+        let mut dice = ServiceDice::new(DiceService::deterministic(Fixed, "metric"));
+        let mut ids = sequence_uuids("metric");
+        let step = json!({"command_type":"MoveActor","command_id":"step","actor_id":"hero","to":{"x":3,"y":2},"combat_point":{"x":x,"z":2.286}});
+        let Outcome::Committed(moved) = resolve_command(&step, &initial, &mut dice, &context, &mut ids).unwrap() else { panic!("ожидался шаг") };
+        let state = sk_rules::replay::replay_events(&initial, &moved.events).unwrap();
+        let distance = distance_between_actors(&state, "hero", "ogre").unwrap();
+        assert!((distance - (x - 3.048) / 0.3048).abs() < 1e-9);
+        assert_eq!(knight_distance_feet(&state, "ogre", "hero"), Some(distance));
+        let forecast = attack_forecast(&state, "hero", "ogre", Default::default()).unwrap().unwrap();
+        assert_eq!(forecast["in_range"], allowed, "{forecast}");
+        let attack = json!({"command_type":"MakeAttack","command_id":"attack","actor_id":"hero","target_id":"ogre","target_ids":["ogre"],"server_authoritative":true});
+        match resolve_command(&attack, &state, &mut dice, &context, &mut ids) {
+            Ok(Outcome::Committed(_)) if allowed => (),
+            Err(Halt::Rule(error)) if !allowed => assert_eq!(error.code, "TARGET_OUT_OF_RANGE"),
+            result => panic!("{x} {result:?}"),
+        }
+    }
+}
+
+#[test]
+fn fear_forbids_closing_even_when_grid_distance_is_unchanged() {
+    use sk_rules::geometry::movement::assert_voluntary_movement_path;
+    let mut state = cells_field(6, 6, json!([{"id":"hero","x":3,"y":2}]), json!([enemy("foe", 1, 1)]));
+    state["mechanics"]["conditions"]["hero"] = json!([{"id":"frightened","source_actor":"foe"}]);
+    let from = p(3.0, 2.0);
+    let step = |to| assert_voluntary_movement_path(&state, "hero", from, to, &[to]);
+    assert_eq!(step(p(3.0, 1.0)).unwrap_err().code, "FRIGHTENED_CLOSER");
+    step(p(3.0, 3.0)).unwrap();
+}
+
+#[test]
+fn combat_ray_checks_fog_and_cover_along_the_actual_segment() {
+    use sk_rules::geometry::forced::{assert_clear_actor_trajectory, has_clear_actor_trajectory};
+    let log = json!({"id":"log","assetId":"rotten_log","x":4.5,"y":2.5,"footprint":[{"x":4,"y":2}],"cover":"half"});
+    let mut state = arena(&[log]);
+    let from = Some(p(0.0, 2.0));
+    let to = Some(p(8.0, 3.0));
+    for (z, level) in [(2.8, "half"), (3.3, "none")] {
+        state["mechanics"]["positions"]["hero"] = json!({"x":0,"y":2,"combat_point":{"x":0,"z":z}});
+        let ray = assert_clear_actor_trajectory(&state, "hero", "enemy", from, to, false).unwrap();
+        assert_eq!(ray.contains(&p(4.0, 2.0)), level == "half");
+        assert_eq!(geo::cover_between(&state, "hero", "enemy", from, to)["level"], level);
+    }
+    state["scene"]["cells"].as_array_mut().unwrap().iter_mut()
+        .find(|cell| cell["x"] == 8 && cell["y"] == 3).unwrap()["revealed"] = json!(false);
+    assert!(!has_clear_actor_trajectory(&state, "hero", "enemy", from, to, false));
+    assert!(has_clear_actor_trajectory(&state, "hero", "enemy", from, to, true));
+    assert_eq!(assert_clear_actor_trajectory(&state, "hero", "enemy", from, to, false).unwrap_err().code, "TRAJECTORY_BLOCKED");
 }
 
 #[test]

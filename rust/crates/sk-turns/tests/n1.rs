@@ -683,6 +683,29 @@ fn without_state_hashes(value: &Value) -> Value {
 }
 
 #[test]
+fn tiger_keeps_its_attack_and_only_retreats_within_the_remaining_speed() {
+    let case = &FIXTURE.plans[3275];
+    assert_eq!(case["id"], "srd-tiger");
+    let raw = state(&case["s"]);
+    let plan = plan_npc_turn(&raw, "srd-tiger").unwrap();
+    let result = engine(case["seed"].as_u64().unwrap_or_default()).resolve_plan(&plan, &raw,
+        &json!({"isAdmin":true, "isNpcScheduler":true, "metricCombat":true, "serverAuthoritativeCombat":true})).expect("весь ход тигра");
+    let events = result["events"].as_array().unwrap();
+    let moves: Vec<_> = events.iter().filter(|e| e["event_type"] == "ActorMoved").collect();
+    assert_eq!(moves.len(), 2);
+    assert!(events.iter().any(|e| e["event_type"] == "AttackResolved"));
+    let spent: f64 = moves.iter().map(|e| e["payload"]["movement_cost"].as_f64().unwrap()).sum();
+    assert!(moves[0]["payload"]["movement_cost"].as_f64().unwrap().fract() > 0.0);
+    assert!(spent <= raw["enemies"][0]["speed"].as_f64().unwrap(), "{spent}");
+
+    let fight = &FIXTURE.runs[307];
+    assert_eq!(fight["campaign"], "N1-RUN-308");
+    let (outcome, _) = run_case(fight, 40);
+    assert_eq!(outcome["final"]["active"], false, "{}", outcome["final"]);
+    assert!(outcome["segments"].as_array().unwrap().iter().all(|s| s.get("err").is_none() && s.get("heroErr").is_none()));
+}
+
+#[test]
 fn bandit_finishes_the_fight_after_the_fixture_cutoff() {
     // Отряд пропускает ходы. С новым порядком целей к 40-му шагу
     // разбойник ещё атакует. Проверяем, что дальше бой завершается.

@@ -4,7 +4,7 @@ use serde_json::{json, Value};
 
 use super::arr;
 
-fn member<'a>(state: &Value, user: Option<&'a Value>) -> Option<&'a Value> {
+pub(super) fn member<'a>(state: &Value, user: Option<&'a Value>) -> Option<&'a Value> {
     arr(user?.get("campaignMemberships")).iter().find(|m| m["campaignId"] == state["sessionCode"] && m["status"] != "revoked")
 }
 
@@ -35,6 +35,13 @@ pub(super) fn project(room: &mut Value, state: &Value, user: Option<&Value>) {
         "me": me, "members": seats, "messages": table["messages"], "links": links,
         "capacity": arr(state.get("partyMemberIds")).len(), "started": table["started"], "met": met,
     });
+    if let Some(me) = me.filter(|_| met) {
+        let purses = table["purses"].as_object().into_iter().flat_map(|map| map.values())
+            .filter(|link| link["viewer"] == me || link["holder"] == me)
+            .map(|link| json!({ "viewer": link["viewer"], "holder": link["holder"],
+                "revision": link["revision"], "status": link["status"] })).collect::<Vec<_>>();
+        if !purses.is_empty() { room["partyTable"]["purses"] = json!(purses); }
+    }
     if !met {
         room["activePlayerId"] = own.first().cloned().unwrap_or(Value::Null);
         room["partyMemberIds"] = json!(own);

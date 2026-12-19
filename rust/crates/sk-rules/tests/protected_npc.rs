@@ -278,7 +278,8 @@ fn a_witnessed_assault_puts_the_party_on_the_wanted_list_at_once() {
     assert!(witnesses.contains(&ARES), "Арес видел: {witnesses:?}");
     assert_eq!(wanted_level_here(&after), 1, "одно нападение при свидетелях — сразу «приметили»: {:#}", after["law"]);
     assert_eq!(wanted_price_bps(&after), 250, "торговцы поднимают цену");
-    assert!(guard_encounter_trigger_for(&after, &json!({ "commandId": "next" })).is_some(), "стража остановит при следующей встрече");
+    assert!(guard_encounter_trigger_for(&after, &json!({ "commandId": "next", "actor_id":"hero" })).is_some(), "стража остановит виновника при следующей встрече");
+    assert!(guard_encounter_trigger_for(&after, &json!({ "commandId": "others" })).is_none(), "весь отряд за героя не останавливают");
 }
 
 #[test]
@@ -298,6 +299,7 @@ fn an_old_assault_event_replays_with_the_old_wanted_rule() {
     let mut events = resolve(&assault(IVARA), &state, hero()).expect("нападение");
     for event in events.iter_mut().filter(|event| event["event_type"] == "NpcAssaulted") {
         event["payload"]["policy_id"] = json!(ASSAULT_POLICY_ID_V1);
+        event["payload"].as_object_mut().unwrap().remove("law_actor_id");
     }
     let after = replay_events(&state, &events).expect("replay старого события");
     assert_eq!(wanted_level_here(&after), 0, "{:#}", after["law"]);
@@ -353,5 +355,57 @@ fn old_defeat_is_only_an_offer_and_does_not_change_replay_or_revive_anyone() {
         assert_eq!(after["mechanics"]["death"]["heroes"]["fallen"]["status"], "dead");
         assert_eq!(after["players"][1]["hp"], 0);
         assert_eq!(after, replay_events(&approved, &result).expect("повтор приговора"));
+    }
+}
+
+#[test]
+fn attack_cantrips_cannot_bypass_story_protection_with_direct_or_later_beams() {
+    const OREN: &str = "astohan-oren";
+    for (class, id, rider) in [
+        ("wizard","chill-touch","healing-blocked"),
+        ("wizard","frostbite","disadvantage-next-weapon-attack"),
+        ("wizard","shocking-grasp","no-reactions"),
+        ("warlock","eldritch-blast",""),
+    ] {
+        let mut state = stormberg(&[ARES, IVARA, OREN]);
+        // Все трое в пяти футах от героя (5,4). По диагонали касание недоступно.
+        state["npc_world"]["placements"][0]["y"] = json!(4);
+        state["npc_world"]["placements"][2]["y"] = json!(4);
+        state["players"][0] = sk_core::js::spread(&state["players"][0], json!({
+            "x":5,"y":4,"characterClass":class,"level":11,"proficiency":4,"abilities":{"int":18,"cha":18},
+            "knownSpellIds":[id],"preparedSpellIds":[id],"inventory":[]
+        }));
+        state["enabled_house_rules"] = json!(["skazanie:2014-preview-legacy-catalogs-v1"]);
+        state["scene"]["cells"] = Value::Array((0..48).map(|i| json!({"x":i%8,"y":i/8,"type":"floor","revealed":true})).collect());
+        state["enemies"] = json!([{"id":"enemy","hp":30,"maxHp":30,"armor":10,"x":4,"y":2,"alive":true}]);
+        state["mechanics"]["combat"] = json!({
+            "active":true,"round":1,"active_index":0,"initiative":[{"actor_id":"hero"},{"actor_id":"enemy"}],
+            "action_economy":{"hero":{"action":true,"bonus_action":true,"reaction":true}}
+        });
+        for (target, code) in [(ARES,"SCENARIO_HOSTILITY_CONFIRMATION_REQUIRED"),(IVARA,"SCENARIO_NPC_PROTECTED")] {
+            let mut command = json!({
+                "command_type":"CastSpell","command_id":"direct","actor_id":"hero","spell_id":id,
+                "target_ids":[target],"server_authoritative":true
+            });
+            if id == "eldritch-blast" {
+                command["target_ids"] = json!(["enemy",target]);
+                command["beam_target_ids"] = json!(["enemy","enemy",target]);
+            }
+            let refusal = resolve(&command,&state,hero()).expect_err("сюжетная защита до броска");
+            assert!(refusal.contains(code),"{id}: {refusal}");
+        }
+        // В вольной кампании разрешённая цель с листом остаётся мирным
+        // NPC сцены. Состояние из события должно пережить удаление прокси.
+        if !rider.is_empty() {
+            let free = persistent(state);
+            let command = json!({
+                "command_type":"CastSpell","command_id":"civilian","actor_id":"hero","spell_id":id,
+                "target_ids":[OREN],"server_authoritative":true
+            });
+            let events = resolve(&command,&free,hero()).unwrap_or_else(|e| panic!("{id}: {e}"));
+            assert!(events_of(&events,"ConditionAdded").iter().any(|e| e["target_ids"][0] == OREN && e["payload"]["condition"] == rider), "{id}: {events:?}");
+            let after = replay_events(&free,&events).expect("повтор без временного листа NPC");
+            assert!(sk_core::game::condition_ids(&after,OREN).contains(rider), "{id}");
+        }
     }
 }

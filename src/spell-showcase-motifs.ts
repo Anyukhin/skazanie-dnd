@@ -118,7 +118,7 @@ export function motifLayer(
   const layer = batch(rig.group, rig.track(strokeGeometry(shape)), material, count * anchors.length)
   const haze = detail === 'minimal' ? null : radiance(rig.group, rig, count * anchors.length, color, .14)
   const position = new THREE.Vector3(), rotation = new THREE.Quaternion(), euler = new THREE.Euler()
-  const size = (.58 + power * .065) * (count === 1 ? 1.34 : count >= 6 ? .76 : 1)
+  const size = (.75 + power * .078) * (count === 1 ? 1.34 : count >= 6 ? .81 : 1)
   return (progress: number) => {
     for (let target = 0; target < anchors.length; target++) {
       const { feet, width = 1, delay = 0, strength = 1 } = anchors[target]
@@ -158,6 +158,11 @@ export function motifLayer(
             break
           case 'fall':
             height = 2.17 - 1.84 * smoothstep(0, .74, t)
+            if (shape === 'chain') {
+              radius = 1.04 - .67 * smoothstep(.14, .67, t)
+              height += .62
+              angle += .66 * open
+            }
             radius += .24 * (1 - t)
             pitch = .4
             length = .65 + .62 * arc
@@ -178,7 +183,14 @@ export function motifLayer(
           case 'split':
             angle += (i % 2 ? -1 : 1) * .32 * open
             height += (i % 2 ? -1 : 1) * .3 * open
-            radius = .14 + .62 * open + .32 * close
+            radius = .14 + .76 * open + .32 * close
+            if (shape === 'spiral') {
+              // Из памяти поднимаются нити и скручиваются обратно к вискам.
+              radius *= 1 - .78 * smoothstep(.46, .88, t)
+              height += .44 + .34 * arc
+              angle += 2.8 * t
+              pitch = -.8 + 1.7 * t
+            }
             roll = (i % 2 ? -1 : 1) * .64 * arc
             break
         }

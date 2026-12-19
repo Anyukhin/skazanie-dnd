@@ -50,7 +50,7 @@ fn assembly_error(message: &str, code: &str) -> Halt {
 
 /// `validateEncounterPlacements(proposal)` (5844–5872): площадь каждого
 /// существа встречи не пересекает стен, реквизита и друг друга.
-fn validate_encounter_placements(state: &Value, proposal: Value) -> Result<Value, Halt> {
+pub(crate) fn validate_encounter_placements(state: &Value, proposal: Value) -> Result<Value, Halt> {
     let map = tg::scene_tactical_map(state);
     let cells = tg::tactical_cell_map(state);
     let prop_occupied: KeySet = if map.is_some() { tg::prop_movement_positions(map.as_ref()) } else { KeySet::new() };
@@ -79,7 +79,7 @@ fn validate_encounter_placements(state: &Value, proposal: Value) -> Result<Value
 }
 
 /// Отказ сборщика или каталога в остановку разбора: с кодом — отказ правила.
-fn assemble_failure(error: sk_encounters::encounter_assembler::AssembleFailure) -> Halt {
+pub(crate) fn assemble_failure(error: sk_encounters::encounter_assembler::AssembleFailure) -> Halt {
     use sk_encounters::encounter_assembler::AssembleFailure;
     let message = error.to_string();
     match &error {

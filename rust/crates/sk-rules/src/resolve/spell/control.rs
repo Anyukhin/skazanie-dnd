@@ -14,7 +14,7 @@ use crate::spells::enervation::{remove_silvery_fortune_event, silvery_fortune_fo
 /// Состояние на цели обязательно. Длительные области и заклинания с
 /// повторным применением продолжают работать, даже если никто не поражён.
 pub(crate) fn requires_target(id: &str) -> bool {
-    matches!(id, "hold-person" | "hold-monster" | "slow" | "hypnotic-pattern" | "fear" | "tasha-s-hideous-laughter" | "bane" | "bestow-curse" | "confusion" | "dominate-person" | "dominate-beast" | "eyebite" | "compulsion")
+    matches!(id, "compelled-duel" | "cause-fear" | "hold-person" | "hold-monster" | "slow" | "hypnotic-pattern" | "fear" | "tasha-s-hideous-laughter" | "bane" | "bestow-curse" | "confusion" | "dominate-person" | "dominate-beast" | "eyebite" | "compulsion" | "polymorph" | "flesh-to-stone" | "immolation")
 }
 
 /// При групповой инициативе сервер открывает одну фазу сразу нескольким
@@ -80,6 +80,10 @@ pub(super) fn execute(r: &mut Resolve<'_>, state: &Value, id: &str, spell: &str,
     input["visibility"] = r.visibility();
     let context = r.context.with("isAdmin", json!(true)).with("serverAuthoritativeCombat", json!(true))
         .with("compelledMove", json!(spell == "compulsion" && input["command_type"] == "MoveActor"));
+    let context = if spell == "eyebite-move" {
+        let route = input.as_object_mut().and_then(|v| v.shift_remove("panic_path"));
+        context.with("panicRoute", json!({"command_id":input["command_id"],"path":route}))
+    } else { context };
     match api::resolve_command_inner(&input, state, &mut r.dice, &context, &mut *r.uuid) {
         Ok(resolved) => {
             r.events.extend(resolved.events);
@@ -97,7 +101,7 @@ pub(super) fn execute(r: &mut Resolve<'_>, state: &Value, id: &str, spell: &str,
         // Другое действующее ограничение может лишить цель движения или атаки.
         Err(Interrupt::Rule(error)) if input["command_type"] != "EndTurn" && matches!(error.code.as_str(),
             "SPEED_IS_ZERO" | "PATH_BLOCKED" | "SPEED_EXCEEDED" | "INVALID_DESTINATION" | "FRIGHTENED_CLOSER"
-            | "CONFUSION_RESTRICTS_TURN" | "COMMAND_MOVEMENT_DIRECTION" | "COMMAND_RESTRICTS_TURN" | "ACTION_SPENT" | "ACTOR_INCAPACITATED"
+            | "CONFUSION_RESTRICTS_TURN" | "COMMAND_MOVEMENT_DIRECTION" | "COMMAND_RESTRICTS_TURN" | "ACTION_SPENT" | "ACTOR_INCAPACITATED" | "HASTE_LETHARGY"
             | "MONSTER_ACTION_TARGET_CONDITION" | "MONSTER_ACTION_SPENT" | "NPC_WEAPON_UNAVAILABLE"
         ) => Ok(false),
         Err(error) => Err(error),
@@ -124,7 +128,13 @@ pub(crate) fn finish_compelled_move(r: &mut Resolve<'_>) -> Result<bool, Interru
         return Ok(false);
     };
     let movement = json!({ "command_type": "MoveActor", "to": crate::tactical_geometry::point_json(destination) });
+    let first = r.events.len();
     if !execute(r, &state, &id, "compulsion", movement)? {
+        return Ok(false);
+    }
+    // Успешная команда ещё не означает перемещение. Например, провал
+    // спасброска дуэли оставляет цель на месте и сохраняет сам бросок.
+    if !r.events[first..].iter().any(|e| e["event_type"] == "ActorMoved" && e["actor_id"] == id) {
         return Ok(false);
     }
     r.nested_consequences_resolved = true;

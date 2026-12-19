@@ -184,7 +184,7 @@ impl<'a> AreaSpell<'a> {
     }
 
     /// Псевдо-заклинание длящейся области (`positionInEffect`, `areaCellsOf`).
-    fn from_effect(effect: &'a Value, with_version: bool) -> Self {
+    pub(super) fn from_effect(effect: &'a Value, with_version: bool) -> Self {
         Self {
             id: js::s(effect.get("spell_id")),
             radius: effect.get("radius_feet"),
@@ -457,6 +457,9 @@ pub fn wall_cells_in(scene: &Scene<'_>, command: &Value, spell: &Value) -> Vec<P
     if !is_safe(to.x) || !is_safe(to.y) {
         return Vec::new();
     }
+    if let Some(radius) = crate::spells::barriers::ring_radius(scene.state, command, spell) {
+        return crate::spells::barriers::ring_cells(scene, command, radius);
+    }
     let step_x = sign(to.x - origin.x);
     let step_y = sign(to.y - origin.y);
     if falsy(step_x) && falsy(step_y) {
@@ -529,11 +532,35 @@ pub fn position_in_effect(state: &Value, position: Option<Point>, effect: &Value
     position_in_effect_in(&Scene::new(state), position, effect, actor)
 }
 
+pub(crate) fn cylinder_height(spell: &Value) -> Option<i64> {
+    spell.get("areaHeightFeet")?.as_i64().filter(|h| *h > 0 && spell["areaShape"] == "cylinder")
+}
+
+// Высота позиции отсчитывается от площадки под существом, цилиндра — от его основания.
+fn within_height(scene: &Scene<'_>, center: Point, at: Point, id: Option<&str>, height: i64) -> bool {
+    let ground = |point| js::safe_int(scene.cell(point).and_then(|cell| cell.get("elevation")), 0);
+    let altitude = id.and_then(|id| game::mechanics(scene.state)["positions"][id]["altitude_ft"].as_i64()).unwrap_or_default();
+    let relative = ground(at).saturating_add(altitude).saturating_sub(ground(center));
+    (0..=height).contains(&relative)
+}
+
 /// [`position_in_effect`] над уже разобранной сценой.
 pub fn position_in_effect_in(scene: &Scene<'_>, position: Option<Point>, effect: &Value, actor: Option<&Value>) -> bool {
     let Some(position) = position else { return false };
+    if let Some(height) = effect["area_height_feet"].as_i64().filter(|h| *h > 0 && effect["area_shape"] == "cylinder") {
+        let Some(center) = area_center_of(scene.state, effect) else { return false };
+        if !within_height(scene, center, position, actor.map(game::actor_id).as_deref(), height) {
+            return false;
+        }
+    }
     if crate::spells::globe::excluded_from_area(scene, effect, Some(position), actor) {
         return false;
+    }
+    if effect.get("cells").is_none() {
+        if let Some(area) = super::aim::Area::effect(effect) {
+            let id = actor.map(game::actor_id);
+            return area.covers(scene,position,id.as_deref());
+        }
     }
     let points = match actor {
         Some(actor) => footprint_cells(Some(actor), Some(position)),
@@ -544,7 +571,13 @@ pub fn position_in_effect_in(scene: &Scene<'_>, position: Option<Point>, effect:
     }
     let center = area_center_of(scene.state, effect);
     let source_id = if js::is_true(effect.get("follows_source")) { js::s(effect.get("source_actor")) } else { String::new() };
-    let origins: Vec<Option<Point>> = if source_id.is_empty() { vec![center] } else { actor_footprint_cells_at(scene.state, &source_id, center).into_iter().map(Some).collect() };
+    let origins: Vec<Option<Point>> = if let Some(body) = super::guardian::occupied(effect) {
+        body.iter().map(|cell| truthy_point(Some(cell))).collect()
+    } else if source_id.is_empty() {
+        vec![center]
+    } else {
+        actor_footprint_cells_at(scene.state, &source_id, center).into_iter().map(Some).collect()
+    };
     let spell = AreaSpell::from_effect(effect, true);
     let circular = is_circular_version(effect.get("geometry_version"));
     let radius = js::number(effect.get("radius_feet"));
@@ -595,6 +628,15 @@ pub fn area_cells_of_in(scene: &Scene<'_>, effect: &Value) -> Vec<Point> {
             .collect();
     }
     let Some(center) = area_center_of(scene.state, effect) else { return Vec::new() };
+    if let Some(area) = super::aim::Area::effect(effect) {
+        let half = (js::number(effect.get("radius_feet")).max(js::number(effect.get("area_side_feet")) / 2.0) / 5.0).ceil().clamp(0.0,120.0) as i32 + 1;
+        return (-half..=half).flat_map(|y| (-half..=half).map(move |x| Point::new(center.x + x as f64,center.y + y as f64)))
+            .filter(|cell| area.covers(scene,*cell,None) && !crate::spells::globe::excluded_from_area(scene,effect,Some(*cell),None)).collect();
+    }
+    if super::guardian::occupied(effect).is_some() {
+        return (-2..=3).flat_map(|x| (-2..=3).map(move |y| Point::new(center.x + x as f64, center.y + y as f64)))
+            .filter(|cell| position_in_effect_in(scene, Some(*cell), effect, None)).collect();
+    }
     let shape = js::s(Some(effect.get("area_shape").filter(|shape| !shape.is_null()).unwrap_or(&Value::String("sphere".into()))));
     if is_circular_version(effect.get("geometry_version")) && (shape == "sphere" || shape == "cylinder") {
         let origin = match effect.get("grid_origin") {
@@ -654,7 +696,12 @@ fn slot_level_number(command: &Value, spell: &Value) -> f64 {
 }
 
 fn susceptible_to_hypnotic_pattern(state: &Value, actor: &Value) -> bool {
-    let conditions = crate::core::condition_ids_for(state, &game::actor_id(actor));
+    let id = game::actor_id(actor);
+    if game::uses_2014(state) && (crate::spells::field::blind(state, &id)
+        || actor_point(state, &id).is_some_and(|at| crate::spells::field::obscured_to(state, &id, at))) {
+        return false;
+    }
+    let conditions = crate::core::condition_ids_for(state, &id);
     if ["blinded", "cannot-see", "unconscious", "charm-immune", "immune:charmed"].iter().any(|id| conditions.contains(*id)) {
         return false;
     }
@@ -728,10 +775,11 @@ pub fn spell_targets_at(state: &Value, command: &Value, spell: &Value) -> Vec<Va
     if radius <= 0.0 {
         return Vec::new();
     }
+    let metric = super::aim::Area::for_cast(state, command, spell, radius);
     let geometry_version = circular_spell_geometry(spell).then_some(CIRCULAR_AREA_GEOMETRY_VERSION);
     let area_shape = spell.get("areaShape").and_then(Value::as_str);
     let from_self = spell.get("areaOrigin").and_then(Value::as_str) == Some("self");
-    if from_self && matches!(area_shape, Some("cone" | "cube")) {
+    if metric.is_none() && from_self && matches!(area_shape, Some("cone" | "cube")) {
         let Some(origin) = actor_point(state, &actor_id) else { return Vec::new() };
         let shape = area_shape.unwrap_or_default();
         let within = |point: Point, source: Option<Point>| {
@@ -754,7 +802,7 @@ pub fn spell_targets_at(state: &Value, command: &Value, spell: &Value) -> Vec<Va
             .cloned()
             .collect();
     }
-    if area_shape == Some("line") {
+    if metric.is_none() && area_shape == Some("line") {
         let wall: KeySet = wall_cells_in(&scene, command, spell).into_iter().map(key_of).collect();
         if wall.is_empty() {
             return Vec::new();
@@ -763,7 +811,7 @@ pub fn spell_targets_at(state: &Value, command: &Value, spell: &Value) -> Vec<Va
             .into_iter()
             .filter(|actor| {
                 let id = game::actor_id(actor);
-                if !can_be_affected(actor) || is_caster(&id) {
+                if !can_be_affected(actor) || (is_caster(&id) && crate::spells::barriers::ring_radius(state, command, spell).is_none()) {
                     return false;
                 }
                 actor_point(state, &id).is_some_and(|at| actor_footprint_cells_at(state, &id, Some(at)).into_iter().any(|cell| wall.contains(&key_of(cell))))
@@ -791,6 +839,12 @@ pub fn spell_targets_at(state: &Value, command: &Value, spell: &Value) -> Vec<Va
                 return false;
             }
             let Some(at) = at else { return false };
+            if cylinder_height(spell).is_some_and(|height| !within_height(&scene, to, at, Some(&id), height)) {
+                return false;
+            }
+            if let Some(area) = &metric {
+                return !(is_caster(&id) && (from_self || area_shape == Some("line"))) && area.covers(&scene, at, Some(&id));
+            }
             actor_footprint_cells_at(state, &id, Some(at)).into_iter().any(|cell| position_in_area(Some(cell), Some(to), radius, shape, side, geometry_version))
                 && area_target_has_line_of_effect(&scene, command, spell, Some(to), Some(at), game::find_actor(state, &id), &within)
         })
@@ -814,7 +868,9 @@ pub fn npc_spell_targets_at(state: &Value, command: &Value, spell: &Value) -> Ve
     let actor_id = js::s(command.get("actor_id"));
     let target_ids = command.get("target_ids");
     let barriers = crate::spells::globe::barriers(&scene, &actor_id, spell);
+    let height = cylinder_height(spell);
     let candidates: Vec<NpcTarget> = placed_scene_npc_targets(state).into_iter().filter(|target| game::find_actor(state, &target.id()).is_none()
+        && height.is_none_or(|h| within_height(&scene, Point::from_value(command.get("to")), target.position(), Some(&target.id()), h))
         && (barriers.is_empty() || !crate::spells::globe::excludes(&scene, &barriers, Some(target.position()), Some(&target.footprint_actor())))
         && (spell.get("id").and_then(Value::as_str) != Some("hypnotic-pattern") || susceptible_to_hypnotic_pattern(state, &target.npc))).collect();
     let explicit = select_in_area && has_length(target_ids);
@@ -845,6 +901,13 @@ pub fn npc_spell_targets_at(state: &Value, command: &Value, spell: &Value) -> Ve
     }
     let to = Point::from_value(command.get("to"));
     let radius = js::safe_int(spell.get("radius"), 5).min(600).max(0) as f64;
+    if let Some(area) = super::aim::Area::for_cast(state, command, spell, radius) {
+        let mut affected: Vec<_> = selected.into_iter().filter(|entry| area.covers(&scene,entry.position(),Some(&entry.id()))).cloned().collect();
+        if let Some(ids) = selected_ids {
+            affected.sort_by_key(|entry| ids.iter().position(|id| id == &entry.id()));
+        }
+        return affected;
+    }
     let area_shape = spell.get("areaShape").and_then(Value::as_str);
     let from_self = spell.get("areaOrigin").and_then(Value::as_str) == Some("self");
     if from_self && matches!(area_shape, Some("cone" | "cube")) {

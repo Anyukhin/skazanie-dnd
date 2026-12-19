@@ -43,7 +43,7 @@ fn card(direction: &str, label: &str) -> Value {
         "category": "class", "iconId": "compulsion", "actionType": "bonus_action", "target": "self", "range": 0,
         "description": format!("Все поражённые цели после своих действий пойдут {label}. Новая ячейка не нужна."),
         "sourceUrl": "https://5e14.dnd.su/spells/278-compulsion/",
-        "mechanicsSupport": "partial", "supportNote": "Только при действующей концентрации. Преграды и опасные участки прерывают путь.",
+        "mechanicsSupport": "partial", "supportNote": "Пока есть концентрация, преграды и опасные участки прерывают путь. После движения цель повторяет спасбросок Мудрости.",
         "effect": { "kind": "compulsion-direction", "direction": direction }
     })
 }

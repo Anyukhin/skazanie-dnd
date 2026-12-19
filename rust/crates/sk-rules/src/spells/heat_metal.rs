@@ -24,7 +24,7 @@ fn metal(catalog: &str) -> Option<bool> {
     // Щит может быть деревянным, а древко копья не является металлической
     // рукоятью. Такие вещи без явного материала не считаем подходящими.
     match catalog.strip_prefix("srd_5_2_1:")? {
-        "chain-shirt" | "scale-mail" | "breastplate" | "half-plate-armor" | "ring-mail" | "chain-mail" | "splint-armor" | "plate-armor" => Some(true),
+        "chain-shirt" | "scale-mail" | "breastplate" | "half-plate-armor" | "ring-mail" | "chain-mail" | "adamantine-chain-mail" | "splint-armor" | "plate-armor" => Some(true),
         "dagger" | "handaxe" | "light-hammer" | "mace" | "sickle" | "battleaxe" | "flail" | "greataxe" | "greatsword" | "longsword" | "morningstar"
         | "rapier" | "scimitar" | "shortsword" | "warhammer" | "war-pick" => Some(false),
         _ => None,

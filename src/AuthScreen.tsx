@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { readInvitation } from './invite-link'
+import { invitationTarget, labRoomCode } from './entry-route'
 import { Dices, KeyRound, Mail, ShieldCheck, Sparkles, UserRound } from 'lucide-react'
 
-export function AuthScreen({ loading, error, setupRequired, onLogin, onJoinGuest, onRegister, onSetupAdmin }: {
+export function AuthScreen({ friendsMode, loading, error, setupRequired, onLogin, onJoinGuest, onRegister, onSetupAdmin }: {
+  friendsMode: boolean | undefined
   loading: boolean
   error: string
   setupRequired: boolean
@@ -11,7 +13,9 @@ export function AuthScreen({ loading, error, setupRequired, onLogin, onJoinGuest
   onRegister: (name: string, email: string, password: string) => Promise<void>
   onSetupAdmin: (name: string, email: string, password: string, setupToken: string) => Promise<void>
 }) {
-  const invited = !setupRequired && Boolean(readInvitation(new URL(location.href)))
+  const url = new URL(location.href)
+  const labInvite = Boolean(friendsMode && labRoomCode(url))
+  const invited = labInvite || ((friendsMode || !setupRequired) && Boolean(readInvitation(url)))
   const [mode, setMode] = useState<'login' | 'register' | 'setup'>(setupRequired ? 'setup' : 'login')
   const [useAccount, setUseAccount] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -30,6 +34,17 @@ export function AuthScreen({ loading, error, setupRequired, onLogin, onJoinGuest
     </main>
   }
 
+  if (friendsMode === undefined) {
+    return <main className="auth-screen">
+      <section className="auth-card">
+        <div>
+          <p role="alert">{error}</p>
+          <button className="auth-submit game-action is-primary" onClick={() => location.reload()}>Проверить сеанс</button>
+        </div>
+      </section>
+    </main>
+  }
+
   const submit = async (event: React.FormEvent) => {
     event.preventDefault()
     setBusy(true)
@@ -42,16 +57,18 @@ export function AuthScreen({ loading, error, setupRequired, onLogin, onJoinGuest
   }
 
   return (
-    <main className={invited ? "auth-screen auth-invited" : "auth-screen"}>
+    <main className={invited || friendsMode ? "auth-screen auth-invited" : "auth-screen"}>
       <div className="auth-ambient auth-ambient-one" /><div className="auth-ambient auth-ambient-two" />
       <section className="auth-story">
         <div className="auth-logo"><i><Dices size={25} /></i><span>СКАЗАНИЕ</span></div>
-        <div><span className="auth-eyebrow"><Sparkles size={13} />СОВМЕСТНОЕ ПРИКЛЮЧЕНИЕ</span><h1>У каждого героя<br />есть свой игрок.</h1><p>{invited ? 'Вас ждёт отряд. Выберите никнейм, а затем создайте героя и присоединяйтесь к друзьям.' : 'Войдите в аккаунт, чтобы продолжить историю именно своим персонажем — с его листом, инвентарём и решениями.'}</p></div>
-        <small><ShieldCheck size={14} />{invited ? 'Чтобы вернуться к герою, откройте игру в этом же браузере.' : 'Пароль хранится только в виде защищённого хеша. Игровая сессия привязана к вашему браузеру.'}</small>
+        <div><span className="auth-eyebrow"><Sparkles size={13} />СОВМЕСТНОЕ ПРИКЛЮЧЕНИЕ</span><h1>У каждого героя<br />есть свой игрок.</h1><p>{labInvite ? 'Выберите никнейм, чтобы присоединиться к друзьям на боевом стенде.' : invited ? 'Вас ждёт отряд. Выберите никнейм, а затем создайте героя и присоединяйтесь к друзьям.' : friendsMode ? 'Получите приглашение от администратора или откройте свою кампанию на компьютере владельца.' : 'Войдите в аккаунт, чтобы продолжить историю именно своим персонажем — с его листом, инвентарём и решениями.'}</p></div>
+        <small><ShieldCheck size={14} />{labInvite ? 'Это отдельный бой. Ваш герой в кампании не изменится.' : invited || friendsMode ? 'Чтобы вернуться к герою, откройте игру в этом же браузере.' : 'Пароль хранится только в виде защищённого хеша. Игровая сессия привязана к вашему браузеру.'}</small>
       </section>
       <section className="auth-card">
-        {!invited && mode !== 'setup' && <div className="auth-tabs"><button className={mode === 'login' ? 'active' : ''} onClick={() => setMode('login')}>Войти</button><button className={mode === 'register' ? 'active' : ''} onClick={() => setMode('register')}>Создать аккаунт</button></div>}
-        {invited && !useAccount ? <GuestForm onJoin={onJoinGuest} onUseAccount={() => setUseAccount(true)} /> : <form onSubmit={submit}>
+        {!friendsMode && !invited && mode !== 'setup' && <div className="auth-tabs"><button className={mode === 'login' ? 'active' : ''} onClick={() => setMode('login')}>Войти</button><button className={mode === 'register' ? 'active' : ''} onClick={() => setMode('register')}>Создать аккаунт</button></div>}
+        {friendsMode && !invited ? <FriendsEntry /> :
+          invited && (friendsMode || !useAccount) ? <GuestForm labInvite={labInvite} onJoin={onJoinGuest} onUseAccount={friendsMode ? undefined : () => setUseAccount(true)} /> :
+          <form onSubmit={submit}>
           <span className="auth-form-eyebrow">{mode === 'login' ? 'ВОЗВРАЩЕНИЕ В КАМПАНИЮ' : mode === 'register' ? 'НОВЫЙ УЧАСТНИК' : 'ПЕРВОНАЧАЛЬНАЯ НАСТРОЙКА'}</span>
           <h2>{mode === 'login' ? 'С возвращением' : mode === 'register' ? 'Присоединиться к отряду' : 'Создать администратора'}</h2>
           <p>{mode === 'login' ? 'Ваши герои уже ждут продолжения.' : mode === 'register' ? 'После регистрации вы сможете создать кампанию и своего героя или войти по приглашению владельца.' : 'Это единственная учётная запись с полным доступом к миру, героям и игрокам.'}</p>
@@ -68,9 +85,10 @@ export function AuthScreen({ loading, error, setupRequired, onLogin, onJoinGuest
   )
 }
 
-function GuestForm({ onJoin, onUseAccount }: {
+function GuestForm({ onJoin, onUseAccount, labInvite }: {
+  labInvite: boolean
   onJoin: (nickname: string) => Promise<void>
-  onUseAccount: () => void
+  onUseAccount?: () => void
 }) {
   const [nickname, setNickname] = useState('')
   const [error, setError] = useState('')
@@ -96,7 +114,7 @@ function GuestForm({ onJoin, onUseAccount }: {
   }
 
   return <form onSubmit={submit} noValidate>
-    <h2>Приглашение в отряд</h2>
+    <h2>{labInvite ? 'Боевой стенд' : 'Приглашение в отряд'}</h2>
     <p>Под этим именем вас увидят другие игроки.</p>
     <label>
       <span>Никнейм</span>
@@ -109,6 +127,38 @@ function GuestForm({ onJoin, onUseAccount }: {
     </label>
     {error && <div role="alert" className="auth-error">{error}</div>}
     <button className="auth-submit game-action is-primary" aria-busy={busy} disabled={busy}>{busy ? 'Входим…' : 'Войти в игру'}</button>
-    <button className="auth-switch" type="button" disabled={busy} onClick={onUseAccount}>Войти в свой аккаунт</button>
+    {onUseAccount && <button className="auth-switch" type="button" disabled={busy} onClick={onUseAccount}>Войти в свой аккаунт</button>}
+  </form>
+}
+
+function FriendsEntry() {
+  const [admin, setAdmin] = useState(false)
+  const [error, setError] = useState('')
+  const open = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const value = String(new FormData(event.currentTarget).get('invitation')).trim()
+    const result = invitationTarget(value, location.origin)
+    if (result.href !== undefined) location.assign(result.href)
+    else setError(result.error)
+  }
+  return <form onSubmit={open}>
+    <div className="auth-tabs">
+      <button type="button" className={!admin ? 'active' : ''} aria-pressed={!admin} onClick={() => setAdmin(false)}>Игрок</button>
+      <button type="button" className={admin ? 'active' : ''} aria-pressed={admin} onClick={() => setAdmin(true)}>Администратор</button>
+    </div>
+    {admin ? <>
+      <h2>Вход владельца</h2>
+      <p>Откройте на рабочем столе ярлык «Сказание — друзья». Для гостей скопируйте приглашение внутри игры.</p>
+    </> : <>
+      <h2>Войти в отряд</h2>
+      <p>Откройте ссылку из сообщения администратора или вставьте её сюда.</p>
+      <label>
+        <span>Ссылка-приглашение</span>
+        <div><KeyRound size={16} /><input type="text" name="invitation" aria-label="Ссылка-приглашение" autoComplete="off" spellCheck={false}
+          placeholder="Вставьте ссылку" onChange={() => setError('')} /></div>
+      </label>
+      {error && <div role="alert" className="auth-error">{error}</div>}
+      <button className="auth-submit game-action is-primary">Открыть приглашение</button>
+    </>}
   </form>
 }

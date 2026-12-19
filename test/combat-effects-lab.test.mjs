@@ -279,6 +279,18 @@ test('галерея использует ту же клеточную геом�
   }
 })
 
+test('поиск галереи учитывает школу, названия, код и русские варианты написания', () => {
+  const fireball = lab.COMBAT_EFFECTS_SPELL_ENTRIES.find(entry => entry.spell.id === 'fireball')
+  for (const query of [' ОГНЕННЫЙ шар ', fireball.spell.school, 'Fireball', '']) {
+    assert.equal(lab.matchesEffect(fireball, query), true, query)
+  }
+  assert.equal(lab.matchesEffect(fireball, 'нет такого заклинания'), false)
+  const attack = { ...lab.COMBAT_EFFECTS_ATTACK_ENTRIES[0], name: 'Копьё' }
+  assert.equal(lab.matchesEffect(attack, 'копье'), true)
+  assert.equal(lab.matchesEffect(attack, attack.id), true)
+  assert.equal(lab.matchesEffect(attack, 'огненный шар'), false)
+})
+
 test('галерея не помечает первый preview batch просмотренным и меняет id при повторе', () => {
   assert.match(labSource, /<Board3DStage lab=\{\{ revision: replay \}\}/u)
   const entry = lab.COMBAT_EFFECTS_SPELL_ENTRIES[0]

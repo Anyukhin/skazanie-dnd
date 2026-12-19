@@ -161,6 +161,7 @@ async function createCampaign(page) {
 async function chooseBuild(page, id, name) {
   const recipe = recipes.find(build => build.id === id)
   assert.ok(recipe)
+  await byText(page, '.creation-presets summary', 'Готовый герой')
   await byText(page, '[aria-label="Готовые листы первой партии"] button', recipe.label)
   await page.type('.hero-wizard input[aria-label="Имя героя"]', name)
   await byText(page, '.hero-wizard footer .hw-submit', 'Создать героя')

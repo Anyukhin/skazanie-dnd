@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { ABILITY_LABELS } from './app-shared'
-import { developmentActions } from './character-progression'
-import { monkMilestones, monkFeatureDescriptions } from './subclass-descriptions'
+import { developmentActions, fightingStyleRows } from './character-progression'
+import { monkFeatureDescriptions } from './subclass-descriptions'
+import { subclassActionNotes, subclassMilestonesFor } from './subclass-milestones'
 import { ChoiceSymbol } from './DevelopmentChoices'
 import { CombatIcon } from './CombatIcon'
 import { mechanicsSupportPresentation } from './tactical-ui'
@@ -32,17 +33,25 @@ const monkPassives = [
   { level: 10, name: 'Движение без доспехов +20', description: 'Без доспехов и щита прибавка к скорости возрастает с 15 до 20 футов.' },
 ]
 
-export function LevelTable({ player, policy, rulesetId, catalog, increases, subclassLevel, query = '' }: {
+export type LevelTableProps = {
   player: Player; policy?: CatalogPolicy; rulesetId?: string; catalog?: PhbCharacterOptionsCatalog
   increases: number[]; subclassLevel?: number; query?: string
-}) {
-  const [picked, setPicked] = useState({ level: player.level, id: '' })
+}
+
+export function levelRows({ player, policy, rulesetId, catalog, increases, subclassLevel }: LevelTableProps) {
   const rows = Array.from({ length: 12 }, (_, index) => ({ level: index + 1, entries: [] as Entry[] }))
   const classicMonk = rulesetId === 'dnd_5e_2014' && player.characterClass === 'monk'
+  const actions = developmentActions(player, rulesetId, policy)
+  for (const item of subclassMilestonesFor(player, rulesetId, policy)) {
+    if (actions.some(({ action }) => action.minimumLevel === item.level && action.name === item.name)) continue
+    rows[item.level - 1].entries.push({ ...item, id: item.name, status: 'Справка по подклассу',
+      note: 'Правило из книги. Эта запись сама по себе не даёт игрового действия.' })
+  }
+  for (const style of fightingStyleRows(player, rulesetId, policy)) {
+    if (style.id === 'fighting-style-protection' && actions.some(({ action }) => action.id === player.characterClass + '-zaschita')) continue
+    rows[style.level - 1].entries.push({ ...style, status: 'Выбранный боевой стиль' })
+  }
   if (classicMonk) {
-    for (const item of monkMilestones[player.subclass ?? ''] ?? []) {
-      rows[item.level - 1].entries.push({ ...item, id: item.name, status: 'Справка по подклассу', note: 'Автоматическое применение не подтверждено.' })
-    }
     for (const item of [
       { level: 5, name: 'Дополнительная атака', description: 'Действием «Атака» можно дважды атаковать оружием.' },
       { level: 7, name: 'Спокойствие разума', description: 'Можно действием прекратить один эффект испуга или очарования на себе.' },
@@ -50,16 +59,17 @@ export function LevelTable({ player, policy, rulesetId, catalog, increases, subc
       if (item.level > player.level) rows[item.level - 1].entries.push({ ...item, id: item.name, status: 'Предстоит открыть' })
     }
   }
-  for (const { action, projected } of developmentActions(player, rulesetId, policy)) {
+  for (const { action, projected } of actions) {
     const level = action.minimumLevel ?? 1
     const support = mechanicsSupportPresentation(action.mechanicsSupport, action.supportNote)
     const active = projected && (support.status === 'verified' || support.status === 'partial')
-    const name = action.name === action.name.toUpperCase() ? action.name[0] + action.name.slice(1).toLowerCase() : action.name
+    const name = /[А-ЯЁ]{2,}/u.test(action.name) ? action.name[0].toUpperCase() + action.name.slice(1).toLowerCase() : action.name
     rows[level - 1]?.entries.push({
       id: action.id, name, action: true,
       status: active ? support.status === 'verified' ? 'Доступно в игре' : 'Работает частично'
-        : level > player.level ? 'Справка о будущем уровне' : projected ? 'Не исполняется автоматически' : 'Справка по классу',
-      description: (!active && (descriptions[action.id] || (classicMonk && monkFeatureDescriptions[action.id]))) || action.description,
+        : projected && support.status === 'ruling-only' ? 'Требуется решение'
+          : level > player.level ? 'Справка о будущем уровне' : projected ? 'Не исполняется автоматически' : 'Справка по классу',
+      description: (!active && (descriptions[action.id] || (rulesetId === 'dnd_5e_2014' && subclassActionNotes[action.id]) || (classicMonk && monkFeatureDescriptions[action.id]))) || action.description,
       note: projected && support.status !== 'verified' ? support.explanation : undefined,
     })
   }
@@ -86,6 +96,13 @@ export function LevelTable({ player, policy, rulesetId, catalog, increases, subc
         status: scores ? 'Получено' : 'Выбор героя', description: scores ? 'Прибавка уже учтена в листе героя.' : 'Добавьте два очка к одной характеристике или по одному к двум.' })
     }
   }
+  return rows
+}
+
+export function LevelTable(props: LevelTableProps) {
+  const { player, query } = props
+  const [picked, setPicked] = useState({ level: player.level, id: '' })
+  const rows = levelRows(props)
   const visible = query ? rows.map(row => ({ ...row, entries: row.entries.filter(entry =>
     (entry.name + ' ' + entry.description).toLocaleLowerCase('ru').includes(query)) })).filter(row => row.entries.length) : rows
   const row = visible.find(item => item.level === picked.level) ?? visible[0]

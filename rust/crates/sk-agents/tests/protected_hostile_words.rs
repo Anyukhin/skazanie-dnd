@@ -96,7 +96,8 @@ fn the_game_master_names_the_wanted_list_after_a_witnessed_assault() {
     }).collect();
     let after = replay_events(&before, &events).expect("replay");
     let text = assault_narration("Борен", &before, &after, &events);
-    assert!(text.contains("Отряд в розыске"), "{text}");
+    assert!(text.contains("Борен теперь в розыске"), "{text}");
+    assert!(!text.contains("Отряд в розыске") && !text.contains("за отрядом"), "{text}");
     assert!(text.contains("боя не выходит"), "не бой: {text}");
     // С глазу на глаз розыска нет — и слов о нём тоже.
     let alone = stormberg(&["astohan-ivara"], false);
@@ -110,5 +111,5 @@ fn the_game_master_names_the_wanted_list_after_a_witnessed_assault() {
         event
     }).collect();
     let after = replay_events(&alone, &events).expect("replay");
-    assert!(!assault_narration("Борен", &alone, &after, &events).contains("Отряд в розыске"));
+    assert!(!assault_narration("Борен", &alone, &after, &events).contains("в розыске"));
 }

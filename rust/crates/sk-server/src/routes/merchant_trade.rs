@@ -187,10 +187,15 @@ async fn run(core: Rc<GameCore>, app: Arc<AppState>, trade: Trade) -> Result<Val
     assert_merchant_result_fingerprint(&result, &command)?;
     let narration = result.get("narration").filter(|text| js::truthy(Some(text))).cloned();
     let narration_message_id = narration.as_ref().map(|_| merchant_message_id(idempotency_key));
-    let narration_message = match (&narration_message_id, &narration) {
+    let mut narration_message = match (&narration_message_id, &narration) {
         (Some(id), Some(text)) => Some(json!({ "id": id, "text": text, "turnConsumed": false })),
         _ => None,
     };
+    if command.get("expected_payout_cp").is_some() {
+        if let Some(entry) = &mut narration_message {
+            entry["knowledge_gate"] = json!({"visibility":"specific_player","player_ids":[actor],"fact_ids":[],"source_event_ids":[]});
+        }
+    }
     let projected = match result.get("authoritative_state").filter(|state| js::truthy(Some(state))).cloned() {
         Some(engine_state) => {
             let mechanics = result.get("mechanics").and_then(Value::as_array).cloned().unwrap_or_default();

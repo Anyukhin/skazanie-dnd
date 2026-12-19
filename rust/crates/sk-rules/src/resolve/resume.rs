@@ -139,6 +139,7 @@ impl Resume {
         let pending_actor = at(pending, "actor_id");
         let execution = at(window_ref, "pending_execution").filter(|execution| at(Some(execution), "schema_version").and_then(Value::as_f64) == Some(1.0));
         let mut context = r.context.clone();
+        crate::geometry::stormberg::residents::resume_time(&r.state, window_ref, &mut context);
         context.legacy_pending_spell = legacy_pending_spell(r, window_ref);
         context.set("isAdmin", Value::Bool(true));
         context.set("serverAuthoritativeCombat", Value::Bool(true));
@@ -215,15 +216,23 @@ impl Resume {
 /// `resolvePendingCommand(pendingCommand, resumedState, options)`: пауза
 /// внутри продолжения несёт префиксом события и броски этого ответа.
 pub(super) fn resolve_pending(r: &mut Resolve<'_>, command: &Value, state: &Value, dice: PendingDice, context: &Context) -> Result<Resolved, Interrupt> {
-    let result = match dice {
+    let resumed = super::world_vote::continuation(&r.state, command, context);
+    let context = resumed.as_ref().unwrap_or(context);
+    let mut result = match dice {
         PendingDice::Direct => api::resolve_command_inner(command, state, &mut r.dice, context, &mut *r.uuid),
         PendingDice::Replay { transcript, replacements, allow_additional_rolls } => {
             let mut replay = Replay::new(&mut r.dice, transcript, replacements.as_ref(), allow_additional_rolls);
             api::resolve_command_inner(command, state, &mut replay, context, &mut *r.uuid)
         }
     };
+    if let Ok(resolved) = &mut result {
+        for event in &mut resolved.events {
+            super::world_vote::retain(event, command, context);
+        }
+    }
     match result {
         Err(Interrupt::Pause(mut pause)) => {
+            super::world_vote::retain(&mut pause.window_event, command, context);
             let mut prefix = r.events.clone();
             prefix.append(&mut pause.prefix_events);
             pause.prefix_events = prefix;
@@ -269,13 +278,35 @@ fn object_values(map: &Map<String, Value>) -> Vec<Value> {
     js::entries(map).into_iter().map(|(_, value)| value.clone()).collect()
 }
 
+/// Отказ адресата или отзыв заклинателем просто закрывает окно.
+/// Согласие не заменяет проверку цели, компонентов и контрзаклинания.
+pub(super) fn answer_consent(r: &mut Resolve<'_>, mut resume: Resume) -> Flow {
+    let window = sk_core::game::combat(&r.state)["reaction_window"].clone();
+    let accepted = r.command["action_id"] == "accept-spell";
+    let event = event_from(&r.command_with_rules(&[rule_ids::REACTION]), "ReactionWindowClosed",
+        Some(json!({"id":window["id"], "accepted":accepted, "free_choice":true, "action_id":r.command["action_id"]})),
+        Some(&json!([window["actor_id"]])));
+    r.events.push(event);
+    if accepted {
+        let resumed = reduce_events(&r.state, &r.events)?;
+        let command = with_expected_version(&window["pending_spell_command"], &resumed);
+        resume.context.set("spellConsentActors", window["remaining_consent_actors"].clone());
+        let result = resolve_pending(r, &command, &resumed, PendingDice::Direct, &resume.context)?;
+        absorb(r, result);
+    }
+    Ok(())
+}
+
 /// `resumePendingSpell()` (15399–15414): отказ от контрзаклинания —
 /// сохранённое заклинание творится дальше.
 pub(super) fn resume_pending_spell(r: &mut Resolve<'_>, resume: &Resume) -> Flow {
     let Some(pending) = resume.field("pending_spell_command").filter(|value| js::truthy(Some(value))).cloned() else { return Ok(()) };
     let resumed = reduce_events(&r.state, &r.events)?;
     let command = with_expected_version(&command_with(&pending, "counterspell_bypassed", Value::Bool(true)), &resumed);
-    let result = resolve_pending(r, &command, &resumed, PendingDice::Direct, &resume.context)?;
+    // Согласие запрашивается до контрзаклинания и подготовленной реакции.
+    let mut context = resume.context.clone();
+    context.fields.shift_remove("spellConsentActors");
+    let result = resolve_pending(r, &command, &resumed, PendingDice::Direct, &context)?;
     absorb(r, result);
     Ok(())
 }

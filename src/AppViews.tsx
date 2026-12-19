@@ -1,11 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type React from 'react'
+import { jobClerk, jobParty, jobPay, jobRank, jobStages } from './city-jobs'
 import {
   ArrowUpRight, BookOpen, BrainCircuit, ChevronDown, Dices, Ear, Flame, Globe2, HelpCircle, History, Hourglass,
   Mail, MailOpen, MailX, MapPin, Moon, PawPrint, Plus, RefreshCw, ScrollText, ShieldCheck, Soup, Sparkles,
-  Swords, Target, Users, Volume2, X, Check, SlidersHorizontal, Store, Wifi, WifiOff, Lock, Shield, Bell, BellOff, Gavel,
+  Swords, Target, Users, X, Check, SlidersHorizontal, Store, Wifi, WifiOff, Lock, Shield, Bell, BellOff, Gavel,
 } from 'lucide-react'
 
+import { confirmInitialMode } from './campaign-start'
 import { fetchWithTimeout, subscribeNarrationPreview } from './ai-client'
 import { SERVER_WIDTH_KEY } from './dungeon-map-parts'
 import { PaletteSettingsCard } from './hud-parts'
@@ -13,10 +15,12 @@ import { GameHeroPortrait } from './GameHeroPortrait'
 import { playerRoleLabel } from './player-experience'
 import {
   ABILITY_LABELS, DIFFICULTY_LABELS, PageHeader, SKILL_LABELS, UI_SCALE_MAX, UI_SCALE_MIN,
-  UI_SCALE_PRESETS, battleEventText, clampUiScale, locationsMatch, useDialogEscape,
+  UI_SCALE_DEFAULT, clampUiScale, locationsMatch, useDialogEscape,
 } from './app-shared'
 import { chronicleFollowAfterScroll, chronicleMatchesFilter, chronicleMessageText, isChronicleNearBottom, recentChronicleMessages, type ChronicleFilter } from './chat-chronicle.mjs'
-import { VoiceSettings } from './VoiceSettings'
+import './chronicle-reading.css'
+import { PreferenceNavigation, ShortcutGuide, type PreferenceSection } from './PreferenceNavigation'
+import { WorldGraphicsSettings } from './WorldGraphicsSettings'
 import { VoiceAction, VoiceButtons, type VoicePlayer } from './VoiceButtons'
 import type { LocalVoice } from './local-voices'
 import type { NarrationVoiceMode } from './narration-tts.mjs'
@@ -25,14 +29,16 @@ import { revealedAt, sceneTacticalMap } from './tactical-map-client'
 import { journalQuestFocus } from './journal-quests.mjs'
 import { isAutomaticWorldTravel } from './director-decision.mjs'
 import { journalChapterNumber } from './scene-chapter'
-import { BattleRollPlateView, type CombatBeatsView } from './CombatBeats'
-import { battleRollPlate } from './combat-readability'
+import type { CombatBeatsView } from './CombatBeats'
+import { journalMatches } from './journal-workspace'
+import { CampaignEvents, JournalNotes, JournalSearch, useNotebook } from './JournalTools'
+import { resolveSceneTheme, sceneIllustrationForTheme } from './scene-art'
 import type { AtmosphereSettings } from './atmosphere-audio'
-import { AudioMixControls, type AudioMixPatch } from './AudioMixer'
+import { AudioPreferences, type AudioMixPatch } from './AudioMixer'
 import type {
   Account, AgentInteraction, AiHealth, AssetPreparationReport, BeastChronicleCard,
   CampaignAiModelOption, CampaignAiSettings, CampaignAiSettingsResponse,
-  CampaignMode, CampaignStory, CampaignSummary, EncounterProposal, GameState, LetterChronicleCard, Merchant, Message,
+  CampaignMode, CampaignSummary, EncounterProposal, GameState, LetterChronicleCard, Merchant, Message,
   OffscreenChronicleCard, Player, ReasoningLevelId, RulesetProfileDescriptor, ScenarioChoice,
 } from './types'
 import { useGameSession, type EncounterAssemblyOptions, type ShopAssemblyOptions } from './useGameSession'
@@ -140,7 +146,7 @@ type WorldTemplatePreview = {
   historyTeaser?: string
 }
 
-export function CampaignModal({ state, canCreate, rulesets = RULESET_FALLBACK, onSwitch, onAccountRefresh, onCreateHero, onWizardChange, onClose }: { state: GameState; canCreate: boolean; rulesets?: RulesetProfileDescriptor[]; onSwitch: (code: string, room?: { version?: number; state?: GameState | null }) => Promise<void>; onAccountRefresh: () => Promise<Account | null>; onCreateHero: (heroId: string) => void; onWizardChange?: (open: boolean) => void; onClose: () => void }) {
+export function CampaignModal({ initialWizard, invitation, state, canCreate, friendsMode, rulesets = RULESET_FALLBACK, onSwitch, onAccountRefresh, onCreateHero, onWizardChange, onClose }: { initialWizard?: boolean; invitation?: React.ReactNode; state: GameState; canCreate: boolean; friendsMode?: boolean; rulesets?: RulesetProfileDescriptor[]; onSwitch: (code: string, room?: { version?: number; state?: GameState | null }) => Promise<void>; onAccountRefresh: () => Promise<Account | null>; onCreateHero: (heroId: string) => void; onWizardChange?: (open: boolean) => void; onClose: () => void }) {
   const [campaigns, setCampaigns] = useState<CampaignSummary[]>([])
   const [query, setQuery] = useState('')
   const search = query.trim().toLocaleLowerCase('ru')
@@ -152,7 +158,7 @@ export function CampaignModal({ state, canCreate, rulesets = RULESET_FALLBACK, o
   const [worldTemplates, setWorldTemplates] = useState<WorldTemplatePreview[]>([])
   const [worldTemplatesLoading, setWorldTemplatesLoading] = useState(true)
   const [worldTemplatesError, setWorldTemplatesError] = useState('')
-  const [wizard, setWizard] = useState(false)
+  const [wizard, setWizard] = useState(Boolean(initialWizard && canCreate))
   const [step, setStep] = useState(1)
   const [name, setName] = useState('')
   const [partyName, setPartyName] = useState('')
@@ -230,8 +236,31 @@ export function CampaignModal({ state, canCreate, rulesets = RULESET_FALLBACK, o
     return true
   }
 
+  type CreatedWorld = { code: string; room: { version?: number; state?: GameState | null }; modePending: boolean }
+  const [created, setCreated] = useState<CreatedWorld | null>(null)
+
+  async function enterCreated(world: CreatedWorld, skipMode = false) {
+    setBusy(true)
+    setError('')
+    try {
+      if (world.modePending && !skipMode && !await confirmInitialMode(world.code, improvMode, fetchWithTimeout)) {
+        setCreated(world)
+        setError('Мир создан. Не удалось подтвердить режим «Хаос». Повторите настройку или откройте мир и проверьте режим в разделе «Настройки» → «Рассказчик».')
+        return
+      }
+      await onAccountRefresh()
+      await onSwitch(world.code, world.room)
+      onClose()
+      const ownerSlotId = world.room.state?.players.find((hero) => hero.characterSetupRequired)?.id
+      if (ownerSlotId && !world.room.state?.partyTable) onCreateHero(ownerSlotId)
+    } catch {
+      setCreated({ ...world, modePending: false })
+      setError('Мир создан, но открыть его не удалось. Повторите вход или выберите мир в списке кампаний.')
+    } finally { setBusy(false) }
+  }
+
   const create = async () => {
-    if (!validateStep()) return
+    if (busy || created || !validateStep()) return
     setBusy(true)
     setError('')
     try {
@@ -239,24 +268,11 @@ export function CampaignModal({ state, canCreate, rulesets = RULESET_FALLBACK, o
       const response = await fetch('/api/campaigns', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: resolvedCode, name: name.trim(), lobby: slotCount > 1 && lobby, bootstrap: { partyName: partyName.trim(), world, worldTemplateId: worldTemplateId || undefined, slotCount, startLevel, rulesetId, campaignMode } }) })
       const body = await response.json() as { version?: number; state?: GameState | null; error?: string }
       if (!response.ok) throw new Error(body.error || 'Не удалось создать кампанию')
-      // «Сюжет» — серверный дефолт, поэтому лишний PATCH не отправляем: он
-      // сменой не является и записал бы в летопись ложное «режим изменён».
-      if (improvMode !== 'story') {
-        // Кампания уже создана и играбельна. Если настройка не записалась,
-        // мир не теряем: владелец переключит режим на экране настроек.
-        await fetch(`/api/campaigns/${encodeURIComponent(resolvedCode)}/settings`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ improvMode }),
-        }).catch(() => null)
-      }
-      await onAccountRefresh()
-      await onSwitch(resolvedCode, body)
-      onClose()
-      const ownerSlotId = body.state?.players.find((hero) => hero.characterSetupRequired)?.id
-      if (ownerSlotId && !body.state?.partyTable) onCreateHero(ownerSlotId)
-    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Не удалось создать кампанию') }
-    finally { setBusy(false) }
+      await enterCreated({ code: resolvedCode, room: body, modePending: improvMode !== 'story' })
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Не удалось создать кампанию')
+      setBusy(false)
+    }
   }
 
   return (
@@ -273,6 +289,7 @@ export function CampaignModal({ state, canCreate, rulesets = RULESET_FALLBACK, o
           </div>}
         </header>
         {!wizard ? <>
+          {invitation}
           {campaigns.length > 5 && <input type="search" className="campaign-search" aria-label="Поиск кампаний" placeholder="Герой, класс, мир, отряд или код" value={query} onChange={event => setQuery(event.target.value)} />}
           <div className="campaign-list">
             {campaignsLoading && <p className="campaign-empty campaign-loading" role="status"><RefreshCw className="spinning" size={14} />Загружаем кампании…</p>}
@@ -322,7 +339,7 @@ export function CampaignModal({ state, canCreate, rulesets = RULESET_FALLBACK, o
                     <p>{selectedWorldTemplate.historyTeaser}</p>
                     {selectedWorldTemplate.world?.startingLocation && <span><MapPin size={16} />Начало — {selectedWorldTemplate.world.startingLocation}</span>}
                     {!!selectedWorldTemplate.cities?.length && <small>{selectedWorldTemplate.cities.join(', ')}</small>}
-                    <small>{selectedWorldTemplate.locationCount ?? 0} мест · {selectedWorldTemplate.routeCount ?? 0} путей{selectedWorldTemplate.cityOverviewCount ? ' · план столицы' : ''}</small>
+                    <small>{selectedWorldTemplate.locationCount ?? 0} мест · {selectedWorldTemplate.routeCount ?? 0} путей{selectedWorldTemplate.cityOverviewCount ? ' · план города' : ''}</small>
                     <p>Карта, история и первая сцена заданы автором.</p>
                   </article>
                 </details>
@@ -375,14 +392,14 @@ export function CampaignModal({ state, canCreate, rulesets = RULESET_FALLBACK, o
             <section className="world-settings">
               <h3>Сколько игроков за столом?</h3>
               <div className="slot-count-picker" role="group" aria-label="Число мест героев">
-                {[1, 2, 3, 4, 5].map((count) => <button key={count} type="button" className={count === slotCount ? 'selected' : ''} aria-pressed={count === slotCount} onClick={() => setSlotCount(count)}>
-                  <strong>{count}</strong><small> {count === 1 ? 'соло' : count === 5 ? 'игроков' : 'игрока'}</small>
+                {(friendsMode ? [1, 2, 3, 4, 5, 6] : [1, 2, 3, 4, 5]).map((count) => <button key={count} type="button" className={count === slotCount ? 'selected' : ''} aria-pressed={count === slotCount} onClick={() => setSlotCount(count)}>
+                  <strong>{count}</strong><small> {count === 1 ? 'соло' : count >= 5 ? 'игроков' : 'игрока'}</small>
                 </button>)}
               </div>
               <p>{slotCount === 1 ? 'Вы играете в одиночку.' : 'Первое место ваше. Остальных игроков пригласите по ссылке.'}</p>
               {slotCount > 1 && <label className="table-choice">
                 <span><input type="checkbox" checked={lobby} onChange={event => setLobby(event.target.checked)} /> Собраться в лобби</span>
-                <small>{lobby ? 'Начнём, когда все займут места и будут готовы. Герои скрыты до встречи, вещи открываются с разрешения.' : 'Игра начнётся сразу. Герои и их вещи видны всему отряду.'}</small>
+                <small>{lobby ? 'Начнём, когда все займут места и будут готовы. Герои скрыты до встречи, вещи открываются с разрешения.' : 'Игра начнётся без ожидания. В отряде видны герои, но каждый игрок открывает только свои вещи.'}</small>
               </label>}
               <label><span>Начальный уровень героев</span>
                 <select value={startLevel} onChange={(event) => setStartLevel(Number(event.currentTarget.value))}>{START_LEVELS.map((level) => <option key={level} value={level}>{level}-й уровень</option>)}</select>
@@ -411,11 +428,12 @@ export function CampaignModal({ state, canCreate, rulesets = RULESET_FALLBACK, o
                 {partyName.trim() && <div><dt>Отряд</dt><dd>{partyName.trim()}</dd></div>}
                 {code && <div><dt>Код комнаты</dt><dd>{code}</dd></div>}
                 <div><dt>Мир</dt><dd>{selectedWorldTemplate?.name || [world.preset, world.era, world.genre].filter(Boolean).join(' · ') || 'Свой мир'}</dd></div>
-                {selectedWorldTemplate ? <div><dt>Карта</dt><dd>{selectedWorldTemplate.regionCount ?? 0} регионов · {selectedWorldTemplate.locationCount ?? 0} мест · {selectedWorldTemplate.routeCount ?? 0} путей{selectedWorldTemplate.cityOverviewCount ? ' · план столицы' : ''}</dd></div>
+                {selectedWorldTemplate ? <div><dt>Карта</dt><dd>{selectedWorldTemplate.regionCount ?? 0} регионов · {selectedWorldTemplate.locationCount ?? 0} мест · {selectedWorldTemplate.routeCount ?? 0} путей{selectedWorldTemplate.cityOverviewCount ? ' · план города' : ''}</dd></div>
                   : world.premise.trim() && <div><dt>Основа</dt><dd>{world.premise.trim()}</dd></div>}
                 <div><dt>Начало</dt><dd>{selectedWorldTemplate ? selectedWorldTemplate.world?.startingLocation || 'По замыслу автора' : world.openingSituation || world.startingLocation || 'Придумает рассказчик'}</dd></div>
                 {world.boundaries && <div><dt>Границы</dt><dd>{world.boundaries}</dd></div>}
-                <div><dt>Герои</dt><dd>{slotCount === 1 ? 'Соло' : `${slotCount} ${slotCount === 5 ? 'игроков' : 'игрока'}`} · {startLevel}-й уровень</dd></div>
+                <div><dt>Герои</dt><dd>{slotCount === 1 ? 'Соло' : `${slotCount} ${slotCount >= 5 ? 'игроков' : 'игрока'}`} · {startLevel}-й уровень</dd></div>
+                {slotCount > 1 && <div><dt>Начало партии</dt><dd>{lobby ? 'Лобби · вещи по разрешению после встречи' : 'Без лобби · каждому свои вещи'}</dd></div>}
                 <div><dt>Правила</dt><dd>{selectedRuleset?.label ?? rulesetId}</dd></div>
                 <div><dt>Импровизация</dt><dd>{IMPROV_MODE_FALLBACK.find((improv) => improv.id === improvMode)?.label ?? 'Сюжет'}</dd></div>
                 <div><dt>Формат</dt><dd>{campaignMode === 'persistent' ? 'Постоянный мир' : 'Приключение'}</dd></div>
@@ -424,7 +442,11 @@ export function CampaignModal({ state, canCreate, rulesets = RULESET_FALLBACK, o
             </section>
           </div>}
           <div className="campaign-wizard-actions">
-            <button className="game-action is-back" onClick={() => step === 1 ? setWizard(false) : setStep((current) => current - 1)}>
+            {created ? <>
+              {created.modePending && <button className="game-action" disabled={busy} onClick={() => void enterCreated(created)}>Повторить настройку</button>}
+              <button className="game-action is-primary" disabled={busy} onClick={() => void enterCreated(created, true)}>Открыть созданный мир</button>
+            </> : <>
+            <button className="game-action is-back" disabled={busy} onClick={() => step === 1 ? setWizard(false) : setStep((current) => current - 1)}>
               {step === 1 ? 'К кампаниям' : step === 2 ? 'К миру' : 'К героям'}
             </button>
             {step < 3 ? <button className="primary game-action is-primary is-next" onClick={() => { if (validateStep()) setStep((current) => current + 1) }}>
@@ -432,6 +454,7 @@ export function CampaignModal({ state, canCreate, rulesets = RULESET_FALLBACK, o
             </button> : <button className="primary game-action is-primary" onClick={() => { void create() }} disabled={busy} aria-busy={busy}>
               <Sparkles size={14} />{busy ? 'Рассказчик создаёт мир…' : 'Создать мир'}
             </button>}
+            </>}
           </div>
         </>}
         {error && <div role="alert" className="admin-error">{error}</div>}
@@ -450,7 +473,6 @@ export function AgentInteractionCard({ interaction, players, playerId, canContin
   onContinue: () => void
 }) {
   const voterId = interaction.voterByActorId?.[playerId]
-  const selected = Object.entries(interaction.votes).find(([actorId]) => (interaction.voterByActorId?.[actorId] ?? actorId) === (voterId ?? playerId))?.[1]
   const resolved = interaction.status === 'resolved'
   const winner = interaction.options.find((option) => option.id === interaction.resolvedOptionId)
   const quorum = interaction.requiredVotes ?? interaction.eligibleVoterIds?.length ?? interaction.eligibleActorIds?.length ?? players.filter((player) => player.online).length
@@ -462,7 +484,14 @@ export function AgentInteractionCard({ interaction, players, playerId, canContin
     const player = players.find((candidate) => candidate.id === actorId)
     if (player) participantByVoter.set(interaction.voterByActorId?.[actorId] ?? actorId, player)
   }
-  const votedVoters = new Set(Object.keys(interaction.votes).map((actorId) => interaction.voterByActorId?.[actorId] ?? actorId))
+  const votesByVoter = new Map<string, string>()
+  for (const [actorId, optionId] of Object.entries(interaction.votes)) {
+    const voter = interaction.voterByActorId?.[actorId] ?? actorId
+    const hero = players.find(player => player.id === actorId)
+    if (hero && participantByVoter.has(voter)) participantByVoter.set(voter, hero)
+    votesByVoter.set(voter, optionId)
+  }
+  const selected = votesByVoter.get(voterId ?? playerId)
   const abstainedVoters = new Set(interaction.abstainedVoterIds ?? [])
   const treaty = Boolean(interaction.scenarioTreaty)
   // Решение о развилке сценария, как договор, исполняет сервер: «Продолжить
@@ -473,11 +502,12 @@ export function AgentInteractionCard({ interaction, players, playerId, canContin
   const canVote = !resolved && (!(treaty || rosterQuorum)
     || interaction.eligibleActorIds?.includes(playerId) && !abstainedVoters.has(voterId ?? playerId))
   return (
-    <section className={['agent-interaction', 'agent-interaction--' + interaction.type, resolved ? 'resolved' : ''].join(' ')} aria-label="Групповое решение">
+    <section className={['agent-interaction', 'agent-interaction--' + interaction.type, resolved ? 'resolved' : '', interaction.type !== 'roll' ? 'chronicle-vote' : ''].join(' ')} aria-label="Групповое решение">
       <div className="agent-interaction__head">
         <span><BrainCircuit size={15} />Решение отряда</span>
         <strong>{interaction.title}</strong>
         <p>{interaction.description}</p>
+        {resolved && winner && <b role="status">Решение принято · {winner.label}</b>}
         <small className="agent-interaction__policy">{interaction.crownTrial
           ? 'Срока нет. Нужно согласие всех. Любой игрок может снять предложение, даже если остальные не в сети.'
           : unanimous
@@ -495,21 +525,19 @@ export function AgentInteractionCard({ interaction, players, playerId, canContin
       ) : (
         <div className="agent-options">
           {interaction.options.map((option) => {
-            const votes = Object.values(interaction.votes).filter((vote) => vote === option.id).length
-            const voters = Object.entries(interaction.votes)
-              .filter(([, vote]) => vote === option.id)
-              .map(([actorId]) => players.find((player) => player.id === actorId)?.character ?? actorId)
-            return <button key={option.id} className={[selected === option.id ? 'selected' : '', winner?.id === option.id ? 'winner' : ''].join(' ')} onClick={() => onVote(option.id)} disabled={!canVote}>
-              <span>{option.label}</span>{!(interaction.crownTrial && option.id === 'decline') && <small>{votes} / {quorum} голосов{voters.length ? ` · ${voters.join(', ')}` : ''}</small>}
+            const votes = [...votesByVoter.values()].filter(vote => vote === option.id).length
+            return <button key={option.id} type="button" aria-pressed={selected === option.id} className={[selected === option.id ? 'selected' : '', winner?.id === option.id ? 'winner' : ''].join(' ')} onClick={() => onVote(option.id)} disabled={!canVote}>
+              <span>{option.label}</span>{!(interaction.crownTrial && option.id === 'decline') && <small>{votes} / {quorum} голосов</small>}
             </button>
           })}
         </div>
       )}
       {interaction.type !== 'roll' && <div className="agent-voter-status" aria-label="Состояние участников голосования">
         {[...participantByVoter.entries()].map(([voterId, player]) => {
-          const status = votedVoters.has(voterId) ? 'voted' : abstainedVoters.has(voterId) ? 'abstained' : player.online ? 'waiting' : 'offline'
-          const label = status === 'voted' ? 'голос учтён' : status === 'abstained' ? 'воздержался' : status === 'offline' ? 'не в сети' : 'ждём голос'
-          return <span key={voterId} className={status}><i />{player.character}<small>{label}</small></span>
+          const option = interaction.options.find(choice => choice.id === votesByVoter.get(voterId))
+          const status = votesByVoter.has(voterId) ? 'voted' : abstainedVoters.has(voterId) ? 'abstained' : player.online ? 'waiting' : 'offline'
+          const label = status === 'voted' ? option?.label ?? 'голос учтён' : status === 'abstained' ? 'воздержался' : resolved ? 'без голоса' : status === 'offline' ? 'не в сети' : 'ждём голос'
+          return <span key={voterId} className={status}>{player.character}{voterId === (interaction.voterByActorId?.[playerId] ?? playerId) && ' · Вы'}<small>{option && <Check size={14} aria-hidden="true" />}{label}</small></span>
         })}
       </div>}
       {canVote && !interaction.crownTrial && interaction.type !== 'roll' && <button className="agent-abstain game-action is-compact" onClick={onAbstain}>Воздержаться</button>}
@@ -801,7 +829,8 @@ export function ChatPanel({ onOpenJournal, campaignId, connected, messages, isNa
   }
 
   const feed = <>
-      <div className="messages" ref={messagesRef} onScroll={handleScroll}>
+      <div className="messages" ref={messagesRef} onScroll={handleScroll} tabIndex={historyOpen ? 0 : undefined}>
+        {historyOpen && filter === 'party' && !visibleMessages.length && <p>В хронике пока нет реплик героев.</p>}
         {visibleMessages.map((message) => message.offscreen ? (
           <OffscreenChronicleEntry key={message.id} card={message.offscreen} timestamp={message.timestamp} />
         ) : message.letter ? (
@@ -850,7 +879,7 @@ export function ChatPanel({ onOpenJournal, campaignId, connected, messages, isNa
           </article>
           )
         })())}
-        <ChronicleNarrationPreview key={campaignId} campaignId={campaignId} connected={connected} messages={messages} visible={!historyOpen || chronicleMatchesFilter('narrator', filter)} />
+        <ChronicleNarrationPreview key={JSON.stringify([campaignId, currentPlayerId])} campaignId={campaignId} connected={connected} messages={messages} visible={!historyOpen || chronicleMatchesFilter('narrator', filter)} />
         {typingActorIds.length > 0 && <div className="typing player-typing"><span /><span /><span /> {typingActorIds.map((actorId) => players.find((player) => player.id === actorId)?.character ?? actorId).join(', ')} формулирует намерение…</div>}
         {isNarrating && <div className="typing"><span /><span /><span /> Рассказчик меняет мир…</div>}
         <div ref={endRef} />
@@ -887,16 +916,17 @@ export function ChatPanel({ onOpenJournal, campaignId, connected, messages, isNa
         </aside>
       )}
       {historyOpen ? (
-        <dialog ref={historyRef} className="chronicle-history" aria-label="Вся лента" onClose={() => setHistoryOpen(false)}>
+        <dialog ref={historyRef} className="chronicle-history chronicle-reading" aria-label="Вся лента" onClose={() => setHistoryOpen(false)}>
           <header>
             <strong>Хроника</strong>
-            {filter === 'combat' && readingId && narration && <VoiceAction player={narration.player} />}
+            {(filter === 'combat' || filter === 'party') && readingId && narration && <VoiceAction player={narration.player} />}
             <button type="button" className="icon-button" aria-label="Закрыть ленту" onClick={() => historyRef.current?.close()}><X size={20} /></button>
           </header>
           <nav className="chronicle-filters" aria-label="Фильтр хроники">
             <button className={filter === 'all' ? 'active' : ''} type="button" onClick={() => setFilter('all')} aria-pressed={filter === 'all'}>Всё</button>
             <button className={filter === 'story' ? 'active' : ''} type="button" onClick={() => setFilter('story')} aria-pressed={filter === 'story'}>Рассказ</button>
             <button className={filter === 'combat' ? 'active' : ''} type="button" onClick={() => setFilter('combat')} aria-pressed={filter === 'combat'}>Бой</button>
+            <button className={filter === 'party' ? 'active' : ''} type="button" onClick={() => setFilter('party')} aria-pressed={filter === 'party'}>Отряд</button>
           </nav>
           {feed}
         </dialog>
@@ -929,11 +959,14 @@ function councilSteps(state: GameState) {
   return steps
 }
 
-export function JournalView({ state, section, onSection, onMap, onRoom, hints, context, onAbandonQuest, onAcceptQuest, questBusy = false, canAbandonQuest = false }: {
+export function JournalView({ state, readOnly = false, reader, heroName, section, onSection, onMap, onRoom, hints, context, onAbandonQuest, onAcceptQuest, questBusy = false, canAbandonQuest = false }: {
   state: GameState
+  readOnly?: boolean
+  reader: string
+  heroName: string
   section: JournalSection
   onSection: (section: JournalSection) => void
-  onMap: () => void
+  onMap?: () => void
   onRoom: () => void
   context: React.ReactNode
   hints: GameState['suggested_actions']
@@ -944,19 +977,39 @@ export function JournalView({ state, section, onSection, onMap, onRoom, hints, c
 }) {
   const tabs = { tasks: 'Задачи', journal: 'Журнал', events: 'События' } as const
   const steps = section === 'tasks' ? councilSteps(state) : []
-  const narration = state.messages.filter((message) => message.speaker === 'narrator').reverse()
   const sceneObjective = normalizeJournalText(state.scene.objective)
-  const battleLog = state.battleLog ?? []
+  const book = useNotebook(reader)
+  const [notes, showNotes] = useState(false)
+  const [messageQuery, searchMessages] = useState('')
+  const [noteQuery, searchNotes] = useState('')
+  const [source, select] = useState('all')
+  const [taskQuery, searchTasks] = useState('')
+  const [status, filter] = useState('all')
+  const messages = section !== 'journal' || notes ? [] : state.messages.filter(m => (source === 'all' || source === m.speaker || (source === 'roll' && m.roll))
+    && journalMatches(messageQuery, m.text, m.author, m.timestamp, m.roll?.label))
+  const art = useMemo(() => sceneIllustrationForTheme(resolveSceneTheme(state), state.scene.location_id || state.scene.location), [state.scene])
   const completedChapters = state.adventure?.history ?? []
   const currentChapter = state.adventure?.chapter ?? completedChapters.length + 1
   // Память мира сервер уже отфильтровал по видимости и личному знанию героя,
   // но игрок её нигде не видел: квесты, нити и резюме прошлых сцен доезжали
   // до клиента и молча пропадали.
-  const quests = (state.worldMemory?.quests ?? []).filter((quest) => quest.status === 'active')
+  const showOpen = status !== 'closed'
+  const showClosed = status !== 'open'
+  const errands = Object.entries(state.stormberg_errands ?? {}).filter(([,e]) => e.stage > 0
+    && (e.done ? showClosed : showOpen) && journalMatches(taskQuery, e.title, e.done ? e.last_reply : e.hint))
+  const cityJobs = (state.city_jobs ?? []).filter(job => job.stage !== 'offered'
+      && (job.stage === 'done' ? showClosed : showOpen) && journalMatches(taskQuery, job.title, job.site?.name, job.hint, job.proof?.name))
+    .sort((a,b) => Number(a.stage === 'done') - Number(b.stage === 'done'))
+  const visibleQuests = (state.worldMemory?.quests ?? []).filter(q =>
+    (['active', 'offered'].includes(q.status ?? '') ? showOpen : showClosed) && journalMatches(taskQuery, q.title, q.summary, ...(q.objectives ?? [])))
+  const quests = visibleQuests.filter(q => q.status === 'active')
+  const pinned = state.worldMemory?.quests?.find(q => q.status === 'active' && q.id === book.pin)
   // Одна текущая цель вперёд, перенесённые нити прежних глав — после остальных
   // и с пометкой. Только подача: задания не закрываются и не меняются
   // (плейтест 2026-10-04, QP-04).
   const questFocus = journalQuestFocus(state)
+  const activeTitle = state.worldMemory?.quests?.find(q => q.id === questFocus.currentId)?.title
+    ?? state.worldMemory?.quests?.find(q => q.status === 'active')?.title
   const carriedQuestIds = new Set(questFocus.carriedIds)
   const orderedQuests = [
     ...quests.filter((quest) => quest.id === questFocus.currentId),
@@ -964,42 +1017,45 @@ export function JournalView({ state, section, onSection, onMap, onRoom, hints, c
     ...quests.filter((quest) => carriedQuestIds.has(quest.id)),
   ]
   const currentSummary = normalizeJournalText(orderedQuests.find((quest) => quest.id === questFocus.currentId)?.summary)
-  const offers = (state.worldMemory?.quests ?? []).filter((quest) => quest.status === 'offered')
+  const offers = visibleQuests.filter((quest) => quest.status === 'offered')
   const canChooseStory = state.campaignConcept?.campaign_mode === 'persistent' && !state.campaignConcept.story_quest_id
-  const abandonedQuests = (state.worldMemory?.quests ?? []).filter((quest) => quest.status === 'abandoned')
-  const completedQuests = (state.worldMemory?.quests ?? []).filter((quest) => quest.status === 'completed')
-  const failedQuests = (state.worldMemory?.quests ?? []).filter((quest) => quest.status === 'failed')
-  const offices = state.world_offices ?? []
+  const abandonedQuests = visibleQuests.filter((quest) => quest.status === 'abandoned')
+  const completedQuests = visibleQuests.filter((quest) => quest.status === 'completed')
+  const failedQuests = visibleQuests.filter((quest) => quest.status === 'failed')
+  const offices = (state.world_offices ?? []).filter(o => status === 'all' && journalMatches(taskQuery, o.title))
   const npcName = (id: string | null | undefined) => state.social?.npcs?.find((npc) => npc.id === id)?.name || 'Назначенный представитель'
   const questGiver = (quest: NonNullable<NonNullable<GameState['worldMemory']>['quests']>[number]) => quest.responsibility
     ? quest.giver_npc_id ? `Обратиться: ${npcName(quest.giver_npc_id)}` : 'Ожидает назначения нового представителя'
     : ''
-  const threads = (state.worldMemory?.threads ?? []).filter((thread) => !['closed', 'completed', 'resolved'].includes(thread.status ?? 'active'))
-  const summaries = (state.worldMemory?.summaries ?? []).slice().reverse()
-  const storyHistory: CampaignStory[] = (state.campaignConcept?.story_history ?? []).slice().reverse()
+  const threads = (state.worldMemory?.threads ?? []).filter((thread) => showOpen && journalMatches(taskQuery, thread.title, thread.summary) && !['closed', 'completed', 'resolved'].includes(thread.status ?? 'active'))
+  const noTasks = ![cityJobs, errands, quests, offers, abandonedQuests, completedQuests, failedQuests, threads, offices].some(items => items.length)
   return (
-    <section className="section-page campaign-journal-page" key={section} data-section={section}>
-      <PageHeader eyebrow={state.scene.location} title={tabs[section]} description={state.scene.title} />
+    <section className="section-page campaign-journal-page adventure-journal" data-section={section}>
+      <header className="aj-heading" style={{ backgroundImage: 'linear-gradient(90deg, var(--well) 10%, transparent 92%), url(' + art.url + ')' }}>
+        <h1>{tabs[section]}</h1><p>{state.scene.location} · {state.scene.title}</p>
+      </header>
       <nav className="journal-sections" aria-label="Летопись приключения">
         {(Object.keys(tabs) as JournalSection[]).map((id) => <button key={id} type="button" onClick={() => onSection(id)} aria-current={section === id ? 'page' : undefined}>
           {id === 'tasks' ? <Target size={17} /> : id === 'journal' ? <BookOpen size={17} /> : <History size={17} />}{tabs[id]}
         </button>)}
       </nav>
-      {section === 'events' && <>
-      <div className="journal-stats">
-        <div><ScrollText size={18} /><span><b>{narration.length + battleLog.length + summaries.length + storyHistory.length}</b><small>событий</small></span></div>
-        <div><Sparkles size={18} /><span><b>{narration.length}</b><small>сцен рассказчика</small></span></div>
-        <div><History size={18} /><span><b>{state.scene.turn}</b><small>текущий ход</small></span></div>
-      </div>
-      </>}
+      {book.error && <p className="aj-warning" role="alert">{book.error}</p>}
       {section === 'tasks' && <aside className="journal-next">
+        <JournalSearch value={taskQuery} change={searchTasks} label="Поиск по заданиям" />
+        <select aria-label="Состояние заданий" value={status} onChange={event => filter(event.target.value)}>
+          <option value="all">Все задания и должности</option><option value="open">Открытые</option><option value="closed">Завершённые и оставленные</option>
+        </select>
+        {pinned && <div className="aj-tracked"><small>Отслеживается в журнале</small><strong>{pinned.title}</strong>
+          {pinned.objectives?.[0] && <p>{pinned.objectives[0]}</p>}
+          {!readOnly && <button className="game-action is-compact" onClick={() => book.track(pinned.id)}>Не отслеживать</button>}
+        </div>}
         <h2>Цель сцены</h2>
-        <p>{state.scene.objective || orderedQuests[0]?.title || 'Выберите задание или продолжите исследовать местность.'}</p>
+        <p>{state.scene.objective || activeTitle || 'Выберите задание или продолжите исследовать местность.'}</p>
         {steps.length > 0 && <ol>{steps.map((step) => <li key={step}>{step}</li>)}</ol>}
-        {state.worldMap && !state.mechanics?.combat?.active && <p>Чтобы выбрать путь, откройте «Мир». Выберите известное место и посмотрите маршрут отряда.</p>}
+        {!readOnly && onMap && state.worldMap && !state.mechanics?.combat?.active && <p>Чтобы выбрать путь, откройте «Мир». Выберите известное место и посмотрите маршрут отряда.</p>}
         <div className="journal-shortcuts">
-          <button type="button" className="game-action is-compact is-primary" onClick={onRoom}>К сцене</button>
-          {state.worldMap && <button type="button" className="game-action is-compact" onClick={onMap}>К карте мира</button>}
+          <button type="button" className="game-action is-compact is-primary" onClick={onRoom}>{readOnly ? 'К эпилогу' : 'К сцене'}</button>
+          {onMap && state.worldMap && <button type="button" className="game-action is-compact" onClick={onMap}>К карте мира</button>}
         </div>
         {context}
         {Boolean(hints?.length) && <details className="journal-suggestions"><summary>Что ещё можно сделать</summary>
@@ -1007,7 +1063,28 @@ export function JournalView({ state, section, onSection, onMap, onRoom, hints, c
         </details>}
       </aside>}
       {section === 'tasks' && <section className="quest-board" aria-label="Задачи и нити">
-        {!quests.length && !offers.length && !threads.length && <p>Открытых заданий и сюжетных нитей пока нет.</p>}
+        {cityJobs.length > 0 && <div className="quest-column">
+          <header><ScrollText size={15}/><strong>Заказы Штормберга</strong><span>{cityJobs.length}</span></header>
+          {cityJobs.map(job => <article key={job.id} className="quest-card">
+            <small>{jobStages[job.stage]} · Ранг {jobRank(job)} · От {job.level} ур. · {jobPay(job)}</small>
+            <h3>{job.title}</h3>
+            {job.site && <b>{job.site.name}</b>}
+            <p>{job.stage === 'return' ? jobClerk : job.hint}</p>
+            {job.proof && <p>Доказательство — {job.proof.name}</p>}
+            {job.kind === 'bandits' && job.site && <p>{jobParty}</p>}
+          </article>)}
+        </div>}
+        {errands.length > 0 && <div className="quest-column">
+          <header><ScrollText size={15}/><strong>Поручения жителей</strong></header>
+          {errands.map(([id,e])=>
+            <article key={id} className="quest-card">
+              <small>{e.done?'Завершено':'Этап '+(e.stage+1)}</small><h3>{e.title}</h3>
+              <p>{e.done?e.last_reply:e.hint}</p>
+            </article>)}
+        </div>}
+        {noTasks && (taskQuery || status !== 'all' ? <div><p>Подходящих заданий нет.</p>
+          <button className="game-action is-compact" onClick={() => { searchTasks(''); filter('all') }}>Сбросить поиск</button>
+        </div> : <p>Открытых заданий и сюжетных нитей пока нет.</p>)}
         {quests.length > 0 && <div className="quest-column">
           <header><ScrollText size={15} /><strong>Задачи отряда</strong><span>{quests.length}</span></header>
           {orderedQuests.map((quest) => {
@@ -1039,11 +1116,13 @@ export function JournalView({ state, section, onSection, onMap, onRoom, hints, c
                 <i>{Array.from({ length: Math.min(12, quest.clock.max) }, (_, index) => <u key={index} className={index < quest.clock!.current ? 'filled' : ''} />)}</i>
                 <b>{quest.clock.current}/{quest.clock.max}</b>
               </div>}
-              {onAbandonQuest && quest.visibility !== 'gm_only' && !quest.id.startsWith('quest:chapter:') && <button className="quest-abandon-button game-action is-compact is-danger"
+              {!readOnly && <button type="button" className="game-action is-compact aj-track" aria-pressed={pinned?.id === quest.id}
+                onClick={() => book.track(quest.id)}><Target size={15} />{pinned?.id === quest.id ? 'Не отслеживать' : 'Отслеживать'}</button>}
+              {!readOnly && onAbandonQuest && quest.visibility !== 'gm_only' && !quest.id.startsWith('quest:chapter:') && <button className="quest-abandon-button game-action is-compact is-danger"
                 disabled={!canAbandonQuest || questBusy || Boolean(state.agentInteraction)}
                 aria-label={`Предложить отказ от задания «${quest.title}»`}
                 onClick={() => onAbandonQuest(quest.id)}>Предложить отказ</button>}
-              {onAcceptQuest && canChooseStory && quest.visibility !== 'gm_only' && !quest.id.startsWith('quest:chapter:') && <button className="quest-abandon-button game-action is-compact"
+              {!readOnly && onAcceptQuest && canChooseStory && quest.visibility !== 'gm_only' && !quest.id.startsWith('quest:chapter:') && <button className="quest-abandon-button game-action is-compact"
                 disabled={!canAbandonQuest || questBusy || Boolean(state.agentInteraction)}
                 aria-label={`Выбрать основной историей «${quest.title}»`} onClick={() => onAcceptQuest(quest.id)}>Выбрать основной историей</button>}
             </article>
@@ -1055,7 +1134,7 @@ export function JournalView({ state, section, onSection, onMap, onRoom, hints, c
             <b>{quest.title}</b>{quest.summary && <p>{quest.summary}</p>}
             {quest.can_accept === false ? <p>Ваш герой сейчас не может принять это задание.</p>
               : questGiver(quest) && <p>{questGiver(quest)}</p>}
-            {onAcceptQuest && quest.visibility !== 'gm_only' && <button className="quest-abandon-button game-action is-compact is-primary"
+            {!readOnly && onAcceptQuest && quest.visibility !== 'gm_only' && <button className="quest-abandon-button game-action is-compact is-primary"
               disabled={quest.can_accept === false || !canAbandonQuest || questBusy || Boolean(state.agentInteraction)}
               aria-label={`Принять задание «${quest.title}»`} onClick={() => onAcceptQuest(quest.id)}>Принять задание</button>}
           </article>)}
@@ -1091,52 +1170,37 @@ export function JournalView({ state, section, onSection, onMap, onRoom, hints, c
             </article>)}
         </div>}
       </section>}
-      {section === 'events' && <section className="quest-board" aria-label="События кампании">
-        {!narration.length && !battleLog.length && !summaries.length && !storyHistory.length && <p>Пока нет событий. Реплики и броски доступны в журнале.</p>}
-        {narration.length > 0 && <div className="quest-column">
-          <header><BookOpen size={15} /><strong>Рассказчик</strong><span>{narration.length}</span></header>
-          {narration.map((message) => <article className="quest-card summary" key={message.id}>
-            <p>{message.text}</p>
-          </article>)}
-        </div>}
-        {summaries.length > 0 && <div className="quest-column">
-            <header><Sparkles size={15} /><strong>Что было раньше</strong><span>{summaries.length}</span></header>
-            {summaries.map((summary) => <article className="quest-card summary" key={summary.id}>
-              <b>{summary.title}</b><p>{summary.summary}</p>
-            </article>)}
-          </div>}
-        {storyHistory.length > 0 && <div className="quest-column" aria-label="Завершённые истории">
-          <header><History size={15} /><strong>Завершённые истории</strong><span>{storyHistory.length}</span></header>
-          {storyHistory.map((story) => <article className="quest-card summary" key={story.story_id}>
-            <b>{story.story_number}. {story.title}</b>
-            {story.summary && <p>{story.summary}</p>}
-            <small>{story.outcome === 'success' ? 'завершена' : story.outcome === 'failure' ? 'завершилась неудачей' : 'оставлена'}{story.location ? ` · ${story.location}` : ''}</small>
-          </article>)}
-        </div>}
-          {battleLog.length > 0 && <section className="combat-journal" aria-label="Боевая хроника">
-            <header><Swords size={15} /><strong>Боевая хроника</strong><span>{battleLog.length}</span></header>
-            {battleLog.map((event) => <article className="combat-journal-entry" key={event.id}>
-              <i>{event.round ?? event.sceneTurn ?? '·'}</i>
-              <div><small>{event.type === 'attack' ? 'Атака' : event.type === 'move' ? 'Перемещение' : event.type === 'turn-end' ? 'ХОД' : event.type === 'npc-item' ? 'СНАРЯЖЕНИЕ' : event.type.startsWith('death-save') || event.type === 'hero-stabilized' ? 'Судьба героя' : event.type.startsWith('concentration-') ? 'Концентрация' : 'Бой'}</small><p>{battleEventText(state, event)}</p>
-                {(() => { const plate = battleRollPlate(event); return plate ? <BattleRollPlateView plate={plate} /> : null })()}</div>
-            </article>)}
-          </section>}
-      </section>}
-      {section === 'journal' && <div className="journal-layout">
-        <aside className="chapter-list"><span>ГЛАВЫ</span>
-          {completedChapters.map((chapter) => <button key={`${chapter.chapter}-${chapter.location}`}><i>{journalChapterNumber(chapter.title, chapter.chapter)}</i><b>{chapter.title}</b><small>{chapter.outcome || chapter.location}</small></button>)}
-          <button className="active"><i>{journalChapterNumber(state.scene.title, currentChapter)}</i><b>{state.scene.title}</b><small>{state.scene.location}</small></button>
+      {section === 'events' && <CampaignEvents readOnly={readOnly} state={state} onRoom={onRoom} onMap={onMap} />}
+      {section === 'journal' && <>
+        <aside className="aj-rail">
+          {notes ? <JournalSearch value={noteQuery} change={searchNotes} label="Поиск по дневнику" /> :
+            <JournalSearch value={messageQuery} change={searchMessages} label="Поиск по репликам" />}
+          {!notes && <select aria-label="Источник записи" value={source} onChange={e => select(e.target.value)}>
+            <option value="all">Все реплики</option><option value="narrator">Рассказчик</option><option value="player">Герои</option>
+            <option value="system">Служебные записи</option><option value="roll">Броски</option>
+          </select>}
+          <button type="button" className="game-action is-compact" onClick={() => showNotes(!notes)}>{notes ? 'К репликам' : 'Мой дневник'}</button>
+          <h2>Главы</h2>
+          {completedChapters.map(chapter => <details key={chapter.chapter + chapter.location}>
+            <summary>{journalChapterNumber(chapter.title, chapter.chapter)} {chapter.title}</summary>
+            <p>{chapter.location}</p><p>{chapter.objective}</p><p>{chapter.outcome}</p>
+          </details>)}
+          <strong>{journalChapterNumber(state.scene.title, currentChapter)} {state.scene.title}</strong>
+          <p>{state.scene.location}</p>
+          <button className="game-action is-compact" onClick={onRoom}>{readOnly ? 'К эпилогу' : 'К сцене'}</button>
         </aside>
+        {notes ? <JournalNotes book={book} scene={state.scene} hero={heroName} readOnly={readOnly} query={noteQuery} clear={() => searchNotes('')} /> :
         <div className="journal-feed">
-          {state.messages.map((message, index) => (
+          {!messages.length && <p className="aj-empty">Подходящих реплик нет.</p>}
+          {messages.map((message, index) => (
             <article className={`journal-entry ${message.speaker}`} key={message.id}>
               <div className="journal-marker">{message.speaker === 'narrator' ? <Sparkles size={15} /> : index + 1}</div>
               <div><ChronicleMessageMeta message={message} /><p>{message.text}</p>
               {message.roll && <span className={`compact-roll ${message.roll.success ? 'success' : ''}`}><Dices size={14} />{message.roll.label}: <b>{message.roll.total}</b></span>}</div>
             </article>
           ))}
-        </div>
-      </div>}
+        </div>}
+      </>}
     </section>
   )
 }
@@ -1329,7 +1393,17 @@ export function OffscreenWorldCard({ state }: { state: GameState }) {
   </div>
 }
 
+import './campaign-desk.css'
+
+const deskSections = { encounter: 'Встреча', shop: 'Лавка', access: 'Доступ', world: 'Мир и отряд', assets: 'Изображения', history: 'События мира' }
+const deskDifficulty = { easy: 'Лёгкая', medium: 'Средняя', hard: 'Тяжёлая', deadly: 'Смертельная · превосходящая сила' }
+const deskEnemies = { generic: 'Любые подходящие', undead: 'Нежить', beasts: 'Звери', goblinoids: 'Гоблиноиды', raiders: 'Налётчики' }
+const deskSettlements = { village: 'Деревня', town: 'Городок', city: 'Большой город', outpost: 'Застава', traveling: 'Странствующая лавка' }
+const deskGoods = { general: 'Общие товары', provisions: 'Припасы', arms: 'Оружие и защита', healing: 'Лечение' }
+
 export function AdminView({ account, state, onUpdateWorld, onAssembleEncounter, onAssembleMerchant, onMoveMerchant, onSetMerchantAvailability }:{ account: Account; state: GameState; onUpdateWorld: (patch: { campaign?: string; partyName?: string; partyMemberIds?: string[]; scene?: Partial<GameState['scene']> }) => void; onAssembleEncounter: (options: EncounterAssemblyOptions) => Promise<EncounterProposal>; onAssembleMerchant: (options: ShopAssemblyOptions) => Promise<Merchant>; onMoveMerchant: (merchantId: string, location: string, locationId?: string) => Promise<void>; onSetMerchantAvailability: (merchantId: string, available: boolean) => Promise<void> }) {
+  const [section, setSection] = useState('encounter')
+  const [userId, setUserId] = useState('')
   const [users, setUsers] = useState<Account[]>([])
   const [error, setError] = useState('')
   const [shopBusy, setShopBusy] = useState(false)
@@ -1443,11 +1517,11 @@ export function AdminView({ account, state, onUpdateWorld, onAssembleEncounter, 
       const merchant = await onAssembleMerchant({
         settlementType: shopSettlement,
         theme: shopTheme,
-        budgetCp: Math.max(1, Math.min(10_000, Math.floor(shopBudgetGold || 1))) * 100,
+        budgetCp: budget * 100,
       })
-      setShopMessage(`ShopAssembler создал лавку «${merchant.name}» в текущей сцене.`)
+      setShopMessage(`Сервер создал лавку «${merchant.name}» в текущей сцене.`)
     } catch (reason) {
-      setShopError(reason instanceof Error ? reason.message : 'ShopAssembler не смог создать лавку')
+      setShopError(reason instanceof Error ? reason.message : 'Не удалось создать лавку')
     } finally {
       setShopBusy(false)
     }
@@ -1468,24 +1542,83 @@ export function AdminView({ account, state, onUpdateWorld, onAssembleEncounter, 
 
   const combatActive = Boolean(state.mechanics?.combat?.active)
 
+  const selected = users.find(user => user.id === userId) ?? users[0]
+  const members = state.players.filter(hero => !state.partyMemberIds?.length || state.partyMemberIds.includes(hero.id))
+  const art = sceneIllustrationForTheme(resolveSceneTheme({ scene: { ...state.scene, cells: state.scene.cells ?? [] } }), state.scene.location_id || state.scene.location)
+  const localShops = state.merchants?.filter(m => locationsMatch(m, state.scene)).length ?? 0
+  const budget = Math.max(1, Math.min(10_000, Math.floor(shopBudgetGold || 1)))
+  const preview = section === 'encounter' || section === 'shop' || section === 'access' || section === 'world'
+  const membershipCampaign = users.some(user => user.campaignMemberships?.some(m => m.campaignId === state.sessionCode))
+  const membership = selected?.campaignMemberships?.find(m => m.campaignId === state.sessionCode)
+  const ownedHeroIds = membershipCampaign ? membership?.heroIds ?? [] : selected?.heroIds ?? []
+  const heroes = state.players.filter(hero => selected?.role === 'admin' || ownedHeroIds.includes(hero.id))
+  const party = members.map(hero => hero.character).join(', ') || 'Нет активных героев'
   return (
-    <section className="section-page admin-page">
-      <PageHeader eyebrow="ПОЛНЫЙ ДОСТУП" title="Управление кампанией" description="Управляйте доступом, составом текущей группы и состоянием мира." />
+    <section className="section-page admin-page campaign-desk">
+      <PageHeader eyebrow="ПОЛНЫЙ ДОСТУП" title="Управление кампанией" description={state.campaign} />
       {error && <div className="admin-error">{error}</div>}
-      <div className="admin-layout">
+      <nav className="desk-switch" aria-label="Инструмент ведущего">
+        {Object.entries(deskSections).map(([id, label]) => <button key={id} aria-pressed={section === id} onClick={() => setSection(id)}>{label}</button>)}
+      </nav>
+      <div className={preview ? 'desk-pair' : 'desk-stack'}>
+        {preview && <aside className="desk-picture" style={{ backgroundImage: 'url(' + art.url + ')' }}>
+          <div className="desk-caption" aria-live="polite">
+            <h3>{section === 'access' ? selected?.name ?? 'Игроки и герои' : state.scene.title || state.scene.location}</h3>
+            {section === 'encounter' && <>
+              <p>{deskEnemies[encounterTheme]} · {deskDifficulty[encounterDifficulty]}</p>
+              <small>В отряде · {party}</small>
+            </>}
+            {section === 'shop' && <>
+              <p>{deskSettlements[shopSettlement]} · {deskGoods[shopTheme]} · {budget} зм</p>
+              <small>Лавок в этом месте · {localShops} → {localShops + 1}</small>
+            </>}
+            {section === 'access' && selected && <>
+              <p>{selected.role === 'admin' ? 'Администратор' : selected.guest ? 'Гость' : 'Игрок'}{membership?.role === 'owner' && ' · Владелец кампании'}</p>
+              <small>{heroes.map(hero => hero.character).join(', ') || 'Нет закреплённых героев'}</small>
+            </>}
+            {section === 'world' && <>
+              <p>{state.scene.location} · {state.scene.mood}</p>
+              <small>{state.scene.objective}</small>
+              <small>{state.partyName} · {party}</small>
+            </>}
+          </div>
+        </aside>}
+        {section === 'access' && <>
         <div className="admin-card admin-users"><div className="admin-card-head"><span><Users size={18} /><b>Игроки и герои</b></span><button className="game-action is-compact" onClick={() => loadUsers().catch(() => undefined)}><RefreshCw size={14} />Обновить</button></div>
           {/* В кампании с приглашениями героя закрепляет членство, а глобальный
               `heroIds` сервер для неё не читает (`campaignHeroIds`). Флажки по
               нему показывали, что у пригласившегося игрока нет даже своего героя,
               и правили поле, которое ни на что не влияет (плейтест 2026-10-07). */}
-          <div className="admin-user-list">{users.map((user) => {
-            const membershipCampaign = users.some((entry) => entry.campaignMemberships?.some((membership) => membership.campaignId === state.sessionCode))
-            const membership = user.campaignMemberships?.find((entry) => entry.campaignId === state.sessionCode)
-            const ownedHeroIds = membershipCampaign ? membership?.heroIds ?? [] : user.heroIds
-            const accessHint = membershipCampaign ? 'Героя в этой кампании закрепляет приглашение' : undefined
-            return <article key={user.id} className="admin-user"><div><strong>{user.name}</strong>{!user.guest && <small>{user.email}</small>}<em>{user.guest ? 'ГОСТЬ' : user.role === 'admin' ? 'АДМИНИСТРАТОР' : 'ИГРОК'}</em></div><div className="admin-hero-access">{state.players.map((hero) => <label key={hero.id} title={user.role === 'admin' ? undefined : accessHint}><input type="checkbox" checked={user.role === 'admin' || ownedHeroIds.includes(hero.id)} disabled={user.guest || user.role === 'admin' || membershipCampaign} onChange={() => updateAccess(user, { heroIds: user.heroIds.includes(hero.id) ? user.heroIds.filter((id) => id !== hero.id) : [...user.heroIds, hero.id] })} /><span>{hero.character}</span></label>)}</div>{!user.guest && user.id !== account.id && <button className="role-button game-action is-compact" onClick={() => updateAccess(user, { role: user.role === 'admin' ? 'player' : 'admin' })}>{user.role === 'admin' ? 'Сделать игроком' : 'Сделать администратором'}</button>}</article>
-          })}</div>
+          <label className="desk-choice">Участник
+            <select value={selected?.id ?? ''} disabled={!users.length} onChange={event => setUserId(event.target.value)}>
+              {users.map(user => <option key={user.id} value={user.id}>{user.name}</option>)}
+            </select>
+          </label>
+          {membershipCampaign && <p>Героя в этой кампании закрепляет приглашение.</p>}
+          <div className="admin-user-list">{selected && <article key={selected.id} className="admin-user">
+            <div>
+              <strong>{selected.name}</strong>
+              {!selected.guest && <small>{selected.email}</small>}
+              <em>{selected.guest ? 'ГОСТЬ' : selected.role === 'admin' ? 'АДМИНИСТРАТОР' : 'ИГРОК'}</em>
+            </div>
+            <div className="admin-hero-access">{state.players.map(hero => <label key={hero.id}>
+              <input type="checkbox" checked={selected.role === 'admin' || ownedHeroIds.includes(hero.id)}
+                disabled={selected.guest || selected.role === 'admin' || membershipCampaign}
+                onChange={event => {
+                  const grant = event.target.checked
+                  if (!window.confirm((grant ? 'Открыть' : 'Закрыть') + ' доступ к герою «' + hero.character + '» для ' + selected.name + '?')) return
+                  void updateAccess(selected, { heroIds: grant ? [...selected.heroIds, hero.id] : selected.heroIds.filter(id => id !== hero.id) })
+                }} />
+              <span>{hero.character}</span>
+            </label>)}</div>
+            {!selected.guest && selected.id !== account.id && <button className="role-button game-action is-compact" onClick={() => {
+              const role = selected.role === 'admin' ? 'player' : 'admin'
+              if (window.confirm('Изменить роль пользователя «' + selected.name + '» во всех кампаниях?')) void updateAccess(selected, { role })
+            }}>{selected.role === 'admin' ? 'Сделать игроком' : 'Сделать администратором'}</button>}
+          </article>}</div>
         </div>
+        </>}
+        {section === 'world' && <>
         <div className="admin-card admin-world"><div className="admin-card-head"><span><Sparkles size={18} /><b>Состояние мира</b></span></div>
           <div className="engine-mode-field"><span>Игровая механика</span><strong>Единый авторитетный движок</strong><small>Движение, атаки, кубики, урон, магия и обычная тактика врагов рассчитываются сервером без AI. Агент включается только при создании кампании и новой области, а также в переломных моментах боя: смерть, бегство или сдача.</small></div>
           <label><span>Кампания</span><input value={campaign} onChange={(event) => setCampaign(event.target.value)} /></label>
@@ -1508,6 +1641,8 @@ export function AdminView({ account, state, onUpdateWorld, onAssembleEncounter, 
           <button className="admin-save game-action is-primary" onClick={saveWorld}><Check size={15} />Сохранить мир</button>
           <p>Листы и инвентари всех героев доступны администратору через разделы «Персонажи» и «Инвентарь».</p>
         </div>
+        </>}
+        {section === 'encounter' && <>
         <div className="admin-card admin-encounters">
           <div className="admin-card-head"><span><Swords size={18} /><b>Собрать столкновение</b></span><em>{combatActive ? 'БОЙ ИДЁТ' : 'ГОТОВ К СБОРКЕ'}</em></div>
           <p>Сервер подберёт существ по бюджету опыта, разместит их на карте и запустит инициативу. Состав столкновения нельзя подменить из браузера.</p>
@@ -1515,12 +1650,14 @@ export function AdminView({ account, state, onUpdateWorld, onAssembleEncounter, 
           {encounterError && <div className="admin-error">{encounterError}</div>}
           {encounterProposal && <div className="encounter-admin-success"><Check size={15} /><span><b>Столкновение собрано</b><small>{encounterProposal.enemies?.length ?? 0} противников{encounterProposal.xp_spent != null ? ` · ${encounterProposal.xp_spent}${encounterProposal.xp_budget != null ? ` / ${encounterProposal.xp_budget}` : ''} XP` : ''}</small></span></div>}
           <div className="encounter-assembler-controls">
-            <label><span>Сложность для группы</span><select value={encounterDifficulty} disabled={encounterBusy || combatActive} onChange={(event) => setEncounterDifficulty(event.target.value as EncounterAssemblyOptions['difficulty'])}><option value="easy">Лёгкая</option><option value="medium">Средняя</option><option value="hard">Тяжёлая</option><option value="deadly">Смертельная · превосходящая сила</option></select></label>
-            <label><span>Тема противников</span><select value={encounterTheme} disabled={encounterBusy || combatActive} onChange={(event) => setEncounterTheme(event.target.value as EncounterAssemblyOptions['theme'])}><option value="generic">Любые подходящие</option><option value="undead">Нежить</option><option value="beasts">Звери</option><option value="goblinoids">Гоблиноиды</option><option value="raiders">Налётчики</option></select></label>
-            <button className="game-action is-primary" onClick={() => { void assembleCurrentEncounter() }} disabled={encounterBusy || combatActive}>{encounterBusy ? <RefreshCw className="spinning" size={15} /> : <Swords size={15} />}{encounterBusy ? 'Собираем столкновение…' : 'Собрать столкновение'}</button>
+            <label><span>Сложность для группы</span><select value={encounterDifficulty} disabled={encounterBusy || combatActive} onChange={(event) => setEncounterDifficulty(event.target.value as EncounterAssemblyOptions['difficulty'])}>{Object.entries(deskDifficulty).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+            <label><span>Тема противников</span><select value={encounterTheme} disabled={encounterBusy || combatActive} onChange={(event) => setEncounterTheme(event.target.value as EncounterAssemblyOptions['theme'])}>{Object.entries(deskEnemies).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+            <button className="game-action is-primary" onClick={() => { if (window.confirm('Начать бой в «' + state.scene.location + '»? ' + deskEnemies[encounterTheme] + ' · ' + deskDifficulty[encounterDifficulty])) void assembleCurrentEncounter() }} disabled={encounterBusy || combatActive}>{encounterBusy ? <RefreshCw className="spinning" size={15} /> : <Swords size={15} />}{encounterBusy ? 'Собираем столкновение…' : 'Собрать столкновение'}</button>
           </div>
           {encounterProposal?.enemies?.length ? <div className="encounter-proposal-list">{encounterProposal.enemies.map((enemy) => <span key={enemy.id}><b>{enemy.name}</b><small>Параметры рассчитываются сервером и скрыты от игроков</small></span>)}</div> : null}
         </div>
+        </>}
+        {section === 'assets' && <>
         <div className="admin-card admin-assets">
           <div className="admin-card-head">
             <span><Sparkles size={18} /><b>Подготовка ассетов</b></span>
@@ -1593,19 +1730,24 @@ export function AdminView({ account, state, onUpdateWorld, onAssembleEncounter, 
           {assetMessage && <p className="admin-hint">{assetMessage}</p>}
           {assetError && <p className="admin-error">{assetError}</p>}
         </div>
+        </>}
+        {section === 'history' && <>
         <WorldDeedsCard state={state} />
         <WantedCard state={state} />
         <OffscreenWorldCard state={state} />
+        </>}
+        {section === 'shop' && <>
         <div className="admin-card admin-merchants">
-          <div className="admin-card-head"><span><Store size={18} /><b>Торговцы и ShopAssembler</b></span><em>{state.merchants?.length ?? 0} в кампании</em></div>
-          <p>Сборщик выбирает только позиции серверного каталога. Цены, лимиты количества и политика магазина проверяются Rules Engine.</p>
+          <div className="admin-card-head"><span><Store size={18} /><b>Торговцы</b></span><em>{state.merchants?.length ?? 0} в кампании</em></div>
+          <p>После подтверждения сервер создаст лавку и подберёт товары из каталога в пределах бюджета.</p>
           {shopError && <div className="admin-error">{shopError}</div>}
           {shopMessage && <div className="shop-admin-success"><Check size={14} />{shopMessage}</div>}
           <div className="shop-assembler-controls">
-            <label><span>Тип поселения</span><select value={shopSettlement} disabled={shopBusy} onChange={(event) => setShopSettlement(event.target.value as ShopAssemblyOptions['settlementType'])}><option value="village">Деревня</option><option value="town">Городок</option><option value="city">Большой город</option><option value="outpost">Застава</option><option value="traveling">Странствующая лавка</option></select></label>
-            <label><span>Профиль лавки</span><select value={shopTheme} disabled={shopBusy} onChange={(event) => setShopTheme(event.target.value as ShopAssemblyOptions['theme'])}><option value="general">Общие товары</option><option value="provisions">Припасы</option><option value="arms">Оружие и защита</option><option value="healing">Лечение</option></select></label>
+            <label><span>Тип поселения</span><select value={shopSettlement} disabled={shopBusy} onChange={(event) => setShopSettlement(event.target.value as ShopAssemblyOptions['settlementType'])}>{Object.entries(deskSettlements).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+            <label><span>Профиль лавки</span><select value={shopTheme} disabled={shopBusy} onChange={(event) => setShopTheme(event.target.value as ShopAssemblyOptions['theme'])}>{Object.entries(deskGoods).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
             <label><span>Бюджет склада, зм</span><input type="number" min="1" max="10000" value={shopBudgetGold} disabled={shopBusy} onChange={(event) => setShopBudgetGold(Number(event.target.value) || 1)} /></label>
-            <button className="game-action is-primary" onClick={() => { void assembleCurrentShop() }} disabled={shopBusy}>{shopBusy ? <RefreshCw className="spinning" size={15} /> : <Sparkles size={15} />}{shopBusy ? 'Собираем лавку…' : 'Собрать лавку для текущей сцены'}</button>
+            <input type="range" min="1" max="10000" aria-label="Бюджет лавки в золотых" disabled={shopBusy} value={budget} onChange={event => setShopBudgetGold(Number(event.target.value))} />
+            <button className="game-action is-primary" onClick={() => { if (window.confirm('Создать лавку в «' + state.scene.location + '»? ' + deskGoods[shopTheme] + ' · ' + budget + ' зм')) void assembleCurrentShop() }} disabled={shopBusy}>{shopBusy ? <RefreshCw className="spinning" size={15} /> : <Sparkles size={15} />}{shopBusy ? 'Собираем лавку…' : 'Собрать лавку для текущей сцены'}</button>
           </div>
           <div className="shop-admin-list">
             {(state.merchants ?? []).map((merchant) => <article key={merchant.id}>
@@ -1616,9 +1758,10 @@ export function AdminView({ account, state, onUpdateWorld, onAssembleEncounter, 
                 <button className="game-action is-compact" disabled={shopBusy} onClick={() => { void runShopAction(() => onSetMerchantAvailability(merchant.id, !merchant.available), merchant.available ? `${merchant.name} закрывает торговлю.` : `${merchant.name} снова доступен.`) }}>{merchant.available ? 'Закрыть' : 'Открыть'}</button>
               </div>
             </article>)}
-            {!state.merchants?.length && <div className="shop-admin-empty">В кампании ещё нет торговцев. ShopAssembler создаст первого для «{state.scene.location}».</div>}
+            {!state.merchants?.length && <div className="shop-admin-empty">В кампании ещё нет торговцев. Создайте первого для «{state.scene.location}».</div>}
           </div>
         </div>
+        </>}
       </div>
     </section>
   )
@@ -1628,7 +1771,9 @@ export function ToggleRow({ icon, title, description, value, onChange }: { icon:
   return <button className="setting-row" onClick={onChange} aria-pressed={value}><span className="setting-icon">{icon}</span><span><b>{title}</b><small>{description}</small></span><i className={value ? 'on' : ''}><u /></i></button>
 }
 
-export function SettingsView({ textControls, health, campaignAi, currentRulesetId, campaignAiBusy, campaignAiError, uiScale, autoAttackRoll, scenicBackdrop, boardLighting, combatAnimations, atmosphereSettings, audioPlaceLabel, onAudioSettingsChange, onPreviewMusic, onPreviewEffects, notificationPermission, voiceMode, voices, actionHintsEnabled, onCampaignAiChange, onCampaignRulesetChange, onCampaignHouseRuleChange, onUiScaleChange, onAutoAttackRollChange, onScenicBackdropChange, onBoardLightingChange, onCombatAnimationsChange, onRequestNotifications, onVoiceModeChange, onActionHintsEnabledChange }: {
+export function SettingsView({ section, onSection, textControls, health, campaignAi, currentRulesetId, campaignAiBusy, campaignAiError, uiScale, autoAttackRoll, scenicBackdrop, boardLighting, combatAnimations, atmosphereSettings, audioPlaceLabel, onAudioSettingsChange, onPreviewMusic, onPreviewEffects, notificationPermission, voiceMode, voices, actionHintsEnabled, onCampaignAiChange, onCampaignRulesetChange, onCampaignHouseRuleChange, onUiScaleChange, onAutoAttackRollChange, onScenicBackdropChange, onBoardLightingChange, onCombatAnimationsChange, onRequestNotifications, onVoiceModeChange, onActionHintsEnabledChange }: {
+  section: PreferenceSection
+  onSection: (section: PreferenceSection) => void
   health: AiHealth | null
   campaignAi: CampaignAiSettingsResponse | null
   currentRulesetId?: string | null
@@ -1662,16 +1807,19 @@ export function SettingsView({ textControls, health, campaignAi, currentRulesetI
   onActionHintsEnabledChange: (value: boolean) => void
 }) {
   const [scaleInput, setScaleInput] = useState(String(uiScale))
+  const page = useRef<HTMLElement>(null)
+  useLayoutEffect(() => { if (page.current) page.current.scrollTop = 0 }, [section])
 
   useEffect(() => setScaleInput(String(uiScale)), [uiScale])
 
   const commitScaleInput = () => {
-    const parsed = Number(scaleInput.replace('%', '').trim())
-    if (Number.isFinite(parsed)) onUiScaleChange(clampUiScale(parsed))
-    else setScaleInput(String(uiScale))
+    const raw = scaleInput.replace('%', '').trim()
+    const parsed = Number(raw)
+    const value = raw && Number.isFinite(parsed) ? clampUiScale(parsed) : uiScale
+    setScaleInput(String(value))
+    if (value !== uiScale) onUiScaleChange(value)
   }
 
-  const hasPreset = UI_SCALE_PRESETS.includes(uiScale)
   const rulesetId = campaignAi?.ruleset.current.id ?? currentRulesetId ?? health?.rulesetId ?? 'srd_5_2_1'
   const availableRulesets = campaignAi?.ruleset.available ?? health?.installedRulesets ?? RULESET_FALLBACK
   const rulesetOptions = availableRulesets.some((profile) => profile.id === rulesetId)
@@ -1690,11 +1838,15 @@ export function SettingsView({ textControls, health, campaignAi, currentRulesetI
 
 
   return (
-    <section className="section-page settings-page campaign-settings-page">
-      <PageHeader eyebrow="ПАРАМЕТРЫ КАМПАНИИ" title="Настройки" description="Рассказчик, отображение сцены и локальные предпочтения." />
-      <div className="settings-grid">
-        <div className="settings-card ai-card settings-campaign-card">
-          <div className="settings-card-title"><BrainCircuit size={20} /><span><b>Кампания и рассказчик</b><small>Общие параметры для отряда</small></span><em className={health?.configured ? 'connected' : ''}>{health?.configured ? <Wifi size={14} /> : <WifiOff size={14} />}{health?.configured ? 'ПОДКЛЮЧЁН' : 'НЕДОСТУПЕН'}</em></div>
+    <section ref={page} className="section-page settings-page campaign-settings-page preferences-page" aria-label="Настройки">
+      <div className="preferences-shell">
+        <PreferenceNavigation section={section} onSelect={onSection} />
+        <div className="preferences-work" data-section={section} hidden={section !== 'interface' && section !== 'narrator'}>
+          {textControls}
+        <div className="preferences-fields ai-card" hidden={section !== 'narrator'}>
+          <div className="settings-card-title"><BrainCircuit size={20} /><b>Рассказчик</b><em className={health?.configured ? 'connected' : ''}>{health?.configured ? <Wifi size={14} /> : <WifiOff size={14} />}{health?.configured ? 'Подключён' : 'Недоступен'}</em></div>
+          {!campaignAi?.canManage && campaignAi && <p className="secure-note"><Lock size={14} />Менять настройки рассказчика может владелец кампании или администратор.</p>}
+          {campaignAiError && <p className="admin-error" role="alert">{campaignAiError}</p>}
           <label className="ui-scale-setting ruleset-setting">
             <span><b>Правила кампании</b><small>{campaignAi?.ruleset.locked ? 'Редакция зафиксирована после первого игрового события' : 'До первого игрового события владелец может изменить редакцию'}</small></span>
             <select
@@ -1707,8 +1859,10 @@ export function SettingsView({ textControls, health, campaignAi, currentRulesetI
             </select>
             {currentRuleset?.availability === 'preview' && <small className="secure-note"><Shield size={13} />Редакция 2014 в работе: часть механик пока не поддерживается. Сменить редакцию можно только до первого хода.</small>}
           </label>
+          <details className="preferences-scale">
+          <summary>Модель и рассуждения <output>{selectedModelOption?.label ?? selectedModelId}</output></summary>
           <label className="ui-scale-setting">
-            <span><b>Модель для группы</b><small>{selectedModelOption?.description ? `${selectedModelOption.label}: ${selectedModelOption.description}` : 'Выбранная модель применяется к новым ответам этой кампании'}</small></span>
+            <span><b>Модель для группы</b><small>{selectedModelOption?.description || 'Выбранная модель применяется к новым ответам этой кампании'}</small></span>
             <select
               value={selectedModelId}
               disabled={!campaignAi?.canManage || campaignAiBusy}
@@ -1737,8 +1891,9 @@ export function SettingsView({ textControls, health, campaignAi, currentRulesetI
             </select>
             {reasoningOptions.length < 2 && campaignAi && <small className="secure-note">У этой модели один проверенный профиль рассуждений.</small>}
           </label>
+          </details>
           <label className="ui-scale-setting">
-            <span><b>Стиль рассказчика</b><small>Интонация применяется ко всем новым художественным ответам этой кампании</small></span>
+            <span><b>Стиль рассказчика</b><small>Меняется со следующей реплики. Записи в хронике останутся прежними.</small></span>
             <select
               value={campaignAi?.settings.narratorStyle ?? 'neutral'}
               disabled={!campaignAi?.canManage || campaignAiBusy}
@@ -1770,7 +1925,9 @@ export function SettingsView({ textControls, health, campaignAi, currentRulesetI
           {/* Домашние правила — отступления от редакции, видимые столу. Их
               итог пишется событиями в момент команды, поэтому переключение не
               меняет уже сыгранного; посреди боя сервер его отклонит. */}
-          {(campaignAi?.ruleset.houseRules ?? []).map((rule) => <ToggleRow
+          {!!campaignAi?.ruleset.houseRules?.length && <fieldset className="preferences-house" disabled={!campaignAi.canManage || campaignAiBusy}>
+          <legend>Домашние правила</legend>
+          {campaignAi.ruleset.houseRules.map((rule) => <ToggleRow
             key={rule.id}
             icon={<Swords size={17} />}
             title={`Домашнее правило: ${rule.label}`}
@@ -1778,35 +1935,41 @@ export function SettingsView({ textControls, health, campaignAi, currentRulesetI
             value={rule.enabled}
             onChange={() => { if (campaignAi?.canManage && !campaignAiBusy) onCampaignHouseRuleChange(rule.id, !rule.enabled) }}
           />)}
-          {!campaignAi?.canManage && campaignAi && <p className="secure-note"><Lock size={14} />Изменять общие настройки ИИ может владелец кампании или администратор.</p>}
-          {campaignAiError && <p className="admin-error" role="alert">{campaignAiError}</p>}
+          </fieldset>}
           <details className="settings-diagnostics"><summary><ShieldCheck size={15} />Диагностика подключения <ChevronDown size={14} /></summary>
             <div className="provider-info"><span>ПРОВАЙДЕР<strong>{health?.provider ?? 'RouterAI'}</strong></span><span>МОДЕЛЬ<strong>{health?.model ?? 'Проверка подключения…'}</strong></span><span>МЕХАНИКА<strong>Единый серверный движок</strong></span><span>RULESET<strong>{currentRuleset?.label ?? health?.rulesetId ?? 'не выбран'}</strong></span></div>
             <div className="tools-list"><small>ДОСТУПНЫЕ ИНСТРУМЕНТЫ</small><div>{(health?.tools ?? ['roll_check', 'reveal_area', 'update_objective', 'spawn_entity', 'grant_item']).map((tool) => <span key={tool}><Check size={11} />{tool}</span>)}</div></div>
             <p className="secure-note"><Shield size={14} />Секреты остаются на сервере и не передаются в браузер.</p>
           </details>
         </div>
-        <div className="settings-card settings-preferences-card"><div className="settings-card-title"><SlidersHorizontal size={20} /><span><b>Предпочтения игрока</b><small>Только на этом устройстве</small></span></div>
-          {textControls}
-          <label className="ui-scale-setting">
-            <span><b>Масштаб интерфейса</b><small>Текст, иконки и основные панели адаптируются вместе</small></span>
+        <div className="preferences-fields preferences-local" hidden={section !== 'interface'}>
+          <details className="preferences-scale">
+          <summary>Масштаб интерфейса <output>{uiScale}%</output></summary>
+          <div className="ui-scale-setting">
+            <span><b>Общий размер</b><small>Меняет текст, значки и панели вместе.</small></span>
             <div className="ui-scale-value">
               <input value={scaleInput} inputMode="numeric" aria-label="Масштаб интерфейса в процентах" onChange={(event) => setScaleInput(event.currentTarget.value)} onBlur={commitScaleInput} onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur() }} />
               <span>%</span>
             </div>
             <input className="ui-scale-range" type="range" min={UI_SCALE_MIN} max={UI_SCALE_MAX} step="5" value={uiScale} onInput={(event) => onUiScaleChange(Number(event.currentTarget.value))} aria-label="Размер текста и иконок" />
-            <select value={uiScale} onChange={(event) => onUiScaleChange(Number(event.currentTarget.value))} aria-label="Готовый масштаб интерфейса">
-              {!hasPreset && <option value={uiScale}>{uiScale}%</option>}
-              {UI_SCALE_PRESETS.map((preset) => <option key={preset} value={preset}>{preset}%{preset === 100 ? ' · компактный' : preset === 115 ? ' · стандартный' : preset === 125 ? ' · крупный' : preset === 150 ? ' · максимальный' : ''}</option>)}
-            </select>
+            <button type="button" className="game-action is-compact" onClick={() => onUiScaleChange(UI_SCALE_DEFAULT)}
+              aria-label="Вернуть стандартный масштаб интерфейса">Вернуть {UI_SCALE_DEFAULT}%</button>
             <span className="ui-scale-marks"><i>{UI_SCALE_MIN}%</i><i>100%</i><i>125%</i><i>{UI_SCALE_MAX}%</i></span>
-          </label>
-          <ToggleRow icon={<Sparkles size={17} />} title="Подсказки «что можно сделать»" description="Короткий список доступного в текущей сцене над лентой истории; в бою подсказок нет" value={actionHintsEnabled} onChange={() => onActionHintsEnabledChange(!actionHintsEnabled)} />
-          <ToggleRow icon={<Globe2 size={17} />} title="Атмосферный фон локации" description="Включено — иллюстрация и окружение соответствуют месту; выключено — спокойный однотонный фон" value={scenicBackdrop} onChange={() => onScenicBackdropChange(!scenicBackdrop)} />
+          </div>
+          </details>
+          <ToggleRow icon={<Sparkles size={17} />} title="Подсказки вне боя" description="Доступные действия над хроникой." value={actionHintsEnabled} onChange={() => onActionHintsEnabledChange(!actionHintsEnabled)} />
+          <ToggleRow icon={<Globe2 size={17} />} title="Фон локации" description="Иллюстрация текущего места." value={scenicBackdrop} onChange={() => onScenicBackdropChange(!scenicBackdrop)} />
           {/* Свет доски — только картинка. Формулировка обещает ровно это: туман
               войны и правила видимости считает сервер, и тумблер их не трогает.
               Иначе игрок решил бы, что выключил себе темноту в подземелье. */}
-          <ToggleRow icon={<Flame size={17} />} title="Освещение и тени доски" description="Включено — запечённые свет, тени и ореолы от факелов и костров; выключено — ровный свет по всей карте. Туман войны и правила видимости не меняются" value={boardLighting} onChange={() => onBoardLightingChange(!boardLighting)} />
+          <ToggleRow icon={<Flame size={17} />} title="Освещение и тени доски" description="Свет от огня и тени. Видимость и туман войны не меняются." value={boardLighting} onChange={() => onBoardLightingChange(!boardLighting)} />
+        </div>
+        </div>
+        {section === 'graphics' && <div className="preferences-graphics">
+          <WorldGraphicsSettings compare />
+        </div>}
+        {section === 'audio' && <div className="preferences-audio">
+          <AudioPreferences voices={voices} settings={atmosphereSettings} placeLabel={audioPlaceLabel} onChange={onAudioSettingsChange} onPreviewMusic={onPreviewMusic} onPreviewEffects={onPreviewEffects} />
           {voices.length > 0 && (
             <label className="ui-scale-setting">
               <span><b>Озвучка рассказчика</b><small>Когда читать новые сообщения хроники</small></span>
@@ -1817,10 +1980,6 @@ export function SettingsView({ textControls, health, campaignAi, currentRulesetI
               </select>
             </label>
           )}
-          <VoiceSettings voices={voices} />
-          <div className="atmosphere-settings" role="group" aria-label="Звук и музыка">
-            <div className="atmosphere-settings-title"><Volume2 size={17} /><span><b>Звук и музыка</b><small>Музыка и эффекты включаются раздельно; выбор хранится на этом устройстве</small></span></div>
-            <AudioMixControls settings={atmosphereSettings} placeLabel={audioPlaceLabel} onChange={onAudioSettingsChange} onPreviewMusic={onPreviewMusic} onPreviewEffects={onPreviewEffects} />
             <button
               className={`notification-permission game-action ${notificationPermission}`}
               disabled={notificationPermission === 'unsupported' || notificationPermission === 'denied'}
@@ -1838,11 +1997,18 @@ export function SettingsView({ textControls, health, campaignAi, currentRulesetI
                       : 'Нажмите, чтобы запросить разрешение браузера'}</small>
               </span>
             </button>
-          </div>
+        </div>}
+        <div hidden={section !== 'controls'}>
+          <ShortcutGuide />
+        </div>
+        <div hidden={section !== 'play'} className="preferences-fields preferences-play">
+          <div className="settings-card-title"><SlidersHorizontal size={20} /><b>За игровым столом</b></div>
           <ToggleRow icon={<Dices size={17} />} title="Автобросок кубика" description="Выключено — игра предлагает бросок: проверки ждут вашего d20, атака по клику требует подтверждения. Включено — сервер бросает сразу" value={autoAttackRoll} onChange={() => onAutoAttackRollChange(!autoAttackRoll)} />
           <ToggleRow icon={<Swords size={17} />} title="Боевые анимации" description="Движение, удары и состояния проигрываются поверх доски; клик пропускает текущую очередь" value={combatAnimations} onChange={() => onCombatAnimationsChange(!combatAnimations)} />
         </div>
-        <PaletteSettingsCard serverWidthKey={SERVER_WIDTH_KEY} />
+        <div hidden={section !== 'palette'}>
+          <PaletteSettingsCard serverWidthKey={SERVER_WIDTH_KEY} />
+        </div>
       </div>
     </section>
   )

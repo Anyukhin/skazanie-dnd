@@ -18,7 +18,10 @@
 use std::collections::HashSet;
 
 mod activity;
-pub use activity::{council_gallery, npc_activity, plan_resident_step};
+pub mod guard_response;
+mod routes;
+pub mod routines;
+pub use activity::{council_gallery, npc_activity, plan_guard_step, plan_resident_step, plan_resident_steps, project_activities};
 
 use serde_json::{json, Map, Value};
 use sk_core::indexmap::{IndexMap, IndexSet};
@@ -146,6 +149,28 @@ fn set_or_remove(map: &mut Map<String, Value>, key: &str, value: Option<&Value>)
     }
 }
 
+/// Только пройденные соседние клетки последнего перемещения v2.
+/// Отбрасываем весь след при разрыве, не переносим в него произвольные поля.
+pub fn recent_walk(post: &Value) -> Option<Vec<(i64, i64)>> {
+    if post.get("schema_version")?.as_u64() != Some(2) {
+        return None;
+    }
+    let path = post.get("recent_path")?.as_array()?;
+    if !(2..=13).contains(&path.len()) {
+        return None;
+    }
+    let point = |p: &Value| Some((p.get("x")?.as_i64()?, p.get("y")?.as_i64()?));
+    let mut cells: Vec<(i64, i64)> = Vec::with_capacity(path.len());
+    for cell in path {
+        let (x, y) = point(cell)?;
+        if x < 0 || y < 0 || cells.last().is_some_and(|&(px, py)| px.abs_diff(x).max(py.abs_diff(y)) != 1) {
+            return None;
+        }
+        cells.push((x, y));
+    }
+    (cells.last() == Some(&point(post)?)).then_some(cells)
+}
+
 fn safe_placement(value: Option<&Value>) -> Option<Value> {
     let npc_id = text(get(value, "npc_id"), 120);
     let location_id = text(get(value, "location_id"), 180);
@@ -168,6 +193,10 @@ fn safe_placement(value: Option<&Value>) -> Option<Value> {
     placement.insert("placement_reason".into(), string(if reason.is_empty() { "deterministic-post".to_string() } else { reason }));
     placement.insert("policy_id".into(), string(NPC_WORLD_POLICY_ID));
     placement.insert("source_event_id".into(), string(text(get(value, "source_event_id"), 120)));
+    if let Some(path) = value.and_then(recent_walk) {
+        placement.insert("schema_version".into(), json!(2));
+        placement.insert("recent_path".into(), Value::Array(path.into_iter().map(|(x, y)| json!({"x": x, "y": y})).collect()));
+    }
     Some(Value::Object(placement))
 }
 
@@ -738,7 +767,10 @@ fn candidate_cells(map: &TacticalMap, npc: &Value, occupied: &IndexSet<String>, 
         // поста и освобождения клетки, не подставляя ближайший выход.
         if let Some((x, y)) = station.split_once(',').and_then(|(x, y)| Some((x.parse::<i64>().ok()?, y.parse::<i64>().ok()?))) {
             if cell_allowed(map, x as f64, y as f64, occupied, prop_occupied, footprint) {
-                return vec![Candidate { x, y, anchor_prop_id: String::new(), score: (0, 0.0, 0, 0.0, String::new()) }];
+                let anchor_prop_id = tag_suffix(npc, "anchor:").filter(|id| map.prop(id).is_some_and(|prop| {
+                    prop_cells(prop).iter().any(|&(px, py)| cell_at(map, px, py).is_some_and(|cell| cell.revealed))
+                })).unwrap_or_default();
+                return vec![Candidate { x, y, anchor_prop_id, score: (0, 0.0, 0, 0.0, String::new()) }];
             }
         }
         return Vec::new();
@@ -1185,34 +1217,52 @@ fn target_cells(target: &NpcTarget) -> Vec<String> {
     placement_cells(target.placement.get("footprint"), &target.placement)
 }
 
+// В бою место NPC определяет его боевая фигура. Сохранённый пост не
+// должен запирать её на старте или оставаться препятствием после ухода.
+fn combat_npc_ids(state: &Value) -> HashSet<String> {
+    if state["mechanics"]["combat"]["active"] != true {
+        return HashSet::new();
+    }
+    array(state.get("enemies")).iter().chain(array(state.get("actors")))
+        .map(|actor| js::s(actor["origin"].get("npc_id")))
+        .filter(|id| !id.is_empty())
+        .collect()
+}
+
 /// `sceneNpcOccupiedCells(state)`: клетки присутствующих социальных NPC — тот
 /// же набор, что уходит в `scene_npcs`. Rules Engine считает их занятостью,
 /// чтобы герой не встал поверх мирного NPC. Проекции игрока не несут
 /// `npc_world`, но хранят координаты в `scene_npcs` — запасной путь держит
 /// предпросмотр маршрута в том же ритме, что и сервер.
 pub fn scene_npc_occupied_cells(state: &Value) -> IndexSet<String> {
+    let combat = combat_npc_ids(state);
     let placed = placed_scene_npc_targets(state);
     if !placed.is_empty() {
-        return placed.iter().flat_map(target_cells).collect();
+        return placed.iter().filter(|target| !combat.contains(&js::string(target.npc.get("id")))).flat_map(target_cells).collect();
     }
-    array(get(Some(state), "scene_npcs")).iter().filter(|npc| !js::is_false(get(Some(npc), "alive"))).map(|npc| key_of(Some(npc))).collect()
+    array(get(Some(state), "scene_npcs")).iter()
+        .filter(|npc| !combat.contains(&js::string(npc.get("id"))) && !js::is_false(get(Some(npc), "alive")))
+        .map(|npc| key_of(Some(npc))).collect()
 }
 
 /// `sceneNpcTransitCells(state)`: клетки, через которые можно пройти, но на
 /// которых нельзя закончить ход. Мирный NPC не превращает узкий проход в
 /// невидимую стену; враждебный остаётся полным блокером.
 pub fn scene_npc_transit_cells(state: &Value) -> IndexSet<String> {
+    let combat = combat_npc_ids(state);
     let world = world_of(state);
     let placed = placed_targets_in(state, &world);
     if !placed.is_empty() {
         return placed
             .iter()
+            .filter(|target| !combat.contains(&js::string(target.npc.get("id"))))
             .filter(|target| member(world.get("stances"), &js::string(target.npc.get("id"))).field("stance").own().and_then(Value::as_str) != Some("hostile"))
             .flat_map(target_cells)
             .collect();
     }
     array(get(Some(state), "scene_npcs"))
         .iter()
+        .filter(|npc| !combat.contains(&js::string(npc.get("id"))))
         .filter(|npc| !js::is_false(get(Some(npc), "alive")) && js::s(coalesce(get(Some(npc), "stance"), Some(&json!("neutral")))) != "hostile")
         .flat_map(|npc| footprint_cells_for(Some(npc), None).into_iter().map(|cell| cell.key()))
         .collect()
@@ -1997,14 +2047,7 @@ fn public_health_status(vital: &Value) -> &'static str {
 pub fn scene_npcs_for_viewer(state: &Value) -> Vec<Value> {
     let world = world_of(state);
     let location_id = scene_location_id(state);
-    let combat_active = js::is_true(get(get(get(Some(state), "mechanics"), "combat"), "active"));
-    let combat_npc_ids: HashSet<String> = if combat_active {
-        let mut actors = array(get(Some(state), "enemies")).to_vec();
-        actors.extend(array(get(Some(state), "actors")).iter().cloned());
-        actors.iter().map(|actor| js::s(get(get(Some(actor), "origin"), "npc_id"))).filter(|id| !id.is_empty()).collect()
-    } else {
-        HashSet::new()
-    };
+    let combat_npc_ids = combat_npc_ids(state);
     let no_vitals = json!({});
     let mut visible: Vec<Value> = present_in(state, Some(&no_vitals), social_npcs(state))
         .into_iter()
@@ -2061,6 +2104,22 @@ pub fn scene_npcs_for_viewer(state: &Value) -> Vec<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_complete_v2_walk_survives_normalization() {
+        let mut post = json!({"npc_id":"a","location_id":"b","x":2,"y":1,
+            "recent_path":[{"x":1,"y":1,"secret":"не передавать"},{"x":2,"y":1}]});
+        assert!(safe_placement(Some(&post)).unwrap().get("recent_path").is_none());
+        post["schema_version"] = json!(2);
+        let clean = safe_placement(Some(&post)).unwrap();
+        assert_eq!(clean["recent_path"], json!([{"x":1,"y":1},{"x":2,"y":1}]));
+        assert_eq!(safe_placement(Some(&clean)).unwrap(), clean);
+        post["recent_path"][0]["x"] = json!(5);
+        assert!(recent_walk(&post).is_none());
+        post["recent_path"][0]["x"] = json!(1);
+        post["x"] = json!(3);
+        assert!(recent_walk(&post).is_none());
+    }
 
     #[test]
     fn stable_id_is_24_hex() {

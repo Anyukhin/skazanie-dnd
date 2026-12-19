@@ -204,6 +204,13 @@ fn selected_move(decision: &Value, option_id: &Value) -> Option<sk_scenario::par
         return None;
     }
     let option = decision["options"].as_array()?.iter().find(|option| &option["id"] == option_id)?;
+    // У перехода пешком вариант и назначение заданы движком. Подпись
+    // кнопки нужна игроку и не должна определять вид подтверждённого шага.
+    if decision["worldTravel"]["schemaVersion"] == 1 {
+        return (option_id == "accept").then(|| sk_scenario::party_exit_intent::PartyDecision {
+            kind: "move", destination_hint: String::new(), abandons_quest: false,
+        });
+    }
     let choice = classify_party_decision(option["label"].as_str()?);
     (choice.kind == "move").then_some(choice)
 }
@@ -213,6 +220,8 @@ fn travel_block_reason(code: &str) -> Option<&'static str> {
         "SCENE_ADVANCE_DURING_COMBAT" => Some("travel_combat"),
         "GUARD_ENCOUNTER_BLOCKS_SCENE" => Some("travel_guards"),
         "LEVEL_RETURN_REQUIRED" => Some("travel_return_required"),
+        "WORLD_DEPARTURE_REQUIRED" => Some("travel_departure_required"),
+        "CITY_JUSTICE_PENDING" => Some("travel_guards"),
         "QUEST_CONFIRMATION_REQUIRED" => Some("travel_quest_confirmation"),
         _ => None,
     }
@@ -318,8 +327,13 @@ pub async fn settle_world_travel(core: &Rc<GameCore>, app: &Arc<AppState>, campa
     }
     let label = js::s(option.get("label"));
     let action = format!("[РЕШЕНИЕ ГРУППЫ] {label}");
-    let Some(mut resolution) = resolve_party_decision(Some(&json!(action)), state)
-        .filter(|resolution| resolution["type"] == "scene_request") else {
+    let intent = if decision["worldTravel"]["schemaVersion"] == 1 {
+        sk_memory::party_decision::unanimously_approved(decision, "accept")
+            .then(|| json!({"type":"scene_request","decision":label,"destinationHint":"","abandonsQuest":false}))
+    } else {
+        resolve_party_decision(Some(&json!(action)), state)
+    };
+    let Some(mut resolution) = intent.filter(|resolution| resolution["type"] == "scene_request") else {
         close_travel(core, campaign_id, decision, "travel_stayed")?;
         return Ok(true);
     };

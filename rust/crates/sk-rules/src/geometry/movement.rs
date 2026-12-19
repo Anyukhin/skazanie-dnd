@@ -34,10 +34,11 @@ fn relational(value: Option<f64>) -> f64 {
 pub fn assert_voluntary_movement_path(state: &Value, actor_id: &str, from: Point, to: Point, path: &[Point]) -> Result<(), RuleError> {
     let conditions = game::conditions(state, actor_id);
     let uses_2014 = game::uses_2014(state);
+    let immune_to_fear = uses_2014 && game::has_condition(state, actor_id, "heroism");
     let all_fears: Vec<&Value> = conditions
         .iter()
         .filter(|condition| {
-            game::condition_id(condition) == "frightened" && js::truthy(condition.get("source_actor")) && (!uses_2014 || condition.get("spell_id").and_then(Value::as_str) != Some("phantasmal-killer"))
+            !immune_to_fear && game::condition_id(condition) == "frightened" && js::truthy(condition.get("source_actor")) && (!uses_2014 || condition.get("spell_id").and_then(Value::as_str) != Some("phantasmal-killer"))
         })
         .collect();
     let fears: &[&Value] = if uses_2014 { &all_fears } else { &all_fears[..all_fears.len().min(1)] };
@@ -255,6 +256,7 @@ pub fn completed_straight_charge(state: &Value, actor_id: &str, target_id: &str,
 fn blocked_label(condition: &str) -> &'static str {
     match condition {
         "confusion-turn" => "Смятение",
+        "haste-lethargy" => "вялость после «Ускорения»",
         "compulsion-direction" => "Принуждение задаёт путь в конце хода",
         "grappled" => "захват",
         "restrained" => "опутывание",
@@ -270,6 +272,21 @@ fn blocked_label(condition: &str) -> &'static str {
     }
 }
 
+/// Подъём требует половину текущей скорости. Рывок увеличивает остаток, но не цену.
+pub fn stand_up_cost(state: &Value, id: &str) -> Result<f64, RuleError> {
+    if !game::has_condition(state, id, "prone") {
+        return Err(rule("ACTOR_NOT_PRONE", "Встать можно только из состояния «сбит с ног»"));
+    }
+    let actor = game::find_actor(state, id).unwrap_or(&Value::Null);
+    let half = effective_speed_feet(state, actor, id) as f64 / 2.0;
+    let cost = if game::uses_2014(state) { half } else { half.ceil() };
+    let available = js::number(movement_for_actor(state, id).get("movement_remaining"));
+    if cost <= 0.0 || available + 1e-9 < cost {
+        return Err(rule("SPEED_EXCEEDED", "Недостаточно оставшейся скорости, чтобы встать"));
+    }
+    Ok(cost)
+}
+
 /// `movementForActor(state, id)`: одна серверная проекция для движения,
 /// планировщика и карты игрока.
 pub fn movement_for_actor(state: &Value, id: &str) -> Value {
@@ -277,8 +294,13 @@ pub fn movement_for_actor(state: &Value, id: &str) -> Value {
     let current_speed = effective_speed_feet(state, actor, id);
     let combat = js::is_true(game::combat(state).get("active"));
     let spent = if combat { js::safe_int(js::path(game::combat(state), &["action_economy", id, "movement_spent"]), 0).max(0) } else { 0 };
+    let credit = if combat { super::walk::combat::credit(&game::combat(state)["action_economy"][id]) } else { 0.0 };
+    let exact_spent = (spent as f64 - credit).max(0.0);
     let bonus = if combat { movement_bonus_feet(state, id, current_speed) } else { 0 };
     let blocked = speed_zero_condition(state, id).or_else(|| {
+        if game::uses_2014(state) && game::has_condition(state, id, "haste-lethargy") {
+            return Some("haste-lethargy");
+        }
         if combat && game::uses_2014(state) && game::has_condition(state, id, "compulsion-direction") {
             return Some("compulsion-direction");
         }
@@ -316,9 +338,9 @@ pub fn movement_for_actor(state: &Value, id: &str) -> Value {
     json!({
         "base_speed": js::safe_int(actor.get("speed"), 30).max(0),
         "current_speed": current_speed,
-        "movement_spent": spent,
+        "movement_spent": js::num(exact_spent),
         "movement_bonus": bonus,
-        "movement_remaining": if blocked.is_some() { 0 } else { (current_speed + bonus - spent).max(0) },
+        "movement_remaining": js::num(if blocked.is_some() { 0.0 } else { ((current_speed + bonus) as f64 - exact_spent).max(0.0) }),
         "blocked_reason": blocked_reason,
         "effects": effects,
     })

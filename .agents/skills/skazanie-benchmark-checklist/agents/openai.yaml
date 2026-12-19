@@ -1,0 +1,6 @@
+interface:
+  display_name: "Проверка замеров"
+  short_description: "Оцени точность и повторяемость замеров производительности."
+  default_prompt: "$skazanie-benchmark-checklist Проверь сопоставимость замеров и объясни, какой вывод подтверждают данные."
+policy:
+  allow_implicit_invocation: false

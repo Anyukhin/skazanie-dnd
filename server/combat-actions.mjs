@@ -324,11 +324,11 @@ const GENERATED_POOLS_OWNED_BY_CURATED = Object.freeze({
 const PASSIVE_GENERATED_ACTION_IDS = new Set(['ranger-ohotnik-dobycha-ohotnika'])
 
 /**
- * Боевой стиль «Оборона» (PHB 2014): реакцией, со щитом, помеха на атаку
+ * Боевой стиль «Защита» (PHB 2014): реакцией, со щитом, помеха на атаку
  * врага по союзнику в 5 футах. Каталожная «Защита» dnd.su была особым
  * эффектом без исполнителя; здесь — то же id, только при выбранном стиле.
  */
-const PROTECTION_STYLE_ACTIONS = Object.freeze(['fighter', 'paladin'].map((classKey) => action(`${classKey}-zaschita`, 'Оборона', {
+const PROTECTION_STYLE_ACTIONS = Object.freeze(['fighter', 'paladin'].map((classKey) => action(`${classKey}-zaschita`, 'Защита', {
   actionType: 'reaction', target: 'self', minimumLevel: classKey === 'fighter' ? 1 : 2,
   description: 'Реакцией, когда враг атакует союзника в 5 футах от вас, наложить помеху на бросок. Нужен щит в руке.',
   effect: { kind: 'ally_attack_reaction', reaction: 'protection' },

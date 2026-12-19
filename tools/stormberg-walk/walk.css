@@ -34,13 +34,13 @@ body::after {
   background: linear-gradient(#1b1009a6, transparent 17%, transparent 85%, #1b1009b8);
   pointer-events: none;
 }
-header, footer, #root #interact, #speech, nav { position: fixed; z-index: 1 }
-header, footer { display: flex; align-items: center; pointer-events: none }
-header { top: 22px; left: 28px; gap: 14px }
+body > header, body > footer, #root #interact, #speech, body > nav { position: fixed; z-index: 1 }
+body > header, body > footer { display: flex; align-items: center; pointer-events: none }
+body > header { top: 22px; left: 28px; gap: 14px }
 h1, p { margin: 0 }
 h1 { font-size: 30px; line-height: 1.05; color: #ffdd9e }
 #compass { filter: drop-shadow(0 1px 3px #130a03); height: 56px }
-nav { top: 28px; right: 28px; display: flex; gap: 5px; align-items: center }
+body > nav { top: 28px; right: 28px; display: flex; gap: 5px; align-items: center }
 #choose { background: none; border: 0; padding: 0; color: inherit; text-shadow: inherit; font: inherit; pointer-events: auto; cursor: pointer; text-align: left }
 #choose small { font-size: .73em }
 #choose:hover { color: white }
@@ -59,20 +59,20 @@ nav { top: 28px; right: 28px; display: flex; gap: 5px; align-items: center }
 #map-list { display: grid; grid-template-rows: repeat(7, auto); grid-auto-flow: column; column-gap: 19px }
 #map-list a { display: flex; align-items: center; gap: 10px; font-size: 19px; color: #fff1d2; text-decoration: none; border-top: 1px solid #624932; padding: 10px 6px }
 #map-list a:is(:hover, :focus-visible, [aria-current]) { background: #59351d; color: #ffdd9e }
-#tavern-link { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; padding: 11px 6px; border-block: 1px solid #986f3a; color: #ffdd9e; font-weight: 700; text-decoration: none }
-#tavern-link small { color: #d7bc94; font-weight: 500 }
-#tavern-link:is(:hover, :focus-visible, [aria-current]) { background: #59351d }
+:is(#tavern-link, #mill-link) { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; padding: 11px 6px; border-block: 1px solid #986f3a; color: #ffdd9e; font-weight: 700; text-decoration: none }
+:is(#tavern-link, #mill-link) small { color: #d7bc94; font-weight: 500 }
+:is(#tavern-link, #mill-link):is(:hover, :focus-visible, [aria-current]) { background: #59351d }
 #map-list small { font-size: 15px; color: #d3b180; margin-left: auto }
 #map-list b { min-width: 22px; color: #d3a967 }
 #local-map { display: block; width: min(660px, 77vw); height: auto; max-height: 60vh; object-fit: fill; cursor: crosshair }
 @media (max-width: 960px) {
-  nav { top: 14px; right: 12px; gap: 2px }
+  body > nav { top: 14px; right: 12px; gap: 2px }
   nav kbd, #compass { display: none }
-  header { top: 12px; left: 14px }
+  body > header { top: 12px; left: 14px }
   h1 { font-size: 23px }
   #root nav .game-action { --action-pad: 8px; --action-size: 14px }
 }
-#speech, #interact, footer {
+#speech, #interact, body > footer {
   bottom: 24px;
   left: 50%;
   transform: translateX(-50%);
@@ -88,8 +88,8 @@ nav { top: 28px; right: 28px; display: flex; gap: 5px; align-items: center }
   font-size: 21px;
 }
 strong { color: #ffdb95; font-size: 22px }
-footer { gap: 22px; flex-wrap: wrap; width: 95vw; justify-content: center }
-footer > span { white-space: nowrap }
+body > footer { gap: 22px; flex-wrap: wrap; width: 95vw; justify-content: center }
+body > footer > span { white-space: nowrap }
 kbd {
   font: 700 14px/1.2 Georgia, serif;
   display: inline-block;
@@ -101,8 +101,11 @@ kbd {
   border-radius: 3px;
 }
 #interact { white-space: nowrap; max-width: 90vw }
+#root #mill-cycle { position: fixed; z-index: 1; bottom: 76px; left: 50%; transform: translateX(-50%) }
 #interact:disabled kbd { display: none }
 #interact:not([hidden]) ~ footer { display: none }
+body:has(#mill-dialog[open]) > :is(header, nav),
+body:has(#mill-dialog[open]) .me-open { visibility: hidden }
 #loading:not([hidden]) {
   display: grid;
   place-items: center;
@@ -119,13 +122,13 @@ kbd {
 }
 @keyframes turning { to { transform: rotate(405deg) } }
 @media (max-width: 740px) {
-  header { top: 12px; left: 12px; gap: 5px }
-  nav { top: 71px; left: 11px; right: auto }
+  body > header { top: 12px; left: 12px; gap: 5px }
+  body > nav { top: 71px; left: 11px; right: auto }
   #map-list { grid-template-rows: none; grid-auto-flow: row }
   #map-list a { padding-block: 8px; font-size: 16px }
   #root nav .game-action { --action-pad: 6px }
   #reset kbd, #compass { display: none }
-  footer { gap: 8px; font-size: 15px }
+  body > footer { gap: 8px; font-size: 15px }
   h1 { font-size: 23px }
   #area { font-size: 15px; max-width: 90vw }
 }

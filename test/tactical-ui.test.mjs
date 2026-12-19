@@ -36,6 +36,14 @@ const tacticalUi = await import(pathToFileURL(moduleFile).href)
 const mapClient = await import(pathToFileURL(join(buildDir, 'tactical-map-client')).href)
 process.on('exit', () => rmSync(testRoot, { recursive: true, force: true }))
 
+function movementReasons(current, actor, remainingFeet, paths) {
+  const occupied = tacticalUi.occupiedBoardPositions(current, actor.id)
+  return new Map(current.scene.cells.map((cell) => {
+    const key = tacticalUi.boardPositionKey(cell.x, cell.y)
+    return [key, tacticalUi.movementCellReason(cell, occupied.has(key), remainingFeet, paths.get(key))]
+  }))
+}
+
 function state() {
   const cells = Array.from({ length: 15 }, (_, index) => ({
     x: index % 5,
@@ -54,6 +62,19 @@ function state() {
     scene: { cells },
   }
 }
+
+test('страж занимает только своё пространство и освобождает его при исчезновении', () => {
+  const current = state()
+  current.mechanics = { active_effects: [{
+    id: 'guard', spell_id: 'guardian-of-faith', cells: [{ x: 0, y: 0 }, { x: 1, y: 0 }],
+    guardian_cells: [{ x: 1, y: 0 }],
+  }] }
+  const occupied = tacticalUi.occupiedBoardPositions(current)
+  assert.equal(occupied.has('1,0'), true)
+  assert.equal(occupied.has('0,0'), false)
+  current.mechanics.active_effects = []
+  assert.equal(tacticalUi.occupiedBoardPositions(current).has('1,0'), false)
+})
 
 test('предпросмотр огибает весь размер предмета и не предлагает клетку внутри него', () => {
   const current = state()
@@ -236,7 +257,7 @@ test('предпросмотр учитывает пост присутству�
   const paths = tacticalUi.buildMovementPaths(current, current.players[0], 5)
   assert.equal(paths.has('1,1'), false, 'клетка NPC не должна становиться конечной точкой')
   assert.equal(paths.get('4,1')?.path.some((cell) => cell.x === 1 && cell.y === 1), false, 'маршрут не должен проходить через NPC')
-  assert.equal(tacticalUi.movementCellReason(current, current.players[0], { x: 1, y: 1, type: 'floor', revealed: true }, 30, paths), 'Клетка занята')
+  assert.equal(movementReasons(current, current.players[0], 30, paths).get('1,1'), 'Клетка занята')
 })
 
 test('предпросмотр пропускает мирного NPC транзитом, но полностью закрывает враждебного', () => {
@@ -295,7 +316,7 @@ test('труднопроходимая область удваивает тол�
   })
   assert.equal(tacticalUi.movementCostLabel(route), '20 фт (15 фт пути + 5 фт за трудную местность)')
   assert.equal(
-    tacticalUi.movementCellReason(current, current.players[0], current.scene.cells.find((cell) => cell.x === 2 && cell.y === 0), 15, paths),
+    movementReasons(current, current.players[0], 15, paths).get('2,0'),
     'Нужно 20 фт, осталось 15 фт',
   )
 })
@@ -454,12 +475,26 @@ test('недоступные клетки получают конкретную 
   const current = state()
   const actor = current.players[0]
   const paths = tacticalUi.buildMovementPaths(current, actor, 5)
-  const cell = (x, y) => current.scene.cells.find((item) => item.x === x && item.y === y)
+  const reasons = movementReasons(current, actor, 15, paths)
 
-  assert.equal(tacticalUi.movementCellReason(current, actor, cell(1, 1), 30, paths), 'Клетка занята')
-  assert.equal(tacticalUi.movementCellReason(current, actor, cell(2, 1), 30, paths), 'Клетка непроходима')
-  assert.equal(tacticalUi.movementCellReason(current, actor, cell(4, 0), 15, paths), 'Нужно 25 фт, осталось 15 фт')
-  assert.equal(tacticalUi.movementCellReason(current, actor, cell(2, 0), 15, paths), null)
+  assert.equal(reasons.get('1,1'), 'Клетка занята')
+  assert.equal(reasons.get('2,1'), 'Клетка непроходима')
+  assert.equal(reasons.get('4,0'), 'Нужно 25 фт, осталось 15 фт')
+  assert.equal(reasons.get('2,0'), null)
+})
+
+test('подсказки учитывают всю площадь врага и обновляются после его гибели', () => {
+  const current = state()
+  const actor = current.players[0]
+  current.enemies[0].footprint = { version: 1, size: 2 }
+  const reasons = () => movementReasons(current, actor, 50, tacticalUi.buildMovementPaths(current, actor))
+  const before = reasons()
+  current.enemies[0].alive = false
+  const after = reasons()
+  for (const key of ['3,1', '4,1', '3,2', '4,2']) {
+    assert.equal(before.get(key), 'Клетка занята')
+    assert.equal(after.get(key), null)
+  }
 })
 
 test('проверка цели блокирует ошибочную UI-команду и объясняет причину', () => {
@@ -492,6 +527,7 @@ test('состояния честно помечаются как работаю
   assert.notEqual(first.instanceKey, tacticalUi.conditionPresentation({ id: 'blessed', effect_id: 'longstrider-a' }).instanceKey, 'разные условия одного инстанса не конфликтуют')
   assert.equal(tacticalUi.conditionPresentation({ id: 'unconscious' }).status, 'implemented')
   assert.equal(tacticalUi.conditionPresentation({ id: 'prone' }).status, 'partial')
+  assert.equal(tacticalUi.conditionPresentation({ id: 'hidden' }).label, 'Скрыт')
   const resistance = tacticalUi.conditionPresentation({ id: 'resistance-d4', duration: 'concentration' })
   assert.equal(resistance.label, 'Бонус спасброска: 1к4')
   assert.match(resistance.explanation, /к одному спасброску.*до или после броска/u)
@@ -523,6 +559,15 @@ test('новые spell conditions получают русскую подпись
   assert.equal(empowered.status, 'partial')
   assert.match(empowered.explanation, /Бонус мастерства.*«Магия» удвоен/u)
 
+  for (const [id, duration, name, term] of [
+    ['mind-whip', 'until-next-target-turn-end', 'Психическая плеть Таши', 'до конца следующего хода цели'],
+    ['frozen-statue', 'until-thawed', 'Ледяная статуя', 'до оттаивания'],
+  ]) {
+    const condition = tacticalUi.conditionPresentation({ id, duration })
+    assert.equal(condition.label, name)
+    assert.equal(condition.duration, term)
+    assert.equal(condition.status, 'implemented')
+  }
   assert.equal(tacticalUi.conditionPresentation({ id: 'enervated' }).label, 'Обессиливание')
   assert.equal(tacticalUi.conditionPresentation({ id: 'enervated' }).status, 'partial')
   assert.equal(tacticalUi.conditionPresentation({ id: 'shillelagh' }).label, 'Дубинка')

@@ -128,20 +128,34 @@ export type CatalogCombatSpell = CombatSpell & {
   subclasses?: readonly string[]
 }
 
+const overrides = mechanicsOverrides.spells as unknown as Record<string, Partial<CatalogCombatSpell>>
+
+function spellOverride(id: string, rulesetId: string): Partial<CatalogCombatSpell> {
+  const row = overrides[id]
+  if (!row) return {}
+  // Отдельное описание 2014 года не подтверждает общую механику других редакций.
+  const common = !('mechanics2014' in row) || 'kind' in row
+  const { mechanics2014, ...base } = row
+  return {
+    mechanicsSupport: common ? 'partial' : 'heuristic',
+    mechanicsAccuracy: common ? 'verified-dndsu' : 'heuristic',
+    ...base,
+    ...(rulesetId === 'dnd_5e_2014' ? mechanics2014 : undefined),
+  }
+}
+
 /** Полный справочник для чтения; projected-профиль имеет приоритет над локальным override. */
 export function allCatalogCombatSpells(projectedSpells: readonly Partial<CatalogCombatSpell>[] = [], rulesetId = 'srd_5_2_1'): CatalogCombatSpell[] {
   const projectedById = new Map(projectedSpells.filter((spell) => spell && spell.id).map((spell) => [String(spell.id), spell]))
-  const overrides = mechanicsOverrides.spells as unknown as Record<string, Partial<CatalogCombatSpell>>
   return (catalogPayload.spells as unknown as CatalogCombatSpell[]).map((catalogSpell) => {
-    const baseOverride = overrides[catalogSpell.id] ?? {}
-    const staticOverride = rulesetId === 'dnd_5e_2014' ? { ...baseOverride, ...baseOverride.mechanics2014 } : baseOverride
+    const staticOverride = spellOverride(catalogSpell.id, rulesetId)
     const projected = projectedById.get(catalogSpell.id) ?? {}
     const mechanicsSupport = projected.mechanicsSupport
       ?? staticOverride.mechanicsSupport
-      ?? (Object.keys(staticOverride).length ? 'partial' : 'heuristic')
+      ?? 'heuristic'
     const mechanicsAccuracy = projected.mechanicsAccuracy
       ?? staticOverride.mechanicsAccuracy
-      ?? (Object.keys(staticOverride).length ? 'verified-dndsu' : 'heuristic')
+      ?? 'heuristic'
     const explicitSupportNote = [projected.supportNote, staticOverride.supportNote]
       .find((note) => typeof note === 'string' && note.trim())
     const supportNote = explicitSupportNote
@@ -179,12 +193,19 @@ export function fallbackCombatSpells(player?: Player, rulesetId = 'srd_5_2_1', p
   const allowed = policy && new Set(policy.spell_ids)
   const classSpells = policy && new Set(policy.class_spell_ids[profile.progression === 'third' ? 'wizard' : profile.key])
   const expanded = player?.creationBenefits?.expanded_spells
+  const domain = player?.creationBenefits?.domain_spells
+  const free = new Set<string>()
+  if (rulesetId === 'dnd_5e_2014' && profile.key === 'cleric') {
+    if (Array.isArray(domain)) for (const id of domain) free.add(id)
+    for (const grant of player?.creationSpellGrants ?? []) {
+      if (grant.source === 'light-domain' || grant.source === 'nature-domain') free.add(grant.id)
+    }
+  }
   const known = selectedIds(player, 'knownSpellIds') ?? (profile.progression === 'third' || rules?.secrets ? new Set<string>() : null)
   const prepared = selectedIds(player, 'preparedSpellIds')
-  const overrides = mechanicsOverrides.spells as unknown as Record<string, Partial<CombatSpell>>
   return (catalogPayload.spells as unknown as CombatSpell[])
     .filter((spell) => {
-      if (spell.level > maximum) return false
+      if (spell.level > maximum || free.has(spell.id)) return false
       const secrets = rules?.secrets
       if (allowed) {
         if (!allowed.has(spell.id)) return false
@@ -205,8 +226,7 @@ export function fallbackCombatSpells(player?: Player, rulesetId = 'srd_5_2_1', p
         : rules?.mode === 'known' ? (known ? known.has(spell.id) : true)
           : rules?.mode === 'spellbook' ? (known ? known.has(spell.id) : true) && (prepared ? prepared.has(spell.id) : true)
             : prepared ? prepared.has(spell.id) : true
-      const baseOverride = overrides[spell.id]
-      const mechanicsOverride = baseOverride && sourceBackedComponents ? { ...baseOverride, ...baseOverride.mechanics2014 } : baseOverride
+      const mechanicsOverride = spellOverride(spell.id, rulesetId)
       /* Fallback-каталог может дать описание компонентов, но никогда не
          должен превращать старое клиентское состояние в авторитетный ответ о
          наличии предмета. Такое решение приходит только в projection spell. */
@@ -214,8 +234,7 @@ export function fallbackCombatSpells(player?: Player, rulesetId = 'srd_5_2_1', p
       const { componentAvailability: _overrideAvailability, components: overrideComponents, ...overrideProfile } = mechanicsOverride ?? {}
       const { areaGeometryVersion: _areaGeometryVersion, ...legacyOverrideProfile } = overrideProfile
       const components = sourceBackedComponents ? (overrideComponents ?? catalogComponents) : undefined
-      const mechanicsSupport = mechanicsOverride?.mechanicsSupport
-        ?? (mechanicsOverride ? 'partial' : 'heuristic')
+      const mechanicsSupport = mechanicsOverride.mechanicsSupport ?? 'heuristic'
       const slotResource = spell.level === 0 ? undefined : profile.progression === 'pact' ? spell.level === 6 ? 'mystic_arcanum_6' : 'pact_slots' : `spell_slots_${spell.level}`
       const slotLevel = spell.level === 0 ? 0 : profile.progression === 'pact' ? spell.level === 6 ? 6 : pactSlots[level]?.[1] ?? spell.level : spell.level
       return {
@@ -223,7 +242,7 @@ export function fallbackCombatSpells(player?: Player, rulesetId = 'srd_5_2_1', p
         ...(sourceBackedComponents ? overrideProfile : legacyOverrideProfile),
         ...(components ? { components } : {}),
         description: spell.description,
-        mechanicsAccuracy: mechanicsOverride?.mechanicsAccuracy ?? (mechanicsOverride ? 'verified-dndsu' : 'heuristic'),
+        mechanicsAccuracy: mechanicsOverride.mechanicsAccuracy ?? 'heuristic',
         mechanicsSupport,
         ...((mechanicsOverride?.supportNote || mechanicsSupport === 'partial' || mechanicsSupport === 'ruling-only') ? { supportNote: mechanicsOverride?.supportNote ?? (mechanicsSupport === 'partial' ? defaultPartialNote : defaultRulingNote) } : {}),
         prepared: isPrepared, spellcastingAbility: profile.ability,

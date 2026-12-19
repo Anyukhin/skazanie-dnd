@@ -1,0 +1,96 @@
+@import '../../src/combat-floating-result.css';
+@font-face{font-family:book;src:url(/assets/fonts/alegreya-cyrillic-variable.woff2)}
+@font-face{font-family:display;src:url(/assets/fonts/cormorant-sc-cyrillic-700.woff2)}
+*{box-sizing:border-box}
+body{color:#fff4d8;background:#272016;margin:0;font:17px book,Georgia,serif;overflow:hidden}
+#world{touch-action:none;outline:none;width:100%;height:100%;position:fixed;inset:0}
+[hidden]{display:none!important}
+#vignette{pointer-events:none;background:linear-gradient(#0b090695,#0000 17% 77%,#100c079a),radial-gradient(#0000 59%,#1e140d30);position:fixed;inset:0}
+header,footer{pointer-events:none;text-shadow:0 2px 6px #160b00,0 1px 3px #24170c;justify-content:space-between;align-items:center;display:flex;position:fixed;left:2.6%;right:2.6%}
+header{top:22px}
+footer{font-size:15px;bottom:20px}
+h1,h2,p{margin:0}
+h1,h2{font:700 clamp(23px,2.1vw,36px)/1.08 display,Georgia,serif}
+small{text-transform:uppercase;letter-spacing:1.75px;color:#ffda8f;font:13px book,serif}
+nav,.place{align-items:center;gap:12px;display:flex}
+nav{pointer-events:auto;gap:7px}
+.crest,.sigil{color:#f9d18d;font:40px/1 Georgia}
+.crest{text-align:center;background:#291c12bb;border:1px solid #edc483;border-radius:50%;width:44px}
+button,kbd{font:inherit;color:#ffe8b9;cursor:pointer;background:#21180fec;border:1px solid #bd935c;padding:7px 15px;box-shadow:inset 0 0 0 2px #302217}
+button:hover,button:focus-visible,button[aria-pressed=true]{color:#fff;background:#66431f;border-color:#ffeab3}
+kbd{color:#ffdf98;cursor:inherit;border-radius:3px;padding:1px 5px;font:14px Georgia}
+nav button{height:40px}
+svg{fill:none;stroke:currentColor;stroke-width:1.7px;vertical-align:middle;width:19px;height:20px}
+#sound,#help{border-radius:50%;width:40px;padding:0}
+#compass{text-align:center;background:linear-gradient(90deg,#0000,#20160878,#0000);width:clamp(200px,24vw,420px);height:34px;position:absolute;top:6px;left:50%;transform:translate(-50%);-webkit-mask-image:linear-gradient(90deg,#0000,#000 13% 87%,#0000);mask-image:linear-gradient(90deg,#0000,#000 13% 87%,#0000)}
+#scale{white-space:nowrap;border-bottom:1px solid #e6ca8eaa;height:100%;position:relative}
+#scale span{font:16px Georgia;position:absolute;top:3px;transform:translate(-50%)}
+#scale span:after{content:"";background:#ffe8ac;width:1px;height:6px;position:absolute;top:24px;left:50%}
+#compass i{border:5px solid #0000;border-top-color:#ffe3a2;position:absolute;top:-2px;left:50%}
+#needle{color:#ffcf74;-webkit-text-stroke:1px #351906;font-size:15px;position:absolute;top:19px;transform:translate(-50%)}
+#target{text-align:right;text-shadow:0 1px 4px #000;background:linear-gradient(90deg,#0000,#1a120bbb);border-right:2px solid #dab16c;padding:11px 15px 11px 54px;position:fixed;bottom:66px;right:2.6%}
+strong{margin:3px 0 9px;font:24px display,Georgia;display:block}
+#follow{padding:6px 12px;font-size:15px}
+#hint,#toast{text-align:center;cursor:pointer;background:#1b130bef;border-block:1px solid #e5ba79;max-width:80%;padding:10px 24px;position:fixed;bottom:19%;left:50%;transform:translate(-50%)}
+#toast{pointer-events:none;top:16%;bottom:auto}
+#read,#guide{color:#fff1cf;background:linear-gradient(135deg,#31251a,#16120eed);border:1px solid #cba56a;width:min(470px,90vw);max-height:80vh;padding:26px 30px;overflow:auto;box-shadow:0 9px 36px #0007,inset 0 0 0 4px #21170d}
+#read{z-index:4;position:fixed;bottom:10%;left:50%;transform:translate(-50%)}
+#close,#hide{float:right;padding:0 9px;font-size:22px}
+#read p,#guide p{white-space:pre-line;margin:12px 0;line-height:1.45}
+h2{margin-top:5px}
+#guide::backdrop{background:#16110bad}
+#loading{z-index:10;background:linear-gradient(#1b130ad9,#130e08cc),url(/assets/maps/world/skazanie/dragon-scar-v1.webp) 50%/cover;place-content:center;justify-items:center;gap:18px;display:grid;position:fixed;inset:0}
+#loading p{color:#efd69d;text-align:center;max-width:520px}
+#markers{pointer-events:none;position:fixed;inset:0}
+.pin{pointer-events:auto;white-space:nowrap;background:#1a110cda;padding:3px 7px;font:clamp(13px,1.08vw,19px) book;position:absolute;transform:translate(-50%,-100%);box-shadow:0 2px 7px #0004}
+.pin:after{content:"";background:#ffd385;border:1px solid #492819;width:7px;height:7px;position:absolute;top:calc(100% + var(--pin-lift,0px));left:50%;transform:translate(-50%,2px)rotate(45deg)}
+.pin.chosen{z-index:3;background:#793e15;border-color:#ffe29e}
+.here{z-index:2;background:#fff0c8;border:4px solid #7d3321;border-radius:50%;width:18px;height:18px;position:absolute;transform:translate(-50%,-50%);box-shadow:0 0 0 2px #fff3d4,0 4px 12px #000}
+@media (width<=980px){#compass{display:none}
+.place{max-width:58%}
+header{top:12px}
+#target{bottom:52px}
+footer{font-size:13px}
+}
+@media (width<=650px){.crest,#sound,#controls{display:none}
+#target{bottom:32px}
+#hint{width:90%;bottom:26%}
+#atlas{padding:3px;font-size:14px}
+#region{font-size:10px}
+#area{font-size:20px}
+footer{bottom:8px}
+#markers{overflow:visible}
+.pin{padding:1px 3px;font-size:11px}
+}
+#before{color:#ffe8b9;background:#21180fec;border:1px solid #bd935c;padding:0 12px;line-height:38px;text-decoration:none}
+#before:hover{background:#66431f}
+@media (width<=1180px){#compass{display:none}
+}
+@media (width<=770px){nav{position:absolute;top:56px;right:0}
+#high,#before{padding:0 8px;font-size:14px}
+#help{width:32px;height:32px}
+#markers .pin{white-space:normal;max-width:48vw}
+}
+#stock{gap:6px;display:grid}
+#stock button{text-align:left;font-size:16px}
+#stock button:disabled{opacity:.64;cursor:default}
+#stock p{color:#ffda8f;margin:5px 0}
+#stock:empty{display:none}
+#graphics{border-radius:50%;width:40px;height:40px;padding:0}
+#graphics-dialog{color:#f8e9ca;overscroll-behavior:contain;background:linear-gradient(145deg,#2c2118f7,#15100ef7);border:1px solid #b78e56;width:min(510px,95vw);max-height:90dvh;margin:auto 3vw auto auto;padding:24px;font:17px book,Georgia,serif;overflow:auto;box-shadow:0 12px 52px #10090088,inset 0 0 0 4px #18110d}
+#graphics-dialog::backdrop{background:#140e0924}
+#graphics-close{width:34px;height:34px;padding:0;font-size:23px;line-height:1;position:absolute;top:13px;right:13px}
+#fps{color:#ffe8b9;pointer-events:none;background:#17110ce6;padding:4px 10px;font:14px/1.4 monospace;position:fixed;bottom:64px;left:2.6%}
+@media (width<=1320px){#compass{display:none}
+}
+@media (width<=520px){#graphics-dialog{width:96vw;margin:auto;padding:16px}
+nav{gap:4px}
+#graphics{width:32px;height:32px}
+}
+
+.measured-walk #controls{font-size:0}
+.measured-walk #controls kbd{display:none}
+.measured-walk #controls:after{content:'Щелчок по земле · Идти   /   E · Действие   /   B · Свободный режим';font-size:14px}
+.in-battle header .place,.in-battle #compass,.in-battle #toast,.in-battle #sound,.in-battle #help,.in-battle #graphics{display:none}
+.in-battle header{justify-content:flex-end;top:10px}
+.in-battle #high{font-size:14px}

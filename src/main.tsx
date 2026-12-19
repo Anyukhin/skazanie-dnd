@@ -1,6 +1,6 @@
 import { StrictMode, Suspense, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
-import { useAuth } from './auth-client'
+import { initialSession, useAuth } from './auth-client'
 import { AuthScreen } from './AuthScreen'
 import { GuestRecoveryEntry } from './GuestRecoveryEntry'
 import { OpeningSigil } from './OpeningSigil'
@@ -11,6 +11,7 @@ import { LoadFailure } from './lazy-screen'
 // зависеть от того, какой раздел игрок впервые открыл после входа.
 import './audio-mixer.css'
 import './merchant-conversation.css'
+import './witness-dialogue.css'
 import './voice-input.css'
 import './tactical-board.css'
 import './board3d.css'
@@ -38,23 +39,26 @@ import './rich-tavern.css'
 import './table-menu.css'
 import './table-text.css'
 import './action-buttons.css'
+import './fate.css'
 import './guest-recovery.css'
 
+const initial = initialSession()
+
 function App() {
-  const auth = useAuth()
+  const auth = useAuth(initial)
   // На повторном входе модуль уже в кэше. Запускаем чтение комнаты сразу
   // после импорта, без минимального времени показа заглушки Suspense.
   const [game, setGame] = useState<typeof import('./App') | null>(null)
   useEffect(() => {
     if (auth.user && !game) void import('./App').then(setGame, () => setGame({ default: LoadFailure }))
   }, [auth.user, game])
-  const screen = <AuthScreen loading={auth.loading || Boolean(auth.user)} error={auth.error} setupRequired={auth.setupRequired} onLogin={auth.login} onJoinGuest={auth.joinGuest} onRegister={auth.register} onSetupAdmin={auth.setupAdmin} />
+  const screen = <AuthScreen friendsMode={auth.friendsMode} loading={auth.loading || Boolean(auth.user)} error={auth.error} setupRequired={auth.setupRequired} onLogin={auth.login} onJoinGuest={auth.joinGuest} onRegister={auth.register} onSetupAdmin={auth.setupAdmin} />
   if (auth.recovery && !auth.loading) return <GuestRecoveryEntry invitation={auth.recovery} signedIn={Boolean(auth.user)}
     onAccept={auth.acceptRecovery} onClose={auth.dismissRecovery} />
   if (!auth.user || !game) return screen
   const GameApp = game.default
   return <Suspense fallback={screen}>
-    <GameApp key={auth.user.id} account={auth.user} onAccountRefresh={auth.refresh} onLogout={auth.logout} />
+    <GameApp key={auth.user.id} account={auth.user} friendsMode={auth.friendsMode} onAccountRefresh={auth.refresh} onLogout={auth.logout} />
   </Suspense>
 }
 

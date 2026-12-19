@@ -83,8 +83,11 @@ static FIELDS_READ_BY_ENGINE: LazyLock<IndexSet<String>> = LazyLock::new(|| {
     // У реального каталога учитываем также обработчики Rust. В синтетике
     // audit_spell_overrides_with читает только переданный тестом исходник.
     let root = sk_core::data_root::build_root().join("rust/crates/sk-rules/src");
-    for handler in ["spells/field.rs", "resolve/spell/save.rs"] {
+    // Как в server/spell-override-audit.mjs, смотрим только чтение карточки
+    // в обработчиках заклинаний, без одноимённых полей актёров и оружия.
+    for handler in ["spells/field.rs", "resolve/spell/save.rs", "validate/spell.rs", "resolve/spell/common.rs", "areas/shape.rs"] {
         let Ok(source) = std::fs::read_to_string(root.join(handler)) else { continue };
+        let source = text::replace_all(re!(r"/\*[\s\S]*?\*/|//[^\n]*", "gu"), &source, " ");
         let reads = re!(r#"\b(?:spell\.get\(\s*|field\(\s*&?spell,\s*)"([A-Za-z_][A-Za-z0-9_]*)""#, "gu");
         fields.extend(reads.captures_iter(&source).filter_map(Result::ok)
             .filter_map(|captures| captures.get(1).map(|name| name.as_str().to_string())));
@@ -267,7 +270,11 @@ fn audit(override_source: &str, overrides: &Value, catalog: &Value, fields_read:
         for creature_field in ["requiredCreatureTypes", "immuneCreatureTypes"] {
             for value in array(field(creature_field)) {
                 let value = jsv::string(Some(value));
-                if !CREATURE_TYPES.contains(&value.as_str()) {
+                // spells/dominate.rs принимает оба имени, а resolve/spell/save.rs
+                // проверяет точное вхождение типа цели в список.
+                let beast_alias = id == "dominate-beast" && creature_field == "requiredCreatureTypes" && value == "зверь"
+                    && array(original["mechanics2014"].get("requiredCreatureTypes")).iter().any(|entry| entry == "beast");
+                if !beast_alias && !CREATURE_TYPES.contains(&value.as_str()) {
                     problems.push(problem(id, "UNKNOWN_CREATURE_TYPE", format!("{creature_field}: неизвестный тип «{value}»")));
                 }
             }
@@ -289,7 +296,7 @@ fn audit(override_source: &str, overrides: &Value, catalog: &Value, fields_read:
         for condition in unique {
             let marker = condition.contains(':') || condition.starts_with("spell-effect:");
             if !marker && !ENFORCED_CONDITIONS.contains(&condition.as_str()) && !carries_recurring_damage {
-                corrections.push(json!({ "id": id, "field": "conditions", "note": format!("«{condition}» — маркер карточки, механических следствий у него нет") }));
+                corrections.push(json!({ "id": id, "field": "conditions", "note": format!("«{condition}» — состояние вне общего списка аудита. Проверьте отдельный обработчик.") }));
             }
         }
 

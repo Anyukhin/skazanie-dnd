@@ -38,6 +38,9 @@ fn world_deeds(state: &mut Value, event: &Value) -> Reduced {
 fn law(state: &mut Value, event: &Value) -> Reduced {
     let law = sk_society::law_and_order::apply_law_event(state.get("law"), event, state);
     state["law"] = law;
+    if event["payload"]["city_transfer"].is_object() || (event["event_type"] == "TimeAdvanced" && state["mechanics"]["city_justice"].is_object()) {
+        crate::resolve::city_justice::apply(state,event);
+    }
     Ok(())
 }
 
@@ -71,6 +74,13 @@ fn courier_letters(state: &mut Value, event: &Value) -> Reduced {
 fn captives(state: &mut Value, event: &Value) -> Reduced {
     let captives = sk_world_life::captives::apply_captive_event(state.get("captives"), event, state);
     state["captives"] = captives;
+    if matches!(event["event_type"].as_str(), Some("CaptiveReleased" | "CaptiveHandedOver" | "CaptiveExecuted" | "NpcDied")) {
+        if let Some(id) = event["payload"]["npc_id"].as_str() {
+            if event["payload"]["captive_status_version"] == 1 || state["mechanics"]["resident_vitals"][id]["captive_status"].is_string() {
+                crate::geometry::stormberg::residents::vitals::sync_captive(state, id);
+            }
+        }
+    }
     Ok(())
 }
 

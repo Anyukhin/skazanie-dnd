@@ -104,6 +104,22 @@ test('вступление вместе с аудиенцией занимает
   assert.doesNotMatch(story, /колокол|кладк|Гедрик|монет|изнутри/iu)
 })
 
+test('аудиенция проходит в столице до въезда в Штормберг, адрес первой карты сохранён', () => {
+  const world = JSON.parse(readFileSync(new URL('../data/campaign-worlds-v1.json', import.meta.url), 'utf8'))
+    .templates.find(t => t.id === 'astohan-plains')
+  const city = world.world_map.locations.find(place => place.id === 'astohan-stormberg')
+  assert.equal(city.kind, 'city')
+  assert.equal(world.opening.scene.locationId, city.id)
+  assert.equal(world.opening.npcs.find(n => n.id === 'astohan-ares').location, city.name)
+  assert.match(world.opening.npcs.find(n => n.id === 'astohan-ares').summary, /за пределами Асстоханских равнин/)
+  assert.match(city.cityOverview.summary, /ратуши/)
+  assert.doesNotMatch(city.cityOverview.summary, /столиц|дворец Ареса/iu)
+  for (const story of [prologue.prologueShots.map(p => p.text).join(' '), world.opening.narration]) {
+    assert.match(story, /столиц[ау] Валедора.*Арес передаёт вам карту.*Штормберг/iu)
+    assert.match(story, /первый город/iu)
+  }
+})
+
 test('выбор системного голоса исключает сторонние сервисы и другие языки', () => {
   const online = { lang: 'ru-RU', name: 'Pavel', localService: false }
   const wrong = { lang: 'en-US', name: 'Irina', localService: true }
@@ -304,7 +320,10 @@ test('BotChat озвучивает только выбранную роль. О�
   assert.equal(requests.length, 0)
   button.onclick()
   assert.equal(requests[0].voice, 'tool')
+  assert.equal(king.hold(150, false), true, 'таймер реплики ждёт WAV с начала подготовки')
+  assert.match(button.title, /Отменить подготовку/)
   king.dispose()
+  assert.equal(king.hold(150, false), false, 'после отмены таймер свободен')
   assert.ok(requests[0].signal.aborted)
   respond(wav())
   await settle()
@@ -320,6 +339,8 @@ test('BotChat озвучивает только выбранную роль. О�
   assert.deepEqual(waves, [])
   prologue.pause(false)
   assert.deepEqual(waves, ['play'])
+  assert.equal(prologue.hold(150, false), false, 'готовая запись не задерживает начало реплики')
+  assert.equal(prologue.hold(150, true), true, 'дожидаемся конца звучащей реплики')
   prologue.say('Следующий кадр.')
   assert.deepEqual(waves, ['play', 'pause'])
   respond(new Response(null, { status: 503 }))

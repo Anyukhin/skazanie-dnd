@@ -341,7 +341,7 @@ fn subclass_actions(subclass: Option<&str>) -> &'static [Value] {
     SUBCLASS_ACTIONS.iter().find(|(name, _)| *name == key).map(|(_, actions)| actions.as_slice()).unwrap_or(&[])
 }
 
-/// Боевой стиль «Оборона» (PHB 2014): реакцией, со щитом, помеха на атаку
+/// Боевой стиль «Защита» (PHB 2014): реакцией, со щитом, помеха на атаку
 /// врага по союзнику в 5 футах; каталожная «Защита» dnd.su — то же id.
 static PROTECTION_STYLE_ACTIONS: LazyLock<Vec<Value>> = LazyLock::new(|| {
     ["fighter", "paladin"]
@@ -349,7 +349,7 @@ static PROTECTION_STYLE_ACTIONS: LazyLock<Vec<Value>> = LazyLock::new(|| {
         .map(|class_key| {
             action(
                 &format!("{class_key}-zaschita"),
-                "Оборона",
+                "Защита",
                 json!({
                     "actionType": "reaction",
                     "target": "self",
@@ -434,7 +434,7 @@ fn generated_action_support(entry: &Value) -> MechanicsSupport {
 }
 
 /// Сводка встроенного каталога действий по статусам: общие действия, умения
-/// классов, манёвры, умения подклассов, боевой стиль «Оборона» и каталожные
+/// классов, манёвры, умения подклассов, боевой стиль «Защита» и каталожные
 /// действия dnd.su всех классов. Явные статусы ручных карточек разобраны при
 /// загрузке ([`action`]); оружие дыхания вида собирается под героя и сюда не
 /// входит.
@@ -756,6 +756,13 @@ pub fn combat_action_for(actor: Option<&Value>, action_id: Option<&Value>) -> Op
 /// Сколько атак оружием стоит одно действие «Атака»: «Дополнительная атака» —
 /// свойство действия, число берётся из той же карточки.
 pub fn weapon_attacks_per_action_for(actor: Option<&Value>) -> f64 {
+    // Только дух из версионированного события призыва 2014. Число атак
+    // зависит от ячейки, без заимствования классовых особенностей героя.
+    if let Some(spirit) = actor.filter(|a| crate::combat_spells::is_party_summon(Some(a)) && a["spirit_form"].is_string()) {
+        if let Some(slot @ 2..=9) = spirit["spirit_slot"].as_u64() {
+            return (slot / 2) as f64;
+        }
+    }
     let level = bounded_level(actor);
     let Some(extra) = combat_action_for(actor, Some(&Value::from("extra-attack"))) else {
         return 1.0;

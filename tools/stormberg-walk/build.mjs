@@ -36,5 +36,9 @@ for (const key of await read(join(root, 'resources.json'))) {
   await copyFile(source, target)
 }
 await copyFile(join(root, 'serve.mjs'), join(output, 'serve.mjs'))
-const launch = await readFile(join(root, 'Start.cmd'), 'utf8')
+for (const file of ['mill-ai.mjs', 'mill-ai-context.mjs', 'mill-ai-cast.mjs']) {
+  await copyFile(join(root, file), join(output, file))
+}
+const launch = (await readFile(join(root, 'Start.cmd'), 'utf8'))
+  .replace('__MODE__', process.argv.includes('--mill-luna') ? '--mill-luna' : process.argv.includes('--mill') ? '--mill' : '')
 await writeFile(join(output, 'Start.cmd'), launch.replace('__NODE__', () => process.execPath).replace(/\r?\n/g, '\r\n'))

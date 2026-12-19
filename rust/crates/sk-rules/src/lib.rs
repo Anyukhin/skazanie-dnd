@@ -26,6 +26,9 @@ pub mod outcome;
 pub mod pause;
 pub mod tables;
 pub mod turn_economy;
+pub mod throw_creature;
+pub mod throw_item;
+pub mod throw_weight;
 pub mod world_clock;
 
 // Р1: геометрия, движение, области, цели.
@@ -86,4 +89,8 @@ pub mod npc_item_events;
 // Точки входа (диспетчеры — Р0, тела веток — задачи по шапкам файлов).
 pub mod reduce;
 pub mod resolve;
+pub mod world_chests;
+pub use resolve::spell::witnesses;
 pub mod validate;
+#[path = "resolve/spell/world_impact.rs"]
+mod world_impact;

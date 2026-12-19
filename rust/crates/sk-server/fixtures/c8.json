@@ -1211,7 +1211,25 @@
                 "tags": [
                   "resident",
                   "activity:watch",
-                  "female"
+                  "female",
+                  "resident-pair"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-c4bd257fdb8ff40a",
+                "name": "Ян Лин",
+                "role": "следопыт",
+                "location": "Переправа",
+                "public_summary": "Когда-то заблудился со старой картой в руках. С тех пор проверяет тропы сам и наблюдает, какие следы остаются после дождя. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:watch",
+                  "male",
+                  "resident-pair"
                 ],
                 "inventory": [],
                 "dossier": []
@@ -1238,6 +1256,9 @@
               "resident-790f2295585851fe": {
                 "hero-slot-1": 0
               },
+              "resident-c4bd257fdb8ff40a": {
+                "hero-slot-1": 0
+              },
               "starter-provisioner": {
                 "hero-slot-1": 0
               }
@@ -1247,6 +1268,9 @@
                 "hero-slot-1": "neutral"
               },
               "resident-790f2295585851fe": {
+                "hero-slot-1": "neutral"
+              },
+              "resident-c4bd257fdb8ff40a": {
                 "hero-slot-1": "neutral"
               },
               "starter-provisioner": {
@@ -1279,9 +1303,26 @@
               "name": "Эльна Дорн",
               "role": "дозорная",
               "location_id": "location-1",
-              "x": 23,
+              "x": 39,
               "y": 24,
-              "anchor_prop_id": "prop-117-notice_board",
+              "anchor_prop_id": null,
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "watch",
+                "text": "Осматривает окрестности"
+              }
+            },
+            {
+              "id": "resident-c4bd257fdb8ff40a",
+              "name": "Ян Лин",
+              "role": "следопыт",
+              "location_id": "location-1",
+              "x": 38,
+              "y": 24,
+              "anchor_prop_id": null,
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
@@ -1455,6 +1496,12 @@
               "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
+            },
+            "resident-c4bd257fdb8ff40a": {
+              "version": 2,
+              "profile": "rogue",
+              "equipment": "unknown",
+              "loadout": {}
             }
           },
           "suggested_actions": [
@@ -1467,12 +1514,12 @@
               "text": "Можно заговорить с кем-то из местных: Эльна Дорн (дозорная)"
             },
             {
-              "id": "objective",
-              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
+              "id": "npc:resident-c4bd257fdb8ff40a",
+              "text": "Можно заговорить с кем-то из местных: Ян Лин (следопыт)"
             },
             {
-              "id": "exit",
-              "text": "Можно уйти из этого места через дверь"
+              "id": "objective",
+              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
             }
           ]
         }
@@ -1982,7 +2029,25 @@
                 "tags": [
                   "resident",
                   "activity:watch",
-                  "female"
+                  "female",
+                  "resident-pair"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-c4bd257fdb8ff40a",
+                "name": "Ян Лин",
+                "role": "следопыт",
+                "location": "Переправа",
+                "public_summary": "Когда-то заблудился со старой картой в руках. С тех пор проверяет тропы сам и наблюдает, какие следы остаются после дождя. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:watch",
+                  "male",
+                  "resident-pair"
                 ],
                 "inventory": [],
                 "dossier": []
@@ -2009,6 +2074,9 @@
               "resident-790f2295585851fe": {
                 "hero-slot-1": 0
               },
+              "resident-c4bd257fdb8ff40a": {
+                "hero-slot-1": 0
+              },
               "starter-provisioner": {
                 "hero-slot-1": 0
               }
@@ -2018,6 +2086,9 @@
                 "hero-slot-1": "neutral"
               },
               "resident-790f2295585851fe": {
+                "hero-slot-1": "neutral"
+              },
+              "resident-c4bd257fdb8ff40a": {
                 "hero-slot-1": "neutral"
               },
               "starter-provisioner": {
@@ -2050,9 +2121,26 @@
               "name": "Эльна Дорн",
               "role": "дозорная",
               "location_id": "location-1",
-              "x": 23,
+              "x": 39,
               "y": 24,
-              "anchor_prop_id": "prop-117-notice_board",
+              "anchor_prop_id": null,
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "watch",
+                "text": "Осматривает окрестности"
+              }
+            },
+            {
+              "id": "resident-c4bd257fdb8ff40a",
+              "name": "Ян Лин",
+              "role": "следопыт",
+              "location_id": "location-1",
+              "x": 38,
+              "y": 24,
+              "anchor_prop_id": null,
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
@@ -2226,6 +2314,12 @@
               "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
+            },
+            "resident-c4bd257fdb8ff40a": {
+              "version": 2,
+              "profile": "rogue",
+              "equipment": "unknown",
+              "loadout": {}
             }
           },
           "suggested_actions": [
@@ -2238,12 +2332,12 @@
               "text": "Можно заговорить с кем-то из местных: Эльна Дорн (дозорная)"
             },
             {
-              "id": "objective",
-              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
+              "id": "npc:resident-c4bd257fdb8ff40a",
+              "text": "Можно заговорить с кем-то из местных: Ян Лин (следопыт)"
             },
             {
-              "id": "exit",
-              "text": "Можно уйти из этого места через дверь"
+              "id": "objective",
+              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
             }
           ]
         }
@@ -2769,7 +2863,25 @@
                 "tags": [
                   "resident",
                   "activity:watch",
-                  "female"
+                  "female",
+                  "resident-pair"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-c4bd257fdb8ff40a",
+                "name": "Ян Лин",
+                "role": "следопыт",
+                "location": "Переправа",
+                "public_summary": "Когда-то заблудился со старой картой в руках. С тех пор проверяет тропы сам и наблюдает, какие следы остаются после дождя. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:watch",
+                  "male",
+                  "resident-pair"
                 ],
                 "inventory": [],
                 "dossier": []
@@ -2796,6 +2908,9 @@
               "resident-790f2295585851fe": {
                 "hero-slot-1": 0
               },
+              "resident-c4bd257fdb8ff40a": {
+                "hero-slot-1": 0
+              },
               "starter-provisioner": {
                 "hero-slot-1": 0
               }
@@ -2805,6 +2920,9 @@
                 "hero-slot-1": "neutral"
               },
               "resident-790f2295585851fe": {
+                "hero-slot-1": "neutral"
+              },
+              "resident-c4bd257fdb8ff40a": {
                 "hero-slot-1": "neutral"
               },
               "starter-provisioner": {
@@ -2837,9 +2955,26 @@
               "name": "Эльна Дорн",
               "role": "дозорная",
               "location_id": "location-1",
-              "x": 23,
+              "x": 39,
               "y": 24,
-              "anchor_prop_id": "prop-117-notice_board",
+              "anchor_prop_id": null,
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "watch",
+                "text": "Осматривает окрестности"
+              }
+            },
+            {
+              "id": "resident-c4bd257fdb8ff40a",
+              "name": "Ян Лин",
+              "role": "следопыт",
+              "location_id": "location-1",
+              "x": 38,
+              "y": 24,
+              "anchor_prop_id": null,
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
@@ -3013,6 +3148,12 @@
               "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
+            },
+            "resident-c4bd257fdb8ff40a": {
+              "version": 2,
+              "profile": "rogue",
+              "equipment": "unknown",
+              "loadout": {}
             }
           },
           "suggested_actions": [
@@ -3025,12 +3166,12 @@
               "text": "Можно заговорить с кем-то из местных: Эльна Дорн (дозорная)"
             },
             {
-              "id": "objective",
-              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
+              "id": "npc:resident-c4bd257fdb8ff40a",
+              "text": "Можно заговорить с кем-то из местных: Ян Лин (следопыт)"
             },
             {
-              "id": "exit",
-              "text": "Можно уйти из этого места через дверь"
+              "id": "objective",
+              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
             }
           ]
         }
@@ -3730,7 +3871,43 @@
                   "resident",
                   "activity:watch",
                   "female",
-                  "anchor:prop-117-notice_board"
+                  "anchor:prop-117-notice_board",
+                  "resident-pair"
+                ],
+                "schedule": [],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-c4bd257fdb8ff40a",
+                "name": "Ян Лин",
+                "role": "следопыт",
+                "location": "Переправа",
+                "location_id": "location-1",
+                "public_summary": "Когда-то заблудился со старой картой в руках. С тех пор проверяет тропы сам и наблюдает, какие следы остаются после дождя. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках.",
+                "speech_profile": {
+                  "pace": "ровно, фразами средней длины",
+                  "lexicon": "предметные слова из роли «следопыт»",
+                  "mannerism": "сохраняет указанную манеру: Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках."
+                },
+                "goals": [
+                  "Найти обратную дорогу до темноты"
+                ],
+                "beliefs": [
+                  "Чернила на карте не поспевают за переменами на земле"
+                ],
+                "known_fact_ids": [],
+                "social_dcs": {},
+                "visibility": "gm_only",
+                "reveal_on_presence": true,
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:watch",
+                  "male",
+                  "anchor:prop-117-notice_board",
+                  "resident-pair"
                 ],
                 "schedule": [],
                 "inventory": [],
@@ -4092,12 +4269,22 @@
               {
                 "npc_id": "resident-790f2295585851fe",
                 "location_id": "location-1",
-                "x": 23,
+                "x": 39,
                 "y": 24,
-                "anchor_prop_id": "prop-117-notice_board",
+                "anchor_prop_id": "",
                 "placement_reason": "role-suitable-post",
                 "policy_id": "skazanie:npc-world-v1",
                 "source_event_id": "bootstrap-resident-1"
+              },
+              {
+                "npc_id": "resident-c4bd257fdb8ff40a",
+                "location_id": "location-1",
+                "x": 38,
+                "y": 24,
+                "anchor_prop_id": "",
+                "placement_reason": "role-suitable-post",
+                "policy_id": "skazanie:npc-world-v1",
+                "source_event_id": "bootstrap-resident-2"
               }
             ],
             "vitals": {
@@ -4107,6 +4294,11 @@
                 "alive": true
               },
               "resident-790f2295585851fe": {
+                "hp": 4,
+                "max_hp": 4,
+                "alive": true
+              },
+              "resident-c4bd257fdb8ff40a": {
                 "hp": 4,
                 "max_hp": 4,
                 "alive": true
@@ -4305,6 +4497,12 @@
               "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
+            },
+            "resident-c4bd257fdb8ff40a": {
+              "version": 2,
+              "profile": "rogue",
+              "equipment": "unknown",
+              "loadout": {}
             }
           },
           "scene_npcs": [
@@ -4330,9 +4528,26 @@
               "name": "Эльна Дорн",
               "role": "дозорная",
               "location_id": "location-1",
-              "x": 23,
+              "x": 39,
               "y": 24,
-              "anchor_prop_id": "prop-117-notice_board",
+              "anchor_prop_id": null,
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "watch",
+                "text": "Осматривает окрестности"
+              }
+            },
+            {
+              "id": "resident-c4bd257fdb8ff40a",
+              "name": "Ян Лин",
+              "role": "следопыт",
+              "location_id": "location-1",
+              "x": 38,
+              "y": 24,
+              "anchor_prop_id": null,
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
@@ -4422,12 +4637,12 @@
               "text": "Можно заговорить с кем-то из местных: Эльна Дорн (дозорная)"
             },
             {
-              "id": "objective",
-              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
+              "id": "npc:resident-c4bd257fdb8ff40a",
+              "text": "Можно заговорить с кем-то из местных: Ян Лин (следопыт)"
             },
             {
-              "id": "exit",
-              "text": "Можно уйти из этого места через дверь"
+              "id": "objective",
+              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
             }
           ]
         }
@@ -4693,7 +4908,43 @@
                   "resident",
                   "activity:watch",
                   "female",
-                  "anchor:prop-117-notice_board"
+                  "anchor:prop-117-notice_board",
+                  "resident-pair"
+                ],
+                "schedule": [],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-c4bd257fdb8ff40a",
+                "name": "Ян Лин",
+                "role": "следопыт",
+                "location": "Переправа",
+                "location_id": "location-1",
+                "public_summary": "Когда-то заблудился со старой картой в руках. С тех пор проверяет тропы сам и наблюдает, какие следы остаются после дождя. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках.",
+                "speech_profile": {
+                  "pace": "ровно, фразами средней длины",
+                  "lexicon": "предметные слова из роли «следопыт»",
+                  "mannerism": "сохраняет указанную манеру: Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках."
+                },
+                "goals": [
+                  "Найти обратную дорогу до темноты"
+                ],
+                "beliefs": [
+                  "Чернила на карте не поспевают за переменами на земле"
+                ],
+                "known_fact_ids": [],
+                "social_dcs": {},
+                "visibility": "gm_only",
+                "reveal_on_presence": true,
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:watch",
+                  "male",
+                  "anchor:prop-117-notice_board",
+                  "resident-pair"
                 ],
                 "schedule": [],
                 "inventory": [],
@@ -5055,12 +5306,22 @@
               {
                 "npc_id": "resident-790f2295585851fe",
                 "location_id": "location-1",
-                "x": 23,
+                "x": 39,
                 "y": 24,
-                "anchor_prop_id": "prop-117-notice_board",
+                "anchor_prop_id": "",
                 "placement_reason": "role-suitable-post",
                 "policy_id": "skazanie:npc-world-v1",
                 "source_event_id": "bootstrap-resident-1"
+              },
+              {
+                "npc_id": "resident-c4bd257fdb8ff40a",
+                "location_id": "location-1",
+                "x": 38,
+                "y": 24,
+                "anchor_prop_id": "",
+                "placement_reason": "role-suitable-post",
+                "policy_id": "skazanie:npc-world-v1",
+                "source_event_id": "bootstrap-resident-2"
               }
             ],
             "vitals": {
@@ -5070,6 +5331,11 @@
                 "alive": true
               },
               "resident-790f2295585851fe": {
+                "hp": 4,
+                "max_hp": 4,
+                "alive": true
+              },
+              "resident-c4bd257fdb8ff40a": {
                 "hp": 4,
                 "max_hp": 4,
                 "alive": true
@@ -5268,6 +5534,12 @@
               "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
+            },
+            "resident-c4bd257fdb8ff40a": {
+              "version": 2,
+              "profile": "rogue",
+              "equipment": "unknown",
+              "loadout": {}
             }
           },
           "scene_npcs": [
@@ -5293,9 +5565,26 @@
               "name": "Эльна Дорн",
               "role": "дозорная",
               "location_id": "location-1",
-              "x": 23,
+              "x": 39,
               "y": 24,
-              "anchor_prop_id": "prop-117-notice_board",
+              "anchor_prop_id": null,
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "watch",
+                "text": "Осматривает окрестности"
+              }
+            },
+            {
+              "id": "resident-c4bd257fdb8ff40a",
+              "name": "Ян Лин",
+              "role": "следопыт",
+              "location_id": "location-1",
+              "x": 38,
+              "y": 24,
+              "anchor_prop_id": null,
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
@@ -5385,12 +5674,12 @@
               "text": "Можно заговорить с кем-то из местных: Эльна Дорн (дозорная)"
             },
             {
-              "id": "objective",
-              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
+              "id": "npc:resident-c4bd257fdb8ff40a",
+              "text": "Можно заговорить с кем-то из местных: Ян Лин (следопыт)"
             },
             {
-              "id": "exit",
-              "text": "Можно уйти из этого места через дверь"
+              "id": "objective",
+              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
             }
           ]
         }
@@ -6087,7 +6376,25 @@
                 "tags": [
                   "resident",
                   "activity:watch",
-                  "female"
+                  "female",
+                  "resident-pair"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-c4bd257fdb8ff40a",
+                "name": "Ян Лин",
+                "role": "следопыт",
+                "location": "Переправа",
+                "public_summary": "Когда-то заблудился со старой картой в руках. С тех пор проверяет тропы сам и наблюдает, какие следы остаются после дождя. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:watch",
+                  "male",
+                  "resident-pair"
                 ],
                 "inventory": [],
                 "dossier": []
@@ -6114,6 +6421,9 @@
               "resident-790f2295585851fe": {
                 "hero-slot-1": 0
               },
+              "resident-c4bd257fdb8ff40a": {
+                "hero-slot-1": 0
+              },
               "starter-provisioner": {
                 "hero-slot-1": 0
               }
@@ -6123,6 +6433,9 @@
                 "hero-slot-1": "neutral"
               },
               "resident-790f2295585851fe": {
+                "hero-slot-1": "neutral"
+              },
+              "resident-c4bd257fdb8ff40a": {
                 "hero-slot-1": "neutral"
               },
               "starter-provisioner": {
@@ -6155,9 +6468,26 @@
               "name": "Эльна Дорн",
               "role": "дозорная",
               "location_id": "location-1",
-              "x": 23,
+              "x": 39,
               "y": 24,
-              "anchor_prop_id": "prop-117-notice_board",
+              "anchor_prop_id": null,
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "watch",
+                "text": "Осматривает окрестности"
+              }
+            },
+            {
+              "id": "resident-c4bd257fdb8ff40a",
+              "name": "Ян Лин",
+              "role": "следопыт",
+              "location_id": "location-1",
+              "x": 38,
+              "y": 24,
+              "anchor_prop_id": null,
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
@@ -6331,6 +6661,12 @@
               "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
+            },
+            "resident-c4bd257fdb8ff40a": {
+              "version": 2,
+              "profile": "rogue",
+              "equipment": "unknown",
+              "loadout": {}
             }
           },
           "suggested_actions": [
@@ -6343,12 +6679,12 @@
               "text": "Можно заговорить с кем-то из местных: Эльна Дорн (дозорная)"
             },
             {
-              "id": "objective",
-              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
+              "id": "npc:resident-c4bd257fdb8ff40a",
+              "text": "Можно заговорить с кем-то из местных: Ян Лин (следопыт)"
             },
             {
-              "id": "exit",
-              "text": "Можно уйти из этого места через дверь"
+              "id": "objective",
+              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
             }
           ]
         }
@@ -6913,7 +7249,25 @@
                 "tags": [
                   "resident",
                   "activity:watch",
-                  "female"
+                  "female",
+                  "resident-pair"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-c4bd257fdb8ff40a",
+                "name": "Ян Лин",
+                "role": "следопыт",
+                "location": "Переправа",
+                "public_summary": "Когда-то заблудился со старой картой в руках. С тех пор проверяет тропы сам и наблюдает, какие следы остаются после дождя. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:watch",
+                  "male",
+                  "resident-pair"
                 ],
                 "inventory": [],
                 "dossier": []
@@ -6940,6 +7294,9 @@
               "resident-790f2295585851fe": {
                 "hero-slot-1": 0
               },
+              "resident-c4bd257fdb8ff40a": {
+                "hero-slot-1": 0
+              },
               "starter-provisioner": {
                 "hero-slot-1": 0
               }
@@ -6949,6 +7306,9 @@
                 "hero-slot-1": "neutral"
               },
               "resident-790f2295585851fe": {
+                "hero-slot-1": "neutral"
+              },
+              "resident-c4bd257fdb8ff40a": {
                 "hero-slot-1": "neutral"
               },
               "starter-provisioner": {
@@ -6981,9 +7341,26 @@
               "name": "Эльна Дорн",
               "role": "дозорная",
               "location_id": "location-1",
-              "x": 23,
+              "x": 39,
               "y": 24,
-              "anchor_prop_id": "prop-117-notice_board",
+              "anchor_prop_id": null,
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "watch",
+                "text": "Осматривает окрестности"
+              }
+            },
+            {
+              "id": "resident-c4bd257fdb8ff40a",
+              "name": "Ян Лин",
+              "role": "следопыт",
+              "location_id": "location-1",
+              "x": 38,
+              "y": 24,
+              "anchor_prop_id": null,
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
@@ -7157,6 +7534,12 @@
               "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
+            },
+            "resident-c4bd257fdb8ff40a": {
+              "version": 2,
+              "profile": "rogue",
+              "equipment": "unknown",
+              "loadout": {}
             }
           },
           "suggested_actions": [
@@ -7169,12 +7552,12 @@
               "text": "Можно заговорить с кем-то из местных: Эльна Дорн (дозорная)"
             },
             {
-              "id": "objective",
-              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
+              "id": "npc:resident-c4bd257fdb8ff40a",
+              "text": "Можно заговорить с кем-то из местных: Ян Лин (следопыт)"
             },
             {
-              "id": "exit",
-              "text": "Можно уйти из этого места через дверь"
+              "id": "objective",
+              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
             }
           ]
         }
@@ -7596,7 +7979,25 @@
                 "tags": [
                   "resident",
                   "activity:watch",
-                  "female"
+                  "female",
+                  "resident-pair"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-c4bd257fdb8ff40a",
+                "name": "Ян Лин",
+                "role": "следопыт",
+                "location": "Переправа",
+                "public_summary": "Когда-то заблудился со старой картой в руках. С тех пор проверяет тропы сам и наблюдает, какие следы остаются после дождя. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:watch",
+                  "male",
+                  "resident-pair"
                 ],
                 "inventory": [],
                 "dossier": []
@@ -7623,6 +8024,9 @@
               "resident-790f2295585851fe": {
                 "hero-slot-1": 0
               },
+              "resident-c4bd257fdb8ff40a": {
+                "hero-slot-1": 0
+              },
               "starter-provisioner": {
                 "hero-slot-1": 0
               }
@@ -7632,6 +8036,9 @@
                 "hero-slot-1": "neutral"
               },
               "resident-790f2295585851fe": {
+                "hero-slot-1": "neutral"
+              },
+              "resident-c4bd257fdb8ff40a": {
                 "hero-slot-1": "neutral"
               },
               "starter-provisioner": {
@@ -7664,9 +8071,26 @@
               "name": "Эльна Дорн",
               "role": "дозорная",
               "location_id": "location-1",
-              "x": 23,
+              "x": 39,
               "y": 24,
-              "anchor_prop_id": "prop-117-notice_board",
+              "anchor_prop_id": null,
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "watch",
+                "text": "Осматривает окрестности"
+              }
+            },
+            {
+              "id": "resident-c4bd257fdb8ff40a",
+              "name": "Ян Лин",
+              "role": "следопыт",
+              "location_id": "location-1",
+              "x": 38,
+              "y": 24,
+              "anchor_prop_id": null,
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
@@ -7840,6 +8264,12 @@
               "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
+            },
+            "resident-c4bd257fdb8ff40a": {
+              "version": 2,
+              "profile": "rogue",
+              "equipment": "unknown",
+              "loadout": {}
             }
           },
           "suggested_actions": [
@@ -7852,12 +8282,12 @@
               "text": "Можно заговорить с кем-то из местных: Эльна Дорн (дозорная)"
             },
             {
-              "id": "objective",
-              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
+              "id": "npc:resident-c4bd257fdb8ff40a",
+              "text": "Можно заговорить с кем-то из местных: Ян Лин (следопыт)"
             },
             {
-              "id": "exit",
-              "text": "Можно уйти из этого места через дверь"
+              "id": "objective",
+              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
             }
           ]
         }
@@ -8495,7 +8925,25 @@
                 "tags": [
                   "resident",
                   "activity:watch",
-                  "female"
+                  "female",
+                  "resident-pair"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-c4bd257fdb8ff40a",
+                "name": "Ян Лин",
+                "role": "следопыт",
+                "location": "Переправа",
+                "public_summary": "Когда-то заблудился со старой картой в руках. С тех пор проверяет тропы сам и наблюдает, какие следы остаются после дождя. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:watch",
+                  "male",
+                  "resident-pair"
                 ],
                 "inventory": [],
                 "dossier": []
@@ -8522,6 +8970,9 @@
               "resident-790f2295585851fe": {
                 "hero-slot-1": 0
               },
+              "resident-c4bd257fdb8ff40a": {
+                "hero-slot-1": 0
+              },
               "starter-provisioner": {
                 "hero-slot-1": 0
               }
@@ -8531,6 +8982,9 @@
                 "hero-slot-1": "neutral"
               },
               "resident-790f2295585851fe": {
+                "hero-slot-1": "neutral"
+              },
+              "resident-c4bd257fdb8ff40a": {
                 "hero-slot-1": "neutral"
               },
               "starter-provisioner": {
@@ -8563,9 +9017,26 @@
               "name": "Эльна Дорн",
               "role": "дозорная",
               "location_id": "location-1",
-              "x": 23,
+              "x": 39,
               "y": 24,
-              "anchor_prop_id": "prop-117-notice_board",
+              "anchor_prop_id": null,
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "watch",
+                "text": "Осматривает окрестности"
+              }
+            },
+            {
+              "id": "resident-c4bd257fdb8ff40a",
+              "name": "Ян Лин",
+              "role": "следопыт",
+              "location_id": "location-1",
+              "x": 38,
+              "y": 24,
+              "anchor_prop_id": null,
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
@@ -8739,6 +9210,12 @@
               "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
+            },
+            "resident-c4bd257fdb8ff40a": {
+              "version": 2,
+              "profile": "rogue",
+              "equipment": "unknown",
+              "loadout": {}
             }
           },
           "suggested_actions": [
@@ -8751,12 +9228,12 @@
               "text": "Можно заговорить с кем-то из местных: Эльна Дорн (дозорная)"
             },
             {
-              "id": "objective",
-              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
+              "id": "npc:resident-c4bd257fdb8ff40a",
+              "text": "Можно заговорить с кем-то из местных: Ян Лин (следопыт)"
             },
             {
-              "id": "exit",
-              "text": "Можно уйти из этого места через дверь"
+              "id": "objective",
+              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
             }
           ]
         }
@@ -9192,7 +9669,25 @@
                 "tags": [
                   "resident",
                   "activity:watch",
-                  "female"
+                  "female",
+                  "resident-pair"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-c4bd257fdb8ff40a",
+                "name": "Ян Лин",
+                "role": "следопыт",
+                "location": "Переправа",
+                "public_summary": "Когда-то заблудился со старой картой в руках. С тех пор проверяет тропы сам и наблюдает, какие следы остаются после дождя. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:watch",
+                  "male",
+                  "resident-pair"
                 ],
                 "inventory": [],
                 "dossier": []
@@ -9219,6 +9714,9 @@
               "resident-790f2295585851fe": {
                 "hero-slot-1": 0
               },
+              "resident-c4bd257fdb8ff40a": {
+                "hero-slot-1": 0
+              },
               "starter-provisioner": {
                 "hero-slot-1": 0
               }
@@ -9228,6 +9726,9 @@
                 "hero-slot-1": "neutral"
               },
               "resident-790f2295585851fe": {
+                "hero-slot-1": "neutral"
+              },
+              "resident-c4bd257fdb8ff40a": {
                 "hero-slot-1": "neutral"
               },
               "starter-provisioner": {
@@ -9260,9 +9761,26 @@
               "name": "Эльна Дорн",
               "role": "дозорная",
               "location_id": "location-1",
-              "x": 23,
+              "x": 39,
               "y": 24,
-              "anchor_prop_id": "prop-117-notice_board",
+              "anchor_prop_id": null,
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "watch",
+                "text": "Осматривает окрестности"
+              }
+            },
+            {
+              "id": "resident-c4bd257fdb8ff40a",
+              "name": "Ян Лин",
+              "role": "следопыт",
+              "location_id": "location-1",
+              "x": 38,
+              "y": 24,
+              "anchor_prop_id": null,
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
@@ -9436,6 +9954,12 @@
               "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
+            },
+            "resident-c4bd257fdb8ff40a": {
+              "version": 2,
+              "profile": "rogue",
+              "equipment": "unknown",
+              "loadout": {}
             }
           },
           "suggested_actions": [
@@ -9448,12 +9972,12 @@
               "text": "Можно заговорить с кем-то из местных: Эльна Дорн (дозорная)"
             },
             {
-              "id": "objective",
-              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
+              "id": "npc:resident-c4bd257fdb8ff40a",
+              "text": "Можно заговорить с кем-то из местных: Ян Лин (следопыт)"
             },
             {
-              "id": "exit",
-              "text": "Можно уйти из этого места через дверь"
+              "id": "objective",
+              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
             }
           ]
         }

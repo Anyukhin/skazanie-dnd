@@ -567,7 +567,55 @@ fn live_dialogue_retains_the_other_speakers_terms_and_labels_hearsay() {
     let facts = brief["speakable_facts"].as_array().unwrap();
     assert_eq!(facts.iter().find(|f| f["id"] == "report").unwrap()["reported"], true);
     assert!(facts.iter().find(|f| f["id"] == "door").unwrap().get("reported").is_none());
-    assert_eq!(result["prompt_version"], "npc_controller/social-v11");
+    assert_eq!(result["prompt_version"], "npc_controller/social-v14");
     assert_eq!(brief["context_metadata"]["contract_version"], result["prompt_version"]);
-    assert!(calls[0]["messages"][0]["content"].as_str().unwrap().starts_with("PROMPT_ID: npc_controller/social-v11\n"));
+    assert_eq!(calls[0]["messages"][0]["content"].as_str().unwrap().lines().next(), Some("PROMPT_ID: npc_controller/social-v14"));
+}
+
+#[test]
+fn live_dialogue_limits_the_bond_to_the_named_visible_person() {
+    let mut state = dialogue_state();
+    state["mechanics"]["world_time"]["elapsed_minutes"] = json!(0);
+    state["world_deeds"]["deeds"] = json!([{
+        "id":"d1", "kind":"theft", "actor_ids":["rogue"], "witness_ids":["npc:mira","npc:orin"],
+        "subject":"Орин", "at_minutes":0, "secret":false,
+    }]);
+    let ask = |state: &Value, message: &str| {
+        let client = scripted(vec![reply_with("Я пока пригляжусь.", json!({"npc_id":"npc:mira"}))]);
+        respond(&with_model(&client).with_living_voice(), json!({
+            "state":state, "playerId":"hero", "npcId":"npc:mira", "message":message, "turnId":"bond",
+        }));
+        untrusted_payload(&client.calls()[0], "npc_social_brief")
+    };
+    let question = "Как относишься к Орину?";
+    let card = ask(&state, question)["npc_bond"].clone();
+    assert_eq!(card["name"], "Орин");
+    assert!(card["attitude"].is_string() && card["emotion"].is_string(), "{card}");
+    assert!(card.as_object().unwrap().keys().all(|key| matches!(key.as_str(), "name" | "baseline" | "attitude" | "emotion")));
+    for message in ["Сколько стоит ночлег?", "Видишь оринскую заставу?", "Мира, ты как?"] {
+        assert!(ask(&state, message).get("npc_bond").is_none(), "{message}");
+    }
+    let mut private = state.clone();
+    private["world_deeds"]["deeds"][0]["secret"] = json!(true);
+    let private_card = ask(&private, question);
+    assert!(private_card["npc_bond"]["emotion"].is_null() && private_card["npc_bond"]["attitude"].is_null());
+    let mut continued = state.clone();
+    continued["social"]["conversations"].as_array_mut().unwrap().push(json!({
+        "id":"prior", "hero_id":"hero", "npc_id":"npc:mira", "visibility":"party",
+        "player_message":question, "npc_reply":"Я за него волнуюсь.", "stance":"neutral"
+    }));
+    assert_eq!(ask(&continued, "А ему доверяешь?")["npc_bond"], card);
+    assert!(ask(&continued, "Какой сегодня день?").get("npc_bond").is_none());
+    let mut ambiguous = state.clone();
+    ambiguous["social"]["npcs"].as_array_mut().unwrap().push(json!({
+        "id":"second","name":"Орин Третий","visibility":"party","available":true
+    }));
+    assert!(ask(&ambiguous, question).get("npc_bond").is_none());
+    let target = &mut state["social"]["npcs"][1];
+    target["visibility"] = json!("gm_only");
+    target["reveal_on_presence"] = json!(false);
+    target["public_summary"] = json!("Тайное поручение наместника.");
+    let input = ask(&state, question);
+    assert!(input.get("npc_bond").is_none());
+    assert!(!input.to_string().contains("Тайное поручение"));
 }

@@ -68,7 +68,7 @@ export function createMistyStep(cue: ChannelCue, actors: readonly Actor[], map: 
   const rig = resources()
   const volume = byDetail(detail, 16, 11, 6)
   const grains = byDetail(detail, 27, 16, 8)
-  const drift = across ? byDetail(detail, 24, 15, 8) : 0
+  const drift = across ? byDetail(detail, 38, 22, 10) : 0
   const clouds = radiance(group, rig, volume * 2, '#9ccaff', byDetail(detail, .124, .165, .22), mistPixels())
   const halo = radiance(group, rig, 2, '#47adff', .39)
   // Рассеянный свет на камне лежит в плоскости пола. Объёмный ореол
@@ -154,8 +154,8 @@ export function createMistyStep(cue: ChannelCue, actors: readonly Actor[], map: 
           at.lerpVectors(from, to, u)
           at.y += .53 + .39 * Math.sin(Math.PI * u) + .3 * s.lift + .16 * Math.sin(u * TAU * 2 + age) - .1 * age
           if (!revealedAt(map, Math.floor(at.x), Math.floor(at.z))) continue
-          const size = (.009 + .014 * s.size) * Math.sin(age * Math.PI)
-          sparks.place(grains * 2 + k, at, size, size * (1 + 4 * s.speed), size, .77, turn)
+          const size = (.02 + .021 * s.size) * Math.sin(age * Math.PI)
+          sparks.place(grains * 2 + k, at, size, size * (1.7 + 4 * s.speed), size, .94, turn)
         }
       }
       clouds.commit(); halo.commit(); floor.commit(); silk.commit(); sparks.commit()

@@ -83,9 +83,9 @@ pub(crate) fn check_sight(state: &Value, spell: &Value, actor_id: &str, id: &str
     let target = condition_ids_for(state, id);
     let darkness = (source.contains("magical-darkness") || target.contains("magical-darkness"))
         && !crate::checks::saves::sees_in_magical_darkness(sk_core::game::find_actor(state, actor_id));
-    let sees_invisible = crate::spells::senses::sees_invisible(state, actor_id);
-    let unlit = crate::tactical_geometry::actor_point(state, id).is_some_and(|to| !crate::spells::illumination::can_see_in_dark_zone(state, actor_id, to));
-    let invisible = target.contains("invisible") && id != actor_id && !sees_invisible;
+    let unlit = crate::spells::visibility::unlit(state, actor_id, id);
+    let invisible = crate::spells::visibility::invisible_to(state, actor_id, id)
+        || (sk_core::game::uses_2014(state) && id != actor_id && target.contains("shadow-of-moil"));
     let obscured = crate::spells::field::obscured_between(state, actor_id, id);
     if source.contains("blinded") || source.contains("cannot-see") || invisible || darkness || unlit || obscured {
         return Err(rule("Для этого заклинания нужно видеть выбранное существо", "SPELL_TARGET_REQUIRES_SIGHT"));
@@ -118,6 +118,10 @@ pub fn check_monster_spell(v: &mut Validation<'_>) -> Step {
 
 /// Блок 69 (7347–7590): заклинание (авторитетный бой).
 pub fn check_cast_spell(v: &mut Validation<'_>) -> Step {
+    let world = v.command.get("world_to").is_some() && v.command["command_type"] == "CastSpell";
+    if world && !(v.command["server_authoritative"] == true || v.context.truthy("serverAuthoritativeCombat")) {
+        return Err(rule("Нужна серверная проверка заклинания.", "WORLD_CAST_UNAVAILABLE"));
+    }
     if v.command.get("command_type").and_then(Value::as_str) != Some("CastSpell") || !(js::truthy(v.command.get("server_authoritative")) || v.context.truthy("serverAuthoritativeCombat")) {
         return Ok(());
     }
@@ -128,7 +132,10 @@ pub fn check_cast_spell(v: &mut Validation<'_>) -> Step {
     let options = json!({ "rulesetId": state.get("ruleset_id").cloned().unwrap_or(Value::Null) });
     // Ритуал (Р13): карточка может прийти и из книги заклинаний или ритуалов.
     let ritual = crate::spells::ritual::requested(&v.command);
-    let spell = if sk_combat_content::combat_spells::monster_spellcasting_for(actor).is_some() {
+    let scroll = crate::spells::scroll::source(state, actor, &v.command)?;
+    let spell = if let Some(source) = &scroll {
+        Some(source.card.clone())
+    } else if sk_combat_content::combat_spells::monster_spellcasting_for(actor).is_some() {
         sk_combat_content::combat_spells::monster_combat_spell_for(actor, v.command.get("spell_id"), Some(&options))
     } else if ritual {
         crate::spells::ritual::ritual_spell_for(actor, v.command.get("spell_id"), Some(&options))
@@ -142,6 +149,13 @@ pub fn check_cast_spell(v: &mut Validation<'_>) -> Step {
         crate::spells::ritual::assert_ritual_moment(state)?;
     }
     let Some(spell) = spell else { return Err(rule("Заклинание не найдено среди доступных герою", "SPELL_NOT_AVAILABLE")) };
+    let spell = if sk_core::game::uses_2014(state) && spell["id"] == "produce-flame" && v.command["spell_option"] == "flame-hold" {
+        if unique_strings(v.command.get("target_ids")).iter().any(|id| id != &actor_id)
+            || v.command.get("target_id").and_then(Value::as_str).is_some_and(|id| !id.is_empty() && id != actor_id) {
+            return Err(rule("Пламя остаётся в ладони заклинателя", "INVALID_SPELL_TARGET"));
+        }
+        crate::spells::slots::with_spell_option_overrides(&spell, v.command.get("spell_option"))
+    } else { spell };
     if sk_ruleset::catalog_policy::active(state) {
         if let Some(hero) = sk_core::game::player_actor(state, &actor_id) {
             // Книгу подтверждает серверная черта, а не произвольное поле
@@ -159,9 +173,10 @@ pub fn check_cast_spell(v: &mut Validation<'_>) -> Step {
     let kind = js::string(field(&spell, "kind"));
     // У «Тишины» общий вид наносящей урон области, но нет урона.
     // При встрече с живым противником сохраняется общий путь начала боя.
-    let quiet_area = sk_core::game::uses_2014(state) && spell["id"] == "silence"
+    let quiet_area = sk_core::game::uses_2014(state) && matches!(spell["id"].as_str(), Some("silence" | "zone-of-truth"))
         && !state.get("enemies").and_then(Value::as_array).is_some_and(|enemies| enemies.iter().any(sk_core::game::is_living_actor));
-    if !combat_active && !quiet_area && crate::resolve::opening_strike::HARMFUL_SPELL_KINDS.contains(&kind.as_str())
+    let peaceful_cast = sk_core::game::uses_2014(state) && (matches!(spell["id"].as_str(), Some("modify-memory" | "polymorph")) || crate::spells::charm::applies(&js::s(spell.get("id"))));
+    if !combat_active && !world && !quiet_area && !peaceful_cast && crate::resolve::opening_strike::HARMFUL_SPELL_KINDS.contains(&kind.as_str())
         && !crate::resolve::opening_strike::blocked_long_cast(state, &spell)
     {
         return Err(rule("Боевое заклинание требует инициативы: сначала начните бой", "COMBAT_NOT_ACTIVE"));
@@ -189,8 +204,12 @@ pub fn check_cast_spell(v: &mut Validation<'_>) -> Step {
         crate::spells::slots::assert_bonus_action_spell_allowed(state, &actor_id, &spell, effective.as_ref())?;
     }
     let spell_id = field(&spell, "id").and_then(Value::as_str).unwrap_or("");
-    if uses_2014 && matches!(spell_id, "confusion" | "compulsion") && js::is_true(sk_core::game::combat(state).get("group_initiative")) {
+    if uses_2014 && (spell_id == "confusion" || crate::spells::dominate::applies(spell_id)) && js::is_true(sk_core::game::combat(state).get("group_initiative")) {
         return Err(rule("Для этого заклинания требуется индивидуальная инициатива", "SPELL_GROUP_INITIATIVE_UNSUPPORTED"));
+    }
+    if uses_2014 && crate::resolve::spell::minds::applies(spell_id) { crate::resolve::spell::minds::check(state, &v.command, spell_id)?; }
+    if uses_2014 && spell_id == crate::resolve::spell::contingency::SPELL {
+        crate::resolve::spell::contingency::check(state, &v.command, v.context)?;
     }
     if uses_2014 && spell_id == "identify" {
         crate::spells::identification::check_target(state, &actor_id, &v.command)?;
@@ -210,8 +229,8 @@ pub fn check_cast_spell(v: &mut Validation<'_>) -> Step {
         }
     }
     let level = crate::spells::slots::spell_level(&spell);
-    if ritual {
-        // Ритуал не тратит ячейку и не усиливается: круг — собственный круг
+    if ritual || scroll.is_some() {
+        // Ритуал или чтение свитка не тратит ячейку и не усиливается: круг — собственный круг
         // заклинания, источник применения не выбирается.
         set_field(&mut v.command, "slot_level", Value::from(level));
         if let Some(command) = v.command.as_object_mut() {
@@ -219,7 +238,7 @@ pub fn check_cast_spell(v: &mut Validation<'_>) -> Step {
             command.shift_remove("spell_slot_resource");
         }
     }
-    let has_slot = js::truthy(field(&spell, "slotResource")) && !ritual;
+    let has_slot = js::truthy(field(&spell, "slotResource")) && !ritual && scroll.is_none();
     let requested_slot = nn(v.command.get("slot_level")).or_else(|| v.command.get("slotLevel")).cloned();
     let resolved_slot = if has_slot && !beam_or_readied {
         crate::spells::slots::choose_spell_slot(state, &actor_id, Some(&spell), requested_slot.as_ref(), v.command.get("casting_resource"))?
@@ -244,8 +263,17 @@ pub fn check_cast_spell(v: &mut Validation<'_>) -> Step {
     }
     if let Some(options) = field(&spell, "spellOptions").and_then(Value::as_array).filter(|options| !options.is_empty()) {
         let chosen = js::s(v.command.get("spell_option"));
-        if !options.iter().any(|option| option.as_str() == Some(chosen.as_str())) {
-            if sk_core::game::is_enemy_actor(state, &actor_id) && nn(v.command.get("spell_option")).is_none() {
+        let individual = uses_2014 && spell_id == "blindness-deafness" && crate::spells::control_wave::valid_senses(&v.command, &chosen);
+        let source_option = uses_2014 && chosen.split_once('@').is_some_and(|(kind, key)| {
+            !key.is_empty() && match spell_id {
+                "protection-from-poison" => kind == "poisoned",
+                "lesser-restoration" => options.iter().any(|entry| entry.as_str() == Some(kind)),
+                "greater-restoration" => matches!(kind, "charmed" | "petrified" | "curse" | "hit-point-maximum"),
+                _ => false,
+            }
+        });
+        if !individual && !source_option && !options.iter().any(|option| option.as_str() == Some(chosen.as_str())) {
+            if (sk_core::game::is_enemy_actor(state, &actor_id) || (uses_2014 && matches!(spell_id, "goodberry" | "thorn-whip" | "produce-flame" | "protection-from-poison" | "dominate-person" | "dominate-beast" | "wall-of-stone" | "wall-of-force" | "blade-barrier" | "wall-of-fire" | "wall-of-thorns"))) && nn(v.command.get("spell_option")).is_none() {
                 let first = options[0].clone();
                 set_field(&mut v.command, "spell_option", first);
             } else {
@@ -254,41 +282,82 @@ pub fn check_cast_spell(v: &mut Validation<'_>) -> Step {
         }
     }
     let range = field(&spell, "range");
-    let distant = metamagic.contains("metamagic-distant") && !(uses_2014 && spell_id == "misty-step");
+    let distant = metamagic.contains("metamagic-distant") && !(uses_2014 && matches!(spell_id, "misty-step" | "far-step"));
     let maximum_range = if distant && js::number(range) > 0.0 { js::number(range) * 2.0 } else { js::number(range) };
+    if world {
+        return crate::resolve::spell::world::validate(v, &spell, maximum_range);
+    }
     let Some(from) = crate::tactical_geometry::actor_point(state, &actor_id) else { return Err(rule("Заклинатель должен находиться на карте", "MAP_POSITION_REQUIRED")) };
     let blind = crate::geometry::footprint::blind_target_allowed(&v.command, context, Some(state));
     let target_kind = field(&spell, "target").and_then(Value::as_str);
     let select_in_area = js::is_true(field(&spell, "selectTargetsInArea"));
-    if target_kind == Some("point") {
+    if v.command.get("combat_point").is_some() && (target_kind != Some("point") && !(uses_2014 && spell_id == "steel-wind-strike" && v.command.get("to").is_some())) {
+        return Err(rule("Это заклинание не принимает точку прицеливания", "INVALID_COMBAT_POINT"));
+    }
+    if crate::resolve::spell::objects::aimed(state, &spell, &v.command) {
+        crate::resolve::spell::objects::target(state, &spell, &v.command, maximum_range)?;
+    } else if target_kind == Some("point") {
         check_point_target(v, &spell, from, maximum_range, blind)?;
         if uses_2014 && matches!(spell_id, "thaumaturgy" | "knock") {
             crate::resolve::spell::doors::select_target(state, &mut v.command, &spell, maximum_range)?;
+        }
+        if uses_2014 && crate::spells::illusions::applies(spell_id) {
+            crate::spells::illusions::validate(state, &v.command, spell_id, resolved_slot_level)?;
         }
         crate::spells::barriers::layout(state, &v.command, &spell)?;
     } else if target_kind == Some("self") && select_in_area {
         check_self_area_targets(v, &spell)?;
     } else if target_kind != Some("self") {
         check_creature_targets(v, &spell, from, maximum_range, resolved_slot_level, blind)?;
+        if uses_2014 && spell_id == "steel-wind-strike" && nn(v.command.get("to")).is_some() {
+            // Дальность ограничивает цели ударов. Точка переноса может
+            // лежать ещё на клетку дальше, возле любой из выбранных целей.
+            let destination = json!({"id":spell_id,"kind":"teleport","requiresSight":true});
+            check_point_target(v, &destination, from, f64::INFINITY, false)?;
+            let to = Point::from_value(v.command.get("to"));
+            let mut ids = unique_strings(v.command.get("target_ids"));
+            if ids.is_empty() { ids.push(js::s(Some(&target_for(&v.command)))); }
+            let nearby = ids.iter().any(|id| {
+                let target = crate::targets::spell_creature_for(state, id, &spell);
+                let Some(at) = target.as_ref().and_then(|_| crate::tactical_geometry::actor_point(state, id)) else { return false };
+                if let Some(aim) = crate::areas::aim::point(&v.command) {
+                    return crate::areas::aim::distance(state,id,at,aim) <= 5.0;
+                }
+                sk_geometry::actor_footprint::footprint_distance_feet(sk_core::game::find_actor(state, &actor_id), target.as_ref(),
+                    Some(&point_json(to)), Some(&point_json(at))).is_some_and(|distance| distance <= 5.0)
+            });
+            if !nearby {
+                return Err(rule("Нужна свободная видимая клетка в 5 футах от одной из целей удара", "INVALID_DESTINATION"));
+            }
+        }
     }
     if uses_2014 {
         if spell_id != "conjure-volley" || !context.resumes_legacy_spell(&v.command) {
             crate::spells::ammunition::validate_choice(state, &v.command, actor, spell_id)?;
         }
+        crate::resolve::spell::scout::check(state, &v.command, spell_id)?;
         crate::resolve::spell::continued::validate_cast(state, &v.command, spell_id)?;
+    }
+    if uses_2014 && spell_id == "modify-memory" {
+        crate::spells::modify_memory::description(state, &v.command, resolved_slot_level)?;
     }
     if uses_2014 && spell_id == "aid" {
         let targets = unique_strings(v.command.get("target_ids"));
+        let legacy = |id: &str| sk_core::game::conditions(state, id).iter().any(|entry| {
+            sk_core::game::condition_id(entry).starts_with(crate::conditions::HIT_POINT_MAXIMUM_BONUS_CONDITION_PREFIX)
+                && entry["maximum_version"] != 1
+        });
         let already_aided = if targets.is_empty() {
-            crate::conditions::hit_point_maximum_bonus_of(state, &js::s(Some(&target_for(&v.command)))) > 0
+            legacy(&js::s(Some(&target_for(&v.command))))
         } else {
-            targets.iter().any(|id| crate::conditions::hit_point_maximum_bonus_of(state, id) > 0)
+            targets.iter().any(|id| legacy(id))
         };
         if already_aided {
-            return Err(rule("На одной из целей уже действует «Подмога». Замена прежнего эффекта пока недоступна", "AID_ALREADY_ACTIVE"));
+            return Err(rule("На одной из целей действует «Подмога» из старого сохранения. Дождитесь продолжительного отдыха", "AID_ALREADY_ACTIVE"));
         }
     }
-    if uses_2014 && crate::spells::restoration::applies(spell_id) && !context.resumes_legacy_spell(&v.command) {
+    let chosen_poison = spell_id == "protection-from-poison" && js::s(v.command.get("spell_option")).contains('@');
+    if uses_2014 && (crate::spells::restoration::applies(spell_id) || chosen_poison) && !context.resumes_legacy_spell(&v.command) {
         let target = unique_strings(v.command.get("target_ids")).into_iter().next().unwrap_or_else(|| js::s(Some(&target_for(&v.command))));
         crate::spells::restoration::selected(state, &target, spell_id, &js::s(v.command.get("spell_option")))?;
     }
@@ -327,15 +396,21 @@ pub fn check_cast_spell(v: &mut Validation<'_>) -> Step {
 }
 
 /// Заклинание в точку (7410–7456).
-fn check_point_target(v: &mut Validation<'_>, spell: &Value, from: Point, maximum_range: f64, blind: bool) -> Step {
+pub(super) fn check_point_target(v: &mut Validation<'_>, spell: &Value, from: Point, maximum_range: f64, blind: bool) -> Step {
     let state = v.state;
     let actor_id = js::s(v.command.get("actor_id"));
     let to = Point::from_value(v.command.get("to"));
     if !crate::core::is_safe_integer_f64(to.x) || !crate::core::is_safe_integer_f64(to.y) {
         return Err(rule("Нужно выбрать клетку для заклинания", "INVALID_DESTINATION"));
     }
+    let precise = if v.command.get("combat_point").is_some() {
+        Some(crate::areas::aim::point(&v.command).filter(|_| sk_core::game::combat_active(state))
+            .ok_or_else(|| rule::<crate::pause::Halt>("Точка не соответствует позиции на поле боя", "INVALID_COMBAT_POINT"))?)
+    } else { None };
+    let origin = crate::geometry::footprint::combat_center(state, &actor_id, from);
+    let same = precise.map_or(from == to, |aim| (aim.x-origin.x).hypot(aim.y-origin.y) < 1e-9);
     let shape = field(spell, "areaShape").and_then(Value::as_str);
-    if field(spell, "areaOrigin").and_then(Value::as_str) == Some("self") && matches!(shape, Some("cone" | "cube" | "line")) && to.x == from.x && to.y == from.y {
+    if field(spell, "areaOrigin").and_then(Value::as_str) == Some("self") && matches!(shape, Some("cone" | "cube" | "line")) && same {
         return Err(rule("Выберите направление области от заклинателя", "SPELL_DIRECTION_REQUIRED"));
     }
     let cells = crate::tactical_geometry::tactical_cell_map(state);
@@ -343,16 +418,25 @@ fn check_point_target(v: &mut Validation<'_>, spell: &Value, from: Point, maximu
     let kind = field(spell, "kind").and_then(Value::as_str);
     let spell_id = field(spell, "id").and_then(Value::as_str);
     let door_2014 = sk_core::game::uses_2014(state) && kind == Some("teleport") && spell_id == Some("dimension-door");
-    if sk_core::game::uses_2014(state) && matches!(spell_id, Some("misty-step" | "dimension-door")) && from == to {
+    if sk_core::game::uses_2014(state) && matches!(spell_id, Some("misty-step" | "far-step" | "dimension-door" | "thunder-step" | "steel-wind-strike")) && same {
         return Err(rule("Выберите другую точку для переноса", "INVALID_DESTINATION"));
     }
-    if sk_core::game::uses_2014(state) && matches!(spell_id, Some("misty-step" | "dimension-door"))
+    if sk_core::game::uses_2014(state) && matches!(spell_id, Some("dimension-door" | "thunder-step")) {
+        // Старый профиль без окна согласия не вправе перемещать другого героя.
+        if crate::spells::teleport::passenger(&v.command, &actor_id).is_some() && !js::is_true(spell.get("requiresWillingTarget")) {
+            return Err(rule("Для совместного переноса требуется согласие спутника", "TELEPORT_COMPANION_UNAVAILABLE"));
+        }
+        crate::spells::teleport::validate(state, &v.command, &actor_id)?;
+    }
+    if sk_core::game::uses_2014(state) && matches!(spell_id, Some("misty-step" | "far-step"))
         && (unique_strings(v.command.get("target_ids")).iter().any(|id| id != &actor_id)
             || v.command.get("target_id").and_then(Value::as_str).is_some_and(|id| !id.is_empty() && id != actor_id)) {
         return Err(rule("Сейчас можно перенести только самого заклинателя", "TELEPORT_COMPANION_UNAVAILABLE"));
     }
     let needs_empty = matches!(kind, Some("summon" | "teleport")) || field(spell, "id").and_then(Value::as_str) == Some("guardian-of-faith");
-    if field(spell, "id").and_then(Value::as_str) == Some("guardian-of-faith") {
+    if sk_core::game::uses_2014(state) && spell_id == Some("guardian-of-faith") {
+        crate::areas::guardian::validate(state, to)?;
+    } else if field(spell, "id").and_then(Value::as_str) == Some("guardian-of-faith") {
         let occupied_by_actor = sk_core::game::list_actors(state).into_iter().any(|actor| {
             sk_core::game::actor_position(state, &sk_core::game::actor_id(actor))
                 .is_some_and(|position| ((position.x as f64) - to.x).abs() < f64::EPSILON && ((position.y as f64) - to.y).abs() < f64::EPSILON)
@@ -378,14 +462,26 @@ fn check_point_target(v: &mut Validation<'_>, spell: &Value, from: Point, maximu
         return Err(rule("Точка находится в нераскрытой части карты", "TARGET_NOT_VISIBLE"));
     }
     let distance = sk_geometry::actor_footprint::footprint_distance_feet(sk_core::game::find_actor(state, &actor_id), Some(&json!([point_json(to)])), Some(&point_json(from)), None);
-    if distance.unwrap_or(0.0) > maximum_range {
+    if precise.map_or_else(|| distance.unwrap_or(0.0), |aim| crate::areas::aim::distance(state, &actor_id, from, aim)) > maximum_range {
         return Err(rule("Клетка находится вне дальности заклинания", "TARGET_OUT_OF_RANGE"));
     }
     if !without_sight {
         if js::is_true(field(spell, "requiresSight")) && (crate::spells::field::blind(state, &actor_id) || crate::spells::field::obscured_to(state, &actor_id, to)) {
             return Err(rule("Для этого заклинания нужно видеть выбранную точку", "SPELL_TARGET_REQUIRES_SIGHT"));
         }
-        if spell_id == Some("misty-step") && sk_core::game::uses_2014(state) {
+        let visible_landing = matches!(spell_id, Some("misty-step" | "far-step" | "thunder-step" | "steel-wind-strike")) && sk_core::game::uses_2014(state);
+        if let Some(aim) = precise {
+            if visible_landing && !crate::spells::illumination::can_see_in_dark_zone(state, &actor_id, to) {
+                return Err(rule("В точке переноса слишком темно", "SPELL_TARGET_REQUIRES_SIGHT"));
+            }
+            let scene = if visible_landing { crate::tactical_geometry::Scene::for_sight(state) } else { crate::tactical_geometry::Scene::new(state) };
+            if !crate::areas::aim::clear(&scene, origin, aim) {
+                return Err(rule("Траекторию к точке перекрывает преграда", "TRAJECTORY_BLOCKED"));
+            }
+        } else if visible_landing {
+            if !crate::spells::illumination::can_see_in_dark_zone(state, &actor_id, to) {
+                return Err(rule("В точке переноса слишком темно", "SPELL_TARGET_REQUIRES_SIGHT"));
+            }
             let sight = crate::tactical_geometry::Scene::for_sight(state);
             let visible = crate::tactical_geometry::actor_footprint_cells_at(state, &actor_id, Some(from)).into_iter()
                 .any(|start| !crate::tactical_geometry::trajectory_details_in(&sight, start, to).blocked);
@@ -415,7 +511,7 @@ fn check_point_target(v: &mut Validation<'_>, spell: &Value, from: Point, maximu
             Vec::new()
         };
         let maximum = js::safe_int(field(spell, "maxTargets"), 1).max(1);
-        if requested.is_empty() {
+        if requested.is_empty() && !(sk_core::game::uses_2014(state) && spell_id == Some("grasping-vine")) {
             return Err(rule("Выберите хотя бы одну цель заклинания", "SPELL_TARGET_REQUIRED"));
         }
         if requested.len() as i64 > maximum {
@@ -504,6 +600,9 @@ fn check_creature_targets(v: &mut Validation<'_>, spell: &Value, from: Point, ma
         return Err(rule("Слишком много целей для этого уровня ячейки", "TOO_MANY_SPELL_TARGETS"));
     }
     if let Some(raw) = nn(command.get("beam_target_ids")) {
+        if sk_core::game::uses_2014(state) && spell["id"] == "steel-wind-strike" {
+            return Err(rule("Каждое существо можно атаковать только один раз", "INVALID_BEAM_TARGETS"));
+        }
         let Some(ids) = raw.as_array().filter(|ids| ids.len() as i64 == maximum) else {
             return Err(rule(format!("Нужно назначить цель для каждого из {maximum} лучей"), "INVALID_BEAM_TARGETS"));
         };
@@ -525,7 +624,7 @@ fn check_creature_targets(v: &mut Validation<'_>, spell: &Value, from: Point, ma
             if ids.len() != expected {
                 return Err(rule(format!("Нужно назначить ровно {expected} дротика(а)"), "INVALID_MISSILE_TARGETS"));
             }
-            if ids.iter().any(|id| !requested.contains(&js::s(Some(id)))) {
+            if ids.iter().any(|id| !requested.contains(&js::s(Some(id))) || sk_core::game::uses_2014(state) && !id.is_string()) {
                 return Err(rule("Дротик назначен на непроверенную цель", "INVALID_MISSILE_TARGETS"));
             }
         }
@@ -541,6 +640,12 @@ fn check_creature_targets(v: &mut Validation<'_>, spell: &Value, from: Point, ma
     let target_kind = field(spell, "target").and_then(Value::as_str);
     let has_cells = !crate::tactical_geometry::tactical_cell_map(state).is_empty();
     for (index, id) in requested.iter().enumerate() {
+        if crate::spells::modify_memory::resident(state, &actor_id, id, spell, maximum_range).is_some() {
+            if crate::spells::field::blind(state, &actor_id) {
+                return Err(rule("Нужно видеть собеседника", "SPELL_TARGET_REQUIRES_SIGHT"));
+            }
+            continue;
+        }
         let target = crate::targets::spell_creature_for(state, id, spell);
         let target_state = match target.as_ref() {
             Some(_) if sk_core::game::find_actor(state, id).is_none() => crate::combat::monsters::npc_damage_context(state, id).into_owned(),
@@ -564,6 +669,23 @@ fn check_creature_targets(v: &mut Validation<'_>, spell: &Value, from: Point, ma
         }
         if target_kind == Some("ally") && hostile {
             return Err(rule("Это заклинание требует союзника", "INVALID_SPELL_TARGET"));
+        }
+        if sk_core::game::uses_2014(state) && matches!(spell["id"].as_str(), Some("magic-weapon" | "elemental-weapon")) {
+            crate::spells::strikes::weapon(state, &target, &command)?;
+        }
+        if sk_core::game::uses_2014(state) && spell["id"] == "mage-armor" && crate::spells::defense::armored(state, &target) {
+            return Err(rule("Доспехи мага требуют цели без надетого доспеха", "SPELL_TARGET_ARMORED"));
+        }
+        if sk_core::game::uses_2014(state) && spell["id"] == crate::spells::warding_bond::SPELL {
+            if target_id == actor_id || requested.len() != 1 {
+                return Err(rule("Выберите одного другого союзника", "INVALID_SPELL_TARGET"));
+            }
+            if !crate::spells::warding_bond::wearing(state, Some(&target)) {
+                return Err(rule("Союзник должен носить платиновое кольцо стоимостью от 50 зм", "SPELL_MATERIAL_COMPONENT_REQUIRED"));
+            }
+        }
+        if sk_core::game::uses_2014(state) && spell["id"] == "life-transference" && target_id == actor_id {
+            return Err(rule("Для передачи жизни выберите другое существо", "INVALID_SPELL_TARGET"));
         }
         let stabilizes = js::is_true(field(spell, "stabilizesDying"));
         if stabilizes && !crate::targets::is_unstable_dying_hero(state, &target_id) {
@@ -602,7 +724,20 @@ fn check_creature_targets(v: &mut Validation<'_>, spell: &Value, from: Point, ma
                 crate::geometry::forced::assert_clear_actor_trajectory(&target_state, &source_id, id, Some(source_position), Some(to), blind)?;
             }
         }
+        if secondary && sk_core::game::uses_2014(state) && spell["id"] == "green-flame-blade" {
+            check_sight(&target_state, &json!({"requiresSight":true}), &actor_id, id)?;
+            crate::geometry::forced::assert_clear_actor_trajectory(&target_state, &actor_id, id, Some(from), Some(to), false)?;
+        }
         check_sight(&target_state, spell, &actor_id, id)?;
+        if sk_core::game::uses_2014(state) && spell["id"] == crate::spells::polymorph::SPELL {
+            crate::spells::polymorph::check(state, &target, &command)?;
+        }
+        if sk_core::game::uses_2014(state) && spell["id"] == crate::resolve::spell::suggestion::SPELL {
+            crate::resolve::spell::suggestion::check(state, &actor_id, id)?;
+        }
+        if sk_core::game::uses_2014(state) && spell["id"].as_str().is_some_and(crate::spells::dominate::applies) {
+            crate::spells::dominate::check(state, &actor_id, id, &js::s(spell.get("id")))?;
+        }
         if sk_core::game::uses_2014(state) && spell["id"] == crate::spells::heat_metal::SPELL {
             crate::spells::heat_metal::require_contact(state, id)?;
         }
@@ -611,14 +746,11 @@ fn check_creature_targets(v: &mut Validation<'_>, spell: &Value, from: Point, ma
             let source = condition_ids_for(state, &actor_id);
             let obscured = (source.contains("magical-darkness") || conditions.contains("magical-darkness"))
                 && !crate::checks::saves::sees_in_magical_darkness(Some(&target));
-            let silence = sk_core::game::mechanics(state).get("active_effects").and_then(Value::as_array).is_some_and(|effects| {
-                effects.iter().any(|effect| effect["spell_id"] == "silence" && crate::areas::shape::position_in_effect(state, Some(to), effect, Some(&target)))
-            });
-            if silence || conditions.contains("deafened") || conditions.contains("unconscious") || js::is_true(target.get("deafened")) {
+            if !crate::spells::hearing::hears_speech(state, &actor_id, &target) {
                 return Err(rule("Цель должна слышать заклинателя", "INVALID_SPELL_TARGET"));
             }
             if spell["id"] == "animal-friendship" && (!matches!(crate::spells::slots::creature_type_for(Some(&target)).as_str(), "beast" | "зверь")
-                || conditions.contains("blinded") || conditions.contains("cannot-see") || source.contains("invisible") || obscured)
+                || conditions.contains("blinded") || conditions.contains("cannot-see") || crate::spells::visibility::unseen(state, id, &actor_id) || obscured)
             {
                 return Err(rule("Нужен зверь, который видит и слышит заклинателя", "INVALID_SPELL_TARGET"));
             }

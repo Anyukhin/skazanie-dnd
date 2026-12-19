@@ -120,6 +120,23 @@ pub fn enervation_link_for(state: &Value, caster_id: Option<&Value>) -> Option<E
 /// `enervationContinuationActionFor(state, casterId, actionId)`: серверная
 /// запись действия продолжения, пока связь жива.
 pub fn enervation_continuation_action_for(state: &Value, caster_id: Option<&Value>, action_id: Option<&Value>) -> Option<Value> {
+    if let Some(card) = action_id.and_then(Value::as_str).and_then(|id|crate::resolve::spell::scout::card(state,caster_id,id)) { return Some(card); }
+    use crate::resolve::spell::continued::flame;
+    if let Some(id @ (flame::THROW | flame::DISMISS)) = action_id.and_then(Value::as_str) {
+        return flame::cards(state, caster_id).into_iter().find(|action| action["id"] == id);
+    }
+    if let Some(id) = action_id.and_then(Value::as_str).filter(|id| matches!(*id, "release-flame-blade" | "recall-flame-blade" | "free-ensnared")) {
+        return crate::spells::strikes::extra_actions(state, caster_id).into_iter().find(|action| action["id"] == id);
+    }
+    if let Some(id) = action_id.and_then(Value::as_str).filter(|id| matches!(*id, "transfer-hex" | "transfer-hunter-s-mark")) {
+        return crate::spells::strikes::transfer_card(state, caster_id).filter(|action| action["id"] == id);
+    }
+    if let Some(id) = action_id.and_then(Value::as_str).filter(|id| id.starts_with("dismiss-defense:")) {
+        return crate::spells::defense::cards(state, caster_id).into_iter().find(|action| action["id"] == id);
+    }
+    if let Some(action) = crate::spells::warding_bond::action_for(state, caster_id, action_id) {
+        return Some(action);
+    }
     let Some(link) = enervation_link_for(state, caster_id) else {
         return crate::resolve::spell::continued::action_for(state, caster_id, action_id);
     };
@@ -134,7 +151,7 @@ pub fn enervation_continuation_action_for(state: &Value, caster_id: Option<&Valu
     let name = if witch_bolt { "Продолжить «Ведьмин снаряд»" } else { "Продолжить «Обессиливание»" };
     action.insert("name".into(), Value::String(name.into()));
     action.insert("category".into(), Value::String("class".into()));
-    action.insert("target".into(), Value::String("enemy".into()));
+    action.insert("target".into(), json!(if witch_bolt { "creature" } else { "enemy" }));
     action.insert("actionType".into(), Value::String("action".into()));
     action.insert("range".into(), js::num(range));
     let description = if witch_bolt {
@@ -147,7 +164,8 @@ pub fn enervation_continuation_action_for(state: &Value, caster_id: Option<&Valu
     if let Some(url) = link.spell.get("sourceUrl") {
         action.insert("sourceUrl".into(), url.clone());
     }
-    action.insert("mechanicsSupport".into(), MechanicsSupport::Partial.into());
+    let support = if witch_bolt { MechanicsSupport::of(link.spell.get("mechanicsSupport")) } else { None };
+    action.insert("mechanicsSupport".into(), support.unwrap_or(MechanicsSupport::Partial).into());
     if let Some(note) = link.spell.get("supportNote") {
         action.insert("supportNote".into(), note.clone());
     }

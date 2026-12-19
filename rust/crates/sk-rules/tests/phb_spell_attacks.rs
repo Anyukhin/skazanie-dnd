@@ -380,3 +380,5 @@ fn blindness_and_beam_options_are_validated_before_rolling_and_do_not_change_202
     let error = cast(&start, "scorching-ray", json!({"slot_level":2,"beam_target_ids":["a","a","a"]}), &[]).unwrap_err();
     assert_eq!(error.code(), Some("INVALID_BEAM_TARGETS"));
 }
+
+mod attack_cantrips_2014;

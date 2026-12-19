@@ -38,6 +38,9 @@ pub(crate) fn end_event(state: &Value, command: &Value, effect: &Value, reason: 
     let acting = command_with(command, "actor_id", json!(owner));
     let current = game::mechanics(state).get("concentration").and_then(|all| all.get(owner)).and_then(|link| link.get("effect_id")).and_then(Value::as_str);
     if current == Some(id) {
+        if reason == "duration-expired" && effect["barrier"]["settles"] == true && effect["barrier"]["kind"] == "stone" {
+            payload["settled_wall_version"] = json!(1);
+        }
         Some(event_from(&command_with_rules(&acting, &[rule_ids::CONCENTRATION]), "ConcentrationEnded", Some(payload), Some(&json!([owner]))))
     } else {
         Some(event_from(&command_with_rules(&acting, &[rule_ids::CONDITIONS]), "SpellAreaRemoved", Some(payload), Some(&json!([]))))

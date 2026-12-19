@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import {
   EQUIPMENT_VISUAL_SLOTS,
+  effectiveEquipmentModels,
   normalizeEquipmentModelKey,
   normalizeEquipmentVisualSlot,
   normalizeEquipmentVisualVariant,
@@ -182,7 +183,7 @@ export function validateEquipmentModelManifest(value: unknown): EquipmentModelMa
   }
   const seen = new Set<string>()
   const models: EquipmentModelManifestEntry[] = []
-  for (const [index, rawValue] of value.models.entries()) {
+  for (const [index, rawValue] of effectiveEquipmentModels({ models: value.models, release: value.release }).entries()) {
     if (!objectLike(rawValue)) throw new Error(`Модель экипировки ${index + 1} имеет неверную форму`)
     const key = normalizeEquipmentModelKey(rawValue.key ?? rawValue.model_key)
     const explicitSlot = rawValue.slot === undefined ? null : normalizeEquipmentVisualSlot(rawValue.slot)
@@ -445,7 +446,7 @@ function slotParts(loaded: LoadedModel): Array<{ object: THREE.Object3D; key: st
   }
   if (entry.slot === 'brooch') return [{ object: root, key: 'brooch' }]
   if (entry.slot === 'focus') return [{ object: root, key: 'brooch' }]
-  if (entry.slot === 'ring-protection') return [{ object: root, key: 'rings-right' }]
+  if (entry.slot === 'ring-protection' || entry.slot === 'ring-platinum') return [{ object: root, key: 'rings-right' }]
   if (entry.slot === 'ring-fire-resistance') return [{ object: root, key: 'rings-left' }]
   return []
 }
@@ -482,7 +483,7 @@ function rolesForPlan(plan: MountPlan): string[] {
   if (plan.loaded.entry.slot === 'body' || plan.loaded.entry.slot === 'cloak') return plan.parts.map((part) => part.key)
   if (plan.loaded.entry.slot === 'brooch') return ['brooch']
   if (plan.loaded.entry.slot === 'focus') return ['brooch']
-  if (plan.loaded.entry.slot === 'ring-protection') return ['rings-right']
+  if (plan.loaded.entry.slot === 'ring-protection' || plan.loaded.entry.slot === 'ring-platinum') return ['rings-right']
   if (plan.loaded.entry.slot === 'ring-fire-resistance') return ['rings-left']
   return []
 }
@@ -526,6 +527,7 @@ function mountPlan(rig: EquipmentRig, plan: MountPlan, offHandBusy = true): void
   if (entry.slot === 'cloak' && mountCape(rig, plan)) return
   // Кольцо — на палец в настоящем размере, брошь — у ключицы; подгонка по
   // габариту кисти и груди делала из них браслет и блюдце.
+  if (entry.slot === 'ring-platinum' && rig.mountRingOnFinger(root, 'right', 'middle')) return
   if ((entry.slot === 'ring-protection' || entry.slot === 'ring-fire-resistance')
     && rig.mountRingOnFinger(plan.loaded.root, entry.slot === 'ring-protection' ? 'right' : 'left')) return
   if (entry.slot === 'brooch' && rig.mountBrooch(plan.loaded.root)) return
@@ -752,3 +754,21 @@ export function createEquipmentController(root: THREE.Group, options: EquipmentC
   }
   return controller
 }
+
+// Используем те же проверенные GLB и варианты, что и у предметов на герое.
+export async function loadLooseItem(catalogId: string, signal: AbortSignal) {
+  const visual = itemVisualForCatalogId(catalogId)
+  const loader = new GLTFLoader()
+  registerCspSafeEmbeddedTextureLoader(loader)
+  if (visual?.model_key) {
+    const entry = findEntry(entryIndex(await loadEquipmentManifest()), visual.slot, visual)
+    if (entry) return loadEquipmentModel(entry, { height: 1.75, profile: 'loose' }, signal, loader)
+  }
+  const prop = catalogId.endsWith(':torch') ? 'torch_metal'
+    : catalogId.includes('potion') ? 'potion_1' : 'pouch_large'
+  const buffer = await loadSharedModelBuffer('/assets/models/environment/quaternius/' + prop + '.glb',
+    { timeoutMs: DEFAULT_TIMEOUT_MS, maxBytes: DEFAULT_MAX_GLB_BYTES, signal })
+  return (await parseGltf(loader, buffer)).scene
+}
+
+export { disposeObject as disposeLooseItem }

@@ -2175,6 +2175,7 @@ dependencies = [
  "sk-world-life",
  "sk-world-story",
  "sk-world-time",
+ "subtle",
  "tempfile",
  "tokio",
  "tower",

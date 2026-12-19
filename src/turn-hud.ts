@@ -1,4 +1,26 @@
-import type { BattleEvent, CombatActionEconomy } from './types'
+import type { BattleEvent, CombatAction, CombatActionEconomy } from './types'
+
+/** На первой странице рядом с оружием — приёмы вместо удара. Личный порядок применяется позже. */
+export function turnActionCards(actions: CombatAction[], ruleset: string | undefined, combat: boolean, prone: boolean) {
+  const cards = actions.filter(action => action.id === 'drop-prone'
+    ? combat && ruleset === 'dnd_5e_2014' && !prone
+    : action.id !== 'stand-up' || prone)
+  if (!combat || ruleset !== 'dnd_5e_2014') return cards
+  const rank = ({ id }: CombatAction) => id === 'drop-prone' || id === 'stand-up' ? 0 : replacesAttack(ruleset, id) ? 1 : 2
+  return cards.sort((left, right) => rank(left) - rank(right))
+}
+
+/** Подъём стоит половину текущей скорости. Рывок увеличивает остаток, но не цену подъёма. */
+export function postureCost(ruleset: string | undefined, prone: boolean,
+  movement: { currentSpeed: number; remaining: number; blockedReason: string | null },
+  distance: (feet: number) => string) {
+  const half = movement.currentSpeed / 2
+  const cost = ruleset === 'dnd_5e_2014' ? half : Math.ceil(half)
+  const blocked = !prone ? 'Вы уже на ногах.'
+    : movement.blockedReason || (cost <= 0 ? 'Скорость равна нулю.'
+      : movement.remaining + 1e-9 < cost ? `Нужно ${distance(cost)} движения, осталось ${distance(movement.remaining)}.` : null)
+  return { cost, blocked }
+}
 
 /** В редакции 2014 захват и толчок могут заменить один удар. */
 export function replacesAttack(ruleset: string | undefined, id: string) {

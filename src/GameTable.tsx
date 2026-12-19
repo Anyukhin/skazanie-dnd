@@ -4,6 +4,7 @@ import type { Account, GameState, PartyTable } from './types'
 import { playerRoleLabel } from './player-experience'
 import { HeroPreview } from './character-creation/HeroPreview'
 import { GuestRecovery } from './GuestRecovery'
+import { PartyPurse } from './PartyPurse'
 import './game-table.css'
 
 type Item = { name: string; description?: string; quantity?: number; equipped?: boolean }
@@ -58,7 +59,7 @@ export function TableLobby({ state, account, table, onCampaigns, onInvite, onLog
     </header>
     <main className="gt-body">
       <h1>{title}</h1>
-      <p className="gt-caption">{table.started ? (audience ? 'Зал совета Штормберга' : state.scene.location) : 'Собираемся за столом'}</p>
+      <p className="gt-caption">{table.started ? (audience ? 'Столица Валедора · зал совета' : state.scene.location) : 'Собираемся за столом'}</p>
       <div className="gt-rule" />
       <div className="gt-panel gt-wait">
         <section>
@@ -150,11 +151,9 @@ export function TableParty({ state, account, onInventory, children }: TableProps
   const audience = state.scene.location_id === 'astohan-stormberg' && state.scene.turn === 1
   return <div className="gt gt-party">
     <div className="gt-body">
-      <h1>{audience ? 'Отряд на аудиенции' : state.partyName || 'Отряд'}</h1>
-      <div className="gt-rule" />
       <section className="gt-panel gt-group">
-        <h2>{audience ? 'Зал совета Штормберга' : state.scene.location || state.scene.title}</h2>
-        <p>Выберите героя, чтобы увидеть его вещи с разрешения владельца.</p>
+        {audience && <h2>Столица Валедора · зал совета</h2>}
+        <p>Выберите героя, чтобы открыть свои вещи или запросить просмотр чужих.</p>
         <div className="gt-figures">
           {table.members.map((seat, peer) => {
             const hero = state.players.find(player => player.id === seat.hero)
@@ -171,6 +170,7 @@ export function TableParty({ state, account, onInventory, children }: TableProps
                 <small>{seat.name}{mine ? ' (вы)' : ''}</small>
                 {access && <small>{{ pending: 'Ждём ответа', granted: 'Вещи доступны', denied: 'Владелец отказал', revoked: 'Доступ отозван' }[access.status]}</small>}
               </button>
+              <PartyPurse player={hero} state={state} owned={mine} />
             </article>
           })}
         </div>
@@ -182,7 +182,7 @@ export function TableParty({ state, account, onInventory, children }: TableProps
         <GuestRecovery account={account} code={state.sessionCode} heroes={state.players} appearances={state.actor_appearances} />
         {selected === null && error}
       </section>
-      <details className="gt-more"><summary>Листы героев, отдых и задачи</summary>{children}</details>
+      {children && <details className="gt-more"><summary>Листы героев, отдых и задачи</summary>{children}</details>}
     </div>
     {selected !== null && viewed && <dialog ref={dialog} className="gt-panel gt-detail" aria-labelledby="gt-title"
       onClose={() => { setSelected(null); setItems(undefined) }} onKeyDown={e => e.stopPropagation()}>

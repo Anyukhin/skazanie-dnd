@@ -258,6 +258,13 @@ pub fn normalize_loot_container(value: Option<&Value>) -> Option<Value> {
     container.insert("location_name".into(), json!(text(nullish(get("location_name"), get("locationName")), 180)));
     container.insert("x".into(), coordinate(get("x")));
     container.insert("y".into(), coordinate(get("y")));
+    if kind == "dropped" {
+        for key in ["combat_point", "world", "drop_site"] {
+            if let Some(point) = get(key).filter(|v| v["x"].is_number() && v["z"].is_number()) {
+                container.insert(key.into(), point.clone());
+            }
+        }
+    }
     if let Some(footprint) = footprint {
         container.insert("footprint".into(), footprint.to_value());
     }
@@ -274,13 +281,14 @@ fn evict_loot_overflow(containers: Vec<Value>) -> Vec<Value> {
         return containers;
     }
     let mut doomed = HashSet::new();
-    let mut excess = containers.len() - MAX_LOOT_CONTAINERS;
+    // У постоянных сундуков даже пустая запись запрещает повторную выдачу.
+    let mut excess = containers.iter().filter(|c| !is_world_chest(c)).count().saturating_sub(MAX_LOOT_CONTAINERS);
     for status in ["emptied", "available"] {
         for (index, container) in containers.iter().enumerate() {
             if excess == 0 {
                 break;
             }
-            if doomed.contains(&index) || !is_str(container.get("status"), status) {
+            if is_world_chest(container) || doomed.contains(&index) || !is_str(container.get("status"), status) {
                 continue;
             }
             doomed.insert(index);
@@ -341,9 +349,24 @@ pub fn loot_containers_in_scene(state: &Value, include_emptied: bool) -> LootRes
     let key = scene_loot_location_key(state)?;
     Ok(loot_container_list(state)
         .into_iter()
-        .filter(|container| is_str(container.get("location_id"), &key))
+        .filter(|container| !is_world_chest(container) && is_str(container.get("location_id"), &key))
+        .filter(|container| on_current_field(state, container))
         .filter(|container| include_emptied || is_str(container.get("status"), "available"))
         .collect())
+}
+
+/// Локальные координаты уличного боя действуют лишь в его окне.
+pub fn on_current_field(state: &Value, c: &Value) -> bool {
+    if c["kind"] != "dropped" || !c["combat_point"].is_object() {
+        return true;
+    }
+    let site = state["world_assault"].get("site").or_else(|| state["road_fight"].get("site"));
+    match site {
+        Some(site) => c["drop_site"] == *site && c["world"].is_object(),
+        None if c["world"].is_object() => state["mechanics"]["combat"]["active"] != true
+            && c["world"]["location_id"] == state["scene"]["location_id"],
+        None => true,
+    }
 }
 
 fn container_id(kind: &str, parts: &[String], encounter_id: &str, location_key: &str, minutes: i64) -> String {
@@ -1074,6 +1097,9 @@ fn in_party_with(state: &Value, id: &str) -> bool {
 }
 
 fn reachable(state: &Value, actor: &Value, container: &Value) -> bool {
+    if container["combat_point"].is_object() {
+        return distance_feet_to(state, Some(actor), container).is_some_and(|d| d <= LOOT_CONTAINER_REACH_FEET as f64 + 1e-8);
+    }
     // У контейнера без клетки досягаемость проверяется только сценой.
     if !js::present(prop(Some(container), "x")) || !js::present(prop(Some(container), "y")) {
         return true;
@@ -1242,6 +1268,15 @@ fn stacks_with(candidate: &Value, key: &str) -> LootResult<bool> {
 /// `validateLootContainerCommand(command, state, context)`: проверка обыска
 /// от прав к физике; итог — обогащённая команда с уже собранным набором.
 pub fn validate_loot_container_command(command: &Value, state: &Value, context: &Value) -> LootResult<Value> {
+    validate_loot_with_world_reach(command, state, context, |_, _| false)
+}
+
+pub fn is_world_chest(c: &Value) -> bool {
+    c["kind"] == "cache" && c["location_id"] == "world-chests" && c["id"].as_str().is_some_and(|s| s.starts_with("world-chest-"))
+}
+
+/// Атлас и столкновения принадлежат sk-rules. Без проверки атласа доступ закрыт.
+pub fn validate_loot_with_world_reach(command: &Value, state: &Value, context: &Value, near: impl FnOnce(&str, &Value) -> bool) -> LootResult<Value> {
     let Some(command_map) = command.as_object().filter(|_| LOOT_CONTAINER_COMMAND_TYPES.iter().any(|kind| is_str(command.get("command_type"), kind))) else {
         return Ok(command.clone());
     };
@@ -1270,10 +1305,18 @@ pub fn validate_loot_container_command(command: &Value, state: &Value, context: 
     if !is_str(container.get("status"), "available") {
         return reject("Здесь уже ничего не осталось", "LOOT_CONTAINER_EMPTY");
     }
-    if !is_str(container.get("location_id"), &scene_loot_location_key(state)?) {
+    let world = is_world_chest(&container);
+    if !world && (!is_str(container.get("location_id"), &scene_loot_location_key(state)?) || !on_current_field(state, &container)) {
         return reject("Этот контейнер остался в другом месте", "LOOT_CONTAINER_NOT_IN_SCENE");
     }
-    if !reachable(state, owner, &container) {
+    let precise = container["kind"] == "dropped" && container["combat_point"].is_object();
+    if (world || precise) && !near(&owner_id, &container) {
+        if precise {
+            return reject("Подойдите к видимому предмету в пределах пяти футов.", "LOOT_CONTAINER_OUT_OF_REACH");
+        }
+        return reject("Подойдите к сундуку вне боя.", "LOOT_CONTAINER_OUT_OF_REACH");
+    }
+    if !world && !precise && !reachable(state, owner, &container) {
         return reject("До добычи надо дойти: обыскивают в пределах пяти футов", "LOOT_CONTAINER_OUT_OF_REACH");
     }
 
@@ -1305,6 +1348,9 @@ pub fn validate_loot_container_command(command: &Value, state: &Value, context: 
 
     let recipient_text = text(command.get("recipient_id"), 120);
     let recipient_id = if recipient_text.is_empty() { owner_id.clone() } else { recipient_text };
+    if world && recipient_id != owner_id {
+        return reject("Берите вещи своим героем.", "LOOT_RECIPIENT_INVALID");
+    }
     let Some(recipient) = truthy_actor(player_actor(state, &recipient_id)).filter(|_| in_party_with(state, &recipient_id)) else {
         return reject("Получатель должен быть героем этого отряда", "LOOT_RECIPIENT_INVALID");
     };
@@ -1405,7 +1451,7 @@ pub fn validate_loot_container_command(command: &Value, state: &Value, context: 
     result.insert("recipient_id".into(), json!(recipient_id));
     result.insert("lines".into(), Value::Array(lines));
     result.insert("target_ids".into(), strings(&unique([owner_id.clone(), recipient_id.clone()])));
-    result.insert("visibility".into(), json!("party"));
+    result.insert("visibility".into(), json!(if world { "specific_player" } else { "party" }));
     result.insert("loot_container".into(), container);
     result.insert("loot_items".into(), Value::Array(items));
     result.insert("loot_remaining".into(), Value::Array(remaining));
@@ -1458,7 +1504,7 @@ pub fn loot_container_command_events(command: &Value) -> LootResult<Vec<Value>> 
         "event_schema_version": LOOT_CONTAINER_TAKEN_EVENT_SCHEMA_VERSION,
         "payload": Value::Object(payload),
         "target_ids": strings(&unique([js::string(command.get("actor_id")), js::string(command.get("recipient_id"))])),
-        "visibility": "party",
+        "visibility": if container.is_some_and(is_world_chest) { "specific_player" } else { "party" },
     })])
 }
 
@@ -1529,6 +1575,9 @@ pub fn apply_loot_container_event(state: &mut Value, event: &Value) -> LootResul
     if is_str(event_type, "LootContainerCreated") && versions(LOOT_CONTAINER_CREATED_EVENT_SCHEMA_VERSION) {
         let Some(container) = normalize_loot_container(prop(Some(payload), "container")) else { return Ok(Vec::new()) };
         let current = loot_container_for(state, container.get("id"));
+        if (is_world_chest(&container) || payload["thrown_item"]["schema_version"] == 1) && current.is_some() {
+            return Ok(Vec::new());
+        }
         let container_items = array(container.get("items")).to_vec();
         let already_applied = current.as_ref().is_some_and(|current| same_instance_quantities(array(current.get("items")), &container_items));
         let next = with_container(state, container.clone());
@@ -1554,8 +1603,8 @@ pub fn apply_loot_container_event(state: &mut Value, event: &Value) -> LootResul
                 }
             }
         }
-        // Брошенное героем оружие уходит из руки тем же событием.
-        let thrown = prop(Some(payload), "thrown_weapon").filter(|thrown| matches!(thrown, Value::Object(_) | Value::Array(_)));
+        // Брошенная вещь уходит из инвентаря тем же событием.
+        let thrown = prop(Some(payload), "thrown_weapon").or_else(|| prop(Some(payload), "thrown_item")).filter(|thrown| matches!(thrown, Value::Object(_) | Value::Array(_)));
         if !already_applied && js::number(prop(thrown, "schema_version")) == THROWN_WEAPON_PAYLOAD_SCHEMA_VERSION as f64 {
             let owner_id = text(prop(thrown, "owner_id"), 120);
             let item_id = text(prop(thrown, "item_id"), 120);
@@ -1632,6 +1681,13 @@ pub fn apply_loot_container_event(state: &mut Value, event: &Value) -> LootResul
         let remaining: Vec<Value> = array(prop(Some(payload), "remaining_items")).iter().filter_map(|item| normalize_item_instance(Some(item))).collect();
         // Контейнер уже стоит на остатке этого события — обыск состоялся.
         let already_applied = same_instance_quantities(array(current.get("items")), &remaining);
+        if is_world_chest(&current) {
+            // Старое событие не может вернуть уже взятые вещи.
+            let before = instance_quantities(array(current.get("items")));
+            if instance_quantities(&remaining).iter().any(|(id, n)| before.get(id).is_none_or(|old| old < n)) {
+                return Ok(Vec::new());
+            }
+        }
         let mut patched = spread_of(&current);
         let status = if remaining.is_empty() { "emptied" } else { "available" };
         patched.insert("items".into(), Value::Array(remaining));
@@ -1738,7 +1794,7 @@ pub fn loot_item_for_viewer(item: &Value) -> LootResult<Value> {
     Ok(Value::Object(view))
 }
 
-fn distance_feet_to(state: &Value, actor: Option<&Value>, container: &Value) -> Option<f64> {
+pub fn distance_feet_to(state: &Value, actor: Option<&Value>, container: &Value) -> Option<f64> {
     let actor = truthy_actor(actor)?;
     if !js::present(prop(Some(container), "x")) || !js::present(prop(Some(container), "y")) {
         return None;
@@ -1746,6 +1802,12 @@ fn distance_feet_to(state: &Value, actor: Option<&Value>, container: &Value) -> 
     let position = position_of(Some(state), &actor_id_of(Some(actor)));
     if position.0.is_null() || position.1.is_null() {
         return None;
+    }
+    if let Some(point) = container.get("combat_point") {
+        let p = &state["mechanics"]["positions"][actor_id_of(Some(actor))]["combat_point"];
+        let x = p["x"].as_f64().unwrap_or(position.0.as_f64()? * 1.524);
+        let z = p["z"].as_f64().unwrap_or(position.1.as_f64()? * 1.524);
+        return Some((point["x"].as_f64()? - x).hypot(point["z"].as_f64()? - z) / 0.3048);
     }
     footprint_distance_feet(Some(actor), Some(container), Some(&position_value(&position)), Some(container))
 }
@@ -1803,6 +1865,14 @@ pub fn loot_container_for_viewer(container: &Value, options: ContainerViewOption
     }
     view.insert("x".into(), normalized["x"].clone());
     view.insert("y".into(), normalized["y"].clone());
+    for key in ["combat_point", "world"] {
+        if let Some(point) = normalized.get(key) {
+            view.insert(key.into(), point.clone());
+        }
+    }
+    if normalized["kind"] == "dropped" && normalized["combat_point"].is_object() {
+        view.insert("catalog_id".into(), normalized["items"][0]["catalog_id"].clone());
+    }
     view.insert("cell_revealed".into(), json!(!js::is_false(options.cell_revealed)));
     view.insert("item_count".into(), json!(items.len()));
     view.insert("total_weight".into(), js::num(js::round(total * 100.0) / 100.0));
@@ -1835,6 +1905,15 @@ fn revealed_cell_keys(state: &Value) -> Option<HashSet<String>> {
 /// стола. Ведущий видит содержимое всегда; игрок — того контейнера, до
 /// которого дотягивается его герой. `actor_id`: `None` — не передан (`''`).
 pub fn loot_containers_for_viewer(state: &Value, actor_id: Option<&Value>, is_admin: Option<&Value>) -> LootResult<Value> {
+    loot_with_drop_visibility(state, actor_id, is_admin, |_, _, _| None)
+}
+
+pub fn loot_with_drop_visibility(
+    state: &Value,
+    actor_id: Option<&Value>,
+    is_admin: Option<&Value>,
+    visible_distance: impl Fn(&Value, &str, &Value) -> Option<f64>,
+) -> LootResult<Value> {
     let empty_id = Value::String(String::new());
     let actor_id = actor_id.unwrap_or(&empty_id);
     let actor = truthy_actor(player_actor(state, &js::s(Some(actor_id))));
@@ -1846,15 +1925,23 @@ pub fn loot_containers_for_viewer(state: &Value, actor_id: Option<&Value>, is_ad
     let action_spent = combat_active && actor.is_some() && js::is_false(prop(prop(prop(combat, "action_economy"), &js::string(Some(actor_id))), "action"));
     let mut cards = Vec::new();
     for container in &containers {
-        let distance = distance_feet_to(state, actor, container).map_or(Value::Null, js::num);
-        let with_contents = Value::Bool(is_admin || actor.is_some_and(|actor| reachable(state, actor, container)));
+        let precise = container["kind"] == "dropped" && container["combat_point"].is_object();
+        let (distance, in_reach) = if precise {
+            let d = visible_distance(state, actor_id.as_str().unwrap_or_default(), container);
+            if d.is_none() && !is_admin { continue; }
+            (d, d.is_some_and(|feet| feet <= LOOT_CONTAINER_REACH_FEET as f64 + 1e-8))
+        } else {
+            (distance_feet_to(state, actor, container), actor.is_some_and(|actor| reachable(state, actor, container)))
+        };
+        let distance = distance.map_or(Value::Null, js::num);
+        let with_contents = Value::Bool(is_admin || in_reach);
         let x = container.get("x").filter(|x| js::present(Some(x)));
         let y = container.get("y").filter(|y| js::present(Some(y)));
         let cell_revealed = match (&revealed, x, y) {
             (Some(revealed), Some(x), Some(y)) => revealed.contains(&format!("{},{}", js::s(Some(x)), js::s(Some(y)))),
             _ => true,
         };
-        let cell_revealed = Value::Bool(cell_revealed);
+        let cell_revealed = Value::Bool(cell_revealed || precise && !combat_active && container["world"].is_object());
         let Some(card) = loot_container_for_viewer(container, ContainerViewOptions { with_contents: Some(&with_contents), distance_feet: Some(&distance), cell_revealed: Some(&cell_revealed) }) else { continue };
         let cost = if combat_active && actor.is_some() { loot_combat_action_for(state, Some(actor_id), loot_container_for(state, card.get("id")).as_ref()) } else { None };
         cards.push(match cost {

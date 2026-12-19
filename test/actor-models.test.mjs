@@ -1364,6 +1364,48 @@ const HERO_CLIPS = ['Idle_Loop', 'Walk_Loop', 'Sword_Attack', 'Spell_Simple_Shoo
 const heroEntries = HERO_KEYS.map((key) => manifest.models.find((entry) => entry.key === key))
 const heroFile = (url) => join(fileURLToPath(new URL('../public/', import.meta.url)), url.slice(1))
 
+test('скрытность сгибает колени всех героев, сохраняя опору шага и приоритет боевых поз', async () => {
+  await withImageStub(async () => {
+    for (const { key } of heroEntries) {
+      const actor = await models.createActorModel({ id: key, label: key, kind: 'hero', modelKey: key }, {
+        manifest, height: 1.28, fetcher: async url => new Response(readFileSync(heroFile(url))),
+      })
+      try {
+        actor.rotation.y = 1.3
+        const at = name => actor.getObjectByName(name).getWorldPosition(new Vector3())
+        const feet = ['foot_l', 'foot_r', 'ball_l', 'ball_r']
+        for (const frame of [null, 0, .25, .5, .75]) {
+          actor.setPose(frame == null ? 'idle' : 'walk', frame ?? 0)
+          const base = feet.map(at), hips = at('pelvis'), head = at('Head')
+          assert.equal(actor.crouch(true, .15, true), true)
+          const halfway = at('pelvis').y
+          assert.equal(actor.crouch(true, .15, true), false)
+          assert.equal(actor.crouch(true, .15, true), undefined)
+          assert.ok(hips.y > halfway && halfway > at('pelvis').y && head.y - at('Head').y > .15, key)
+          actor.update(.016)
+          actor.crouch(true, .016, true)
+          feet.forEach((name, i) => assert.ok(at(name).distanceTo(base[i]) < .001, key + ' ' + name))
+          actor.crouch(false, .15, true)
+          assert.ok(Math.abs(at('pelvis').y - halfway) < .001)
+          actor.crouch(false, .15, true)
+          assert.ok(at('pelvis').distanceTo(hips) < .001)
+          actor.crouch(true, 1, true)
+          actor.crouch(true, .01, false)
+          assert.ok(at('pelvis').distanceTo(hips) < .001)
+        }
+        for (const pose of ['attack', 'cast', 'prone', 'unconscious']) {
+          actor.setPose('idle', 0)
+          actor.crouch(true, 1, true)
+          actor.setPose(pose, .6)
+          const head = at('Head')
+          actor.crouch(true, .1, true)
+          assert.ok(at('Head').distanceTo(head) < .001, pose)
+        }
+      } finally { actor.dispose() }
+    }
+  })
+})
+
 test('ближний удар героя ведёт кисть к цели в момент контакта и возвращает в стойку', async () => {
   await withImageStub(async () => {
     const fetcher = async url => new Response(readFileSync(heroFile(url)))

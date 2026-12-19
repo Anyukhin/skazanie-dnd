@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { canonicalCombatSpellFor } from './combat-spells.mjs'
+import { WILD_SHAPE_FORMS } from './wild-shape.mjs'
 
 const ROOT = fileURLToPath(new URL('../', import.meta.url))
 const CATALOG_PATH = 'data/dndsu-spells-0-6.json'
@@ -160,6 +161,10 @@ export function readBasicSpellEvidence() {
   }
 }
 
+function basicScenarios(spellId) {
+  return [...COMMON_SCENARIOS, ...BASIC_SCENARIOS, ...(PILOTS[spellId]?.scenarios ?? [])]
+}
+
 function inspectBasicSpellEvidence(record, fingerprints, expectedIds) {
   const result = { reference: BASIC_SPELL_EVIDENCE_PATH, status: 'missing', testedRevision: record?.testedRevision ?? null,
     dependencyFingerprints: fingerprints, dependencySha256: dependencyDigest(fingerprints), problems: [] }
@@ -190,7 +195,7 @@ function inspectBasicSpellEvidence(record, fingerprints, expectedIds) {
       || !isSha256(card.source.htmlSha256) || !isSha256(card.source.descriptionSha256)
       || card.source.cardSha256 !== sha256(JSON.stringify(raw)) || !card.specification?.length
       || !card.choices?.length || !card.lifecycle?.length) problem(`Нет поимённой сверки и полного паспорта ${card.spellId}.`)
-    const expected = [...COMMON_SCENARIOS, ...BASIC_SCENARIOS]
+    const expected = basicScenarios(card.spellId)
     if (!Array.isArray(card.scenarios) || card.scenarios.length !== expected.length || new Set(card.scenarios.map(s => s.id)).size !== expected.length) { problem(`Неполный набор сценариев ${card.spellId}.`); continue }
     for (const [id, dimension] of expected) {
       const scenario = card.scenarios.find(s => s.id === id)
@@ -213,7 +218,7 @@ function applyBasicSpellEvidence(card, record, inspection) {
   card.lifecycle = { status: 'reviewed', stages: saved.lifecycle }
   card.remaining = []
   card.dependencies.status = 'verified'
-  card.scenarios = [...COMMON_SCENARIOS, ...BASIC_SCENARIOS].map(([id, dimension, description]) => ({ id, dimension, description, status: 'passed', evidence: saved.scenarios.find(s => s.id === id).runIds.map(runId => {
+  card.scenarios = basicScenarios(card.spellId).map(([id, dimension, description]) => ({ id, dimension, description, status: 'passed', evidence: saved.scenarios.find(s => s.id === id).runIds.map(runId => {
     const run = record.runs.find(r => r.id === runId)
     return { kind: run.kind, reference: run.receipt.reference, observedAt: record.observedAt, testedRevision: record.testedRevision,
       dependencySha256: inspection.dependencySha256, receiptSha256: run.receipt.sha256, artifact: run.receipt.artifact, command: run.command,
@@ -467,6 +472,10 @@ export function auditSpellAcceptance({ baseline = readSpellAcceptanceBaseline(),
   const basicInspection = inspectBasicSpellEvidence(basicEvidence, basicSpellDependencyFingerprints(), basicIds)
   const spells = catalog.spells.map((raw) => {
     const spell = canonicalCombatSpellFor(raw.id, { rulesetId: 'dnd_5e_2014' })
+    // В карточку Rust входят доступные облики из бестиария той же редакции.
+    if (raw.id === 'polymorph') {
+      spell.polymorphForms = WILD_SHAPE_FORMS.map(({ id, name, challenge_rating, hp, armor, speed }) => ({ id, name, challenge_rating, hp, armor, speed }))
+    }
     const pilot = PILOTS[raw.id]
     const initialStatus = baseline.statuses?.[raw.id] ?? null
     const componentDependencies = [

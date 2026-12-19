@@ -18,6 +18,9 @@ function resolveAgentPort(raw: string | undefined): number {
 
 export default defineConfig(({ mode }) => ({
   plugins: [react(), blenderFigures('combat'), blenderReplacements('game')],
+  // Автопоиск HTML захватывал копии проекта в tmp вместе с их Three.js.
+  // Загрузчик GLB и примерка должны работать с одним экземпляром библиотеки.
+  optimizeDeps: { entries: ['index.html', 'map-preview.html', 'src/graphics-lab.html'] },
   build: {
     rolldownOptions: {
       output: {

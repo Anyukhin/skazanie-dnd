@@ -28,19 +28,23 @@ export function previewInput(classId: string, species: string, equipmentIds: str
 
 // Замеряем в покое один раз. Вращение и перемещение ползунка не требуют
 // повторного разбора GLB, скиннинга вершин на CPU и пересборки материалов.
-function measure(model: ActorModel, species?: string) {
+export function measurePreviewModel(model: ActorModel, species?: string) {
   model.setPose('idle', .12)
   model.update(.001)
   model.updateMatrixWorld(true)
   let low = Infinity, high = -Infinity, radius = 0
   let left = Infinity, right = -Infinity, near = Infinity, far = -Infinity
   const p = new Vector3()
-  model.traverseVisible(part => {
-    if (!(part instanceof Mesh)) return
+  model.traverseVisible(node => {
+    // GLTFLoader и сцена могут загрузить разные экземпляры Three.js.
+    // Флаг isMesh сохраняется между ними, проверка instanceof — нет.
+    const part = node as Mesh
+    if (!part.isMesh || !part.geometry.getAttribute('position')) return
     part.castShadow = true
     const count = part.geometry.getAttribute('position').count
     for (let i = 0; i < count; i++) {
       part.getVertexPosition(i, p).applyMatrix4(part.matrixWorld)
+      if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z)) continue
       low = Math.min(low, p.y)
       high = Math.max(high, p.y)
       left = Math.min(left, p.x)
@@ -50,6 +54,7 @@ function measure(model: ActorModel, species?: string) {
       radius = Math.max(radius, Math.hypot(p.x, p.z))
     }
   })
+  if (!Number.isFinite(low)) throw new Error('В модели нет видимых вершин')
   const head = model.getObjectByName('Head')
   const beard = model.appearance?.customization?.beard
   const bearded = beard === 'long' || beard === 'braided'
@@ -60,7 +65,7 @@ function measure(model: ActorModel, species?: string) {
   return { low, high, radius, center, width, face, headSize, bearded, species, steed: model.userData.quadruped }
 }
 
-export function showHero(canvas: HTMLCanvasElement, signal: AbortSignal, snapshotSize?: number) {
+export function showHero(canvas: HTMLCanvasElement, signal: AbortSignal, snapshotSize?: number, onStage = false) {
   // При отключённом WebGL включаем запасной вид до запуска Three, который
   // иначе пишет ошибку в консоль. Повторный getContext вернёт этот контекст.
   const options = { alpha: true, antialias: true }
@@ -91,7 +96,7 @@ export function showHero(canvas: HTMLCanvasElement, signal: AbortSignal, snapsho
   const floor = new Mesh(new PlaneGeometry(5, 5), new ShadowMaterial({ opacity: .27 }))
   floor.receiveShadow = true
   floor.rotation.x = -Math.PI / 2
-  floor.position.y = -.058
+  floor.position.y = onStage ? -.001 : -.058
   const stone = new Mesh(new CylinderGeometry(.418, .452, .054, 80),
     new MeshStandardMaterial({ color: '#3e3936', metalness: .36, roughness: .65 }))
   stone.receiveShadow = true
@@ -100,9 +105,10 @@ export function showHero(canvas: HTMLCanvasElement, signal: AbortSignal, snapsho
   const band = new Mesh(new CylinderGeometry(.439, .45, .012, 80),
     new MeshStandardMaterial({ color: '#c99557', metalness: .6, roughness: .44 }))
   band.position.y = -.043
-  scene.add(figure, floor, stone, band)
+  scene.add(figure, floor)
+  if (!onStage) scene.add(stone, band)
 
-  let model: ActorModel | undefined, bounds: ReturnType<typeof measure> | undefined
+  let model: ActorModel | undefined, bounds: ReturnType<typeof measurePreviewModel> | undefined
   let styles: { key: string; select: ReturnType<typeof mountStyles> } | undefined
   let height = 175, maximum = 175, portrait = false
   const center = new Vector3()
@@ -146,7 +152,7 @@ export function showHero(canvas: HTMLCanvasElement, signal: AbortSignal, snapsho
       // плоскость пола и масштаб сантиметра неподвижны при изменении роста.
       const extent = Math.max(1.35, bounds.high - bounds.low)
       half = Math.max(extent*.54 + bounds.radius*.068 + .04, .48/aspect, bounds.width*1.04/aspect)
-      center.set(0, extent*.47, 0)
+      center.set(0, extent * (onStage ? .52 : .47), 0)
       if (bounds.steed || bounds.radius > half*aspect) center.x = bounds.center.clone().applyQuaternion(figure.quaternion).x * scale
     }
     camera.position.copy(center).add(new Vector3(0, portrait ? .095 : .59, 4))
@@ -227,7 +233,7 @@ export function showHero(canvas: HTMLCanvasElement, signal: AbortSignal, snapsho
         await next.equipmentReady
         request.throwIfAborted()
         if (next.source !== 'glb' && input.appearance?.customization) throw new Error('Нет модели для примерки')
-        bounds = measure(next, input.species)
+        bounds = measurePreviewModel(next, input.species)
       } catch (error) {
         next.dispose()
         throw error

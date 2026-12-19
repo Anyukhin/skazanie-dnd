@@ -355,7 +355,8 @@ test('Ивара под защитой сюжета. Побои при свид�
     assert.equal(assaulted[0].payload.npc_id, IVARA)
     assert.equal(assaulted[0].payload.policy_id, 'skazanie:npc-assault-v2')
     for (const kind of ['CombatStarted', 'EncounterCreated', 'DamageApplied', 'NpcHarmed']) assert.equal(ofType(events, kind).length, 0, kind)
-    assert.match(String(assaultBody.narration), /Отряд в розыске/u, String(assaultBody.narration))
+    assert.match(String(assaultBody.narration), /Борен теперь в розыске/u, String(assaultBody.narration))
+    assert.doesNotMatch(String(assaultBody.narration), /Отряд в розыске|за отрядом/u)
     const journal = await readJournal(server, CODE)
     assert.notEqual(journal.state.mechanics?.combat?.active, true, 'бой не начат')
     const crimes = journal.state.law?.crimes ?? []
@@ -416,6 +417,7 @@ test('Ивара под защитой сюжета. Побои при свид�
     assert.equal(state.scene.location_id, 'astohan-stormberg')
     assert.ok(state.law?.encounter, `стража у ворот: ${JSON.stringify(state.law)}`)
     assert.ok(state.law.encounter.level >= 1)
+    assert.equal(state.law.encounter.actor_id, HERO.id)
   })
 })
 

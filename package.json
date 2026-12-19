@@ -9,7 +9,7 @@
   "scripts": {
     "dev": "node tools/dev.mjs",
     "dev:client": "vite --host 0.0.0.0 --port 4173",
-    "build": "tsc --noEmit -p tsconfig.app.json && vite build",
+    "build": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tools/open-world/tsconfig.json && vite build && node tools/open-world/build.mjs --game && node tools/open-world/deduplicate-dist.mjs",
     "test": "node tools/run-test-suite.mjs",
     "test:contract": "node test/kit/run-contract.mjs",
     "check:fast": "node tools/fast-check.mjs",

@@ -1,0 +1,6 @@
+interface:
+  display_name: "Сказание · Плейтест вдвоём"
+  short_description: "Пройди развилку и проверь последствия после переподключения"
+  default_prompt: "$skazanie-playtest Проведи локальный плейтест вдвоём до исхода и сравни две ветки после переподключения."
+policy:
+  allow_implicit_invocation: false

@@ -67,18 +67,19 @@ export function wingLayer(
       const t = clamp01(progress - delay)
       const gather = movement === 'gather' ? 1 - smoothstep(.1, .72, t) : 0
       const pulse = movement === 'pulse' ? .19 * Math.sin(t * Math.PI * 4) : 0
-      const scale = Math.max(1, width * .8) * (count > 2 ? .62 : 1) * (.85 + .05 * power + pulse)
+      const scale = Math.max(1, width * .8) * (count > 2 ? .62 : 1) * (.85 + .05 * power + pulse + (movement === 'rise' ? .14 * smoothstep(.08, .35, t) : 0))
       const open = smoothstep(.04, .33, t)
       const beat = Math.sin((t - .23) * 11)
       const yaw = wing * Math.PI * 2 / count + (movement === 'orbit' ? t * Math.PI * 2 : movement === 'split' ? .74 * open : 0)
-      const flap = .13 * beat - .35 * (1 - open) + (movement === 'bloom' ? open * .6 : 0)
+      const ascent = movement === 'rise' ? smoothstep(.26, .63, t) : 0
+      const flap = (.13 + .24 * ascent) * beat - .35 * (1 - open) + (movement === 'bloom' ? open * .6 : 0)
       const side = Math.cos(yaw)
       frame.setFromEuler(angles.set(-.3 * side, yaw, flap, 'YXZ'))
       origin.copy(feet)
       const outward = gather * .86 + (movement === 'surge' || movement === 'split' ? open * .57 : 0)
       origin.x += Math.cos(yaw) * outward
       origin.z -= Math.sin(yaw) * outward
-      origin.y += (.55 + .19 * open + .27 * smoothstep(.6, 1, t)) * scale
+      origin.y += (.55 + .19 * open + .59 * ascent + .27 * smoothstep(.6, 1, t)) * scale
       if (movement === 'fall') origin.y += 1.66 * (1 - t)
       veil?.place(wing, at(.83 * open, .4, 0, scale), .96 * scale * open, .76 * scale, .74 * scale, fade)
       for (let i = 0; i < per; i++) {

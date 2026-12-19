@@ -1243,6 +1243,16 @@
    режутся на «II 3/», а длинные названия классовых запасов уходят в многоточие
    целиком, а не обрываются на полуслове у края полосы. Полный вид ячеек
    сжимается по-прежнему: по его переполнению полоса и переходит в сжатый. */
+.game-area .turn-rail > .hud-tray .hud-ward-status {
+  order: -1;
+  flex: 0 0 100%;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  text-align: center;
+  font: 600 var(--fs-sm) var(--f-ui);
+  color: var(--acc2);
+}
 .game-area .turn-rail > .hud-tray .hud-slotbar.compact { flex: none; }
 .game-area .turn-rail > .hud-tray .hero-cluster-resources { gap: 9px; }
 .game-area .turn-rail > .hud-tray .hero-resource.class-pool { flex: none; gap: 5px; }

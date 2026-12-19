@@ -14,6 +14,7 @@ export type SpellTargetingActor = {
   kind?: string
   defeated?: boolean
   footprint?: ActorFootprint
+  altitudeFeet?: number
 }
 
 export type SpellLineOfEffectOptions = {
@@ -183,9 +184,18 @@ export function maskSpellAreaCells(
 }
 
 /** Предпросмотр использует только раскрытую проекцию и видимую площадь фигурки. */
-export function spellPreviewActors(map: TacticalMap | null, cells: ReadonlySet<string>, actors: readonly SpellTargetingActor[]) {
+export function spellPreviewActors(map: TacticalMap | null, cells: ReadonlySet<string>, actors: readonly SpellTargetingActor[], center?: BoardPoint | null, heightFeet?: number) {
   if (!map) return []
+  const floor = (p: BoardPoint) => cellAt(map, p.x, p.y)?.elevation ?? 0
+  const height = heightFeet ?? 0
+  const base = center && height > 0 ? floor(center) : null
+  const inside = (actor: SpellTargetingActor) => {
+    if (base === null) return true
+    const relative = floor(actor) + (actor.altitudeFeet ?? 0) - base
+    return relative >= 0 && relative <= height
+  }
   return actors.filter((actor) => !actor.defeated && revealedAt(map, actor.x, actor.y)
+    && inside(actor)
     && actorFootprintCells(actorPresentationSize(map, actor) > 1 ? actor : { ...actor, footprint: undefined })
       .some((point) => cells.has(key(point)) && revealedAt(map, point.x, point.y)))
 }
@@ -264,5 +274,22 @@ export function createSpellTargetRenderer(preview: SpellTargetPreview): BoardEff
     context.globalAlpha = 1
     context.stroke()
     context.restore()
+  }
+}
+
+/** Второй клик во время запроса игнорируем. Ответ от прежнего прицела
+ * не должен сбрасывать новый выбор дротиков или лучей. */
+export async function submitAimedCommand<T>(
+  inFlight: { current: boolean },
+  send: () => Promise<T>,
+  stillSelected: () => boolean = () => true,
+): Promise<T | null> {
+  if (inFlight.current) return null
+  inFlight.current = true
+  try {
+    const result = await send()
+    return stillSelected() ? result : null
+  } finally {
+    inFlight.current = false
   }
 }

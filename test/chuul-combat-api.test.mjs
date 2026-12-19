@@ -19,7 +19,10 @@ async function battle() {
     party: [{ source: 'class', classId: 'fighter', level: 3, x: 1, y: 1 }],
     enemies: [{ monsterId: 'dnd_5e_2014:monster:chuul', x: 2, y: 1 }],
   })
-  const positions = { first: { x: 1, y: 1 }, second: { x: 8, y: 1 }, chuul: { x: 2, y: 1 } }
+  // За обычное движение Чууль не достанет второго героя клешнёй.
+  // Повторный спасбросок проверяем в конце ближайшего хода первого героя.
+  const width = 16
+  const positions = { first: { x: 1, y: 1 }, second: { x: width - 2, y: 1 }, chuul: { x: 2, y: 1 } }
   const players = ['first', 'second'].map((id) => ({
     id, character: id, characterClass: 'fighter', level: 3, hp: 60, maxHp: 60, armor: 12, speed: 30, inventory: [],
     abilities: { str: 14, dex: 12, con: 14, int: 10, wis: 10, cha: 10 }, ...positions[id],
@@ -32,7 +35,7 @@ async function battle() {
     sessionCode: code, partyMemberIds: ['first', 'second'], activePlayerId: 'second', players,
     enemies: [{ ...lab.enemies[0], id: 'chuul', ...positions.chuul }],
     scene: { title: 'Причал', location: 'Причал', turn: 1,
-      cells: Array.from({ length: 30 }, (_, i) => ({ x: i % 10, y: Math.floor(i / 10), type: 'floor', revealed: true })) },
+      cells: Array.from({ length: width * 3 }, (_, i) => ({ x: i % width, y: Math.floor(i / width), type: 'floor', revealed: true })) },
     ruleset_id: 'dnd_5e_2014', ruleset_version: '2014.1.0', enabled_rule_packs: ['dnd_5e_2014'], engine_mode: 'enforce',
     mechanics: { positions, combat: { active: true, active_index: 0, round: 1, initiative, action_economy } },
   }
@@ -46,10 +49,13 @@ test('две клешни и щупальца Чууля за одно дейс�
   const { client: second } = await addPlayer(server, admin, code, { heroIds: ['second'] })
   const room = async (client) => expectStatus(await client.get('/api/rooms/' + code)).state
   const play = async () => expectStatus(await sendCommand(second, code, 'second-ends', { command_type: 'EndTurn', actor_id: 'second' }))
+  const early = await sendCommand(first, code, 'too-early', { command_type: 'EndTurn', actor_id: 'first' })
+  assert.equal(expectStatus(early, 400).code, 'OUT_OF_TURN')
   const response = await play()
   const before = await readJournal(server, code)
   const actions = before.events.filter((e) => ['AttackResolved', 'CombatActionUsed'].includes(e.event_type))
   assert.deepEqual(actions.map((e) => e.payload.action_id), ['pincer', 'pincer', 'tentacles'])
+  assert.deepEqual(actions.map((e) => e.target_ids), [['first'], ['first'], ['first']])
   const heroConditions = (state) => state.mechanics.conditions.first.filter((c) => ['grappled', 'poisoned', 'paralyzed'].includes(c.id))
   assert.equal(heroConditions(before.state).find((c) => c.id === 'poisoned').save_dc, 13)
   for (const state of [await room(first), await room(second), response.authoritative_state]) {

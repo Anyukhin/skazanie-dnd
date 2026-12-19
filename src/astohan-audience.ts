@@ -99,10 +99,10 @@ export function createAudience(renderer: THREE.WebGLRenderer, scene: THREE.Scene
   const host = canvas.parentElement!
   const dialog = document.createElement('dialog')
   dialog.className = 'royal-audience'
-  dialog.setAttribute('aria-label', 'Аудиенция в Штормберге')
+  dialog.setAttribute('aria-label', 'Пролог · аудиенция в столице Валедора')
   const captions = document.createElement('div')
   const speaker = document.createElement('strong')
-  speaker.textContent = 'Король Арес'
+  speaker.textContent = 'Король Арес · столица Валедора'
   const line = document.createElement('p')
   line.setAttribute('aria-live', 'polite')
   captions.append(speaker, line)
@@ -221,7 +221,9 @@ export function createAudience(renderer: THREE.WebGLRenderer, scene: THREE.Scene
     // секунд. Первая реплика должна оставаться читаемой и в этом случае.
     const delta = THREE.MathUtils.clamp(now - previous, 0, 150)
     const current = address.find(item => elapsed < item.until * 1000)
-    if (!paused && (current && elapsed + delta < current.until * 1000 || !speech?.hold(delta))) elapsed += delta
+    // Пока готовится запись, сохраняем время для жестов и мимики этой реплики.
+    const atEnd = !current || elapsed + delta >= current.until * 1000
+    if (!paused && !speech?.hold(delta, atEnd)) elapsed += delta
     previous = now
     const t = elapsed / 1000
     const caption = address.find(item => t < item.until)

@@ -13,7 +13,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { createCampaignState, normalizeCampaignState } from './kit/fixtures.mjs'
-import { addPlayer, createCampaign, expectStatus, setupAdmin, startTestServer } from './kit/http.mjs'
+import { addPlayer, createCampaign, expectStatus, setupAdmin, startTestServer, sendCommand } from './kit/http.mjs'
+import { chatCompletion, startFakeProvider } from './kit/llm.mjs'
 import { readJournal } from './kit/journal.mjs'
 import { runnerTimeout } from './shared-runner-timeout.mjs'
 
@@ -166,4 +167,74 @@ test('оскорбление: отношение вниз без броска, �
   await server.restart()
   const after = await persuadeOren('unlucky', 'oren-5')
   assert.equal(after.dc, first.dc + INSULTED_SHIFT, 'после перезапуска Орен помнит оскорбление')
+})
+
+test('Ивара меняет отношение к Орену после поступка героя, включая повтор команды и перезапуск', { timeout: runnerTimeout(180_000) }, async t => {
+  const code = 'NPC-WITNESS'
+  const speaker = 'astohan-ivara'
+  const cards = []
+  const replies = ['Его записям я верю.', 'Сейчас за него тревожно.', 'Пожалуй, ему пригодится поддержка.']
+  const provider = await startFakeProvider(t, ({ body }) => {
+    const input = body?.messages?.[1]?.content?.split('<<<UNTRUSTED_DATA:npc_social_brief>>>')[1]
+    if (!input) return chatCompletion({ ok: true })
+    const brief = JSON.parse(input.split('<<<END_UNTRUSTED_DATA:npc_social_brief>>>')[0])
+    cards.push(brief.npc_bond)
+    return chatCompletion({
+      npc_id: speaker, reply: replies[cards.length - 1],
+      stance: 'neutral', disclosed_fact_ids: [], disclosed_claim_ids: [], confidence: 1,
+      relationship_delta: 0, promise: null,
+    })
+  })
+  const server = await startTestServer(t, {
+    dice: DICE, storagePrefix: 'skazanie-npc-witness-',
+    env: { ...provider.env, DND_AI_MODEL: 'openai/gpt-6-luna', DND_AI_FALLBACK_MODELS: '' },
+  })
+  const { client: admin } = await setupAdmin(server)
+  await createCampaign(admin, { code, bootstrap: {
+    partyName: 'Караул', worldTemplateId: 'astohan-plains', players: HEROES,
+  } })
+  const { client } = await addPlayer(server, admin, code, { heroIds: ['unlucky'] })
+  const command = (key, fields) => sendCommand(client, code, key, { actor_id: 'unlucky', ...fields })
+  const ask = key => client.post('/api/narrate', {
+    campaign_id: code, actor_id: 'unlucky', request_kind: 'action', npc_dialogue: true,
+    npc_id: speaker, idempotency_key: key, action: 'Ты доверяешь Орену Фалю?',
+  })
+  const approach = async (id, key) => {
+    const { state } = await readJournal(server, code)
+    const post = state.npc_world.placements.find(p => p.npc_id === id)
+    for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+      const to = { x: post.x + dx, y: post.y + dy }
+      const result = await command(key + dx + ':' + dy, { command_type: 'MoveActor', to })
+      if (result.status === 200 || result.body.code === 'ALREADY_THERE') return
+      assert.equal(result.body.code, 'INVALID_DESTINATION')
+    }
+    assert.fail('Нет свободной клетки рядом с ' + id)
+  }
+  await approach(speaker, 'meet')
+  expectStatus(await ask('before'))
+  assert.ok(cards[0]?.baseline)
+  assert.equal(cards[0].emotion, undefined)
+  await approach(OREN, 'walk')
+  const attempt = () => command('attempt', { command_type: 'PickpocketNpc', npc_id: OREN })
+  expectStatus(await attempt())
+  assert.equal(expectStatus(await attempt()).idempotent_replay, true)
+  const { state } = await readJournal(server, code, { useSnapshots: false })
+  const deeds = state.world_deeds.deeds.filter(d => d.kind === 'theft')
+  assert.equal(deeds.length, 1)
+  assert.ok(deeds[0].witness_ids.includes(speaker))
+  await server.restart()
+  await approach(speaker, 'back')
+  expectStatus(await ask('after'))
+  assert.equal(expectStatus(await ask('after')).idempotent_replay, true)
+  assert.equal(cards.length, 2)
+  assert.equal(cards[1].baseline, cards[0].baseline)
+  assert.ok(cards[1].emotion && cards[1].attitude)
+  assert.notEqual(cards[1].attitude, cards[0].attitude)
+  expectStatus(await sendCommand(admin, code, 'calm', {
+    command_type: 'AdvanceTime', actor_id: 'unlucky', amount: 60, unit: 'minute',
+  }))
+  expectStatus(await ask('later'))
+  assert.equal(cards.length, 3)
+  assert.equal(cards[2].attitude, cards[1].attitude)
+  assert.equal(cards[2].emotion, undefined)
 })

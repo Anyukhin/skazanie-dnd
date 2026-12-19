@@ -26,7 +26,7 @@ pub fn sees_invisible(state: &Value, observer: &str) -> bool {
 
 /// Невидимая угроза при определении внезапности и перед уходом из досягаемости.
 pub(crate) fn sees_invisible_mover(state: &Value, observer: &str, mover: &str) -> bool {
-    if !sees_invisible(state, observer) {
+    if !game::uses_2014(state) || super::visibility::unseen(state, observer, mover) {
         return false;
     }
     let source = condition_ids_for(state, observer);
@@ -148,7 +148,8 @@ pub fn detection_for(state: &Value, id: &str) -> Option<Value> {
         // используем полное укрытие. Для крупной цели дальность и преграду
         // проверяем по одной и той же паре клеток.
         let lines = actor_trajectory_details_in(&scene, id, &target, Some(from), Some(to), true);
-        let Some(line) = lines.iter().find(|line| near(line.start, line.end, 30.0) && !line.blocked) else { continue };
+        let in_range = if game::combat_active(state) { crate::targets::distance_between_actors(state, id, &target).map(|feet| feet <= 30.0) } else { None };
+        let Some(line) = lines.iter().find(|line| in_range.unwrap_or_else(|| near(line.start, line.end, 30.0)) && !line.blocked) else { continue };
         if spell == "detect-magic" {
             signals.push(json!({"kind":"magic"}));
             break;

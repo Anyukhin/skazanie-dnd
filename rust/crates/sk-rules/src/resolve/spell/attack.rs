@@ -16,7 +16,7 @@ use crate::command::rules::rule_ids;
 use crate::core::{ability_modifier, command_with_rules, condition_ids_for, event_from};
 use crate::pause::{rule, Interrupt, Pause, ProtectiveReactionArgs, Flow};
 use crate::replay::apply_game_event;
-use crate::tactical_geometry::{point_json, points_json};
+use crate::tactical_geometry::points_json;
 
 /// «Волшебная стрела» и прочие автоматические снаряды (17242–17249).
 pub(super) fn magic_missile(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
@@ -73,9 +73,14 @@ pub(super) fn hit_point_pool(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
     r.rolls.push(pool_roll.clone());
     r.push_die(payload_with(&pool_roll, json!({ "hit_point_pool": true })));
     let mut remaining = js::number(pool_roll.get("total"));
-    let mut eligible: Vec<Value> = cast
-        .affected
-        .iter()
+    let mut candidates = cast.affected.clone();
+    if sk_core::game::uses_2014(&state) {
+        // Общий запас хитов один для всех существ, включая мирных лиц на карте.
+        candidates.extend(cast.npc_affected.iter().filter_map(|target| {
+            crate::tactical_geometry::npc_positioning::npc_combat_actor_for(&state, &js::s(target.npc.get("id")))
+        }));
+    }
+    let mut eligible: Vec<Value> = candidates.into_iter()
         .filter(|candidate| {
             let conditions = condition_ids_for(&state, &actor_id_of(candidate));
             if conditions.contains("unconscious") {
@@ -87,9 +92,15 @@ pub(super) fn hit_point_pool(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
             if spell_id == "color-spray" && (conditions.contains("blinded") || conditions.contains("cannot-see")) {
                 return false;
             }
+            if sk_core::game::uses_2014(&state) {
+                let ignored = if spell_id == "sleep" { "unconscious" } else { "blinded" };
+                let immune = candidate.get("condition_immunities").or_else(|| candidate.get("conditionImmunities"));
+                if immune.and_then(Value::as_array).is_some_and(|list| list.iter().any(|value| value == ignored)) {
+                    return false;
+                }
+            }
             true
         })
-        .cloned()
         .collect();
     eligible.sort_by(|left, right| sk_core::game::actor_hp(left).cmp(&sk_core::game::actor_hp(right)).then_with(|| sk_core::text::locale_compare(&actor_id_of(left), &actor_id_of(right))));
     let extended = cast.metamagic.contains("metamagic-extended");
@@ -165,21 +176,31 @@ pub(super) fn spell_attack(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
     if requires_weapon && weapon_profile.as_ref().is_none_or(|profile| profile.get("kind").and_then(Value::as_str) != Some("melee")) {
         return Err(rule("Для этого заговора требуется экипированное рукопашное оружие", "MELEE_WEAPON_REQUIRED"));
     }
-    let actor_at = crate::tactical_geometry::actor_point(&state, &actor_id);
-    let target_at = crate::tactical_geometry::actor_point(&state, &target_id);
-    let cover = crate::tactical_geometry::cover_between(&state, &actor_id, &target_id, actor_at, target_at);
+    let storm = (spell_id == "storm-sphere" && command["action_id"] == "storm-sphere-bolt")
+        .then(|| super::continued::active_repeat::storm(&state, &actor_id)).flatten();
+    let actor_at = storm.map(|zone| sk_geometry::Point::from_value(zone.get("center"))).or_else(||crate::tactical_geometry::actor_point(&state, &actor_id));
+    let object = super::objects::aimed(&state, &spell, &command)
+        .then(|| super::objects::target(&state, &spell, &command, js::number(cast.effective_range.as_ref()))).transpose()?;
+    let target_at = object.as_ref().map(|o| o.point).or_else(|| crate::tactical_geometry::actor_point(&state, &target_id));
+    let cover = crate::tactical_geometry::cover_between(&state, if storm.is_some() { "" } else { &actor_id }, &target_id, actor_at, target_at);
+    let storm_advantage = storm.is_some_and(|zone| crate::areas::shape::area_effect_affects_actor(&state, target_at, zone, target.as_ref()));
     let cover_bonus = js::number(cover.get("armorClassBonus"));
-    let armor_class = crate::damage::effective_armor_class(&state, target.as_ref(), &target_id)? + cover_bonus;
+    let armor_class = match &object {
+        Some(object) => object.armor,
+        None => crate::damage::effective_armor_class(&state, target.as_ref(), &target_id)?,
+    } + cover_bonus;
     let attack_conditions = condition_ids_for(&state, &actor_id);
     let compelled_against_other = sk_core::game::conditions(&state, &actor_id).iter().any(|condition| {
         js::string(nn(at(Some(condition), "id")).or(Some(condition))) == "compelled-duel" && js::s(condition.get("source_actor")) != target_id
     });
-    let attack_disadvantage = attack_conditions.contains("disadvantage-next-attack") || compelled_against_other;
+    let next_attack = attack_conditions.contains("disadvantage-next-attack");
+    let next_weapon = requires_weapon && sk_core::game::uses_2014(&state) && attack_conditions.contains("disadvantage-next-weapon-attack");
+    let attack_disadvantage = next_attack || next_weapon || compelled_against_other;
     let true_strike = crate::checks::saves::active_true_strike_for(&state, &actor_id, &target_id);
     let silvery_fortune = attack_conditions.contains("silvery-fortune");
     let target_conditions = condition_ids_for(&state, &target_id);
     let guiding_bolt = target_conditions.contains("guiding-bolt-advantage");
-    let faerie_fire = target_conditions.contains("faerie-fire");
+    let faerie_fire = crate::spells::visibility::outlines(&state, &actor_id, &target_id);
     let mut attack_modifier = match weapon_profile.as_ref().and_then(|profile| nn(profile.get("modifier"))) {
         Some(modifier) => js::number(Some(modifier)),
         None => cast.spell_attack_modifier as f64,
@@ -190,13 +211,19 @@ pub(super) fn spell_attack(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
         r.push_die(blessing.clone());
         attack_modifier += js::number(blessing.get("total"));
     }
+    if attack_conditions.contains("synaptic-static") && sk_core::game::uses_2014(&state) {
+        let penalty = r.spell_roll(json!("1d6"), "spell:synaptic-static:attack")?;
+        attack_modifier -= js::number(penalty.get("total"));
+        r.rolls.push(penalty.clone());
+        r.push_die(penalty);
+    }
     if attack_conditions.contains("bane-d4") {
         let bane = r.spell_roll(json!("1d4"), "spell:bane:attack")?;
         r.rolls.push(bane.clone());
         r.push_die(bane.clone());
         attack_modifier -= js::number(bane.get("total"));
     }
-    let distance = crate::targets::distance_between_actors(&state, &actor_id, &target_id);
+    let distance = object.as_ref().map(|o| o.distance).or_else(|| crate::targets::distance_between_actors(&state, &actor_id, &target_id));
     let profile_kind = weapon_profile.as_ref().and_then(|profile| nn(profile.get("kind"))).map(|kind| js::string(Some(kind))).unwrap_or_else(|| cast.range_kind().to_string());
     let modifiers = crate::checks::saves::condition_attack_modifiers(
         &state,
@@ -205,10 +232,16 @@ pub(super) fn spell_attack(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
         AttackConditionOptions { distance_feet: distance, profile_kind: Some(profile_kind.as_str()), melee_reach_feet: None, weapon_attack: weapon_profile.is_some() },
     );
     let high_ground = crate::tactical_geometry::high_ground_between(&state, actor_at, target_at, distance);
-    let condition_advantage = !modifiers.advantage.is_empty() || high_ground == "higher";
+    let zephyr = requires_weapon && sk_core::game::uses_2014(&state) && super::super::attack::zephyr_requested(&state, &command, &actor_id);
+    let condition_advantage = zephyr || !modifiers.advantage.is_empty() || high_ground == "higher";
     let condition_disadvantage = !modifiers.disadvantage.is_empty() || high_ground == "lower";
-    let metal_armor = is_true(field(&spell, "advantageVsMetalArmor")) && crate::areas::consequences::wears_metal_armor(sk_core::game::find_actor(&state, &target_id));
-    let advantage = cast.metamagic.contains("metamagic-seeking") || true_strike || silvery_fortune || guiding_bolt || faerie_fire || condition_advantage || metal_armor;
+    let metal_armor = is_true(field(&spell, "advantageVsMetalArmor")) && if sk_core::game::uses_2014(&state) {
+        // У героя и противника проверяем надетый доспех по одному каталогу.
+        crate::spells::heat_metal::require_contact(&state, &target_id).is_ok_and(|contact| contact.worn)
+    } else {
+        crate::areas::consequences::wears_metal_armor(sk_core::game::find_actor(&state, &target_id))
+    };
+    let advantage = storm_advantage || cast.metamagic.contains("metamagic-seeking") || true_strike || silvery_fortune || guiding_bolt || faerie_fire || condition_advantage || metal_armor;
     let mut options = Map::new();
     options.insert("modifier".into(), js::num(attack_modifier));
     options.insert("purpose".into(), Value::String(format!("spell_attack:{spell_id}")));
@@ -221,7 +254,11 @@ pub(super) fn spell_attack(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
     let total = js::number(attack.get("total"));
     let mut hit = kept == 20.0 || (kept != 1.0 && total >= armor_class);
     r.rolls.push(attack.clone());
-    let critical = kept == 20.0 || (hit && modifiers.automatic_critical);
+    let intercepted = if sk_core::game::uses_2014(&state) {
+        crate::spells::defense::intercept(r, &state, &command, &target_id, &attack, distance)?
+    } else { None };
+    hit &= intercepted.is_none();
+    let critical = hit && (kept == 20.0 || modifiers.automatic_critical);
     let protective_key = format!("attack:{}:{target_id}", template(command.get("command_id")));
     let target_hero = target.as_ref().is_some_and(|target| js::truthy(Some(target)));
     if hit && target_hero && !sk_core::game::is_enemy_actor(&state, &target_id) && living(target.as_ref()) {
@@ -231,7 +268,7 @@ pub(super) fn spell_attack(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
             &crate::reactions::ProtectiveAttackOptions { hit: true, critical, attack_total: total, armor_class, damage_type: Some(cast.damage_type.clone()), distance_feet: distance },
         )?
         .into_iter()
-        .filter(|option| !(option.get("id").and_then(Value::as_str) == Some("cast:shield") && kept == 20.0))
+        .filter(|option| sk_core::game::uses_2014(&state) || !(option.get("id").and_then(Value::as_str) == Some("cast:shield") && kept == 20.0))
         .collect();
         let mut choice = r.protective_reaction_choices.get(&protective_key).cloned();
         if choice.is_none() {
@@ -284,7 +321,7 @@ pub(super) fn spell_attack(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
         let used = choice.as_ref().is_some_and(|choice| is_true(choice.get("use")));
         let choice_kind = choice.as_ref().and_then(|choice| choice.get("kind")).and_then(Value::as_str);
         if used && choice_kind == Some("shield") {
-            hit = false;
+            hit = crate::spells::defense::hit_through_shield(&state, &target_id, total, armor_class, kept == 20.0)?;
             if !condition_ids_for(&state, &target_id).contains("shielded") {
                 r.events.push(crate::reactions::shield_condition_event(&command, &target_id));
             }
@@ -303,14 +340,19 @@ pub(super) fn spell_attack(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
     payload.insert("target_id".into(), Value::String(target_id.clone()));
     payload.insert("armor_class".into(), js::num(armor_class));
     payload.insert("hit".into(), Value::Bool(hit));
+    if let Some(count) = intercepted {
+        payload.insert("mirror_image_intercepted".into(), json!(true));
+        payload.insert("mirror_images_before".into(), json!(count));
+    }
     payload.insert("critical".into(), Value::Bool(critical));
     payload.insert("economy".into(), json!({ "action": false, "attack": false }));
-    if shielded_by_choice || (!hit && kept != 1.0 && target_conditions.contains("shielded") && total >= armor_class - 5.0) {
+    if (!hit && shielded_by_choice) || (!hit && kept != 1.0 && target_conditions.contains("shielded") && total >= armor_class - 5.0) {
         payload.insert("shielded_by_reaction".into(), Value::Bool(true));
     }
     if modifiers.automatic_critical && critical && kept != 20.0 {
         payload.insert("automatic_critical".into(), Value::Bool(true));
     }
+    if storm_advantage { payload.insert("storm_sphere_advantage".into(), json!(true)); }
     if condition_advantage {
         payload.insert("condition_advantage".into(), js::strings_value(modifiers.advantage.clone()));
     }
@@ -358,13 +400,22 @@ pub(super) fn spell_attack(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
     }
     visual.insert("attackKind".into(), Value::String(profile_kind.clone()));
     payload.insert("attack_visual".into(), sk_scene_base::actor_appearance::attack_visual_for(Some(&Value::Object(visual))));
-    r.events.push(event_from(&spell_command, "AttackResolved", Some(Value::Object(payload)), Some(&json!([target_id]))));
+    let targets = if let Some(object) = &object {
+        payload.shift_remove("target_id");
+        payload.insert("prop_id".into(), json!(object.id()));
+        json!([])
+    } else { json!([target_id]) };
+    r.events.push(event_from(&spell_command, "AttackResolved", Some(Value::Object(payload)), Some(&targets)));
     let actor_targets = json!([actor_id]);
-    if attack_disadvantage {
+    if next_weapon {
+        r.push_ruled(&[rule_ids::CONDITIONS], "ConditionRemoved", json!({ "condition": "disadvantage-next-weapon-attack" }), actor_targets.clone());
+    }
+    if next_attack {
         r.push_ruled(&[rule_ids::CONDITIONS], "ConditionRemoved", json!({ "condition": "disadvantage-next-attack" }), actor_targets.clone());
     }
     if true_strike {
         r.push_ruled(&[rule_ids::CONDITIONS], "ConditionRemoved", json!({ "condition": "true-strike" }), actor_targets.clone());
+        r.events.extend(crate::spells::strikes::end_true_strike(&state, &command, &actor_id));
     }
     if silvery_fortune {
         r.events.push(crate::spells::enervation::remove_silvery_fortune_event(&command, &state, &actor_id, None));
@@ -372,8 +423,18 @@ pub(super) fn spell_attack(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
     if guiding_bolt {
         r.push_ruled(&[rule_ids::CONDITIONS], "ConditionRemoved", json!({ "condition": "guiding-bolt-advantage" }), json!([target_id]));
     }
+    if let Some(object) = &object {
+        return if hit { super::objects::hit(r, cast, object, critical) } else { Ok(()) };
+    }
     if hit {
         on_hit(r, cast, &HitContext { state: &state, target: target.as_ref(), target_id: &target_id, weapon_profile: weapon_profile.as_ref(), weapon_source: weapon_source.as_ref(), critical, hit, attack: &attack, armor_class, protective_key: &protective_key })?;
+    }
+    if (hit || zephyr) && sk_core::game::uses_2014(&state) && requires_weapon {
+        super::super::attack::weapon_spell_strike(r, &state, &actor_id, &target_id, critical, hit)?;
+    }
+    if hit && sk_core::game::uses_2014(&state) {
+        let melee = profile_kind == "melee" || spell["attackKind"] == "melee";
+        crate::spells::defense::retaliate(r, &state, &command, &target_id, &actor_id, distance, melee)?;
     }
     if spell_id == "ray-of-enfeeblement" && !hit && sk_core::game::uses_2014(&state) {
         r.push_ruled(&[rule_ids::CONCENTRATION], "ConcentrationEnded",
@@ -400,7 +461,7 @@ pub(super) fn spell_attack(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
                 json!({ "reason":"miss", "effect_id":cast.effect_id, "spell_id":spell_id }), actor_targets);
         }
     }
-    if !hit && field(&spell, "damageOnMiss").and_then(Value::as_str) == Some("half") && js::truthy(cast.damage_expression.as_ref()) {
+    if !hit && intercepted.is_none() && field(&spell, "damageOnMiss").and_then(Value::as_str) == Some("half") && js::truthy(cast.damage_expression.as_ref()) {
         let expression = Value::String(js::string(cast.damage_expression.as_ref()));
         let splash_roll = r.spell_roll(expression, &format!("spell_damage_on_miss:{spell_id}"))?;
         r.rolls.push(splash_roll.clone());
@@ -453,6 +514,8 @@ fn on_hit(r: &mut Resolve<'_>, cast: &Cast, hit: &HitContext<'_>) -> Flow {
     let uses_2014 = sk_core::game::uses_2014(state);
     let critical = hit.critical;
     let cantrip_level = js::safe_int(at(actor, "level"), 1).max(1);
+    let enfeebled_strike = uses_2014 && hit.weapon_profile.is_some_and(|profile| profile["ability"] == "str")
+        && sk_core::game::has_condition(state, actor_id, "enfeebled");
     let weapon_cantrip_dice = if cantrip_level >= 11 { 2 } else if cantrip_level >= 5 { 1 } else { 0 };
     let hexed = condition_ids_for(state, target_id).contains(&format!("hexed:{actor_id}"));
     let mut components = Vec::new();
@@ -468,6 +531,17 @@ fn on_hit(r: &mut Resolve<'_>, cast: &Cast, hit: &HitContext<'_>) -> Flow {
         }
     } else {
         components.push(Component { expression: cast.damage_expression.clone(), amount: None, damage_type: cast.damage_type.clone(), purpose: format!("spell_damage:{spell_id}") });
+    }
+    if uses_2014 && hit.weapon_profile.is_some() {
+        if let Some((dice, kind)) = crate::spells::strikes::elemental_damage(hit.weapon_profile) {
+            components.push(Component { expression: Some(json!(dice)), amount: None, damage_type: json!(kind), purpose: "spell:elemental-weapon:damage".into() });
+        }
+        if sk_core::game::has_condition(state, actor_id, "divine-favor") {
+            components.push(Component { expression: Some(json!("1d4")), amount: None, damage_type: json!("radiant"), purpose: "spell:divine-favor:damage".into() });
+        }
+        if sk_core::game::has_condition(state, target_id, &format!("hunters-mark:{actor_id}")) {
+            components.push(Component { expression: Some(json!("1d6")), amount: None, damage_type: components[0].damage_type.clone(), purpose: "spell:hunter-s-mark:damage".into() });
+        }
     }
     if hexed {
         components.push(Component { expression: Some(json!("1d6")), amount: None, damage_type: json!("necrotic"), purpose: "spell:hex:damage".into() });
@@ -501,6 +575,7 @@ fn on_hit(r: &mut Resolve<'_>, cast: &Cast, hit: &HitContext<'_>) -> Flow {
             r.push_die(roll.clone());
         }
         let raw = damage_roll.as_ref().and_then(|roll| nn(roll.get("total"))).cloned().or_else(|| nn(component.amount.as_ref()).cloned()).unwrap_or(json!(0));
+        let raw = if enfeebled_strike { js::num((js::number(Some(&raw)) / 2.0).floor()) } else { raw };
         let source = if hit.weapon_profile.is_some() && index == 0 {
             hit.weapon_source.cloned()
         } else if inflict_source {
@@ -527,6 +602,11 @@ fn on_hit(r: &mut Resolve<'_>, cast: &Cast, hit: &HitContext<'_>) -> Flow {
         }
         let mut applied = crate::core::spread_value(Some(&payload));
         put(&mut applied, "spell_id", field(spell, "id"));
+        if uses_2014 && component.purpose.starts_with("spell:") {
+            if let Some(id) = component.purpose.split(':').nth(1) {
+                applied.insert("spell_id".into(), json!(id));
+            }
+        }
         let damage_event = event_from(&command_with_rules(command, &[rule_ids::DAMAGE]), "DamageApplied", Some(Value::Object(applied)), Some(&json!([target_id])));
         r.events.push(damage_event.clone());
         outcomes.push(payload);
@@ -652,10 +732,17 @@ fn on_hit(r: &mut Resolve<'_>, cast: &Cast, hit: &HitContext<'_>) -> Flow {
             options.insert("ability".into(), Value::String(ability.clone()));
             options.insert("modifier".into(), Value::from(ability_modifier(at(at(saving_target.as_ref(), "abilities"), &ability))));
             options.insert("purpose".into(), Value::String(format!("spell_on_hit_save:{spell_id}:{ability}")));
+            if uses_2014 {
+                options.insert("difficulty".into(), Value::from(cast.spell_save_dc));
+            }
             options.insert("avoid_or_end_condition".into(), if poisoned { json!("poisoned") } else { Value::Null });
             options.insert("visibility".into(), undef(command.get("visibility")));
             let save = r.spell_save(&saving_state, target_id, Value::Object(options))?;
-            let saved = saving_throw_succeeded(Some(&save), cast.spell_save_dc as f64);
+            let natural = saving_throw_succeeded(Some(&save), cast.spell_save_dc as f64);
+            let legendary = if uses_2014 && !natural {
+                r.legendary_resistance_for(&saving_state, Some(&json!(target_id)), &items(field(spell,"onHitConditions")), 0.0)
+            } else { None };
+            let saved = natural || legendary.is_some();
             r.rolls.push(save.clone());
             let mut payload = crate::core::spread_value(Some(&save));
             put(&mut payload, "spell_id", field(spell, "id"));
@@ -663,6 +750,10 @@ fn on_hit(r: &mut Resolve<'_>, cast: &Cast, hit: &HitContext<'_>) -> Flow {
             payload.insert("difficulty".into(), Value::from(cast.spell_save_dc));
             payload.insert("saved".into(), Value::Bool(saved));
             payload.insert("trigger".into(), json!("on-hit"));
+            if let Some(legendary) = legendary {
+                payload.insert("legendary_resistance".into(), Value::Bool(true));
+                r.events.extend(legendary.events);
+            }
             r.push_ruled(&[rule_ids::SAVING_THROW], "SpellSavingThrowResolved", Value::Object(payload), json!([target_id]));
             if !saved {
                 let duration = nn(field(spell, "onHitConditionDuration")).cloned().unwrap_or_else(|| json!("until-next-turn"));
@@ -791,25 +882,30 @@ fn damage_outcome_of(outcomes: &[Value]) -> Option<Value> {
 
 /// «Клинок зелёного пламени»: перескок огня на соседа цели (17513–17536).
 fn green_flame_blade(r: &mut Resolve<'_>, cast: &Cast, state: &Value, target_id: &str, cantrip_level: i64) -> Flow {
-    let Some(target_at) = crate::tactical_geometry::actor_point(state, target_id) else { return Ok(()) };
-    let actor_id = cast.actor_id.as_str();
-    let caster_enemy = sk_core::game::is_enemy_actor(state, actor_id);
-    let target_actor = sk_core::game::find_actor(state, target_id);
-    let target_anchor = point_json(target_at);
-    let mut candidates: Vec<&Value> = sk_core::game::list_actors(state)
-        .into_iter()
-        .filter(|candidate| {
-            let id = actor_id_of(candidate);
-            id != target_id && id != actor_id && sk_core::game::is_living_actor(candidate)
-        })
-        .filter(|candidate| sk_core::game::is_enemy_actor(state, &actor_id_of(candidate)) != caster_enemy)
-        .filter(|candidate| {
-            let Some(at_point) = crate::tactical_geometry::actor_point(state, &actor_id_of(candidate)) else { return false };
-            sk_geometry::actor_footprint::footprint_distance_feet(Some(candidate), target_actor, Some(&point_json(at_point)), Some(&target_anchor)) == Some(5.0)
-        })
-        .collect();
-    candidates.sort_by(|left, right| sk_core::text::locale_compare(&actor_id_of(left), &actor_id_of(right)));
-    let Some(second) = candidates.first().map(|candidate| actor_id_of(candidate)) else { return Ok(()) };
+    // В редакции 2014 вторую цель указывает сам игрок. Отсутствие
+    // второго имени означает, что огонь не перескакивает.
+    let second = if sk_core::game::uses_2014(state) {
+        cast.affected.get(1).map(actor_id_of)
+    } else {
+        let Some(target_at) = crate::tactical_geometry::actor_point(state, target_id) else { return Ok(()) };
+        let actor_id = cast.actor_id.as_str();
+        let caster_enemy = sk_core::game::is_enemy_actor(state, actor_id);
+        let mut candidates: Vec<&Value> = sk_core::game::list_actors(state)
+            .into_iter()
+            .filter(|candidate| {
+                let id = actor_id_of(candidate);
+                id != target_id && id != actor_id && sk_core::game::is_living_actor(candidate)
+            })
+            .filter(|candidate| sk_core::game::is_enemy_actor(state, &actor_id_of(candidate)) != caster_enemy)
+            .filter(|candidate| {
+                let Some(at_point) = crate::tactical_geometry::actor_point(state, &actor_id_of(candidate)) else { return false };
+                crate::geometry::footprint::distance_between_actor_positions(state, &actor_id_of(candidate), Some(at_point), target_id, Some(target_at)).is_some_and(|feet| feet <= 5.0)
+            })
+            .collect();
+        candidates.sort_by(|left, right| sk_core::text::locale_compare(&actor_id_of(left), &actor_id_of(right)));
+        candidates.first().map(|candidate| actor_id_of(candidate))
+    };
+    let Some(second) = second else { return Ok(()) };
     let fire_dice = if cantrip_level >= 11 { 2 } else if cantrip_level >= 5 { 1 } else { 0 };
     let modifier = cast.spell_modifier;
     let fire_roll = if fire_dice > 0 {
@@ -822,7 +918,8 @@ fn green_flame_blade(r: &mut Resolve<'_>, cast: &Cast, state: &Value, target_id:
         None
     };
     let raw = fire_roll.as_ref().and_then(|roll| nn(roll.get("total"))).cloned().unwrap_or_else(|| Value::from(modifier.max(0)));
-    let payload = r.resolve_damage_payload(state, &second, raw, &json!("fire"), None, None)?;
+    let projected = fold(state, &r.events)?;
+    let payload = r.resolve_damage_payload(&projected, &second, raw, &json!("fire"), None, None)?;
     let mut extra = Map::new();
     put(&mut extra, "spell_id", cast.spell("id"));
     extra.insert("secondary".into(), Value::Bool(true));
@@ -858,6 +955,7 @@ fn attack_reaction_window(r: &mut Resolve<'_>, cast: &Cast, hit: &HitContext<'_>
         },
     )?
     .into_iter()
+    .filter(|option| option["id"] != "cast:hellish-rebuke" || crate::spells::defense::can_rebuke(state, target_id, actor_id))
     .filter(|option| !decided || !["cast:shield", "uncanny-dodge", "cast:absorb-elements"].contains(&option.get("id").and_then(Value::as_str).unwrap_or("")))
     .collect();
     let mut reaction_actor = target_id.to_string();
@@ -927,7 +1025,6 @@ fn secondary_burst(r: &mut Resolve<'_>, cast: &Cast, state: &Value, burst: &Valu
     let mut burst_state = fold(state, &r.events)?;
     let center = crate::tactical_geometry::actor_point(&burst_state, target_id).or_else(|| crate::tactical_geometry::actor_point(state, target_id));
     let radius = js::safe_int(burst.get("radius"), 5).max(0) as f64;
-    let target_actor = sk_core::game::find_actor(&burst_state, target_id).cloned();
     let scene = crate::tactical_geometry::Scene::new(state);
     let barriers = crate::spells::globe::barriers(&scene, &cast.actor_id, spell);
     let targets: Vec<Value> = sk_core::game::list_actors(&burst_state)
@@ -935,10 +1032,13 @@ fn secondary_burst(r: &mut Resolve<'_>, cast: &Cast, state: &Value, burst: &Valu
         .filter(|candidate| {
             let id = actor_id_of(candidate);
             let (Some(at_point), Some(center)) = (crate::tactical_geometry::actor_point(&burst_state, &id), center) else { return false };
-            let distance = sk_geometry::actor_footprint::footprint_distance_feet(Some(candidate), target_actor.as_ref(), Some(&point_json(at_point)), Some(&point_json(center)));
+            let distance = crate::geometry::footprint::distance_between_actor_positions(&burst_state, &id, Some(at_point), target_id, Some(center));
             // Неизвестное расстояние — цель не в области (как у `MakeAttack`).
             distance.is_some_and(|distance| distance <= radius)
                 && (sk_core::game::is_living_actor(candidate) || id == target_id)
+                && (!sk_core::game::uses_2014(state) || id == target_id || crate::tactical_geometry::actor_trajectory_details_in(
+                    &scene, target_id, &id, Some(center), Some(at_point), false
+                ).iter().any(|line| !line.blocked))
                 && !crate::spells::globe::excludes(&scene, &barriers, Some(at_point), Some(candidate))
         })
         .cloned()
@@ -951,9 +1051,16 @@ fn secondary_burst(r: &mut Resolve<'_>, cast: &Cast, state: &Value, burst: &Valu
         options.insert("ability".into(), Value::String(ability.clone()));
         options.insert("modifier".into(), Value::from(ability_modifier(at(candidate.get("abilities"), &ability))));
         options.insert("purpose".into(), Value::String(format!("spell_secondary_save:{spell_id}:{ability}")));
+        if sk_core::game::uses_2014(state) {
+            options.insert("difficulty".into(), Value::from(cast.spell_save_dc));
+        }
         options.insert("visibility".into(), undef(command.get("visibility")));
         let save = r.spell_save(&burst_state, &candidate_id, Value::Object(options))?;
-        let saved = saving_throw_succeeded(Some(&save), cast.spell_save_dc as f64);
+        let natural = saving_throw_succeeded(Some(&save), cast.spell_save_dc as f64);
+        let legendary = if sk_core::game::uses_2014(state) && !natural {
+            r.legendary_resistance_for(&burst_state, Some(&json!(candidate_id)), &[], js::number(burst_roll.get("total")))
+        } else { None };
+        let saved = natural || legendary.is_some();
         r.rolls.push(save.clone());
         let mut payload = crate::core::spread_value(Some(&save));
         put(&mut payload, "spell_id", field(spell, "id"));
@@ -961,6 +1068,10 @@ fn secondary_burst(r: &mut Resolve<'_>, cast: &Cast, state: &Value, burst: &Valu
         payload.insert("difficulty".into(), Value::from(cast.spell_save_dc));
         payload.insert("saved".into(), Value::Bool(saved));
         payload.insert("trigger".into(), json!("secondary-burst"));
+        if let Some(legendary) = legendary {
+            payload.insert("legendary_resistance".into(), Value::Bool(true));
+            r.events.extend(legendary.events);
+        }
         r.push_ruled(&[rule_ids::SAVING_THROW], "SpellSavingThrowResolved", Value::Object(payload), json!([candidate_id]));
         let raw = crate::checks::saves::spell_damage_after_save(&burst_state, &candidate_id, Some(&Value::String(ability.clone())), saved, js::truthy(burst.get("halfOnSave")), burst_roll.get("total"));
         if raw <= 0 {

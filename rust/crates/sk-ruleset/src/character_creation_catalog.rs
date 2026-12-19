@@ -67,7 +67,37 @@ pub fn parse_creation_policy(file: &str, text: &str, ruleset_id: &str) -> Conten
             }
         }
     }
+    if ruleset_id == DND_2014_RULESET_ID {
+        let enemies = &policy["ranger_enemies"];
+        let languages = array(policy.pointer("/choice_catalogs/languages"));
+        let check = |label: &str, values: &Value| -> ContentResult<()> {
+            let Some(ids) = values.as_array() else {
+                return Err(ContentError::at(file, label, "ожидается список языков"));
+            };
+            if ids.iter().any(|id| !id.is_string() || !languages.iter().any(|lang| lang["id"] == *id)) {
+                return Err(ContentError::at(file, label, "язык врага не найден в каталоге"));
+            }
+            Ok(())
+        };
+        for kind in crate::character_creation_class_options::PHB_2014_FAVORED_ENEMY_TYPES {
+            if kind != "humanoids" {
+                check(&format!("ranger_enemies.types.{kind}"), &enemies["types"][kind])?;
+            }
+        }
+        let races = content::keyed_records(file, enemies, "humanoids", "id")?;
+        if races.len() < 2 {
+            return Err(ContentError::at(file, "ranger_enemies.humanoids", "нужно как минимум две расы"));
+        }
+        for (id, race) in races {
+            content::required_str(file, race, "label", id)?;
+            check(id, &race["languages"])?;
+        }
+    }
     Ok(policy)
+}
+
+pub(crate) fn ranger_enemies() -> &'static Value {
+    &policies()[1].1["ranger_enemies"]
 }
 
 /// Каталоги в порядке `policies` (`Map`): сначала 2024, затем 2014.
@@ -206,11 +236,16 @@ pub fn origin_bonus_profile_for(profile_id: &str, ruleset_id: &str) -> Result<Op
 /// `defaultSpeciesChoices(speciesOptionId, rulesetId)`: первые варианты каждой
 /// группы выбора вида.
 pub fn default_species_choices(species_option_id: &str, ruleset_id: &str) -> Result<Option<Value>, RulesetSelectionError> {
+    default_species_choices_import(species_option_id, ruleset_id, false)
+}
+
+pub fn default_species_choices_import(species_option_id: &str, ruleset_id: &str, replay: bool) -> Result<Option<Value>, RulesetSelectionError> {
     let Some(option) = species_option_for(species_option_id, ruleset_id)? else {
         return Ok(None);
     };
     let choices: Map<String, Value> = array(option.get("choice_groups"))
         .iter()
+        .filter(|group| !replay || group["legacy_optional"] != true)
         .map(|group| {
             let options = array(group.get("options"));
             let count = js::number(Some(defined(group.get("count")).unwrap_or(&json!(0))));
@@ -225,6 +260,10 @@ pub fn default_species_choices(species_option_id: &str, ruleset_id: &str) -> Res
 /// `resolveSpeciesChoices(speciesOptionId, choices = {}, rulesetId)`:
 /// проверка выборов вида. `choices` `None` — не передан (`{}`).
 pub fn resolve_species_choices(species_option_id: &str, choices: Option<&Value>, ruleset_id: &str) -> Result<Value, RulesetSelectionError> {
+    resolve_species_choices_import(species_option_id, choices, ruleset_id, false)
+}
+
+pub fn resolve_species_choices_import(species_option_id: &str, choices: Option<&Value>, ruleset_id: &str, replay: bool) -> Result<Value, RulesetSelectionError> {
     let Some(option) = species_option_for(species_option_id, ruleset_id)? else {
         return Ok(json!({ "ok": false, "reason": "Выбран неподдерживаемый вид персонажа" }));
     };
@@ -243,6 +282,10 @@ pub fn resolve_species_choices(species_option_id: &str, choices: Option<&Value>,
     let mut selected_options: Vec<Value> = Vec::new();
     for group in groups {
         let group_id = string_of(group.get("id"));
+        // В ранних событиях этих групп не было. При чтении не назначаем герою новый выбор.
+        if replay && group["legacy_optional"] == true && !choices.contains_key(&group_id) {
+            continue;
+        }
         let label = string_of(group.get("label"));
         let selected: Vec<String> = array(choices.get(&group_id)).iter().map(|entry| string_of(Some(entry))).collect();
         // `Math.max(0, Number(group.count ?? 0))`: `NaN` заразен.
@@ -290,6 +333,10 @@ pub fn resolve_species_choices(species_option_id: &str, choices: Option<&Value>,
 /// вида с учётом выборов (по умолчанию — первые варианты). `None`, если вида
 /// нет или выбор неверен.
 pub fn species_benefits_for(species_option_id: &str, ruleset_id: &str, choices: Option<&Value>) -> Result<Option<Value>, RulesetSelectionError> {
+    species_benefits_for_import(species_option_id, ruleset_id, choices, false)
+}
+
+pub fn species_benefits_for_import(species_option_id: &str, ruleset_id: &str, choices: Option<&Value>, replay: bool) -> Result<Option<Value>, RulesetSelectionError> {
     let Some(option) = species_option_for(species_option_id, ruleset_id)? else {
         return Ok(None);
     };
@@ -299,11 +346,11 @@ pub fn species_benefits_for(species_option_id: &str, ruleset_id: &str, choices: 
     };
     let defaults = match defined(choices) {
         Some(_) => None,
-        None => default_species_choices(species_option_id, ruleset_id)?,
+        None => default_species_choices_import(species_option_id, ruleset_id, replay)?,
     };
     let empty = Value::Object(Map::new());
     let effective = defined(choices).or(defaults.as_ref()).unwrap_or(&empty);
-    let resolved = resolve_species_choices(species_option_id, Some(effective), ruleset_id)?;
+    let resolved = resolve_species_choices_import(species_option_id, Some(effective), ruleset_id, replay)?;
     if !js::is_true(resolved.get("ok")) {
         return Ok(None);
     }
@@ -318,12 +365,22 @@ pub fn species_benefits_for(species_option_id: &str, ruleset_id: &str, choices: 
     let selected_languages = ids_of_kind("language");
     let selected_skills = ids_of_kind("skill");
     let selected_tools = ids_of_kind("tool");
-    let selected_cantrips: Vec<Value> = ids_of_kind("cantrip")
-        .into_iter()
-        .map(|id| json!({ "id": id, "minimum_level": 1, "ability": "int", "uses": "at-will", "source": "species-choice" }))
+    let selected_cantrips: Vec<Value> = selected
+        .iter()
+        .filter(|entry| entry["kind"] == "cantrip")
+        .map(|entry| {
+            let id = entry.get("spell_id").unwrap_or(&entry["id"]);
+            let ability = entry.get("ability").and_then(Value::as_str).unwrap_or("int");
+            json!({ "id": id, "minimum_level": 1, "ability": ability, "uses": "at-will", "source": "species-choice" })
+        })
         .collect();
     let ancestry = selected.iter().find(|entry| entry.get("kind").and_then(Value::as_str) == Some("ancestry"));
     let mut mechanics = defined(option.get("mechanics")).map(object_of).unwrap_or_default();
+    for condition in selected.iter().filter_map(|entry| entry.get("save_advantage_condition")) {
+        let mut conditions = array(mechanics.get("save_advantage_conditions")).to_vec();
+        conditions.push(condition.clone());
+        mechanics.insert("save_advantage_conditions".into(), Value::Array(unique_values(conditions)));
+    }
     // У новых наследий выбор сопротивления не включает старое дыхание 2014.
     if let Some(resistance) = selected.iter().find(|entry| entry["kind"] == "resistance").and_then(|entry| entry.get("resistance")) {
         mechanics.insert("damage_resistances".into(), json!([resistance]));
@@ -487,6 +544,10 @@ mod tests {
         raw["choice_catalogs"].as_object_mut().expect("каталоги").shift_remove("dwarf_tools");
         let error = parse_creation_policy(CLASSIC_POLICY_FILE, &raw.to_string(), RULESET_ID).err().map(|error| error.to_string());
         assert_eq!(error.as_deref(), Some("data/character-creation-dnd-5e-2014.json: species_options[0] «dwarf-hill».artisan-tool: нет вариантов: каталога «dwarf_tools» нет в choice_catalogs"));
+        let mut raw: Value = serde_json::from_str(CLASSIC_POLICY_SOURCE).expect("каталог");
+        raw["ranger_enemies"]["types"]["beasts"] = json!(["unknown"]);
+        let error = parse_creation_policy(CLASSIC_POLICY_FILE, &raw.to_string(), RULESET_ID).unwrap_err();
+        assert!(error.to_string().contains("ranger_enemies.types.beasts"));
         let mut raw: Value = serde_json::from_str(CURRENT_POLICY_SOURCE).expect("каталог");
         raw["origin_bonus_profiles"][1]["id"] = json!("");
         let error = parse_creation_policy(CURRENT_POLICY_FILE, &raw.to_string(), LEGACY_DEFAULT_RULESET_ID).err().map(|error| error.to_string());

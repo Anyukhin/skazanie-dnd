@@ -41,8 +41,9 @@ pub type GuardResult<T> = Result<T, Failure>;
 pub const PUBLIC_DIE_SIDES: &[i64] = &[4, 6, 8, 10, 12, 20, 100];
 /// Безопасные команды на тактической доске (`PLAYER_COMBAT_COMMANDS`).
 pub const PLAYER_COMBAT_COMMANDS: &[&str] = &[
+    sk_rules::resolve::world_turns::START, sk_rules::resolve::world_turns::END, sk_rules::resolve::world_turns::STOP,
     "StartCombat", "AttackNpc", "MoveActor", "MakeAttack", "MakeAreaAttack", "ChangeWeapon", "CastSpell", "UseCombatAction", "SetSpellBonusPreference", "SetReactionPreference", "IdentifyEnemy",
-    "ProposeParley", "SettleParley", "OperateDoor", "OperateSceneObject", "UseLevelTransition", "EndTurn", "ResolveHeroDeath", sk_rules::resolve::crown_trial::PROPOSE,
+    "ProposeParley", "SettleParley", "OperateDoor", "OperateSceneObject", "UseLevelTransition", "EndTurn", "ResolveHeroDeath", sk_rules::resolve::crown_trial::PROPOSE, sk_rules::resolve::road_events::COMMAND, sk_rules::resolve::city_jobs::COMMAND, sk_rules::resolve::errands::COMMAND, sk_rules::resolve::errands::ENTRY, sk_rules::resolve::spell::minds::COMMAND, sk_rules::resolve::fountain::COMMAND,
 ];
 /// Вход в бой с NPC (`PLAYER_NPC_COMBAT_COMMANDS`).
 pub const PLAYER_NPC_COMBAT_COMMANDS: &[&str] = &["AttackNpc"];
@@ -55,7 +56,7 @@ pub const PLAYER_CHARACTER_LIFECYCLE_COMMANDS: &[&str] = &["LevelUp", "ImportCha
 /// Действия с предметом (`PLAYER_ITEM_COMMANDS`).
 pub const PLAYER_ITEM_COMMANDS: &[&str] = &["EquipItem", "UseItem", "TransferItem", "AttuneItem", "ActivateItem"];
 /// Торговля игрока (`PLAYER_MERCHANT_COMMANDS`).
-pub const PLAYER_MERCHANT_COMMANDS: &[&str] = &["BargainWithMerchant", "AppraiseItem", "BuyItem", "SellItem", "PurchaseMerchantService"];
+pub const PLAYER_MERCHANT_COMMANDS: &[&str] = &["BargainWithMerchant", "AppraiseItem", "BuyItem", "SellItem", "BarterItems", "PurchaseMerchantService"];
 /// Карманная кража (`PLAYER_PICKPOCKET_COMMANDS`).
 pub const PLAYER_PICKPOCKET_COMMANDS: &[&str] = &["PickpocketNpc"];
 /// Действия с пленным (`CAPTIVE_PLAYER_COMMAND_TYPES`).
@@ -65,7 +66,7 @@ pub const PLAYER_BEAST_COMMANDS: &[&str] = &sets::BEAST_COMMAND_TYPES;
 /// Ответ страже (`PLAYER_LAW_COMMANDS`).
 pub const PLAYER_LAW_COMMANDS: &[&str] = &["ResolveGuardEncounter"];
 /// Обыск контейнера (`PLAYER_LOOT_COMMANDS`).
-pub const PLAYER_LOOT_COMMANDS: &[&str] = &["LootContainer"];
+pub const PLAYER_LOOT_COMMANDS: &[&str] = &["LootContainer", sk_rules::world_chests::COMMAND];
 /// Отказы обыска, после которых карточка добычи обязана перерисоваться
 /// (`LOOT_STALE_ERROR_CODES`).
 pub const LOOT_STALE_ERROR_CODES: &[&str] = &["LOOT_ITEM_GONE", "LOOT_QUANTITY_INVALID", "LOOT_CONTAINER_EMPTY", "LOOT_CONTAINER_NOT_FOUND", "LOOT_CONTAINER_NOT_IN_SCENE"];
@@ -392,7 +393,19 @@ pub fn normalize_make_attack_command(input: &Value, base: Option<Value>) -> Guar
         _ => Map::new(),
     };
     put(&mut command, "command_type", "MakeAttack");
-    put(&mut command, "target_id", target);
+    if let Some(resident) = input.get("resident_id") {
+        let Some(id) = resident.as_str().filter(|id| !id.trim().is_empty() && len16(id) <= 120) else {
+            return Err(policy_error("Цель атаки не найдена", "INVALID_ATTACK_TARGET"));
+        };
+        if ["target_id", "targetId", "target_ids", "targetIds", "to", "world_from", "world_to", "combat_point"]
+            .iter().any(|key| input.get(*key).is_some())
+        {
+            return Err(policy_error("Выберите одну цель атаки", "INVALID_ATTACK_TARGET"));
+        }
+        put(&mut command, "resident_id", id);
+    } else {
+        put(&mut command, "target_id", target);
+    }
     if !item_id.is_empty() {
         put(&mut command, "item_id", item_id);
     }
@@ -401,6 +414,9 @@ pub fn normalize_make_attack_command(input: &Value, base: Option<Value>) -> Guar
     }
     if !attack_ability.is_empty() {
         put(&mut command, "attack_ability", attack_ability);
+    }
+    if js::is_true(get(source, "zephyr_strike")) {
+        put(&mut command, "zephyr_strike", true);
     }
     if sneak_attack {
         put(&mut command, "sneak_attack", true);
@@ -490,6 +506,10 @@ pub fn player_target_error(state: &Value, command: &Value) -> Option<Failure> {
     if command["command_type"] != "OperateSceneObject" {
         return private_enemy_target_error(state, command);
     }
+    if command["intent"] == "use" && command["prop_id"] == state["mechanics"]["combat"]["alarm"]["prop_id"]
+        && sk_rules::resolve::alarm::visible_rope(state) {
+        return None;
+    }
     let public = sk_projection::viewer_projection::public_tactical_map_for(state["scene"].get("map")).ok().flatten();
     let target = public.as_ref().and_then(|map| list(map.get("props")).iter().find(|prop| prop["id"] == command["prop_id"]));
     let Some(prop) = target else {
@@ -578,6 +598,15 @@ fn raw_point(to: Option<&Value>) -> Value {
     Value::Object(point)
 }
 
+fn combat_aim(command: &mut Map<String, Value>, input: &Value) -> GuardResult<()> {
+    let Some(point) = input.get("combat_point") else { return Ok(()) };
+    if !point.as_object().is_some_and(|p| p.len() == 2 && point["x"].is_number() && point["z"].is_number()) || !input["to"].is_object() {
+        return Err(policy_error("Нужна точка на поле боя", "INVALID_COMBAT_POINT"));
+    }
+    put(command, "combat_point", point.clone());
+    Ok(())
+}
+
 /// `/^[a-z0-9_:-]{1,120}$/u`.
 fn is_casting_resource(text: &str) -> bool {
     (1..=120).contains(&text.chars().count()) && text.chars().all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || matches!(ch, '_' | ':' | '-'))
@@ -608,6 +637,9 @@ pub fn sanitize_player_combat_command(caller: &Caller<'_>, state: &Value, input:
     };
     let source = Some(input);
     match kind.as_str() {
+        "EndTurn" if sk_core::game::uses_2014(state) && js::is_true(input.get("skip_enfeeblement_save")) => {
+            put(&mut command, "skip_enfeeblement_save", true);
+        }
         "SetSpellBonusPreference" => {
             put(&mut command, "spell_id", js::s(get(source, "spell_id")));
             put_raw(&mut command, "enabled", get(source, "enabled"));
@@ -616,8 +648,37 @@ pub fn sanitize_player_combat_command(caller: &Caller<'_>, state: &Value, input:
             put(&mut command, "reaction_id", sliced(get(source, "reaction_id"), 80));
             put(&mut command, "mode", sliced(get(source, "mode"), 16));
         }
+        "MoveActor" if input.get("world_walk").is_some() => {
+            let walk = &input["world_walk"];
+            if ["walk", "to", "guard_case_key", "movement_mode", "reaction_movement", "combat_point", "jump"].iter().any(|key| input.get(*key).is_some())
+                || !sk_rules::geometry::stormberg::valid_request(walk)
+            {
+                return Err(policy_error("Нужен один маршрут по Асстохану", "INVALID_WORLD_WALK"));
+            }
+            put(&mut command, "world_walk", walk.clone());
+        }
         "MoveActor" => {
             put(&mut command, "to", raw_point(get(source, "to")));
+            if let Some(point) = input.get("combat_point") {
+                if !point.as_object().is_some_and(|p| p.len() == 2 && point["x"].is_number() && point["z"].is_number())
+                    || ["walk", "guard_case_key", "movement_mode", "reaction_movement"].iter().any(|key| input.get(*key).is_some())
+                {
+                    return Err(policy_error("Нужна одна точка движения в бою", "INVALID_COMBAT_POINT"));
+                }
+                put(&mut command, "combat_point", point.clone());
+            }
+            if let Some(jump) = input.get("jump") {
+                if jump != true || !input["combat_point"].is_object() || !input["to"].is_object() {
+                    return Err(policy_error("Для прыжка укажите точку приземления", "INVALID_COMBAT_POINT"));
+                }
+                put(&mut command, "jump", true);
+            }
+            if let Some(key) = input.get("guard_case_key") {
+                if input.get("walk").is_some() {
+                    return Err(policy_error("Для побега укажите одну клетку назначения", "INVALID_WALK"));
+                }
+                put(&mut command, "guard_case_key", inquiry_key(Some(key))?);
+            }
             if let Some(walk) = input.get("walk") {
                 if !sk_rules::geometry::walk::valid_request(walk) {
                     return Err(policy_error("Нужны координаты маршрута", "INVALID_WALK"));
@@ -631,7 +692,7 @@ pub fn sanitize_player_combat_command(caller: &Caller<'_>, state: &Value, input:
             // `null` в списке, ни враг без `id` целью «undefined» не станут.
             let enemy = list(get(Some(state), "enemies")).iter().any(|candidate| js::present(get(Some(candidate), "id")) && js::string(get(Some(candidate), "id")) == target);
             let scene_npc = !enemy && list(get(get(Some(state), "social"), "npcs")).iter().any(|candidate| js::s(get(Some(candidate), "id")) == target);
-            if !skip_attack_target_policy && !enemy && !scene_npc {
+            if !skip_attack_target_policy && !enemy && !scene_npc && input.get("resident_id").is_none() {
                 return Err(policy_error("Цель атаки не найдена", "INVALID_ATTACK_TARGET"));
             }
             return normalize_make_attack_command(input, Some(base));
@@ -659,6 +720,31 @@ pub fn sanitize_player_combat_command(caller: &Caller<'_>, state: &Value, input:
             put(&mut command, "intent", if ["inspect", "open", "lockpick", "take", "use", "topple", "ignite", "pray", "sit", "stand"].contains(&intent.as_str()) { intent } else { "inspect".into() });
             put(&mut command, "approach", "hand");
         }
+        sk_rules::resolve::road_events::COMMAND => {
+            for field in ["road_id", "road_action"] {
+                let Some(id) = input[field].as_str().filter(|id| is_casting_resource(id)) else {
+                    return Err(policy_error("Укажите встречу и действие.", "INVALID_ROAD_EVENT"));
+                };
+                put(&mut command, field, id.to_owned());
+            }
+        }
+        sk_rules::resolve::city_jobs::COMMAND => {
+            for field in ["job_id", "job_action"] {
+                let Some(id) = input[field].as_str().filter(|id| is_casting_resource(id)) else {
+                    return Err(policy_error("Укажите заказ и действие.", "INVALID_CITY_JOB"));
+                };
+                put(&mut command, field, id.to_owned());
+            }
+        }
+        sk_rules::resolve::errands::COMMAND | sk_rules::resolve::errands::ENTRY | sk_rules::resolve::spell::minds::COMMAND => {
+            let keys: &[&str] = if kind == sk_rules::resolve::spell::minds::COMMAND { &["resident_id", "choice_id"] } else if kind == sk_rules::resolve::errands::ENTRY { &["resident_id", "reason"] } else { &["errand_id", "resident_id", "choice_id"] };
+            for &field in keys {
+                let Some(id) = input[field].as_str().filter(|id| is_casting_resource(id)) else {
+                    return Err(policy_error("Укажите поручение, жителя и ответ.", "INVALID_ERRAND"));
+                };
+                put(&mut command, field, id.to_owned());
+            }
+        }
         sk_rules::resolve::crown_trial::PROPOSE => {
             put(&mut command, "choice", string_or_empty(get(source, "choice")));
             put(&mut command, "statement", string_or_empty(get(source, "statement")));
@@ -667,9 +753,10 @@ pub fn sanitize_player_combat_command(caller: &Caller<'_>, state: &Value, input:
         "MakeAreaAttack" => {
             put(&mut command, "item_id", string_or_empty(get(source, "item_id")));
             put(&mut command, "to", raw_point(get(source, "to")));
+            combat_aim(&mut command, input)?;
         }
         "ChangeWeapon" => put(&mut command, "item_id", string_or_empty(get(source, "item_id"))),
-        "CastSpell" => return cast_spell(command, input),
+        "CastSpell" => return cast_spell(command, input, state),
         "UseCombatAction" => return combat_action(command, input, sk_core::game::uses_2014(state)),
         "ResolveHeroDeath" => {
             let resolution = sliced(get(source, "resolution"), 20);
@@ -685,11 +772,23 @@ pub fn sanitize_player_combat_command(caller: &Caller<'_>, state: &Value, input:
 }
 
 /// Ветка `CastSpell` санитайзера боя (1337–1375).
-fn cast_spell(mut command: Map<String, Value>, input: &Value) -> GuardResult<Value> {
+fn cast_spell(mut command: Map<String, Value>, input: &Value, state: &Value) -> GuardResult<Value> {
     let source = Some(input);
     let spell_id = sliced(nn(get(source, "spell_id"), get(source, "spellId")), 120);
     if spell_id.is_empty() {
         return Err(policy_error("Не выбрано заклинание", "SPELL_NOT_AVAILABLE"));
+    }
+    if let Some(point) = input.get("world_to") {
+        if [
+            "resident_id", "to", "combat_point", "world_from", "world_walk", "world_aim", "target_id", "targetId", "target_ids", "targetIds",
+            "beam_target_ids", "beamTargetIds", "missile_target_ids", "missileTargetIds",
+        ]
+            .iter().any(|key| input.get(*key).is_some())
+            || !sk_rules::geometry::stormberg::magic::valid_world_point(point)
+        {
+            return Err(policy_error("Выберите одну точку на карте мира", "INVALID_WORLD_POINT"));
+        }
+        put(&mut command, "world_to", point.clone());
     }
     let target = js::s(nn(get(source, "target_id"), get(source, "targetId")));
     let supplied = nn(get(source, "target_ids"), get(source, "targetIds"));
@@ -711,7 +810,12 @@ fn cast_spell(mut command: Map<String, Value>, input: &Value) -> GuardResult<Val
                 unique.push(id);
             }
         }
-        if ["longstrider", "chain-lightning"].contains(&spell_id.as_str()) && unique.len() != list(supplied).len() {
+        let reject_duplicates = || if sk_core::game::uses_2014(state) {
+            sk_rules::command::normalize::rejects_duplicate_spell_targets(state, &spell_id)
+        } else {
+            matches!(spell_id.as_str(), "longstrider" | "chain-lightning")
+        };
+        if unique.len() != list(supplied).len() && reject_duplicates() {
             return Err(policy_error("Выберите каждую цель только один раз", "INVALID_SPELL_TARGETS"));
         }
         targets = Some(unique);
@@ -760,6 +864,16 @@ fn cast_spell(mut command: Map<String, Value>, input: &Value) -> GuardResult<Val
             put_raw(&mut command, "door_id", Some(door));
         }
     }
+    if spell_id == "modify-memory" {
+        for (field, limit) in [("memory_event_id", 120), ("memory_mode", 12), ("memory_text", 500)] {
+            if let Some(value) = input.get(field) {
+                if !value.as_str().is_some_and(|text| text.chars().count() <= limit && !text.chars().any(char::is_control)) {
+                    return Err(policy_error("Проверьте описание воспоминания", "INVALID_SPELL_MEMORY"));
+                }
+                put_raw(&mut command, field, Some(value));
+            }
+        }
+    }
     put(&mut command, "spell_id", spell_id);
     if let Some(targets) = targets {
         put(&mut command, "target_ids", js::strings_value(targets));
@@ -782,12 +896,16 @@ fn cast_spell(mut command: Map<String, Value>, input: &Value) -> GuardResult<Val
     if js::present(get(source, "item_id")) || js::present(get(source, "itemId")) {
         put(&mut command, "item_id", trimmed(nn(get(source, "item_id"), get(source, "itemId")), 120));
     }
+    combat_aim(&mut command, input)?;
     let to = get(source, "to");
     if js::truthy(to) {
         put(&mut command, "to", raw_point(to));
     }
     if js::is_true(get(source, "knock_out")) {
         put(&mut command, "knock_out", true);
+    }
+    if js::is_true(get(source, "zephyr_strike")) && sk_core::game::uses_2014(state) {
+        put(&mut command, "zephyr_strike", true);
     }
     // Ритуал (Р13): только признак, право и метку проверяют правила.
     if js::is_true(get(source, "as_ritual")) {
@@ -816,6 +934,43 @@ fn combat_action(mut command: Map<String, Value>, input: &Value, uses_2014: bool
         return Err(policy_error("Неверный эффект для действия «Разбудить»", "INVALID_WAKE_SPELL"));
     }
     let action = action_id.as_str();
+    if matches!(action, "accept-throw" | "withdraw-throw" | "decline-reaction")
+        || uses_2014 && matches!(action, "accept-spell" | "withdraw-spell") {
+        if let Some(window) = input.get("reaction_window_id").and_then(Value::as_str) {
+            put(&mut command, "reaction_window_id", sliced(Some(&Value::from(window)), 160));
+        }
+    }
+    if uses_2014 && matches!(action, "move-arcane-eye" | "move-familiar" | "recall-familiar") {
+        put(&mut command, "to", raw_point(get(source, "to")));
+    }
+    if action == "throw-item" {
+        if !input["item_id"].as_str().is_some_and(|id| !text::trim(id).is_empty() && len16(id) <= 120)
+            || ["target_id", "targetId", "target_ids", "targetIds", "world_to"].iter().any(|key| input.get(*key).is_some())
+        {
+            return Err(policy_error("Выберите предмет и место приземления", "INVALID_THROW_ITEM"));
+        }
+        if !input["to"]["x"].is_i64() || !input["to"]["y"].is_i64() {
+            return Err(policy_error("Неверная клетка приземления", "INVALID_COMBAT_POINT"));
+        }
+    }
+    if matches!(action, "throw-creature" | "throw-item") {
+        let point = &input["combat_point"];
+        if !point.as_object().is_some_and(|p| p.len() == 2 && point["x"].is_number() && point["z"].is_number()) {
+            return Err(policy_error("Укажите место приземления на поле боя", "INVALID_COMBAT_POINT"));
+        }
+        put(&mut command, "combat_point", point.clone());
+        if let Some(to) = input.get("to") {
+            if !to["x"].is_number() || !to["y"].is_number() {
+                return Err(policy_error("Неверная клетка приземления", "INVALID_COMBAT_POINT"));
+            }
+            put(&mut command, "to", raw_point(Some(to)));
+        }
+    } else if uses_2014 && (matches!(action, "far-step-repeat" | "telekinesis-move" | "move-earth-repeat") || action.starts_with("observe-move-")) {
+        put(&mut command, "to", raw_point(get(source, "to")));
+        combat_aim(&mut command, input)?;
+    } else if input.get("combat_point").is_some() {
+        return Err(policy_error("Для этого приёма нельзя выбрать точку", "INVALID_COMBAT_POINT"));
+    }
     put(&mut command, "action_id", action_id.clone());
     if !target.is_empty() {
         put(&mut command, "target_id", target);
@@ -1116,10 +1271,36 @@ pub fn sanitize_player_loot_command(caller: &Caller<'_>, state: &Value, input: &
     if container_id.is_empty() {
         return Err(policy_error("Не выбран контейнер добычи", "LOOT_CONTAINER_NOT_FOUND"));
     }
+    if kind == sk_rules::world_chests::COMMAND || container_id.starts_with("world-chest-") {
+        let exact_id = nn(get(source, "container_id"), get(source, "containerId")).and_then(Value::as_str);
+        if exact_id != Some(&container_id) || !container_id.starts_with("world-chest-") {
+            return Err(policy_error("Не выбран сундук", "LOOT_CONTAINER_NOT_FOUND"));
+        }
+    }
+    if kind == sk_rules::world_chests::COMMAND {
+        if input.get("lines").is_some() || input.get("recipient_id").is_some() || input.get("recipientId").is_some() {
+            return Err(policy_error("Для открытия укажите только героя и сундук", "LOOT_COMMAND_UNKNOWN_FIELD"));
+        }
+        let mut command = head_of(kind, actor);
+        put(&mut command, "container_id", container_id);
+        put(&mut command, "server_authoritative", true);
+        put_expected(&mut command, input);
+        return Ok(with_fingerprint(command, loot_command_fingerprint));
+    }
     let requested = match get(source, "lines") {
         Some(Value::Array(items)) if !items.is_empty() => items,
         _ => return Err(policy_error("Не выбрано ни одного предмета", "LOOT_LINES_REQUIRED")),
     };
+    if container_id.starts_with("world-chest-") {
+        if requested.len() > sets::MAX_LOOT_LINES || requested.iter().any(|line| {
+            !line["item_instance_id"].is_string() || line.get("itemInstanceId").is_some() || !line["quantity"].is_u64()
+        }) {
+            return Err(policy_error("Укажите предметы сундука и их количество", "LOOT_LINES_INVALID"));
+        }
+        if ["recipient_id", "recipientId"].iter().any(|key| input.get(*key).is_some_and(|id| id.as_str() != Some(&actor))) {
+            return Err(policy_error("Забрать добычу можно только своим героем", "ACTOR_FORBIDDEN"));
+        }
+    }
     let mut lines = Vec::new();
     for line in requested.iter().take(sets::MAX_LOOT_LINES) {
         let Value::Object(fields) = line else {
@@ -1172,12 +1353,24 @@ pub fn sanitize_player_beast_command(caller: &Caller<'_>, state: &Value, input: 
     Ok(Value::Object(command))
 }
 
+fn inquiry_key(value: Option<&Value>) -> GuardResult<String> {
+    value.and_then(Value::as_str)
+        .filter(|s| s.len() == 24 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+        .map(str::to_owned)
+        .ok_or_else(|| policy_error("Нужен номер текущего дознания", "GUARD_INQUIRY_NOT_ACTIVE"))
+}
+
 /// `sanitizePlayerLawCommand(user, state, input)` (1719–1746).
 pub fn sanitize_player_law_command(caller: &Caller<'_>, state: &Value, input: &Value) -> GuardResult<Value> {
+    let explain = input["resolution"] == "explain";
+    let personal = matches!(input["resolution"].as_str(), Some("hearing" | "search" | "serve" | "escape" | "bribe"))
+        || (matches!(input["resolution"].as_str(), Some("fine" | "surrender")) && input.get("case_key").is_some());
     let spec = Simple {
         set: PLAYER_LAW_COMMANDS,
         forbidden: "Команда не относится к встрече со стражей",
-        fields: &["resolution", "skill"],
+        fields: if explain { &["resolution", "case_key", "explanation"] }
+            else if personal { &["resolution", "case_key"] }
+            else { &["resolution", "skill"] },
         unknown_prefix: "Ответ страже содержит запрещённые поля",
         unknown_code: "LAW_COMMAND_UNKNOWN_FIELD",
         actor_message: "Отвечать страже можно только от имени своего героя",
@@ -1186,7 +1379,19 @@ pub fn sanitize_player_law_command(caller: &Caller<'_>, state: &Value, input: &V
     let source = Some(input);
     let mut command = head_of(kind, actor);
     put(&mut command, "resolution", sliced(get(source, "resolution"), 30));
-    put(&mut command, "skill", if get(source, "skill").and_then(Value::as_str) == Some("athletics") { "athletics" } else { "stealth" });
+    if explain {
+        put(&mut command, "case_key", inquiry_key(input.get("case_key"))?);
+        let explanation = input["explanation"].as_str().filter(|s| s.chars().nth(500).is_none())
+            .ok_or_else(|| policy_error("Объясните случившееся своими словами, до 500 знаков", "GUARD_EXPLANATION_REQUIRED"))?;
+        put(&mut command, "explanation", explanation);
+    } else if personal {
+        put(&mut command, "case_key", inquiry_key(input.get("case_key"))?);
+        if input["resolution"] == "escape" {
+            put(&mut command, "skill", "athletics");
+        }
+    } else {
+        put(&mut command, "skill", if get(source, "skill").and_then(Value::as_str) == Some("athletics") { "athletics" } else { "stealth" });
+    }
     put(&mut command, "server_authoritative", true);
     put_expected(&mut command, input);
     Ok(Value::Object(command))
@@ -1508,6 +1713,18 @@ pub fn sanitize_merchant_command(caller: &Caller<'_>, state: &Value, input: &Val
         "BuyItem" => {
             put(&mut command, "stock_id", sliced(nn(get(source, "stock_id"), get(source, "stockId")), 120));
             put_raw(&mut command, "quantity", get(source, "quantity"));
+        }
+        "BarterItems" => {
+            for key in ["offer", "request", "gold_cp", "expected_payout_cp"] {
+                put_raw(&mut command, key, get(source, key));
+            }
+            // Повтор продажи сверяется и по отпечатку торговца, и по всему
+            // пакету requestCommands. Оба должны видеть один порядок стопок.
+            if command.get("request").and_then(Value::as_array).is_some_and(Vec::is_empty) {
+                if let Some(lines) = command.get_mut("offer").and_then(Value::as_array_mut) {
+                    lines.sort_by(|a, b| a["item_id"].as_str().cmp(&b["item_id"].as_str()));
+                }
+            }
         }
         "SellItem" => {
             put(&mut command, "item_id", sliced(nn(get(source, "item_id"), get(source, "itemId")), 120));

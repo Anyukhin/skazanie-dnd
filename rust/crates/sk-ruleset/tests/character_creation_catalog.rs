@@ -84,3 +84,43 @@ fn flexible_choices_do_not_change_fixed_species_or_grant_legacy_dragon_breath() 
     assert_eq!(dragon["mechanics"]["damage_resistances"], json!(["poison"]));
     assert!(dragon["mechanics"].get("breath_weapon").is_none());
 }
+
+#[test]
+fn official_tool_and_kobold_legacy_choices() {
+    let rules = "dnd_5e_2014";
+    for (id, count) in [("satyr", 1), ("warforged", 1), ("autognome", 2)] {
+        let mut choices = m::default_species_choices(id, rules).unwrap().unwrap();
+        let benefits = m::species_benefits_for(id, rules, Some(&choices)).unwrap().unwrap();
+        assert_eq!(benefits["tool_proficiencies"].as_array().unwrap().len(), count);
+        choices[if id == "satyr" { "instrument" } else { "tools" }] = json!(["arcana"]);
+        assert!(m::species_benefits_for(id, rules, Some(&choices)).unwrap().is_none());
+    }
+    let kobold = |id: &str| {
+        let choices = json!({ "language": ["orc"], "kobold-legacy": [id] });
+        m::species_benefits_for("kobold", rules, Some(&choices)).unwrap()
+    };
+    assert_eq!(kobold("defiance").unwrap()["mechanics"]["save_advantage_conditions"], json!(["frightened"]));
+    assert_eq!(kobold("medicine").unwrap()["skill_proficiencies"], json!(["medicine"]));
+    for ability in ["int", "wis", "cha"] {
+        let benefits = kobold(&format!("fire-bolt-{ability}")).unwrap();
+        assert_eq!(benefits["innate_spells"][0]["id"], "fire-bolt");
+        assert_eq!(benefits["innate_spells"][0]["ability"], ability);
+    }
+    assert!(kobold("fire-bolt-str").is_none());
+    assert!(kobold("athletics").is_none());
+}
+
+#[test]
+fn old_events_keep_only_their_recorded_species_choices() {
+    let rules = "dnd_5e_2014";
+    for id in ["autognome", "warforged", "satyr", "kobold"] {
+        let old = m::default_species_choices_import(id, rules, true).unwrap().unwrap();
+        assert!(m::species_benefits_for(id, rules, Some(&old)).unwrap().is_none());
+        let replay = m::species_benefits_for_import(id, rules, Some(&old), true).unwrap().unwrap();
+        assert_eq!(replay["choices"], old);
+        assert_eq!(replay["tool_proficiencies"], json!([]));
+        assert_eq!(replay["innate_spells"], json!([]));
+        let current = m::default_species_choices(id, rules).unwrap().unwrap();
+        assert_eq!(m::species_benefits_for_import(id, rules, Some(&current), true).unwrap(), m::species_benefits_for(id, rules, Some(&current)).unwrap());
+    }
+}

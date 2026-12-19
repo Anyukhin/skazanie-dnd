@@ -36,10 +36,11 @@ export function recentChronicleMessages(messages) {
  * наоборот тому, чем являются.
  *
  * @param {'narrator' | 'player' | 'system'} speaker
- * @param {'all' | 'story' | 'combat'} filter
+ * @param {'all' | 'story' | 'combat' | 'party'} filter
  * @param {boolean} [isStoryCard] системная запись, которая относится к рассказу
  */
 export function chronicleMatchesFilter(speaker, filter, isStoryCard = false) {
+  if (filter === 'party') return speaker === 'player' && !isStoryCard
   if (filter === 'combat') return speaker === 'system' && !isStoryCard
   if (filter === 'story') return speaker === 'narrator' || speaker === 'player' || isStoryCard
   return true

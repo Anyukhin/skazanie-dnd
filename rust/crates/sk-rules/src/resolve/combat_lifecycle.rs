@@ -21,6 +21,8 @@ use crate::targets::is_dead_hero;
 use crate::turn_economy::ACTION_ECONOMY_EVENT_VERSION;
 use crate::world_clock::world_time_seconds;
 
+pub(super) mod retreat;
+
 fn at<'a>(value: Option<&'a Value>, key: &str) -> Option<&'a Value> {
     value.and_then(Value::as_object).and_then(|map| map.get(key))
 }
@@ -136,6 +138,11 @@ pub fn create_encounter(r: &mut Resolve<'_>) -> Flow {
         Some(encounter) => encounter,
         None => r.command.get("encounter").cloned().unwrap_or(Value::Null),
     };
+    let location = js::s(at(r.state.get("scene"), "location"));
+    record_encounter(r, source, &location)
+}
+
+pub(super) fn record_encounter(r: &mut Resolve<'_>, source: Value, location: &str) -> Flow {
     let proposal_id = source.get("proposal_id");
     let encounter_id = text::replace_first(sk_core::re!(r"^encounter-proposal-", "u"), &js::string(proposal_id), "encounter-");
     let Some(enemies) = source.get("enemies").and_then(Value::as_array) else {
@@ -144,7 +151,7 @@ pub fn create_encounter(r: &mut Resolve<'_>) -> Flow {
     let enemy_ids: Vec<Value> = enemies.iter().map(|enemy| Value::String(js::string(enemy.get("id")))).collect();
     let chapter = js::number(at(r.state.get("adventure"), "chapter"));
     let chapter = if chapter.is_nan() || chapter == 0.0 { 1.0 } else { chapter };
-    let location = slice_utf16(&js::s(at(r.state.get("scene"), "location")), 180);
+    let location = slice_utf16(location, 180);
     let mut encounter = spread_value(Some(&source));
     encounter.insert("id".into(), json!(encounter_id));
     encounter.insert("encounter_id".into(), json!(encounter_id));
@@ -243,6 +250,7 @@ pub fn start_combat(r: &mut Resolve<'_>) -> Flow {
         .filter(|actor| {
             let id = game::actor_id(actor);
             member_ids.contains(&id)
+                && super::world_assault::participates(&state, &id)
                 && !is_empty_hero_seat(Some(actor))
                 && (game::is_living_actor(actor) || (game::actor_hp(actor) == 0 && actor.get("alive") != Some(&Value::Bool(false)) && !is_dead_hero(&state, &id)))
         })
@@ -253,7 +261,7 @@ pub fn start_combat(r: &mut Resolve<'_>) -> Flow {
     r.events.extend(summon_expiry_events(&command, &state, &expiring, true));
     let summons: Vec<Value> = array_of(state.get("actors"))
         .iter()
-        .filter(|actor| game::is_party_summon(actor) && !expired.contains(&game::actor_id(actor)) && game::is_living_actor(actor) && member_ids.contains(&owner_of(actor)))
+        .filter(|actor| game::is_party_summon(actor) && !expired.contains(&game::actor_id(actor)) && game::is_living_actor(actor) && member_ids.contains(&owner_of(actor)) && super::world_assault::participates(&state, &game::actor_id(actor)))
         .cloned()
         .collect();
     let summon_ids: Vec<String> = summons.iter().map(game::actor_id).collect();
@@ -279,10 +287,28 @@ pub fn start_combat(r: &mut Resolve<'_>) -> Flow {
     for id in party_ids.iter().chain(enemy_ids.iter()) {
         entries.push(initiative_entry(r, &state, id)?);
     }
+    // Вне боя у стаи нет броска. При каждом новом столкновении все её
+    // участники получают один результат, связанный с конкретным призывом.
+    let mut group_rolls = std::collections::HashMap::<String, Value>::new();
+    for summon in summons.iter().filter(|a| a["turnRule"] == "group-initiative") {
+        let key = js::s(summon.get("sourceEffectId"));
+        let id = game::actor_id(summon);
+        let entry = if let Some(first) = group_rolls.get(&key) {
+            let mut shared = first.clone();
+            shared["shared_with"] = first["actor_id"].clone();
+            shared["actor_id"] = json!(id);
+            shared
+        } else {
+            let first = initiative_entry(r, &state, &id)?;
+            group_rolls.insert(key, first.clone());
+            first
+        };
+        entries.push(entry);
+    }
     let mut initiative = sorted_initiative(&entries);
     let mut sorted_summons = summons.clone();
     sorted_summons.sort_by(|left, right| text::locale_compare(&game::actor_id(left), &game::actor_id(right)));
-    for summon in &sorted_summons {
+    for summon in sorted_summons.iter().filter(|a| a["turnRule"] != "group-initiative") {
         let owner_id = owner_of(summon);
         let Some(owner_index) = initiative.iter().position(|entry| js::string(entry.get("actor_id")) == owner_id) else { continue };
         let mut insert_at = owner_index + 1;
@@ -334,6 +360,12 @@ pub fn start_combat(r: &mut Resolve<'_>) -> Flow {
     payload.insert("party_ids".into(), json!(party_ids));
     payload.insert("enemy_ids".into(), json!(enemy_ids));
     payload.insert("combat_instance_id".into(), json!(instance_id));
+    if let Some(alarm) = super::alarm::prepare(&state, &enemy_ids) {
+        payload.insert("alarm".into(), alarm);
+    }
+    if let Some(origin) = retreat::world_origin(&state) {
+        payload.insert("world_origin".into(), origin);
+    }
     if group_initiative {
         payload.insert("group_initiative".into(), json!(true));
     }
@@ -411,8 +443,13 @@ pub fn end_combat(r: &mut Resolve<'_>) -> Flow {
     if reason == "party_incapacitated" {
         super::crown_trial::capture(r)?;
     }
-    let drafts = sk_world_life::captives::plan_capture_drafts(&state);
-    r.events.extend(npc_world_events_from(&command, &Value::Array(drafts)));
+    if reason != retreat::OUTCOME {
+        let drafts = sk_world_life::captives::plan_capture_drafts(&state);
+        r.events.extend(npc_world_events_from(&command, &Value::Array(drafts)));
+    }
+    super::bandit_camp::finish(r, &reason);
+    super::road_fight::finish(r, &reason);
+    super::world_assault::finish(r);
     // Итог обычной встречи не различает бегство и гибель противника.
     // Ждём окончания реакции на отход, затем убираем именно бежавшего
     // короля с поста в галерее. Короной он по-прежнему владеет.

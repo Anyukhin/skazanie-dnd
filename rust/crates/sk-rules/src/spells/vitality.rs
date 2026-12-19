@@ -49,7 +49,7 @@ fn card(id: &str) -> Value {
         "target": if own { "self" } else { "creature" }, "range": if own { 0 } else { 30 },
         "description": "Восстановить 2к6 хитов без расхода ячейки. Вне боя проходит 6 секунд.",
         "sourceUrl": "https://www.dnd.su/spells/3-aura-of-vitality/",
-        "mechanicsSupport": "partial", "supportNote": "Пока действует концентрация. Доступны участники на карте.",
+        "mechanicsSupport": "verified", "supportNote": null,
         "exploration": "allowed", "effect": { "kind": "heal", "dice": "2d6", "spell_id": SPELL }
     })
 }

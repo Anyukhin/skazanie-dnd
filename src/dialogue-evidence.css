@@ -1,0 +1,33 @@
+.dialogue-evidence {
+  text-align: left;
+  font: 500 16px/1.35 var(--speech-ui);
+  color: #eadfcf;
+  overflow-wrap: anywhere;
+}
+.dialogue-evidence > summary {
+  padding: .65em .35em;
+  color: var(--speech-gold);
+  cursor: pointer;
+}
+.dialogue-evidence > :is(section, div) {
+  border-top: 1px solid var(--speech-rule);
+  padding: .65em;
+}
+.dialogue-evidence section { background: #9c65251c; }
+.dialogue-evidence > div > strong { display: block; color: var(--speech-gold); }
+.dialogue-evidence > div > strong::first-letter { text-transform: uppercase; }
+.dialogue-evidence p { margin: .25em 0; font: 1.12em/1.35 var(--f-serif); }
+.dialogue-evidence button {
+  display: block;
+  background: transparent;
+  color: var(--speech-gold);
+  border: none;
+  padding: .5em .25em;
+  font: inherit;
+  text-align: left;
+  white-space: normal;
+  cursor: pointer;
+  min-height: 44px;
+}
+.dialogue-evidence button:disabled { opacity: .6; cursor: default; }
+.dialogue-evidence button:hover:enabled { color: #fff3da; text-decoration: underline; }

@@ -62,6 +62,12 @@ fn defiance_crime(r: &Resolve<'_>, encounter: &Value, points: i64, witnesses: Va
 
 /// `ResolveGuardEncounter` (22153–22331).
 pub fn resolve_guard_encounter(r: &mut Resolve<'_>) -> Flow {
+    if r.command["resolution"] == "explain" {
+        return crate::resolve::guard_inquiry::explain(r);
+    }
+    if crate::resolve::justice::personal(&r.command) {
+        return crate::resolve::justice::resolve(r);
+    }
     let encounter = guard_encounter_for(&r.state);
     if !js::truthy(Some(&encounter)) {
         return Err(Fault::type_error("Cannot read properties of null (reading 'region_id')").into());
@@ -70,8 +76,11 @@ pub fn resolve_guard_encounter(r: &mut Resolve<'_>) -> Flow {
     let minutes = elapsed_minutes(&r.state);
     let resolution = js::s(r.command.get("resolution"));
     let region = get(&encounter, "region_id");
-    let cleared_crime_ids = pending_crime_ids_for(&r.state, &region);
-    let wanted_before = wanted_for(&r.state, &region);
+    let subject = encounter["actor_id"].as_str().unwrap_or_default();
+    let cleared_crime_ids = sk_society::law_and_order::pending_crime_ids_for_actor(
+        &r.state, region.as_str().unwrap_or_default(), subject,
+    );
+    let wanted_before = sk_society::law_and_order::wanted_here_for_actor(&r.state, subject);
     let mut base = Map::new();
     insert_present(&mut base, "encounter_id", encounter.get("id"));
     insert_present(&mut base, "resolution", r.command.get("resolution"));
@@ -100,10 +109,14 @@ pub fn resolve_guard_encounter(r: &mut Resolve<'_>) -> Flow {
         insert_wallet(&mut payload, Some(&actor), before_cp, after_cp as i64);
         if resolution == "surrender" {
             payload.insert("custody_minutes".into(), json!(GUARD_CUSTODY_MINUTES));
+            crate::resolve::city_justice::roadside(&r.state,&js::s(r.command.get("actor_id")),&mut payload);
         }
         r.events.push(event_from(&command_with_rules(&party, &[rule_ids::ECONOMY_COINS]), "GuardEncounterResolved", Some(Value::Object(payload)), Some(&actor_targets)));
         let mut cleared = Map::new();
         insert_present(&mut cleared, "region_id", encounter.get("region_id"));
+        if !subject.is_empty() {
+            cleared.insert("actor_id".into(), json!(subject));
+        }
         insert_present(&mut cleared, "region_name", encounter.get("region_name"));
         cleared.insert("reason".into(), json!(resolution));
         insert_present(&mut cleared, "level_before", wanted_before.get("level"));

@@ -4,7 +4,8 @@
 // node eval/spell-rust-smoke.mjs [--output tmp/spell-rust-smoke.json]
 import assert from 'node:assert/strict'
 import { writeFile } from 'node:fs/promises'
-import { catalog, spellRuntimeFixture } from './spell-runtime-audit.mjs'
+import { catalog } from './spell-runtime-audit.mjs'
+import { rustSpellFixture } from './spell-rust-fixture.mjs'
 import { replayEvents, resolveCommand } from '../test/kit/fixtures.mjs'
 
 const spellRefusals = {
@@ -39,6 +40,11 @@ async function exercise({ state, command, profile, runtime }, fixed) {
   }
   const replay = await replayEvents(state, events)
   assert.deepEqual(replay, live, 'Расхождение состояния после replay')
+  if (command.spell_id === 'feather-fall') {
+    assert.ok(events.some(e => e.event_type === 'ActorMoved' && e.target_ids.includes('caster')), 'Нет приземления')
+    assert.equal(live.mechanics.positions.caster.altitude_ft ?? 0, 0)
+    assert.equal(live.players[0].hp, state.players[0].hp, 'Падение нанесло урон')
+  }
   const slot = runtime.slotResource
   const spent = events.filter(e => e.event_type === 'ResourceSpent' && e.actor_id === 'caster' && e.payload.resource === slot)
   assert.equal(spent.length, slot ? 1 : 0, 'Число списаний')
@@ -49,7 +55,7 @@ async function exercise({ state, command, profile, runtime }, fixed) {
 async function audit(spell) {
   const row = { id: spell.id, name: spell.name, level: spell.level }
   try {
-    const input = spellRuntimeFixture(spell.id)
+    const input = rustSpellFixture(spell.id)
     row.support = input.profile.mechanicsSupport
     await assert.rejects(resolveCommand(input.command, input.state, options('ally', 1)), { code: 'ACTOR_FORBIDDEN' })
     row.low = await exercise(input, 1)

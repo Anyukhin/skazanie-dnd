@@ -1086,3 +1086,17 @@ test('крышка сундука (Д3) — отдельный узел вне �
     scene.dispose()
   }
 })
+
+test('пламя на грузе появляется и гаснет по состоянию карты, скрытый груз не подсвечивается', () => {
+  for (const [state, expected] of [['', 0], ['burning-object', 1], ['burning-intact', 1], ['intact', 0]]) {
+    const map = mapOf({ revealed: [{ x: 1, y: 1 }] })
+    addProp(map, { id: 'load', assetId: 'crate', x: 1.5, y: 1.5, footprint: [{ x: 1, y: 1 }], state, destructible: true, hp: 10 })
+    addProp(map, { id: 'hidden', assetId: 'barrel', x: 2.5, y: 2.5, footprint: [{ x: 2, y: 2 }], state: 'burning-object', destructible: true, hp: 10 })
+    const scene = scene3d.createBoard3DScene(map, { lighting: true })
+    try {
+      assert.equal(objectsNamed(scene.group, 'fire-light').length, expected)
+      assert.ok(scene.getPropPickTargets().some(target => target.propId === 'load'))
+      assert.ok(!scene.getPropPickTargets().some(target => target.propId === 'hidden'))
+    } finally { scene.dispose() }
+  }
+})

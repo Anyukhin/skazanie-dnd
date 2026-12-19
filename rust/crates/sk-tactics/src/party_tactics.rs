@@ -29,7 +29,7 @@ use sk_rules::combat::observations::{concealed, observed_immunities, observed_im
 use sk_rules::combat::weapons::{attack_profile_for, hero_ammunition_supply, item_attack_profile, weapon_attack_profile_for, AttackOptions};
 use sk_rules::context::Context;
 use sk_rules::geometry::movement::movement_for_actor;
-use sk_rules::geometry::terrain::movement_cost_of_path;
+use sk_rules::geometry::walk::combat::planned_cost;
 use sk_rules::pause::{Fault, Halt};
 use sk_rules::preview_attack::{attack_forecast, ForecastOptions};
 use sk_rules::speed::effective_speed_feet;
@@ -202,9 +202,7 @@ fn actor_hp_number(actor: &Value) -> f64 {
 /// `actorDistanceFeet(state, leftId, rightId, leftPosition, rightPosition)`:
 /// `None` позиции — `null` в JS, площадь берётся по полям самой карточки.
 fn actor_distance_feet(state: &Value, left_id: &str, right_id: &str, left: Option<Point>, right: Option<Point>) -> f64 {
-    let left_anchor = left.map(point_json);
-    let right_anchor = right.map(point_json);
-    footprint_distance_feet(game::find_actor(state, left_id), game::find_actor(state, right_id), left_anchor.as_ref(), right_anchor.as_ref()).unwrap_or(f64::INFINITY)
+    sk_rules::geometry::footprint::distance_between_actor_positions(state, left_id, left, right_id, right).unwrap_or(f64::INFINITY)
 }
 
 fn combat_distance(state: &Value, left_id: &str, right_id: &str) -> f64 {
@@ -358,19 +356,11 @@ fn approach_commands(state: &Value, actor_id: &str, target_id: &str, keep_distan
     }
 }
 
-fn stand_up_plan(state: &Value, actor_id: &str, actor: &Value) -> Result<(Vec<Value>, f64), Halt> {
-    let conditions = path(state, &["mechanics", "conditions"]).and_then(|map| get(Some(map), actor_id));
-    let prone = list(conditions)?.iter().any(|condition| js::string(nullish(&[get(Some(condition), "id"), Some(condition)])) == "prone");
-    if !prone {
-        return Ok((Vec::new(), 0.0));
-    }
-    let speed = effective_speed_feet(state, actor, actor_id) as f64;
-    let movement_cost = (speed / 2.0).ceil();
-    let available = movement_remaining(state, actor_id);
-    if speed == 0.0 || available < movement_cost {
-        return Ok((Vec::new(), 0.0));
-    }
-    Ok((vec![json!({ "command_type": "UseCombatAction", "actor_id": actor_id, "action_id": "stand-up" })], movement_cost))
+fn stand_up_plan(state: &Value, actor_id: &str) -> (Vec<Value>, f64) {
+    let Ok(movement_cost) = sk_rules::geometry::movement::stand_up_cost(state, actor_id) else {
+        return (Vec::new(), 0.0);
+    };
+    (vec![json!({ "command_type": "UseCombatAction", "actor_id": actor_id, "action_id": "stand-up" })], movement_cost)
 }
 
 /// `planHeroTurn(state, actorId)`: план хода автономного героя, всегда
@@ -383,7 +373,7 @@ pub fn plan_hero_turn(state: &Value, actor_id: &str) -> Result<TacticPlan, Halt>
     let Some(actor) = actor.filter(|_| !living.is_empty()) else { return Ok(plan("end-turn", vec![end])) };
 
     let from = actor_point(state, actor_id);
-    let (standing, standing_cost) = stand_up_plan(state, actor_id, actor)?;
+    let (standing, standing_cost) = stand_up_plan(state, actor_id);
     let with_standing = |commands: Vec<Value>, end: &Value| {
         let mut all = standing.clone();
         all.extend(commands);
@@ -510,6 +500,9 @@ pub fn plan_hero_reaction(state: &Value, reaction_window: Option<&Value>) -> Tac
         command.insert("command_type".into(), Value::String("UseCombatAction".into()));
         command.insert("actor_id".into(), Value::String(actor_id.clone()));
         command.insert("action_id".into(), Value::String(action_id.into()));
+        if get(window, "trigger").and_then(Value::as_str) == Some("throw-consent") {
+            command.insert("reaction_window_id".into(), get(window, "id").cloned().unwrap_or_default());
+        }
         if action_id != "decline-reaction" {
             command.insert("target_id".into(), Value::String(js::s(get(window, "source_actor_id"))));
         }
@@ -622,7 +615,7 @@ impl<'a> Tactics<'a> {
         let mut input = spread_any(command);
         input.insert("actor_id".into(), Value::String(actor_id.into()));
         input.insert("server_authoritative".into(), Value::Bool(true));
-        let context = Context::from_json(&json!({ "serverAuthoritativeCombat": true, "allowedActorIds": [actor_id] }));
+        let context = Context::from_json(&json!({ "serverAuthoritativeCombat": true, "metricCombat": true, "allowedActorIds": [actor_id] }));
         let mut counter = 0u64;
         let mut uuid = move || {
             counter += 1;
@@ -817,7 +810,11 @@ struct AreaTargets {
 }
 
 fn area_targets_for_tactics(validation: &Value, actor_id: &str, spell: &Value, to: Value, eligible: &IndexMap<String, SpellEffect<'_>>) -> AreaTargets {
-    let affected = spell_targets_at(validation, &json!({ "actor_id": actor_id, "to": to }), spell);
+    let mut aim = json!({ "actor_id": actor_id, "to": to });
+    if to.is_object() && game::combat_active(validation) {
+        aim["combat_point"] = aimed_metres(&to);
+    }
+    let affected = spell_targets_at(validation, &aim, spell);
     let mut targets = AreaTargets { enemies: 0, control_only: 0, allies: 0 };
     for actor in affected {
         let id = combat_id(&actor);
@@ -859,10 +856,18 @@ fn slot_number(slot: &Option<Slot>) -> f64 {
     }
 }
 
+fn aimed_metres(to: &Value) -> Value {
+    let at = Point::from_value(Some(to));
+    json!({"x":at.x * 1.524,"z":at.y * 1.524})
+}
+
 fn combat_distance_to_position(state: &Value, actor_id: &str, position: &Value) -> f64 {
     let Some(from) = actor_point(state, actor_id) else { return MAX_SAFE_INTEGER };
     if !js::truthy(Some(position)) {
         return MAX_SAFE_INTEGER;
+    }
+    if game::combat_active(state) {
+        return sk_rules::geometry::footprint::combat_distance_to_point(state, actor_id, from, Point::from_value(Some(position)));
     }
     let from = point_json(from);
     footprint_distance_feet(game::find_actor(state, actor_id), Some(&Value::Array(vec![position.clone()])), Some(&from), None).unwrap_or(MAX_SAFE_INTEGER)
@@ -1081,7 +1086,10 @@ fn spell_candidates_for(candidates: &mut Candidates<'_, '_>, actor: &Value) -> R
                     // При равном числе целей с уроном ценим дополнительный контроль.
                     areas.sort_by_key(|(_, area)| std::cmp::Reverse((area.enemies - area.control_only, area.control_only)));
                     for (to, area) in areas {
-                        let command = with_fields(&base, vec![("to", to)]);
+                        let mut command = with_fields(&base, vec![("to", to)]);
+                        if game::combat_active(validation) {
+                            command["combat_point"] = aimed_metres(&command["to"]);
+                        }
                         if !tactics.validates(&actor_id, &command) {
                             continue;
                         }
@@ -1245,7 +1253,7 @@ fn movement_candidate_within(tactics: &Tactics<'_>, actor_id: &str, target_id: &
         route = free_cells_around(validation, actor, target_id, &occupied)
             .into_iter()
             .filter_map(|cell| shortest_tactical_path(validation, actor_id, cell, PathOptions::default()).filter(|route| !route.is_empty()))
-            .map(|route| (movement_cost_of_path(validation, actor_id, &route, None), route))
+            .filter_map(|route| Some((planned_cost(validation, actor_id, &route)?, route)))
             .fold(None, |best: Option<(f64, Vec<Point>)>, (cost, route)| match best {
                 Some((known, _)) if known <= cost => best,
                 _ => Some((cost, route)),
@@ -1273,23 +1281,21 @@ fn movement_candidate_within(tactics: &Tactics<'_>, actor_id: &str, target_id: &
         }
     }
     let mut chosen: Option<Point> = None;
-    let mut spent = 0.0;
     let occupied = occupied_positions(validation, Some(actor_id), true);
     let mut attack_state: Option<Value> = None;
-    for step in &route {
+    for (index, step) in route.iter().enumerate() {
         if threats.iter().any(|(id, at)| actor_distance_feet(state, id, actor_id, Some(*at), Some(*step)) > 5.0) {
             break;
         }
-        let step_cost = movement_cost_of_path(validation, actor_id, &[*step], None);
-        if spent + step_cost > budget {
-            break;
-        }
-        spent += step_cost;
         if same_coordinate(step.x, to.x) && same_coordinate(step.y, to.y) {
             break;
         }
         if footprint_body_occupied(actor, *step, &occupied) {
             continue;
+        }
+        let Some(cost) = planned_cost(validation, actor_id, &route[..=index]) else { continue };
+        if cost > budget {
+            break;
         }
         let working = attack_state.get_or_insert_with(|| validation.clone());
         set_position(working, actor_id, *step)?;
@@ -1349,7 +1355,7 @@ fn attack_cell_near_target(validation: &Value, actor_id: &str, target_id: &str, 
     let mut attack_state: Option<Value> = None;
     for cell in free_cells_around(validation, actor, target_id, occupied) {
         let Some(route) = shortest_tactical_path(validation, actor_id, cell, PathOptions::default()).filter(|route| !route.is_empty()) else { continue };
-        let cost = movement_cost_of_path(validation, actor_id, &route, None);
+        let Some(cost) = planned_cost(validation, actor_id, &route) else { continue };
         if cost > budget || best.is_some_and(|(_, known)| cost >= known) {
             continue;
         }
@@ -1581,7 +1587,7 @@ fn add_action_candidates(candidates: &mut Candidates<'_, '_>, actor: &Value) -> 
         let target_kind = action.get("target").and_then(Value::as_str);
         // В старом каталоге лаборатории есть и «Божественная искра» из
         // редакции 2024. В 2014 автоматический жрец её не выбирает.
-        if id == "stand-up" || (id == "divine-spark" && game::uses_2014(state)) {
+        if matches!(id, "stand-up" | "drop-prone") || (id == "divine-spark" && game::uses_2014(state)) {
             continue;
         }
         if id == "second-wind" {

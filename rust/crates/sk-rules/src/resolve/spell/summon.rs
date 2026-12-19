@@ -3,6 +3,10 @@
 //!
 //! JS: `server/rules-engine.mjs`, 18646–18778 (призыв), 18783–18820 (лучи).
 
+mod spirits;
+mod orders;
+pub(crate) use orders::{activate_weapon, check_order, idle_spirit_dodge, slaad_regeneration};
+
 use serde_json::{json, Map, Value};
 use sk_core::js;
 use sk_geometry::Point;
@@ -25,12 +29,24 @@ fn dice_text(count: i64, sides: impl std::fmt::Display, modifier: i64) -> String
 
 /// Призыв (18646–18778).
 pub(super) fn summon(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
-    let state = r.state.clone();
+    let mut state = r.state.clone();
     let spell = cast.spell.clone();
     let command = cast.command.clone();
     let actor = cast.actor.clone();
     let spell_id = cast.spell_id();
     let uses_2014 = sk_core::game::uses_2014(&state);
+    // «Духовное оружие» не требует концентрации, но повторное
+    // сотворение всё равно завершает прежний эффект этого заклинателя.
+    if uses_2014 && spell_id == "spiritual-weapon" {
+        for old in crate::normalize::summons::party_summons_for_expiry(&state) {
+            if old["sourceSpellId"] == spell_id && old["ownerId"] == cast.actor_id {
+                r.push_ruled(&[rule_ids::INITIATIVE], "SummonedCreatureDismissed",
+                    json!({"reason":"spell_recast","summon_lifecycle_version":crate::constants::SUMMON_LIFECYCLE_VERSION}),
+                    json!([actor_id_of(&old)]));
+            }
+        }
+        state = r.project_events()?;
+    }
     let to = Point::from_value(command.get("to"));
     let safe_command_id: String = sk_core::text::replace_all(sk_core::re!(r"[^A-Za-z0-9._-]", "u"), &template(command.get("command_id")), "-");
     let safe_command_id = slice_utf16(&safe_command_id, 60);
@@ -61,7 +77,11 @@ pub(super) fn summon(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
     };
     let actor_level = js::safe_int(at(actor.as_ref(), "level"), 1).max(1);
     let half = (stat_level as f64 / 2.0).ceil() as i64;
-    let definition = nn(at(table_entry.as_ref(), "summon")).or_else(|| nn(field(&spell, "summon"))).cloned().unwrap_or_else(|| {
+    let spirit_definition = if uses_2014 {
+        spirits::definition(&spell_id, &js::s(command.get("spell_option")), slot_level, cast.spell_save_dc)
+    } else { None };
+    let spirit = spirit_definition.is_some();
+    let definition = spirit_definition.or_else(|| nn(at(table_entry.as_ref(), "summon")).or_else(|| nn(field(&spell, "summon"))).cloned()).unwrap_or_else(|| {
         let mut definition = Map::new();
         put(&mut definition, "name", field(&spell, "name"));
         definition.insert("hp".into(), Value::from(10 + stat_level * 5 + actor_level));
@@ -73,6 +93,8 @@ pub(super) fn summon(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
         definition.insert("range".into(), json!(5));
         Value::Object(definition)
     });
+    let group = uses_2014 && matches!(spell_id.as_str(), "conjure-animals" | "conjure-woodland-beings");
+    let objects = uses_2014 && spell_id == "animate-objects";
     let definition_field = |key: &str| at(Some(&definition), key);
     let extra_levels = (slot_level - level.max(1)).max(0);
     let mut multipliers: Vec<(String, Value)> = crate::pause::object_entries(nn(field(&spell, "summonCountMultiplierBySlotLevel"))).into_iter().filter(|(key, _)| slot_level >= js::safe_int(Some(&Value::String(key.clone())), MAX_SAFE_INTEGER)).collect();
@@ -80,6 +102,7 @@ pub(super) fn summon(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
     let count_multiplier = js::safe_int(multipliers.first().map(|(_, value)| value), 1).max(1);
     let base_count = js::safe_int(nn(at(table_entry.as_ref(), "count")).or_else(|| field(&spell, "summonCount")), 1);
     let summon_count = ((base_count + extra_levels * js::safe_int(field(&spell, "upcastSummonsPerLevel"), 0).max(0)) * count_multiplier).min(16).max(1);
+    let summon_count = if objects { summon_count / js::safe_int(definition_field("objectCost"), 1).max(1) } else { summon_count };
     let started_seconds = crate::world_clock::world_time_seconds(&r.project_events()?);
     let damage_expression = {
         let expression = template(definition_field("damage"));
@@ -113,7 +136,10 @@ pub(super) fn summon(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
     let mut placed: Vec<Point> = Vec::new();
     let wanted = usize::try_from(summon_count).unwrap_or(1);
     let mut ring = 0_i64;
-    while placed.len() < wanted && ring <= 4 {
+    let hound = uses_2014 && spell_id == "mordenkainen-s-faithful-hound";
+    let max_ring = if spirit || hound || (group || objects) && wanted == 1 { 0 } else { 4 };
+    let placement = (spirit || hound || group || objects).then(|| spirits::Placement::new(&state, &cast.actor_id, js::number(cast.effective_range.as_ref()), !objects));
+    while placed.len() < wanted && ring <= max_ring {
         let mut dy = -ring;
         while dy <= ring && placed.len() < wanted {
             let mut dx = -ring;
@@ -127,7 +153,7 @@ pub(super) fn summon(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
                             taken.contains(&key) || (!cells.is_empty() && !crate::tactical_geometry::is_walkable_cell(cells.get(&key).copied()))
                         });
                     let edges = !blocked && map.is_some() && crate::tactical_geometry::footprint_placement_edges_blocked(map.as_ref(), Some(&summon_footprint), Some(spot));
-                    if !blocked && !edges {
+                    if !blocked && !edges && placement.as_ref().is_none_or(|area| area.allows(spot)) {
                         for cell in &footprint {
                             taken.insert(key_of(Point::from(*cell)));
                         }
@@ -140,11 +166,18 @@ pub(super) fn summon(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
         }
         ring += 1;
     }
+    if (group || objects) && placed.len() != wanted {
+        return Err(crate::pause::rule("Для выбранного числа существ недостаточно свободного места в пределах дистанции", "INVALID_DESTINATION"));
+    }
+    if (spirit || hound) && placed.is_empty() {
+        return Err(crate::pause::rule("Дух не помещается в выбранном месте", "INVALID_DESTINATION"));
+    }
     let hostile = is_true(definition_field("hostile"));
-    let hostile_dexterity = ability_modifier(at(definition_field("abilities"), "dex"));
+    let initiative_modifier = ability_modifier(at(definition_field("abilities"), "dex"));
     let combat_active = js::truthy(sk_core::game::combat(&state).get("active"));
-    let hostile_initiative = if hostile && combat_active && !placed.is_empty() {
-        let options = json!({ "modifier": hostile_dexterity, "purpose": format!("summon_initiative:{spell_id}"), "actorId": command.get("actor_id").cloned().unwrap_or(Value::Null), "visibility": r.visibility() });
+    let turn_rule = if hostile { "own-initiative" } else if group { "group-initiative" } else { "after-owner" };
+    let summon_initiative = if (hostile || group) && combat_active && !placed.is_empty() {
+        let options = json!({ "modifier": initiative_modifier, "purpose": format!("summon_initiative:{spell_id}"), "actorId": command.get("actor_id").cloned().unwrap_or(Value::Null), "visibility": r.visibility() });
         let roll = r.dice.roll_d20(&options)?;
         r.rolls.push(roll.clone());
         let mut payload = spread_value(Some(&roll));
@@ -179,7 +212,7 @@ pub(super) fn summon(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
         }
         put(&mut summon, "sourceSpellId", field(&spell, "id"));
         summon.insert("sourceEffectId".into(), Value::String(cast.effect_id.clone()));
-        summon.insert("turnRule".into(), json!(if hostile { "own-initiative" } else { "after-owner" }));
+        summon.insert("turnRule".into(), json!(turn_rule));
         summon.insert("summon_lifecycle_version".into(), Value::from(crate::constants::SUMMON_LIFECYCLE_VERSION));
         if js::truthy(field(&spell, "durationRounds")) {
             let rounds = js::safe_int(field(&spell, "durationRounds"), 1).max(1);
@@ -199,6 +232,17 @@ pub(super) fn summon(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
         profile.insert("damage_expression".into(), Value::String(damage_expression.clone()));
         put(&mut profile, "damage_type", definition_field("damageType"));
         put(&mut profile, "range_feet", definition_field("range"));
+        if spirit || group || objects {
+            for key in ["size", "creature_type", "spirit_form", "spirit_slot", "senses", "traits", "damage_immunities", "condition_immunities", "damage_resistances"] {
+                put(&mut summon, key, definition_field(key));
+            }
+            if spirit { put(&mut summon, "proficiency", at(actor.as_ref(), "proficiency")); }
+            put(&mut profile, "on_hit", definition_field("on_hit"));
+            if js::safe_int(definition_field("range"), 5) >= 150 {
+                profile.insert("kind".into(), json!("ranged"));
+                profile.insert("normal_range_feet".into(), json!(150));
+            }
+        }
         summon.insert("attack_profile".into(), Value::Object(profile));
         summon.insert("footprint".into(), footprint_meta.clone());
         if is_true(definition_field("untargetable")) {
@@ -206,15 +250,18 @@ pub(super) fn summon(r: &mut Resolve<'_>, cast: &mut Cast) -> Flow {
         }
         let mut payload = Map::new();
         payload.insert("summon".into(), Value::Object(summon));
-        payload.insert("turn_rule".into(), json!(if hostile { "own-initiative" } else { "after-owner" }));
+        payload.insert("turn_rule".into(), json!(turn_rule));
         payload.insert("summon_index".into(), Value::from(index + 1));
         payload.insert("summon_count".into(), Value::from(placed.len()));
-        if let Some(initiative) = hostile_initiative.as_ref() {
+        if let Some(initiative) = summon_initiative.as_ref() {
             put(&mut payload, "initiative_total", initiative.get("total"));
-            payload.insert("initiative_modifier".into(), Value::from(hostile_dexterity));
+            payload.insert("initiative_modifier".into(), Value::from(initiative_modifier));
         }
         payload.insert("summon_lifecycle_version".into(), Value::from(crate::constants::SUMMON_LIFECYCLE_VERSION));
         r.push_ruled(&[rule_ids::INITIATIVE], "SummonedCreatureCreated", Value::Object(payload), json!([summon_id]));
+        if uses_2014 && combat_active && spell_id == "spiritual-weapon" {
+            orders::record_weapon(r, &cast.actor_id, &summon_id, true);
+        }
     }
     Ok(())
 }
@@ -234,6 +281,11 @@ pub(super) fn additional_beams(r: &mut Resolve<'_>, cast: &Cast) -> Flow {
         Some(ids) => ids.iter().map(|id| js::s(Some(id))).collect(),
         None => unique_strings(command.get("target_ids")),
     };
+    // «Удар стального ветра» даёт по одной атаке на выбранное
+    // существо, без дополнительных ударов по первой цели.
+    let beams = if sk_core::game::uses_2014(&r.state) && spell["id"] == "steel-wind-strike" {
+        beams.min(requested.len() as i64)
+    } else { beams };
     let fallback = js::string(Some(&r.target_id));
     let mut beam_state = r.project_events()?;
     let mut context = r.context.with("additionalBeam", Value::Bool(true));
@@ -248,6 +300,9 @@ pub(super) fn additional_beams(r: &mut Resolve<'_>, cast: &Cast) -> Flow {
         }
         let mut beam_command = spread_value(Some(&command));
         beam_command.shift_remove("beam_target_ids");
+        if spell["id"] == "steel-wind-strike" {
+            beam_command.shift_remove("to");
+        }
         if sk_core::game::uses_2014(&beam_state) {
             beam_command.shift_remove("monster_spell_use");
         }
@@ -286,5 +341,25 @@ pub(super) fn additional_beams(r: &mut Resolve<'_>, cast: &Cast) -> Flow {
         r.rolls.extend(resolved.rolls);
         beam_state = crate::replay::replay_events(&beam_state, &resolved.events)?;
     }
+    if sk_core::game::uses_2014(&beam_state) && spell["id"] == "steel-wind-strike" && !command["to"].is_null()
+        && sk_core::game::find_actor(&beam_state, &cast.actor_id).is_some_and(sk_core::game::is_living_actor) {
+        super::utility::teleport(r, cast)?;
+    }
     Ok(())
+}
+
+/// Страж привязан к месту появления. Проверка после движения учитывает
+/// и перенос заклинанием, и принудительное перемещение владельца.
+pub(crate) fn distant_hound_dismissals(state: &Value, command: &Value) -> Vec<Value> {
+    use crate::tactical_geometry::actor_point;
+    let Some(actors) = state["actors"].as_array() else { return Vec::new() };
+    if !sk_core::game::uses_2014(state) { return Vec::new() }
+    actors.iter().filter(|a| a["sourceSpellId"] == "mordenkainen-s-faithful-hound" && sk_core::game::is_party_summon(a)).filter_map(|hound| {
+        let owner = hound["ownerId"].as_str()?;
+        let id = actor_id_of(hound);
+        let distance = crate::geometry::footprint::distance_between_actor_positions(state, owner, actor_point(state, owner), &id, actor_point(state, &id))?;
+        (distance > 100.0).then(|| crate::core::event_from(
+            &crate::core::command_with_rules(command,&[rule_ids::INITIATIVE]), "SummonedCreatureDismissed",
+            Some(json!({"reason":"owner_out_of_range","summon_lifecycle_version":crate::constants::SUMMON_LIFECYCLE_VERSION})), Some(&json!([id]))))
+    }).collect()
 }

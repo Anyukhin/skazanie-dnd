@@ -20,7 +20,7 @@ use crate::core::{command_with, command_with_rules, condition_ids_for, event_fro
 use crate::pause::Halt;
 use crate::spells::components::spell_component_availability_for;
 use crate::spells::slots::{choose_spell_slot, SpellSlot};
-use crate::tactical_geometry::{actor_point, point_json};
+use crate::tactical_geometry::actor_point;
 
 /// `REACTION_PREFERENCE_CHAIN_LIMIT`: сколько окон подряд режимы реакций
 /// закрывают в одной команде.
@@ -29,9 +29,9 @@ pub const REACTION_PREFERENCE_CHAIN_LIMIT: usize = 8;
 /// Пауза между командами. При сближении шаг уже совершён, поэтому
 /// повторяемой команды нет, но следующая атака должна дождаться решения.
 pub(crate) fn waits_for_choice(state: &Value, window: &Value) -> bool {
-    js::truthy(window.get("pending_command"))
+    window["trigger"] == "throw-consent" || js::truthy(window.get("pending_command"))
         || js::truthy(window.get("pending_spell_command"))
-        || (window.get("trigger").and_then(Value::as_str) == Some("readied") && sk_core::game::uses_2014(state))
+        || (matches!(window.get("trigger").and_then(Value::as_str), Some("readied" | "fall")) && sk_core::game::uses_2014(state))
 }
 
 fn at<'a>(value: Option<&'a Value>, key: &str) -> Option<&'a Value> {
@@ -64,7 +64,7 @@ fn by_initiative(order: &IndexMap<String, usize>, left: &str, right: &str) -> Or
 /// Запрет реакции вступает в силу в момент наложения, до следующего хода.
 pub(crate) fn reaction_available(state: &Value, id: &str) -> bool {
     if sk_core::game::uses_2014(state) && sk_core::game::conditions(state, id).iter().any(|entry| {
-        matches!(entry.get("id").and_then(Value::as_str), Some("slowed" | "staggering-smite" | "confused"))
+        matches!(entry.get("id").and_then(Value::as_str), Some("slowed" | "staggering-smite" | "confused" | "mind-whip"))
     }) {
         return false;
     }
@@ -95,12 +95,17 @@ pub fn opportunity_attackers(state: &Value, mover_id: &str, from: Option<&Value>
         return Ok(Vec::new());
     }
     let mover_conditions = condition_ids_for(state, mover_id);
+    if sk_core::game::uses_2014(state) && sk_core::game::find_actor(state, mover_id).is_some_and(|actor| {
+        sk_core::game::is_party_summon(actor) && (actor["sourceSpellId"] == "spiritual-weapon"
+            || actor["sourceSpellId"] == "summon-beast" && actor["spirit_form"] == "air")
+    }) {
+        return Ok(Vec::new());
+    }
     if ["disengaged", "zephyr-strike"].iter().any(|condition| mover_conditions.contains(*condition)) {
         return Ok(Vec::new());
     }
     let mover_is_enemy = sk_core::game::is_enemy_actor(state, mover_id);
     let order = initiative_order(state);
-    let mover = sk_core::game::find_actor(state, mover_id);
     let mut attackers = Vec::new();
     for candidate in sk_core::game::list_actors(state) {
         let candidate_id = sk_core::game::actor_id(candidate);
@@ -117,15 +122,15 @@ pub fn opportunity_attackers(state: &Value, mover_id: &str, from: Option<&Value>
         if opportunity_blocking_conditions().iter().any(|condition| conditions.contains(*condition)) {
             continue;
         }
-        let position = actor_point(state, &candidate_id).map(point_json);
+        let position = actor_point(state, &candidate_id);
         let opportunity = crate::combat::weapons::opportunity_attack_profile(state, Some(candidate))?;
         let (Some(opportunity), Some(position)) = (opportunity, position) else { continue };
         let reach = js::safe_int(opportunity.profile.get("range_feet"), 5).max(5) as f64;
-        let distance = sk_geometry::actor_footprint::footprint_distance_feet(Some(candidate), mover, Some(&position), from).unwrap_or(f64::INFINITY);
-        if distance > reach {
+        let distance = |step: &Value| crate::geometry::footprint::reach_to_step(state, &candidate_id, position, mover_id, step);
+        if from.is_none_or(|step| distance(step) > reach) {
             continue;
         }
-        if let Some(exit) = path.iter().position(|step| sk_geometry::actor_footprint::footprint_distance_feet(Some(candidate), mover, Some(&position), Some(step)).unwrap_or(0.0) > reach) {
+        if let Some(exit) = path.iter().position(|step| distance(step) > reach) {
             let last = if exit == 0 { from } else { path.get(exit - 1) };
             if crate::spells::field::sees_departure(state, &candidate_id, mover_id, sk_geometry::Point::from_value(last)) {
                 attackers.push(candidate.clone());
@@ -186,6 +191,9 @@ fn damage_taken(damage: Option<&Value>) -> i64 {
 /// «Поглощение стихий», «Адское возмездие»).
 pub fn reaction_options_after_attack(state: &Value, target: &Value, options: &AttackReactionOptions) -> Result<Vec<Value>, Halt> {
     let target_id = sk_core::game::actor_id(target);
+    if sk_core::game::uses_2014(state) && sk_core::game::has_condition(state, &target_id, "mind-whip") {
+        return Ok(Vec::new());
+    }
     let damage = options.damage.as_ref();
     let hit_with_damage = options.hit && (js::number(at(damage, "applied_amount")) + js::safe_int(at(damage, "temporary_hp_absorbed"), 0) as f64) > 0.0;
     let allowed: Vec<&str> = if hit_with_damage {
@@ -234,7 +242,8 @@ pub fn reaction_options_after_attack(state: &Value, target: &Value, options: &At
         let taken = damage_taken(damage);
         let id = js::s(spell.get("id"));
         let damage_type = at(damage, "damage_type");
-        let available = (id == "shield" && options.hit && !options.critical && options.attack_total < options.armor_class + 5.0)
+        let available = (id == "shield" && options.hit && (sk_core::game::uses_2014(state)
+            || (!options.critical && options.attack_total < options.armor_class + 5.0)))
             || (id == "absorb-elements"
                 && options.hit
                 && taken > 0
@@ -253,7 +262,8 @@ pub fn reaction_options_after_attack(state: &Value, target: &Value, options: &At
 pub fn reaction_options_after_elemental_damage(state: &Value, target: Option<&Value>, damage: Option<&Value>) -> Vec<Value> {
     let Some(target) = target.filter(|target| sk_core::game::is_living_actor(target)) else { return Vec::new() };
     let target_id = sk_core::game::actor_id(target);
-    if incapacitating_condition_for(state, &target_id).is_some() {
+    if incapacitating_condition_for(state, &target_id).is_some()
+        || (sk_core::game::uses_2014(state) && !reaction_available(state, &target_id)) {
         return Vec::new();
     }
     let kind = sk_core::text::lower(&js::s(at(damage, "damage_type")));
@@ -656,7 +666,12 @@ pub fn silvery_barbs_reaction_for(state: &Value, source_actor_id: &str, preferre
 /// перемещения. Заготовка сама по себе не открывает скрытого противника.
 pub(crate) fn readied_source_visible(state: &Value, id: &str, source: &str, to: Option<sk_geometry::Point>) -> bool {
     let conditions = condition_ids_for(state, source);
-    if conditions.contains("invisible") || conditions.contains("hidden") || condition_ids_for(state, id).contains("blinded") {
+    let unseen = if sk_core::game::uses_2014(state) {
+        crate::spells::visibility::unseen(state, id, source)
+    } else {
+        conditions.contains("invisible") || condition_ids_for(state, id).contains("blinded")
+    };
+    if unseen || conditions.contains("hidden") {
         return false;
     }
     let actor = sk_core::game::find_actor(state, source);
@@ -781,4 +796,20 @@ pub fn hero_reaction_modes_for(state: &Value, hero_id: Option<&Value>) -> Vec<Va
             Value::Object(map)
         })
         .collect()
+}
+
+pub(crate) fn feather_fall(state: &Value, target: &str) -> Option<(String, Value)> {
+    let actors = sk_core::game::list_actors(state);
+    actors.into_iter().filter(|actor| sk_core::game::actor_id(actor)==target)
+        .chain(sk_core::game::list_actors(state).into_iter().filter(|actor| sk_core::game::actor_id(actor)!=target))
+        .find_map(|actor| {
+            let id = sk_core::game::actor_id(actor);
+            if !sk_core::game::is_living_actor(actor) || incapacitating_condition_for(state, &id).is_some() || !reaction_available(state, &id)
+                || sk_core::game::is_enemy_actor(state, &id) != sk_core::game::is_enemy_actor(state, target)
+                || id != target && (crate::targets::distance_between_actors(state, &id, target).is_none_or(|d| d > 60.)
+                    || !readied_source_visible(state, &id, target, actor_point(state, target))) { return None }
+            let spell = reaction_spells(state, actor).into_iter().find(|s| s["id"] == "feather-fall" && !js::is_false(s.get("prepared")))?;
+            let slot = default_slot(state, &id, &spell)?;
+            spell_component_availability_for(state, Some(actor), Some(&spell)).available.then(|| (id, spell_option(&spell, Some(&slot))))
+        })
 }

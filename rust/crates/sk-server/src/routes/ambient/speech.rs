@@ -1,4 +1,4 @@
-//! Для каждой реплики модель видит только занятие и тему.
+//! Для каждой реплики модель видит занятие, тему и манеру речи из словаря.
 //! Связь между коротким ключом и игровым id остаётся на сервере.
 
 use serde::Serialize;
@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 
 use super::Batch;
 
-pub(super) const SYSTEM: &str = include_str!("../../../../../../prompts/npc_controller/ambient_v2.txt");
+pub(super) const SYSTEM: &str = include_str!("../../../../../../prompts/npc_controller/ambient_v3.txt");
 
 #[derive(Clone, Debug, Serialize)]
 pub(super) struct Line {
@@ -24,7 +24,13 @@ pub(super) fn input(batch: &Batch, focus: usize) -> (Value, Vec<String>) {
     ];
     let keys: Vec<_> = (1..=batch.speakers.len()).map(|i| format!("n{i}")).collect();
     let lines: Vec<_> = batch.speakers.iter().zip(&keys).map(|(speaker, key)| {
-        json!({"id": key, "занятие": speaker.activity})
+        let mut row = json!({"id": key, "занятие": speaker.activity, "манера": speaker.manner});
+        if batch.pair {
+            if let Some(tone) = speaker.tone.description() {
+                row["к собеседнику"] = json!(tone);
+            }
+        }
+        row
     }).collect();
     (json!({"тема":TOPICS[focus % TOPICS.len()], "lines":lines}), keys)
 }
@@ -98,12 +104,12 @@ mod tests {
     #[test]
     fn keys_are_positional_and_invented_entries_discard_the_batch() {
         let batch = Batch { pair: false, room: "PRIVATE".into(), location: "secret".into(), seed: String::new(), level: 0, speakers: vec![
-            Speaker { id: "resident-hidden-id".into(), voice: "Тихо".into(), role: "Травница".into(), activity: "Перебирает травы".into(), kind: "tend".into() }
+            Speaker { id: "resident-hidden-id".into(), manner: "Тихо".into(), tone: super::super::pair::Tone::Warm, role: "Травница".into(), activity: "Перебирает травы".into(), kind: "tend".into() }
         ] };
         let (payload, keys) = input(&batch, 0);
         assert_ne!(payload["тема"], input(&batch, 1).0["тема"]);
-        assert!(SYSTEM.contains("npc_controller/ambient-v2"));
-        assert_eq!(payload["lines"], json!([{"id":"n1","занятие":"Перебирает травы"}]));
+        assert!(SYSTEM.contains("npc_controller/ambient-v3"));
+        assert_eq!(payload["lines"], json!([{"id":"n1","занятие":"Перебирает травы","манера":"Тихо"}]));
         let good = "А мята всё ещё пахнет летом.";
         assert_eq!(validate(&batch, &keys, &json!({"n1":good}).to_string())[0].npc_id, "resident-hidden-id");
         for bad in [json!({"n1":good,"n2":good}), json!({"other":good}), json!({"n1":false}), json!([good])] {

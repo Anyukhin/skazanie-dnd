@@ -62,7 +62,7 @@ pub fn has_merchant_event(events: &[Value]) -> bool {
     events.iter().any(is_merchant_event)
 }
 
-/// `merchantNarration(events, state)`: текст последнего события торговли или
+/// `merchantNarration(events, state)`: последняя сделка или
 /// `None`, если торговли в событиях нет.
 pub fn merchant_narration(events: &[Value], state: &Value) -> Option<String> {
     let business_event = events.iter().rev().find(|event| is_merchant_event(event))?;
@@ -106,6 +106,24 @@ pub fn merchant_narration(events: &[Value], state: &Value) -> Option<String> {
         _ => {}
     }
 
+    // У продажи без встречных покупок расчёт стоит на последней строке
+    // продажи. В обычном обмене он стоит на покупке.
+    if event_type == "MerchantSaleCompleted" && payload["barter_version"] == 1 {
+        if let Some(payment) = payload["barter_payment_cp"].as_i64().filter(|n| *n < 0) {
+            let items: Vec<_> = events.iter().filter(|e| {
+                e["event_type"] == "MerchantSaleCompleted" && e["payload"]["barter_version"] == 1
+                    && e["command_id"] == business_event["command_id"] && e["actor_id"] == business_event["actor_id"]
+                    && e["payload"]["merchant_id"] == payload["merchant_id"]
+            }).map(|e| {
+                let line = &e["payload"];
+                let name = safe_text(line["item"].get("name"), "предмет");
+                let quantity = safe_int(line.get("quantity"), 1).max(1);
+                format!("{name} × {quantity}")
+            }).collect();
+            let total = format_copper(Some(&Value::from(payment.unsigned_abs())));
+            return Some(format!("{merchant_name} принимает товар: {}. Получено {total}.", items.join(", ")));
+        }
+    }
     let item_name = safe_text(coalesce(get(field("item"), "name"), field("catalog_id")), "предмет");
     let quantity = safe_int(field("quantity"), 1).max(1);
     let total = format_copper(field("total_price_cp"));

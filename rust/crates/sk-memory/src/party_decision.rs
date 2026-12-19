@@ -380,6 +380,12 @@ pub fn normalize_party_decision(value: &Value, policy: Option<&Value>) -> Decide
     if !destination.is_empty() {
         result.insert("destinationLocationId".into(), Value::String(destination));
     }
+    if let Some(marker) = field("worldTravel").filter(|m| m["schemaVersion"] == 1) {
+        result.insert("worldTravel".into(), json!({
+            "schemaVersion": 1, "actorId": id(marker.get("actorId"), "Инициатор")?,
+            "point": marker["point"],
+        }));
+    }
     if let Some(reference) = quest_reference(field("questAbandonment"))? {
         result.insert("questAbandonment".into(), reference);
     }
@@ -990,7 +996,7 @@ pub fn resolve_party_vote(state: &Value, input: &Value) -> Decided<Value> {
     votes.insert(voter.clone(), Value::String(selected.clone()));
     let majority = winner_for(&interaction, &context, &votes, true);
     let winner = majority.clone().or_else(|| {
-        let veto = interaction.get("crownTrial").is_some() && selected == "decline";
+        let veto = (interaction.get("crownTrial").is_some() || interaction.get("worldTravel").is_some() || interaction["scenarioHostility"]["npcId"] == "world-assault") && selected == "decline";
         let split = (interaction.get("scenarioTreaty").is_some() || interaction.get("levelTransition").is_some()) && votes.len() == context.active_voters.len();
         (veto || split).then(|| "decline".to_string())
     });
@@ -1062,7 +1068,7 @@ pub fn resolve_party_abstain(state: &Value, input: &Value) -> Decided<Value> {
             ("votes", votes_value(&votes)),
         ],
     )];
-    let winner = if treaty || interaction.get("crownTrial").is_some() {
+    let winner = if treaty || interaction.get("crownTrial").is_some() || interaction.get("worldTravel").is_some() || interaction["scenarioHostility"]["npcId"] == "world-assault" {
         (active.len() < required as usize || votes.len() == active.len()).then(|| "decline".to_string())
     } else if !roster && active.is_empty() { options_of(&interaction).first().cloned() } else { winner_for(&interaction, &next, &votes, true) };
     if let Some(winner) = &winner {

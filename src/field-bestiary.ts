@@ -63,10 +63,15 @@ export function readingApproach(hero: Point, npc: Point, cost: (p: Point) => num
   return best
 }
 
-export function visiblePages(book: Bestiary, library: boolean, search: string) {
+export type PageFilter = 'all' | 'met' | 'sources' | 'notes'
+
+export function visiblePages(book: Bestiary, library: boolean, search: string, filter: PageFilter = 'all') {
   const match = search.trim().toLocaleLowerCase('ru')
   const common = library && book.library?.accessible
   return book.entries.filter(entry => (common || (book.owned && (entry.encountered || entry.sources?.length)))
+    && (filter === 'all' || (book.owned && (
+      filter === 'met' ? entry.encountered : filter === 'sources' ? entry.sources?.length : entry.note?.trim()
+    )))
     && entry.name.toLocaleLowerCase('ru').includes(match))
 }
 

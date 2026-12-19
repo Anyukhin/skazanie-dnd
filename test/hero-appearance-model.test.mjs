@@ -4,7 +4,7 @@ import test from 'node:test'
 import { Group, Vector3 } from 'three'
 import { compileClientModules } from './kit/client-ts.mjs'
 
-const { modules: [models, { previewInput }] } = await compileClientModules([
+const { modules: [models, { previewInput, measurePreviewModel }] } = await compileClientModules([
   'src/actor-models.ts', 'src/character-creation/hero-scene.ts',
 ])
 const manifest = JSON.parse(readFileSync(new URL('../public/assets/models/manifest.json', import.meta.url)))
@@ -120,4 +120,22 @@ test('мастер и доска применяют тот же облик ко 
     assert.equal(model.getObjectByName('hero-hair'), undefined)
     assert.equal(model.getObjectByName('Hair_SimpleParted').visible, true)
   }
+})
+
+
+test('камера измеряет видимые сетки другого экземпляра Three и не принимает пустую геометрию', () => {
+  const model = Object.assign(new Group(), { setPose() {}, update() {} })
+  assert.throws(() => measurePreviewModel(model), /видимых вершин/)
+  // Сетка загрузчика имеет API Mesh, но другой прототип, как при двух сборках Three.
+  const part = Object.assign(new Group(), {
+    isMesh: true, geometry: { getAttribute: () => ({ count: 3 }) },
+    getVertexPosition: (index, point) => point.set(.1, [0, 1.25, NaN][index], -.2),
+  })
+  model.add(part)
+  const result = measurePreviewModel(model)
+  assert.equal(result.low, 0)
+  assert.equal(result.high, 1.25)
+  assert.ok(Number.isFinite(result.width))
+  part.visible = false
+  assert.throws(() => measurePreviewModel(model), /видимых вершин/)
 })

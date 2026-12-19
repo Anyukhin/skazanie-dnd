@@ -25,6 +25,9 @@ import {
   TorusGeometry,
   Vector3,
 } from 'three'
+import { createHeroCrouch } from './hero-crouch'
+import { pointBoneAt } from './bone-direction'
+export { pointBoneAt } from './bone-direction'
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { ActorAppearance, ActorStature, PublicLoadout } from './types'
 import { normalizePublicLoadout } from '../server/equipment-visuals.mjs'
@@ -192,9 +195,11 @@ export type ActorModel = Group & {
   /** Меняет только видимые аксессуары; undefined возвращает legacy-снаряжение. */
   setEquipment: (equipment: ActorEquipment | undefined) => void
   /** Устанавливает нормализованную позу; для GLB можно передать progress 0..1. */
-  setPose: (pose: ActorPose, progress?: number) => void
+  setPose: (pose: ActorPose, progress?: number, crawl?: number) => void
   /** Продвигает GLB mixer или свободную стойку процедурной модели. */
   update: (deltaSeconds: number) => void
+  /** true — нужен следующий кадр, false — поза завершена, undefined — без изменений. */
+  crouch?: (hidden: boolean, dt: number, grounded: boolean) => boolean | undefined
   idle?: (progress?: number) => void
   walk?: (progress?: number) => void
   attack?: (progress?: number) => void
@@ -779,7 +784,7 @@ function rangedReleaseProgress(progress: number): number {
   return progress < launch ? progress / launch : Math.max(0, 1 - (progress - launch) / (1 - launch))
 }
 
-function applyProceduralPose(rig: Rig, pose: ActorPose, progress: number, appearance?: ActorAppearance, profile?: ActorModelProfile): void {
+function applyProceduralPose(rig: Rig, pose: ActorPose, progress: number, appearance?: ActorAppearance, profile?: ActorModelProfile, crawl = 0): void {
   resetRig(rig)
   const p = MathUtils.clamp(progress, 0, 1)
   const wave = Math.sin(p * Math.PI * 2)
@@ -798,10 +803,10 @@ function applyProceduralPose(rig: Rig, pose: ActorPose, progress: number, appear
     if (head) head.rotation.x += p * (surrender ? -.33 : unconscious ? -.27 : prone ? upright ? .12 : -.36 : .28)
     if (upright) {
       const spread = p * (surrender ? .52 : .28)
-      if (leftArm) { leftArm.rotation.x += p * (surrender ? 2.20 : unconscious ? 1.30 : prone ? 2.24 : .72); leftArm.rotation.z -= spread }
-      if (rightArm) { rightArm.rotation.x += p * (surrender ? 2.20 : unconscious ? .88 : prone ? 1.75 : -.56); rightArm.rotation.z += spread }
-      if (leftLeg) leftLeg.rotation.x += p * (surrender ? -.57 : unconscious ? .88 : prone ? -.09 : -.75)
-      if (rightLeg) rightLeg.rotation.x += p * (surrender ? .88 : unconscious ? .53 : prone ? -.18 : .85)
+      if (leftArm) { leftArm.rotation.x += p * (surrender ? 2.20 : unconscious ? 1.30 : prone ? 2.24 + crawl * .41 : .72); leftArm.rotation.z -= spread }
+      if (rightArm) { rightArm.rotation.x += p * (surrender ? 2.20 : unconscious ? .88 : prone ? 1.75 - crawl * .41 : -.56); rightArm.rotation.z += spread }
+      if (leftLeg) leftLeg.rotation.x += p * (surrender ? -.57 : unconscious ? .88 : prone ? -.09 - crawl * .24 : -.75)
+      if (rightLeg) rightLeg.rotation.x += p * (surrender ? .88 : unconscious ? .53 : prone ? -.18 + crawl * .24 : .85)
     } else {
       const fold = p * (prone ? 1.14 : surrender ? .68 : unconscious ? .57 : .54)
       if (leftArm) { leftArm.rotation.x += fold; leftArm.rotation.z -= p * (prone ? .70 : .16) }
@@ -982,7 +987,7 @@ function objectByName(root: Group, ...names: string[]): Object3D | undefined {
 type AccessoryController = {
   equipment: ActorEquipment | undefined
   setEquipment: (equipment: ActorEquipment | undefined) => void
-  refresh: () => void
+  refresh: (prone?: number) => void
   dispose: () => void
 }
 
@@ -1126,12 +1131,25 @@ function createAccessoryController(options: AccessoryControllerOptions): Accesso
     current = equipment
     initialized = true
   }
+  const rest = new WeakMap<Group, Quaternion>()
   const result: AccessoryController = {
     get equipment() { return current },
     setEquipment,
-    refresh: () => {
+    refresh: (prone = 0) => {
       if (options.socketKind !== 'quaternius') return
-      for (const accessory of active) if (accessory.name === 'staff' && accessory.parent) orientStaffToWorldUp(accessory, accessory.parent)
+      for (const accessory of active) {
+        const parent = accessory.parent
+        if (!parent) continue
+        if (!rest.has(accessory)) rest.set(accessory, accessory.quaternion.clone())
+        accessory.quaternion.copy(rest.get(accessory)!)
+        if (accessory.name === 'staff') orientStaffToWorldUp(accessory, parent)
+        if (!prone) continue
+        // Плашмя вдоль земли. Длинные аксессуары не служат подпоркой всему телу.
+        const attitude = parent.getWorldQuaternion(new Quaternion()).invert()
+          .multiply(options.root.getWorldQuaternion(new Quaternion()))
+        attitude.multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 2))
+        accessory.quaternion.slerp(attitude, MathUtils.smoothstep(prone, .3, 1))
+      }
     },
     dispose: () => {
       if (disposed) return
@@ -1616,39 +1634,8 @@ type GlbPoseOverlay = {
 /** Направление в кадре тела фигурки: +X — её левая рука, +Y — вверх, +Z — вперёд. */
 type BodyDirection = readonly [number, number, number]
 
-// Позы GLB вызываются из одного синхронного кадра. Общие scratch-объекты
-// убирают краткоживущие Vector3/Quaternion на каждый сустав.
-const POINT_BONE_SCRATCH = {
-  from: new Vector3(),
-  current: new Vector3(),
-  direction: new Vector3(),
-  turn: new Quaternion(),
-  target: new Quaternion(),
-  parent: new Quaternion(),
-}
-
 function lerpDirection(from: BodyDirection, to: BodyDirection, share: number): BodyDirection {
   return [from[0] + (to[0] - from[0]) * share, from[1] + (to[1] - from[1]) * share, from[2] + (to[2] - from[2]) * share]
-}
-
-/**
- * Поворачивает кость так, чтобы отрезок «кость → следующий сустав» смотрел в
- * заданную сторону мира. Работает на любом риге: оси костей Quaternius и
- * KayKit разные, а направление руки — нет.
- */
-export function pointBoneAt(bone: Object3D, joint: Object3D, worldDirection: Vector3): void {
-  bone.updateWorldMatrix(true, true)
-  const { from, current, direction, turn, target, parent } = POINT_BONE_SCRATCH
-  bone.getWorldPosition(from)
-  joint.getWorldPosition(current).sub(from)
-  if (current.lengthSq() < 1e-10 || worldDirection.lengthSq() < 1e-10) return
-  direction.copy(worldDirection).normalize()
-  turn.setFromUnitVectors(current.normalize(), direction)
-  target.copy(bone.getWorldQuaternion(target)).premultiply(turn)
-  if (bone.parent) bone.parent.getWorldQuaternion(parent)
-  else parent.identity()
-  bone.quaternion.copy(parent.invert().multiply(target))
-  bone.updateWorldMatrix(false, true)
 }
 
 /**
@@ -1843,7 +1830,7 @@ function createGlbConditionPose(motion: Group, equipmentRig: EquipmentRig) {
       motion.scale.set(1, 1, 1)
       for (const { joint, rotation } of joints) joint.quaternion.copy(rotation)
     },
-    apply(pose: CombatConditionPose | 'death', progress: number) {
+    apply(pose: CombatConditionPose | 'death', progress: number, crawl = 0) {
       const [pitch, roll] = pose === 'death' ? [-.16, -1.45] : combatConditionLean(pose, upright)
       if (pose !== 'fled' && pose !== 'death') {
         const pointLimb = (parts: (Object3D | undefined)[], directions: readonly BodyDirection[], mirror: number) => {
@@ -1859,8 +1846,19 @@ function createGlbConditionPose(motion: Group, equipmentRig: EquipmentRig) {
         motion.getWorldQuaternion(body)
         const recipe = CONDITION_LIMBS[pose]
         for (const { arm, leg, mirror } of limbs) {
-          pointLimb(arm, recipe.arm, mirror)
-          pointLimb(leg, recipe.leg, mirror)
+          if (pose === 'prone' && upright) {
+            // До опоры на предплечья сгибаем колени. При ползании тяга руки
+            // совпадает с выносом противоположного колена.
+            const brace = Math.sin(progress * Math.PI)
+            const reach = crawl * mirror
+            pointLimb(arm, [[.62 - reach * .29, .37 + reach * .49 - brace * .62, .17 + brace * .63],
+              [.04 + reach * .29, .96 - brace * .81, .10 + brace * 1.14]], mirror)
+            pointLimb(leg, [[.1 + Math.max(0, -reach) * .44, -.97, .06 + brace * 1.52],
+              [.04, -.99, .05 - brace * 1.7 - Math.max(0, -reach) * .48]], mirror)
+          } else {
+            pointLimb(arm, recipe.arm, mirror)
+            pointLimb(leg, recipe.leg, mirror)
+          }
         }
         // Паук поджимает лапы: на боку с прямыми лапами он стоял бы на их кончиках.
         for (const { parts, mirror, forward } of spiderLegs) {
@@ -1930,21 +1928,22 @@ function enableActorShadows(root: Group): void {
   })
 }
 
-function addProceduralMethods(model: ActorModel, rig: Rig, authoredPose?: (pose: ActorPose, progress: number) => void) {
+function addProceduralMethods(model: ActorModel, rig: Rig, authoredPose?: (pose: ActorPose, progress: number, crawl?: number) => void) {
   let idleCycle = 0
   let playingIdle = false
   let lastPose: ActorPose | undefined
   let lastFrame: number | undefined
+  let lastCrawl = 0
   let groundPose: PoseGrounding | undefined
   let priming = false
   model.animatedIdle = Boolean(authoredPose || rig.parts.has('head') || rig.parts.has('torso'))
-  const apply = authoredPose ?? ((pose, progress) => {
+  const apply = authoredPose ?? ((pose, progress, crawl = 0) => {
     const grounded = pose === 'death' || isCombatConditionPose(pose)
     if (grounded && !groundPose) {
       resetRig(rig)
       groundPose = preparePoseGrounding(rig.motion)
     }
-    applyProceduralPose(rig, pose, progress, model.appearance, model.profile)
+    applyProceduralPose(rig, pose, progress, model.appearance, model.profile, crawl)
     if (grounded && groundPose && !priming) {
       groundPose.prime(pose, () => {
         priming = true
@@ -1954,17 +1953,18 @@ function addProceduralMethods(model: ActorModel, rig: Rig, authoredPose?: (pose:
       groundPose.apply(pose, progress)
     }
   })
-  const setPose = (pose: ActorPose, progress?: number) => {
+  const setPose = (pose: ActorPose, progress?: number, crawl = 0) => {
     const condition = isCombatConditionPose(pose)
     const nextIdle = Boolean(model.animatedIdle && pose === 'idle' && progress == null)
     const frame = progress ?? (condition ? 1 : 0)
     if (playingIdle && nextIdle) return
-    if ((condition || pose === 'death') && lastPose === pose && lastFrame === frame) return
+    if ((condition || pose === 'death') && lastPose === pose && lastFrame === frame && lastCrawl === crawl) return
     playingIdle = nextIdle
     idleCycle = 0
     lastPose = pose
     lastFrame = frame
-    apply(pose, frame)
+    lastCrawl = crawl
+    apply(pose, frame, crawl)
   }
   model.setPose = setPose
   const refresh = model.update
@@ -2011,7 +2011,7 @@ function decorateModel(root: Group, input: NormalizedActorModelInput, entry: Act
   let disposed = false
   let activeAction: AnimationAction | null = null
   let conditionOverlay: ReturnType<typeof createGlbConditionPose> | undefined
-  let appliedCondition: { pose: ActorPose; frame: number } | undefined
+  let appliedCondition: { pose: ActorPose; frame: number; crawl: number } | undefined
   const wardrobe = loadoutController ?? createEquipmentController(root, {
     height: targetHeight, profile: entry.profile, onChange: () => model.onEquipmentChange?.(),
   })
@@ -2039,7 +2039,7 @@ function decorateModel(root: Group, input: NormalizedActorModelInput, entry: Act
     wardrobe.rig.orientHeld('left', null)
     wardrobe.rig.orientHeld('right', null)
   }
-  const setGlbPoseInternal = (pose: ActorPose, progress?: number) => {
+  const setGlbPoseInternal = (pose: ActorPose, progress?: number, crawl = 0) => {
     if (disposed) return
     const style = pose === 'attack' ? attackClipStyle(model.appearance) : pose === 'ranged-attack' ? rangedClipStyle(model.appearance) : null
     const heroAction = pose === 'attack' && style ? styledActions?.get(`attack:${heroStrikeStyle(style, mainHandModelKey(model.appearance))}`) : undefined
@@ -2047,7 +2047,7 @@ function decorateModel(root: Group, input: NormalizedActorModelInput, entry: Act
     const condition = isCombatConditionPose(pose)
     if (glbMotion && (condition || (pose === 'death' && !requestedAction))) {
       const frame = MathUtils.clamp(progress ?? (condition ? 1 : 0), 0, 1)
-      if (appliedCondition?.pose === pose && appliedCondition.frame === frame) return
+      if (appliedCondition?.pose === pose && appliedCondition.frame === frame && appliedCondition.crawl === crawl) return
       releaseAim()
       attackPose?.reset()
       conditionOverlay?.reset()
@@ -2068,12 +2068,18 @@ function decorateModel(root: Group, input: NormalizedActorModelInput, entry: Act
       conditionOverlay ??= createGlbConditionPose(glbMotion, wardrobe.rig)
       const run = pose === 'fled' ? styledActions?.get('walk:run') ?? actions?.get('walk') : undefined
       if (run) sample(run, .18)
-      conditionOverlay.apply(pose, frame)
-      appliedCondition = { pose, frame }
-      equipmentController?.refresh()
+      conditionOverlay.apply(pose, frame, crawl)
+      appliedCondition = { pose, frame, crawl }
+      equipmentController?.refresh(pose === 'prone' ? frame : 0)
+      if (pose === 'prone' && frame > .3) {
+        const attitude = root.getWorldQuaternion(new Quaternion())
+        attitude.multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 2 * MathUtils.smoothstep(frame, .3, 1)))
+        for (const side of ['left', 'right'] as const) wardrobe.rig.orientHeld(side, attitude)
+      }
       return
     }
     if (appliedCondition) {
+      equipmentController?.refresh()
       conditionOverlay?.reset()
       activeAction?.stop()
       activeAction = null
@@ -2139,16 +2145,26 @@ function decorateModel(root: Group, input: NormalizedActorModelInput, entry: Act
       equipmentController?.refresh()
     } else action.paused = false
   }
-  const setGlbPose = (pose: ActorPose, progress?: number) => {
-    setGlbPoseInternal(pose, progress)
+  const crouch = source === 'glb' && input.kind === 'hero' ? createHeroCrouch(root) : undefined
+  let upright = true
+  if (crouch) model.crouch = (hidden, dt, grounded) => {
+    const moving = crouch.update(hidden, dt, grounded && upright)
+    if (moving != null) wardrobe.rig.refresh()
+    return moving
+  }
+  const setGlbPose = (pose: ActorPose, progress?: number, crawl = 0) => {
+    crouch?.restore()
+    upright = pose === 'idle' || pose === 'walk'
+    setGlbPoseInternal(pose, progress, crawl)
     applyDwarfHeroProportions(root, input, entry)
     updateSteed(root)
     wardrobe.rig.refresh()
   }
   model.setPose = source === 'glb' ? setGlbPose : model.setPose
   model.update = (deltaSeconds: number) => {
+    crouch?.restore()
     if (!disposed && !appliedCondition && mixer && Number.isFinite(deltaSeconds) && deltaSeconds > 0) mixer.update(Math.min(deltaSeconds, .25))
-    equipmentController?.refresh()
+    equipmentController?.refresh(appliedCondition?.pose === 'prone' ? appliedCondition.frame : 0)
     if (source === 'glb') applyDwarfHeroProportions(root, input, entry)
     updateSteed(root)
     wardrobe.rig.refresh()

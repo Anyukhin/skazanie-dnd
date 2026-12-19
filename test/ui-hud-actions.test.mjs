@@ -70,3 +70,27 @@ test('свободная кость показывает каждую выпав
     assert.equal(labels.at(-1), String(result))
   }
 })
+
+test('подъём расходует половину текущей скорости, включая дробный остаток в 2014', () => {
+  const price = (remaining, currentSpeed = 25, prone = true, blockedReason = null, ruleset = 'dnd_5e_2014') =>
+    turn.postureCost(ruleset, prone, { currentSpeed, remaining, blockedReason }, feet => (feet * .3048).toFixed(2) + ' м')
+  assert.deepEqual(price(12.5), { cost: 12.5, blocked: null })
+  assert.equal(price(12.5 - 1e-12).blocked, null)
+  assert.match(price(12).blocked, /3.81 м.*3.66 м/)
+  assert.equal(price(50).cost, 12.5)
+  assert.equal(price(30, 30, true, 'Захват').blocked, 'Захват')
+  assert.ok(price(0, 0).blocked)
+  assert.ok(price(30, 30, false).blocked)
+  assert.equal(price(12.5, 25, true, null, 'srd_5_2_1').cost, 13)
+})
+
+test('панель использует только присланные сервером действия и меняет положение по состоянию героя', () => {
+  const initial = ['dash', 'stand-up', 'grapple', 'shove', 'drop-prone'].map(id => ({ id }))
+  const ids = (prone, combat = true, edition = 'dnd_5e_2014', actions = initial) =>
+    turn.turnActionCards(actions, edition, combat, prone).map(action => action.id)
+  assert.deepEqual(ids(false), ['drop-prone', 'grapple', 'shove', 'dash'])
+  assert.deepEqual(ids(true), ['stand-up', 'grapple', 'shove', 'dash'])
+  assert.deepEqual(ids(false, false), ['dash', 'grapple', 'shove'])
+  assert.deepEqual(ids(false, true, 'srd_5_2_1'), ['dash', 'grapple', 'shove'])
+  assert.deepEqual(ids(false, true, undefined, initial.slice(0, 1)), ['dash'])
+})

@@ -7,10 +7,10 @@ import { runnerTimeout } from './shared-runner-timeout.mjs'
 
 // Два обычных аккаунта. Ведущий готовит только стартовую расстановку из
 // каталога. Все хиты, ресурсы, способности и инициатива приходят с сервера.
-async function battle(t, code, firstClass, enemies) {
+async function battle(t, code, firstClass, enemies, partnerAt = { x: 1, y: 5 }) {
   const state = await buildCombatLabState({
     mapId: 'open-courtyard',
-    party: [firstClass, 'rogue'].map((classId, i) => ({ source: 'class', classId, level: 7, x: i, y: i * 5 })),
+    party: [firstClass, 'rogue'].map((classId, i) => ({ source: 'class', classId, level: 7, ...(i ? partnerAt : { x: 0, y: 0 }) })),
     enemies: enemies.map(([id, x, y]) => ({ monsterId: 'dnd_5e_2014:monster:' + id, x, y })),
   })
   assert.equal(state.ruleset_id, 'dnd_5e_2014')
@@ -295,9 +295,16 @@ test('фанатик удерживает первого героя, не обр
 
 for (const corner of [false, true]) test(`автотактика плута после удара — ${corner ? 'без прохода не тратит бонус' : 'отходит, затем делает шаг'}`, { timeout: runnerTimeout(30_000) }, async t => {
   const code = corner ? 'ROGUE-CORNER' : 'ROGUE-STEP'
-  const { first, room, send, enemies: [ogre] } = await battle(t, code, 'rogue', [corner ? ['ogre', 1, 0] : ['ogre', 3, 2]])
-  if (!corner) await send('move', { command_type: 'MoveActor', to: { x: 2, y: 2 } })
-  await send('strike', { command_type: 'MakeAttack', target_id: ogre })
+  // В углу единственный свободный выход занимает второй герой.
+  const { first, room, send, enemies: [ogre] } = await battle(t, code, 'rogue',
+    [corner ? ['ogre', 1, 0] : ['ogre', 3, 2]], corner ? { x: 0, y: 1 } : undefined)
+  const to = corner ? { x: 0, y: 0 } : { x: 2, y: 2 }
+  if (!corner) await send('move', { command_type: 'MoveActor', to })
+  // Из центра соседней клетки до крупного огра чуть больше пяти футов.
+  const attack = { command_type: 'MakeAttack', target_id: ogre }
+  assert.equal((await send('too-far', attack, 400)).code, 'TARGET_OUT_OF_RANGE')
+  await send('close', { command_type: 'MoveActor', to, combat_point: { x: to.x * 1.524 + 0.3, z: to.y * 1.524 } })
+  await send('strike', attack)
   const plan = async () => (await serverCall('planHeroCombatCommand', await room(), first)).command
   const step = await plan()
   if (corner) {
@@ -387,7 +394,7 @@ test('после наблюдаемого иммунитета и перезар
   const code = 'OBSERVED-BREATH'
   const state = await buildCombatLabState({
     mapId: 'open-courtyard',
-    party: [{ source: 'class', classId: 'fighter', level: 7, x: 0, y: 4 }],
+    party: [{ source: 'class', classId: 'fighter', level: 7, x: 3, y: 4 }],
     enemies: [
       { monsterId: 'dnd_5e_2014:monster:hell-hound', x: 7, y: 2 },
       { monsterId: 'dnd_5e_2014:monster:fire-elemental', x: 4, y: 2 },

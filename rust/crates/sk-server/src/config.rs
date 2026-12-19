@@ -52,6 +52,8 @@ pub struct Config {
     pub dist_dir: PathBuf,
     /// `String(ADMIN_SETUP_TOKEN || '')`.
     pub admin_setup_token: String,
+    /// Хеш ключа запуска для локальной игры по приглашениям. Не входит в Debug.
+    pub(crate) friends_owner_hash: Option<String>,
     /// `COOKIE_SECURE === 'true'`.
     pub cookie_secure: bool,
     /// `ROUTERAI_API_KEY || ''` — значение не печатается (`Debug` его скрывает).
@@ -183,6 +185,10 @@ fn unique(values: impl IntoIterator<Item = String>) -> Vec<String> {
 }
 
 impl Config {
+    pub fn friends_mode(&self) -> bool {
+        self.friends_owner_hash.is_some()
+    }
+
     /// Настройки из окружения процесса. `root` — корень данных
     /// (`sk_core::data_root`), клиент раздаётся из его `dist/`; хранилище по
     /// умолчанию — `storage/` в текущем каталоге, как у JS.
@@ -227,6 +233,9 @@ impl Config {
             storage_dir,
             dist_dir: root.join("dist"),
             admin_setup_token: non_empty(env("ADMIN_SETUP_TOKEN")).unwrap_or_default(),
+            friends_owner_hash: non_empty(env("DND_FRIENDS_OWNER_KEY")).map(|key| {
+                if key.trim().len() < 32 { String::new() } else { sk_core::hash::sha256_hex(key) }
+            }),
             cookie_secure: env("COOKIE_SECURE").as_deref() == Some("true"),
             api_key,
             base_url,

@@ -36,6 +36,13 @@ test('хроника показывает маршрут без служебны
   assert.equal(chronicleMessageText('[ДНЕВНИК] Мои заметки'), '[ДНЕВНИК] Мои заметки')
 })
 
+test('Отряд показывает только реплики героев из доступной летописи', () => {
+  assert.equal(chronicleMatchesFilter('player', 'party'), true)
+  assert.equal(chronicleMatchesFilter('system', 'party', true), false)
+  assert.equal(chronicleMatchesFilter('system', 'party'), false)
+  assert.equal(chronicleMatchesFilter('narrator', 'party'), false)
+})
+
 test('desktop chronicle filters the existing speaker contract without losing player narration', () => {
   assert.equal(chronicleMatchesFilter('narrator', 'story'), true)
   assert.equal(chronicleMatchesFilter('player', 'story'), true)

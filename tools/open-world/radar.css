@@ -1,0 +1,67 @@
+.world-radar {
+  --dial:clamp(136px,min(23vh,17vw),212px);
+  position:fixed;
+  top:74px;
+  right:2.6%;
+  width:var(--dial);
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  justify-items:center;
+  gap:4px;
+  filter:drop-shadow(0 3px 4px #130a03ad);
+}
+.world-radar canvas {
+  width:var(--dial);
+  height:var(--dial);
+  aspect-ratio:1;
+  border-radius:50%;
+}
+.world-radar div {display:flex;gap:3px}
+.world-radar button {
+  display:grid;
+  place-items:center;
+  padding:0;
+  height:29px;
+  min-width:29px;
+  border-radius:50%;
+  font:700 18px/1 Georgia,serif;
+  color:#ffe5a7;
+  border:1px solid #d5ab66;
+  background:linear-gradient(#49301b,#1d140d 80%);
+  box-shadow:inset 0 0 0 2px #211509,inset 0 0 0 3px #906437;
+}
+.world-radar button:disabled {color:#b4946b;cursor:default}
+.world-radar button:enabled:is(:hover,:focus-visible) {
+  color:#fff9dd;
+  background:#70461e;
+  border-color:#fff1b7;
+}
+.world-radar .radar-fold {position:absolute;right:0;top:0;padding-top:4px}
+.world-radar div button:nth-child(2) {border-radius:4px;min-width:40px;font:15px book,Georgia,serif}
+.world-radar div button:last-child {font-size:14px}
+.world-radar .radar-rest {border-radius:4px;width:98px;font:16px book,Georgia,serif}
+.world-radar.folded {width:30px}
+.world-radar.folded :is(canvas,div,.radar-rest) {display:none}
+.world-radar.folded .radar-fold {padding:0;font-size:22px}
+@media (height<=620px),(width<=880px){
+  .world-radar {top:65px;right:12px;--dial:126px}
+  .world-radar button {height:26px;min-width:26px}
+}
+@media (height<=430px){
+  .world-radar {--dial:96px;top:60px;right:24px}
+}
+@media (width<=770px){
+  .world-radar {top:116px}
+}
+/* В партии доступ к ходу и взаимодействиям уже есть на общей ленте. */
+@media (width>760px) {body.has-game-ribbon .world-radar button[aria-label="Обзор мира (M)"]{display:none}}
+body.has-game-ribbon:not(.overview) footer {display:none}
+body.has-game-ribbon #hint {bottom:calc(var(--field-ribbon-h,168px) + 19px)}
+body.has-game-ribbon #target {bottom:calc(var(--field-ribbon-h,168px) + 8px)}
+.party-ground-ping {
+  position:fixed;z-index:9;width:16px;height:16px;pointer-events:none;
+  transform:translate(-50%,-100%) rotate(45deg);border:2px solid #ffde8a;
+  box-shadow:0 0 8px #f4bf58, inset 0 0 4px #62421c;background:#64330ace;
+}
+.party-ground-ping[hidden],.world-radar[hidden]{display:none}
+.party-ground-ping:before{content:'';position:absolute;inset:-9px;border:1px solid #fff3bc;border-radius:50%}

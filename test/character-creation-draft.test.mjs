@@ -297,7 +297,7 @@ test('мелочи мастера: имя первым, мастерство п�
   assert.match(wizard, /const blocked = !canChoose \|\| \(!chosen && skillsFull\)/u)
   assert.match(wizard, /<button key=\{skill\.id\} type="button" className="hw-card hw-skill-card"\s+aria-pressed=\{chosen \|\| granted\} disabled=\{blocked\}/u)
   assert.match(wizard, /automaticSkills\.map\(renderSkill\)/u)
-  assert.match(wizard, /catalog\.classes\.map\(\(entry\) => \{\s+const copy = CLASS_COPY/u)
+  assert.match(wizard, /<ClassPicker options=\{catalog\.classes\.map\(entry => \(\{\s+id: entry\.id, name: entry\.label, description: CLASS_COPY/u)
   assert.doesNotMatch(wizard, /roleFilter|copy\.difficulty/u)
   assert.match(wizard, /role="tab"/u)
   assert.match(wizard, /recommendedStandardArray\(current\.classId, catalog\.ability_policy\.standard_array\)/u)
@@ -378,7 +378,7 @@ test('мастер подключает −/+, бюджет, предпросм�
 
 test('§4.5: на итоге «Создать героя» недоступна, пока выбор не завершён, главная кнопка ведёт к шагу', () => {
   assert.match(wizard, /const blockingStep = currentStep === 'identity' \? steps\[firstIncompleteIndex\] : undefined/u)
-  const footer = wizard.slice(wizard.indexOf('<footer className="hw-footer">'))
+  const footer = wizard.slice(wizard.indexOf('<footer className="hw-footer hf-footer">'))
   assert.match(footer, /\{blockingOtherStep && <button[^>]*\bis-primary\b[^>]*onClick=\{\(\) => \{ setError\(''\); setStep\(blockingOtherStep\.id\) \}\}>\{destination\[blockingOtherStep\.id\]\}/u)
   assert.match(footer, /blockingOtherStep \? '' : ' is-primary'[\s\S]*?disabled=\{busy \|\| Boolean\(blockingStep\)\} onClick=\{\(\) => \{ void submit\(\) \}\}/u)
   // Навыки итога — из того же предпросмотра, что сверен с листом.
@@ -407,6 +407,12 @@ test('черновик, закрытый на «Подрасе», открыва
   assert.doesNotMatch(wizard, /currentStep === 'subrace'/)
   assert.match(wizard, /restoredStepId\(stored\.step, CREATION_STEP_IDS\)/)
   assert.match(wizard, /className="hw-subraces"[\s\S]{0,400}role="radiogroup" aria-label="Выбор подрасы"/)
+})
+
+test('повторный выбор расы или её подрасы сохраняет настроенные прибавки, размер и навыки', () => {
+  const handler = wizard.slice(wizard.indexOf('const selectSpecies'), wizard.indexOf('const selectBackground'))
+  assert.match(handler, /selectSpecies\(selectedSubrace \?\? choice\.option\)/)
+  assert.match(handler.slice(0, handler.indexOf('setDraft(')), /if \(option\.id === draft\.speciesOptionId\) return/)
 })
 
 test('раса не выбрана заранее: шаг расы просит выбор, случайный герой и сборки ставят её сами', () => {
@@ -465,10 +471,15 @@ test('шаг магии есть только у класса, которому 
   // Выбор заклинания ищет и в расширенном списке покровителя; неисполнимое
   // в бою помечено и в пуле, и на карточке.
   assert.match(wizard, /const spell = \[\.\.\.cantrips, \.\.\.leveledSpells\]\.find\(\(entry\) => entry\.id === id\)/)
-  assert.match(wizard, /\{spell\.name\}\{blocked \? ' · не в бою' : ''\}/)
+  const grid = readFileSync(new URL('../src/hero-forge/SpellGrid.tsx', import.meta.url), 'utf8')
+  assert.match(wizard, /<SpellGrid mode=\{spellRules\.mode\}/u)
+  assert.match(grid, /blocked \? ' · не в бою' : ''/u)
+  assert.match(grid, /support\.blocked \? ' · не в бою' : ''/u)
+  assert.equal(grid.match(/aria-label=\{label\} title=\{label\}/gu)?.length, 2)
+  assert.match(grid, /support\.blocked && ' · не в бою'/u)
   assert.match(wizard, /\['combat', 'Исполняются в бою'\]/)
   // Панель заговора: «Выбран: да/нет», а не «Заговор — нет» (ревью UI-5).
-  assert.match(wizard, /<dt>\{spell\.level === 0 \? 'Выбран' : spellRules\?\.mode === 'spellbook' \? 'В книге'/u)
+  assert.match(grid, /<dt>\{spell\.level === 0 \? 'Выбран' : book \? 'В книге'/u)
 })
 
 test('длинный боевой комплект раскладывается в два шага без потери вариантов каталога', () => {
@@ -637,4 +648,31 @@ test('инструмент в наборе предыстории по умол�
   const pair = [{ id: 'kit', count: 2, options: [{ id: 'bagpipes' }, { id: 'lute' }] }]
   assert.deepEqual(alignBackgroundEquipmentWithTools(pair, { kit: ['bagpipes', 'lute'] }, [], ['lute']), { kit: ['bagpipes', 'lute'] })
   assert.deepEqual(alignBackgroundEquipmentWithTools(undefined, {}, [], ['lute']), {})
+})
+
+test('скорость при создании учитывает только надетую броню, порог Силы и особенности героя', async () => {
+  const { creationSpeed } = await import('../src/character-creation-draft.mjs')
+  const armor = { equipped: true, strength_requirement: 13 }
+  const input = { base: 30, strength: 12, items: [armor] }
+  assert.equal(creationSpeed(input), 20)
+  assert.equal(creationSpeed({ ...input, strength: 13 }), 30)
+  assert.equal(creationSpeed({ ...input, base: 25, ignorePenalty: true }), 25)
+  assert.equal(creationSpeed({ ...input, bonus: 10 }), 30)
+  assert.equal(creationSpeed({ ...input, items: [{ ...armor, equipped: false }] }), 30)
+})
+
+test('кобольд получает навык только от Хитрости, расовый заговор сохраняет выбранную характеристику', async () => {
+  const { chosenSpeciesSkills } = await import('../src/character-creation-draft.mjs')
+  const { characterCreationPolicyFor, speciesBenefitsFor } = await import('../server/character-creation-catalog.mjs')
+  const rules = 'dnd_5e_2014'
+  const species = characterCreationPolicyFor(rules).species_options.find((option) => option.id === 'kobold')
+  const groups = species.choice_groups
+  const choices = { language: ['orc'], 'kobold-legacy': ['medicine'] }
+  assert.deepEqual(chosenSpeciesSkills(groups, choices), ['medicine'])
+  assert.deepEqual(speciesBenefitsFor('kobold', rules, choices).skill_proficiencies, ['medicine'])
+  choices['kobold-legacy'] = ['fire-bolt-wis']
+  assert.deepEqual(chosenSpeciesSkills(groups, choices), [])
+  assert.equal(speciesBenefitsFor('kobold', rules, choices).innate_spells[0].ability, 'wis')
+  choices['kobold-legacy'] = ['fire-bolt-str']
+  assert.equal(speciesBenefitsFor('kobold', rules, choices), null)
 })

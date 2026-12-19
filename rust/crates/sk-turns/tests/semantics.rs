@@ -4,6 +4,9 @@
 //! стабилизированного отряда, часы хода, авто-пропуск, повтор с задержкой и
 //! удержание автохода.
 
+#[path = "semantics/alarm.rs"]
+mod alarm;
+
 use std::cell::{Cell, RefCell};
 use std::future::Future;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -229,13 +232,16 @@ fn legendary_attack_needs_a_clear_path_between_footprints() {
         events.iter().find(|e| e["event_type"] == "AttackResolved").unwrap()["payload"]["trajectory"].clone()
     };
     assert_eq!(trajectory(&state)[0], json!({"x":3,"y":1}));
-    // Угол стены закрывает линию от опорной клетки, но не от края крупного существа.
+    // Стена закрывает прямую линию. После смещения цели проверяем второй проход.
     state["scene"]["cells"][11]["type"] = json!("wall");
     assert!(plan(&state).is_none());
     assert_eq!(resolve(&state).unwrap_err().code(), Some("TRAJECTORY_BLOCKED"));
     state["enemies"][0]["footprint"] = json!({"version":1,"size":2});
+    state["players"][0]["x"] = json!(1);
+    state["players"][0]["y"] = json!(2);
+    state["mechanics"]["positions"]["hero"] = json!({"x":1,"y":2});
     let path = trajectory(&state);
-    assert_eq!(path[0], json!({"x":3,"y":2}));
+    assert_eq!(path[0], json!({"x":3.5,"y":1.5}));
     assert!(!path.as_array().unwrap().contains(&json!({"x":2,"y":1})));
     state["scene"]["cells"][20]["type"] = json!("wall");
     assert!(plan(&state).is_none());
@@ -546,6 +552,26 @@ fn a_rejected_morale_plan_falls_back_to_an_ordinary_turn() {
     assert!(wolf_conditions.iter().any(|condition| condition["id"] == json!("morale-tested")));
     assert!(!wolf_conditions.iter().any(|condition| condition["id"] == json!("fled")));
     assert_eq!(result.state["activePlayerId"], json!("hero"), "ход вернулся герою — бой не встал");
+}
+
+#[test]
+fn large_melee_closes_the_last_fraction_without_spending_an_extra_step() {
+    let mut state = fixture();
+    state["mechanics"]["combat"]["active_index"] = json!(1);
+    state["enemies"][0]["footprint"] = json!({"version":1,"size":2});
+    state["enemies"][0]["size"] = json!("large");
+    state["enemies"][0]["x"] = json!(1);
+    state["mechanics"]["positions"]["wolf"] = json!({"x":1,"y":1});
+    let commands = plan_npc_turn(&state, "wolf").unwrap();
+    assert_eq!(event_types_of_commands(&commands), ["MoveActor", "MakeAttack", "EndTurn"]);
+    assert_eq!(commands[0]["to"], json!({"x":1,"y":1}));
+    assert!(commands[0]["combat_point"]["x"].as_f64().unwrap() < 1.524);
+    let moved = chuul_step(&state, commands[0].clone(), &[]).unwrap();
+    let spent = moved["state"]["mechanics"]["combat"]["action_economy"]["wolf"]["movement_spent"].as_f64().unwrap();
+    assert!(spent > 0.0 && spent <= 1.0, "{spent}");
+    chuul_step(&moved["state"], commands[1].clone(), &[15, 2]).unwrap();
+    state["mechanics"]["combat"]["action_economy"]["wolf"]["movement_spent"] = json!(10);
+    assert!(!event_types_of_commands(&plan_npc_turn(&state, "wolf").unwrap()).contains(&"MakeAttack".to_owned()));
 }
 
 #[test]
@@ -1231,6 +1257,30 @@ fn archer_2014() -> Value {
 }
 
 #[test]
+fn creature_debuff_only_targets_visible_opponents_2014() {
+    let mut state = archer_2014();
+    for player in state["players"].as_array_mut().unwrap() { player["creature_type"] = json!("humanoid"); }
+    state["enemies"][0]["spellcasting"] = json!({"ability":"wis","save_dc":12,"attack_bonus":4,"spells":[{"id":"hold-person","uses":1}]});
+    let mut ally = state["enemies"][0].clone();
+    ally["creature_type"] = json!("humanoid");
+    ally["id"] = json!("ally");
+    ally["x"] = json!(2);
+    state["enemies"].as_array_mut().unwrap().push(ally);
+    state["mechanics"]["positions"]["ally"] = json!({"x":2,"y":1});
+    state["mechanics"]["conditions"]["hero"] = json!([{"id":"hidden"}]);
+    // Без материального компонента даже видимая цель не даёт права на заклинание.
+    assert!(plan_npc_turn(&state, "wolf").unwrap().iter().all(|command| command["command_type"] != "CastSpell"));
+    state["enemies"][0]["loadout"] = sk_economy::enemy_loadouts::enemy_loadout_for(Some(&json!({
+        "statBlockId":"dnd_5e_2014:monster:cult-fanatic", "ownerId":"wolf", "block":state["enemies"][0]
+    }))).unwrap();
+    let plan = plan_npc_turn(&state, "wolf").unwrap();
+    assert_eq!(plan[0]["spell_id"], "hold-person", "{plan:?}");
+    assert_eq!(plan[0]["target_id"], "second");
+    state["mechanics"]["conditions"]["second"] = json!([{"id":"invisible"}]);
+    assert!(plan_npc_turn(&state, "wolf").unwrap().iter().all(|command| command["command_type"] != "CastSpell"));
+}
+
+#[test]
 fn observed_fire_makes_a_caster_choose_another_element_without_using_a_hidden_target() {
     let mut state = archer_2014();
     state["players"][0]["damage_immunities"] = json!(["fire"]);
@@ -1351,7 +1401,12 @@ fn chuul_2014() -> Value {
 #[test]
 fn chuul_scheduler_uses_two_pincers_then_one_save_and_replays() {
     let journal = store();
-    initialize(&journal, "CHUUL", chuul_2014());
+    // Вне обычного подхода и досягаемости клешни остаётся второй герой.
+    let mut state = chuul_2014();
+    state["scene"]["cells"] = json!(cells(16, 3));
+    state["players"][1]["x"] = json!(14);
+    state["mechanics"]["positions"]["second"]["x"] = json!(14);
+    initialize(&journal, "CHUUL", state);
     let engine = dice(&[15, 3, 3, 15, 3, 3, 2]);
     let result = block_on(run_npc_turn_scheduler(run("CHUUL", &journal, &engine, None))).expect("планировщик");
     let events = &result.events;

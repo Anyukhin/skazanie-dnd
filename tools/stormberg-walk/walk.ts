@@ -11,6 +11,10 @@ import { arrival, landscape, palaceId, solidDecoration } from './navigation'
 import { dressDoors } from './doors'
 import { visibleTerrainHeightRange } from '../../src/board3d-terrain'
 import type { View } from './notes'
+import { createMillDialog } from './mill-dialog'
+import { createMillEditor } from './mill-editor'
+import { createMillInterior } from './mill-interior'
+import { describeMill } from './mill-inspection'
 import { createTavernLife } from './tavern-life'
 import { buildTavern } from './tavern-room'
 import { entrance, tavernId, tavernPlan, tavernSign } from './tavern-portal'
@@ -41,6 +45,8 @@ const party = [
     text: 'Видишь, как дрожит огонь? Значит, опять оставили открытыми двери на юг.' },
 ]
 
+export const millId = 'astohan-mittlayd'
+const millFurniture = new Set(['table_round', 'table_small', 'table_long', 'chair', 'stool', 'bench', 'bar_counter', 'bar_shelf'])
 export type Location = { name: string; id: string; map: unknown }
 export function createViewer() {
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
@@ -89,17 +95,28 @@ export function createViewer() {
   }
 }
 
-export async function openWalk({ renderer, environment, actor, retire, release, shareMaps }: ReturnType<typeof createViewer>, entry: Location, paused: () => boolean, travel: () => void) {
+export async function openWalk({ renderer, environment, actor, retire, release, shareMaps }: ReturnType<typeof createViewer>, entry: Location, paused: () => boolean, travel: () => void, atBar = false) {
   performance.mark('walk:opening')
   const controller = new AbortController()
   const { signal } = controller
   const palace = entry.id === palaceId
   const lomar = entry.id === 'astohan-lomar-tower'
   const tavern = entry.id === tavernId
+  const mill = entry.id === millId
   const decoded = tavern ? tavernPlan() : decodeTacticalMap(entry.map)
   if (!decoded) throw Error('Карта недоступна')
   const map = decoded
   map.layers.revealed.set(map.layers.present)
+  // Меняем только декодированную копию прогулки. Для заменённой мебели
+  // должны исчезнуть и графика, и прежние препятствия в landscape().
+  if (mill) map.props = map.props.filter(({ assetId, x, y }) => {
+    const zone = cellAt(map, Math.floor(x), Math.floor(y))?.zone
+    if (zone !== 'inn-hall' && zone !== 'inn-bar') return true
+    if (assetId === 'fireplace') return false
+    if (assetId === 'barrel_stack' || assetId === 'barrel') return y <= 13
+    if (assetId === 'keg') return x >= 67
+    return !millFurniture.has(assetId)
+  })
   // Прорезаем выход только в копии для прогулки. Рёбра наружного портала
   // нужны отделке и ограничению высоты камеры.
   const interior = { ...map, edges: { ...map.edges } }
@@ -122,8 +139,9 @@ export async function openWalk({ renderer, environment, actor, retire, release, 
   const scene = new THREE.Scene()
   const camera = new THREE.PerspectiveCamera(54, 1, .035, palace ? 90 : 230)
   function resize() {
-    renderer.setSize(innerWidth, innerHeight, false)
-    camera.aspect = innerWidth / innerHeight
+    const { clientWidth, clientHeight } = canvas
+    renderer.setSize(clientWidth, clientHeight, false)
+    camera.aspect = clientWidth / Math.max(1, clientHeight)
     camera.fov = camera.aspect < 1 ? 66 : 54
     camera.updateProjectionMatrix()
   }
@@ -223,7 +241,11 @@ export async function openWalk({ renderer, environment, actor, retire, release, 
       prompt: 'Осмотреть · ' + label, dismiss: 'Закончить осмотр', text: 'Высота — ' + Math.round((high - low) * 152.4) + ' см.' })
   }
   performance.mark('walk:geometry')
+  const inn = mill ? await createMillInterior(scene, space, board?.getPropPickTargets()) : null
+  if (inn) additions.push(...inn.inspections)
+  const dialog = inn ? createMillDialog(() => { if (!signal.aborted) nearby() }) : null
   const spawn = layout?.spawn ?? arrival(map, space)
+  let start: Partial<View> = atBar && inn ? inn.spawn : spawn
   hero.position.set(spawn.x, 0, spawn.z)
   performance.mark('walk:spawn')
   const ui = get('#tavern-ui')
@@ -238,10 +260,15 @@ export async function openWalk({ renderer, environment, actor, retire, release, 
   const p = hero.position, velocity = new THREE.Vector3()
   const speech = get('#speech'), interact = get('#interact'), action = get('#interact span')
   const items = board ? inspection(board, palace) : null
+  if (inn) describeMill(items?.entries ?? [], additions, map.props)
   const targets = [...doors, ...(palace ? party.slice(1) : []), ...(items?.entries ?? []), ...additions]
   let yaw = 0, pitch = .29, zoom = 2.26, distance = zoom, previous = 0
+  type MillTarget = NonNullable<typeof inn>['targets'][number]
+  const cycle = get('#mill-cycle')
+  let millTarget: MillTarget | undefined, preferred: MillTarget | undefined
+  const choices: MillTarget[] = []
   let speaking: Entry | undefined
-  let focus = 0
+  let focus = 0, shoulder = 0
   let companion: {x:number; z:number} | undefined
   let dialogueAngle = 0
   let selected: typeof doors[number] | Entry | undefined
@@ -263,9 +290,11 @@ export async function openWalk({ renderer, environment, actor, retire, release, 
     }
     if (!free(x, z)) { tower?.restore(oldLevel); return false }
     stop()
+    preferred = undefined
     life?.close()
     companion = undefined
     focus = 0
+    shoulder = inn && cellAt(map, Math.floor(x), Math.floor(z))?.zone === 'inn-bar' ? 1 : 0
     yaw = view?.yaw ?? spawn.yaw
     pitch = clamp(view?.pitch ?? (palace ? .29 : tavern ? .17 : lomar && z > 44 ? -.134 : .205), lomar ? -.48 : -.1, .94)
     distance = zoom = clamp(view?.zoom ?? 2.26, 1.02, 4)
@@ -278,11 +307,28 @@ export async function openWalk({ renderer, environment, actor, retire, release, 
   function reset() {
     life?.reset()
     doors.forEach(door => door.reset())
-    restore()
+    restore(start)
+  }
+  function capture(): View {
+    return { id: entry.id, level: tower?.level(), name: entry.name, x: p.x, z: p.z, yaw, pitch: Math.min(.94, pitch + focus), zoom }
   }
   reset()
+  const editor = inn && dialog ? createMillEditor({
+    scene, camera, renderer, sky, sun, interior: inn, dialog, player: p, stop, capture,
+    canOpen: () => !paused() && !dialog.isOpen(),
+    setView(view) { yaw = view.yaw; pitch = view.pitch; zoom = view.zoom },
+  }) : null
+  const occupied = () => !!(dialog?.isOpen() || editor?.isOpen())
+  const disabled = () => paused() || occupied()
   function nearby() {
     selected = undefined
+    cycle.hidden = true
+    choices.length = 0
+    if (occupied()) {
+      interact.hidden = speech.hidden = true
+      return
+    }
+    millTarget = undefined
     const stairs = tower?.near(p)
     if (stairs || tower?.level()) {
       speaking = undefined
@@ -315,6 +361,31 @@ export async function openWalk({ renderer, environment, actor, retire, release, 
       if (action.textContent !== hint) action.textContent = hint
       return
     }
+    if (inn && !speaking) {
+      const zone = cellAt(map, Math.floor(p.x), Math.floor(p.z))?.zone
+      if (zone === 'inn-bar') {
+        for (const target of inn.targets) {
+          const d = approach(target, p)
+          const facing = ((target.x - p.x) * Math.sin(yaw) - (target.z - p.z) * Math.cos(yaw)) / Math.max(.001, d)
+          if (d > 2.95 || facing < .45) continue
+          choices.push(target)
+          // Взгляд поверх книги обращён к Феме, вниз — к записям.
+          const lookingOverBook = target.id === 'book' && pitch < .21 && d > 1.15
+          const score = d * .45 - facing * 4.5 + (lookingOverBook ? 1 : 0)
+          if (score < best) { best = score; millTarget = target }
+        }
+        if (preferred && choices.includes(preferred)) millTarget = preferred
+        else preferred = undefined
+        cycle.hidden = choices.length < (millTarget ? 2 : 1)
+        if (millTarget) {
+          interact.hidden = false
+          interact.removeAttribute('disabled')
+          const hint = millTarget.id === 'book' ? 'Прочесть книгу' : 'Поговорить · ' + millTarget.name
+          if (action.textContent !== hint) action.textContent = hint
+          return
+        }
+      }
+    }
     const blocked = Boolean(!speaking && selected && 'blocked' in selected && selected.blocked(p))
     interact.hidden = (!selected && !speaking) || (blocked && velocity.length() > .1)
     const hint = speaking ? (speaking.dismiss ?? 'Завершить разговор') : !selected ? '' : 'open' in selected
@@ -324,7 +395,12 @@ export async function openWalk({ renderer, environment, actor, retire, release, 
     if (action.textContent !== hint) action.textContent = hint
   }
   function activate() {
-    if (paused()) return
+    if (disabled()) return
+    if (millTarget && dialog) {
+      stop()
+      dialog.open(millTarget.id)
+      return
+    }
     const landing = tower?.travel(p)
     if (landing) {
       stop()
@@ -367,10 +443,17 @@ export async function openWalk({ renderer, environment, actor, retire, release, 
     }
     nearby()
   }
+  function switchTarget() {
+    if (disabled() || !choices.length) return
+    const index = millTarget ? choices.indexOf(millTarget) : -1
+    preferred = choices[(index + 1) % choices.length]
+    nearby()
+  }
+  cycle.onclick = switchTarget
   interact.onclick = activate
-  get('#reset').onclick = reset
+  get('#reset').onclick = () => { if (!disabled()) reset() }
   window.addEventListener('keydown', e => {
-    if (paused() || e.altKey || e.ctrlKey || e.metaKey) return
+    if (disabled() || e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey) return
     if (life?.talking()) {
       if (e.repeat) return
       if (e.code === 'Escape' || e.code === 'KeyE') life.close()
@@ -380,6 +463,7 @@ export async function openWalk({ renderer, environment, actor, retire, release, 
     keys.add(e.code)
     if (!e.repeat) {
       if (e.code === 'KeyE') activate()
+      if (e.code === 'KeyQ') switchTarget()
       if (e.code === 'KeyR') reset()
       if (e.code === 'Escape') speaking = undefined
     }
@@ -387,15 +471,15 @@ export async function openWalk({ renderer, environment, actor, retire, release, 
   window.addEventListener('keyup', e => keys.delete(e.code), { signal })
   window.addEventListener('blur', stop, { signal })
   canvas.oncontextmenu = e => e.preventDefault()
-  canvas.onpointerdown = e => { if (!paused()) canvas.setPointerCapture(e.pointerId) }
+  canvas.onpointerdown = e => { if (!disabled()) canvas.setPointerCapture(e.pointerId) }
   canvas.onpointermove = e => {
-    if (paused() || !canvas.hasPointerCapture(e.pointerId)) return
+    if (disabled() || !canvas.hasPointerCapture(e.pointerId)) return
     yaw += e.movementX * .005
     pitch = clamp(pitch + e.movementY * .004, lomar ? -.48 : -.1, .94)
   }
   canvas.onwheel = e => {
     e.preventDefault()
-    if (paused()) return
+    if (disabled()) return
     zoom = clamp(zoom + e.deltaY * .002, 1.02, 4)
   }
   const axis = (plus: string, minus: string) => Number(keys.has(plus)) - Number(keys.has(minus))
@@ -419,6 +503,7 @@ export async function openWalk({ renderer, environment, actor, retire, release, 
     if (signal.aborted) return
     scheduled = requestAnimationFrame(frame)
     if (paused()) { previous = now; return }
+    if (occupied()) stop()
     const dt = clamp((now - previous) / 1000, 0, .08)
     previous = now
     if (life?.talking() && companion) {
@@ -471,8 +556,41 @@ export async function openWalk({ renderer, environment, actor, retire, release, 
       anchor.x += (companion.x - p.x) * .43 * Math.min(focus / .125, 1)
       anchor.z += (companion.z - p.z) * .43 * Math.min(focus / .125, 1)
     }
+    if (inn) {
+      // Сдвиг через плечо освобождает обзор стойки. Стены ограничивают
+      // сдвиг так же, как расстояние от камеры до героя.
+      const bar = cellAt(map, Math.floor(p.x), Math.floor(p.z))?.zone === 'inn-bar'
+      shoulder = damp(shoulder, bar ? 1 : 0, 7, dt)
+      if (shoulder > .001) {
+        const reach = Math.min(1.12, distance * .54) * shoulder
+        const shift = floorSpace.clearance(camera.position, back.set(-cs, 0, -sn), reach)
+        camera.position.addScaledVector(back, shift)
+        anchor.addScaledVector(back, shift * .72)
+      }
+    }
+    const inConversation = dialog?.isOpen() && millTarget
+    let lens = 1
+    if (inConversation) {
+      // Взгляд от лица героя. Меняем угол обзора, оставляя камеру перед стойкой.
+      const { id, x, z } = inConversation
+      const eyes = id === 'book' ? .71 : id === 'jost' ? .94 : 1.06
+      camera.position.set(p.x, vertical + (id === 'book' ? 1.21 : 1.07), p.z)
+      if (id === 'jost') {
+        // Уводим огонь свечи за плечо сидящего плотогона.
+        back.set(p.z - z, 0, x - p.x).normalize()
+        camera.position.addScaledVector(back, floorSpace.clearance(camera.position, back, .63))
+      }
+      const depth = Math.hypot(x - camera.position.x, z - camera.position.z)
+      const half = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))
+      lens = clamp(2 * depth * half / (id === 'book' ? 1.05 : 1.33), .78, 2.1)
+      anchor.set(x, vertical + eyes - depth * half * .37 / lens, z)
+    }
+    if (Math.abs(camera.zoom - lens) > .0001) {
+      camera.zoom = lens
+      camera.updateProjectionMatrix()
+    }
     camera.lookAt(anchor)
-    hero.visible = distance > .57
+    hero.visible = !inConversation && distance > .57
     camera.updateMatrixWorld()
     if (now - lastShadow >= 1000 / 30) {
       sun.shadow.needsUpdate = true
@@ -480,11 +598,13 @@ export async function openWalk({ renderer, environment, actor, retire, release, 
     }
     board?.animate(now)
     board?.updatePropVisibility(camera)
+    inn?.update(dt, inConversation ? camera.position : p, inConversation ? inConversation.id : undefined)
     layout?.step(dt)
     life?.tick(dt, p, camera)
     if (windows) windows.visible = true
     reflected.intensity = palace ? THREE.MathUtils.smoothstep(p.z, 15, 18) * 1.25 : .84
     if (!palace) board?.setSeeThroughTargets([{ x: p.x, y: p.y + .69, z: p.z, radius: .72 }])
+    editor?.update(dt)
     if (first) performance.mark('walk:preRender')
     renderer.render(scene, camera)
     if (first) {
@@ -502,9 +622,13 @@ export async function openWalk({ renderer, environment, actor, retire, release, 
   }
   scheduled = requestAnimationFrame(frame)
   return {
-    entry, map, free, restore, stop, talking: () => !!life?.talking(),
+    entry, map, free, restore, stop, capture, talking: () => occupied() || !!life?.talking(),
+    millSpawn: inn?.spawn,
+    enterMill(atBar: boolean) {
+      start = atBar && inn ? inn.spawn : spawn
+      if (!restore(start)) throw Error('Точка входа занята')
+    },
     stairs: () => tower?.stairs() ?? [],
-    capture: () => ({ id: entry.id, level: tower?.level(), name: entry.name, x: p.x, z: p.z, yaw, pitch: Math.min(.94, pitch + focus), zoom }),
     async snapshot() {
       renderer.render(scene, camera)
       const mini = document.createElement('canvas')
@@ -518,7 +642,12 @@ export async function openWalk({ renderer, environment, actor, retire, release, 
       controller.abort()
       cancelAnimationFrame(scheduled)
       stop()
-      interact.hidden = speech.hidden = true
+      cycle.hidden = interact.hidden = speech.hidden = true
+      cycle.onclick = interact.onclick = get('#reset').onclick = null
+      canvas.oncontextmenu = canvas.onpointerdown = canvas.onpointermove = canvas.onwheel = null
+      editor?.dispose()
+      dialog?.dispose()
+      inn?.dispose()
       life?.dispose()
       ui.replaceChildren()
       for (const model of [hero, ...court]) model.removeFromParent()

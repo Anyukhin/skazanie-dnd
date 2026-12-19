@@ -769,6 +769,9 @@ fn narration_world_facts(state: &Value, message: &str, events: &[Value]) -> Vec<
 /// расписанием нужен реальный пост, даже если его позвали из общей строки.
 fn check_dialogue_reach(state: &Value, visible: &Value, hero: &str, npc: &str, targeted: bool) -> OrchestratorResult<()> {
     use sk_rules::tactical_geometry::{actor_footprint_cells_at, footprint_cells, is_walkable_cell, map_cell_at, map_step_blocked, sight_edge_blocked, Scene};
+    if sk_projection::viewer_projection::street_resident_unavailable(state, npc) {
+        return Err(OrchestratorError::Rule(RuleError::new("NPC_NOT_VISIBLE", "Здесь не видно выбранного собеседника")));
+    }
     let resident = list(at(Some(state), &["social", "npcs"])).iter().find(|profile| is_str(profile.get("id"), npc))
         .is_some_and(|profile| list(profile.get("tags")).iter().any(|tag| tag == "resident"));
     if !targeted && !resident {
@@ -1024,6 +1027,12 @@ pub fn narration_story_context(state: &Value, viewer: &Value, events: &[Value]) 
                 },
                 "relationship": relationship_tier(&relation),
             });
+            let perspective = sk_agents::subjective_memory::Perspective::new(
+                state, js::s(npc.get("id")).as_str(), &viewer_key, sk_agents::subjective_memory::Audience::Narrator,
+            );
+            if !perspective.memories.is_empty() {
+                entry["subjective_memories"] = Value::Array(perspective.memories);
+            }
             if !npc_known_by_name(state, npc) {
                 set(&mut entry, "known_by_name", Value::Bool(false));
             }
@@ -2732,8 +2741,72 @@ fn explanation_url(campaign_id: &str, turn_id: &str) -> String {
     format!("/api/campaigns/{}/turns/{}/explanation", encode_uri_component(campaign_id), encode_uri_component(turn_id))
 }
 
+// Явное обращение к страже в режиме действия. Не трактуем обычную
+// реплику, отрицание или вопрос о последствиях как согласие на побег.
+pub fn inquiry_intent(message: &str) -> Option<(&'static str, &str)> {
+    let line = message.trim();
+    let normalized = line.trim_end_matches(['.', '!']).trim().to_lowercase();
+    if matches!(normalized.as_str(), "бегу от стражи" | "убегаю от стражи" | "сбегаю от стражи" | "пытаюсь сбежать от стражи") {
+        return Some(("withdraw", ""));
+    }
+    let personal = match normalized.as_str() {
+        "объяснюсь в суде" | "объясниться в суде" | "прошу отвести меня в суд" => "hearing",
+        "разрешаю обыск" | "соглашаюсь на обыск" | "соглашаюсь на обыск стражей" => "search",
+        "плачу свой штраф" | "плачу штраф страже" | "оплачиваю свой штраф" => "fine",
+        "сдаюсь под стражу" | "сдаюсь страже" => "surrender",
+        "даю взятку стражнику" | "пытаюсь подкупить стражника" => "bribe",
+        "отбываю срок" | "отбываю наказание" => "serve",
+        "сбегаю из тюрьмы" | "пытаюсь сбежать из камеры" | "сбегаю из камеры" => "escape",
+        _ => "",
+    };
+    if !personal.is_empty() {
+        return Some((personal, ""));
+    }
+    let (address, words) = line.split_once(':')?;
+    matches!(address.trim().to_lowercase().as_str(),
+        "объясняю страже" | "объясняю стражнику" | "отвечаю страже" | "говорю страже" | "объяснение страже")
+        .then_some(("explain", words.trim()))
+}
+
+#[test]
+fn inquiry_requires_an_explicit_action() {
+    assert_eq!(inquiry_intent("Объясняю страже: Это не я. Я был на площади."), Some(("explain", "Это не я. Я был на площади.")));
+    assert_eq!(inquiry_intent("Убегаю от стражи!"), Some(("withdraw", "")));
+    assert_eq!(inquiry_intent("Сбегаю из камеры!"), Some(("escape", "")));
+    assert_eq!(inquiry_intent("Плачу свой штраф"), Some(("fine", "")));
+    for phrase in ["Не сдаюсь страже", "Что если я дам взятку?", "Не убегаю от стражи", "Что если я сбегу от стражи?", "Бегу от стражи?", "Отвечаю Феме: бегу от стражи"] {
+        assert_eq!(inquiry_intent(phrase), None);
+    }
+}
+
 fn constraints_of(message: &str) -> Vec<Value> {
-    text::find_all(re!(r"(?:не\s+|без\s+)[^,.;!?]+", "giu"), message).into_iter().take(6).map(Value::String).collect()
+    text::find_all(re!(r"(?<![\p{L}\p{M}\p{N}_])(?:не|без)\s+[^,.;!?]+", "giu"), message).into_iter().take(6).map(Value::String).collect()
+}
+
+#[cfg(test)]
+mod constraint_tests {
+    use super::constraints_of;
+    use serde_json::json;
+
+    #[test]
+    fn constraints_start_at_a_word_boundary() {
+        for message in [
+            "Сверяю отражение на медной пластине с насечками, чтобы понять их порядок.",
+            "На стене следы, мне надо их осмотреть.",
+            "Вспоминаю ликбез по узлам.",
+        ] {
+            assert!(constraints_of(message).is_empty(), "{message}");
+        }
+    }
+
+    #[test]
+    fn constraints_keep_real_negations_after_a_similar_suffix() {
+        assert_eq!(
+            constraints_of("На стене ничего не трогаю, без шума отступаю. Не зажигаю свет!"),
+            vec![json!("не трогаю"), json!("без шума отступаю"), json!("Не зажигаю свет")]
+        );
+        assert_eq!(constraints_of("Жду — БЕЗ движения."), vec![json!("БЕЗ движения")]);
+    }
 }
 
 // --- оркестратор ------------------------------------------------------------------------------
@@ -3184,6 +3257,7 @@ impl GameOrchestrator {
             ("ability", preview.get("ability").cloned()),
             ("advantage", preview.get("advantage").cloned()),
             ("disadvantage", Some(disadvantage)),
+            ("visibility", (context["kind"] == "custody-escape").then(|| str_value("specific_player"))),
             ("context", Some(context)),
         ]);
         self.registry()?.register_check(&options)
@@ -4342,6 +4416,9 @@ impl GameOrchestrator {
             "scenarioTreatyNow": self.now_ms(),
             "scenarioTreatyVoters": input.field("scenarioTreatyVoters"),
         });
+        if let Some(actors) = input.field("spellConsentActors").filter(|ids| ids.is_array()) {
+            rules_context["spellConsentActors"] = actors.clone();
+        }
         // Голосующие о сломе барьера (Р17) — только когда маршрут их снял.
         if let Some(voters) = input.field("scenarioLineVoters").filter(|voters| !voters.is_null()) {
             rules_context["scenarioLineVoters"] = voters.clone();
@@ -4349,6 +4426,9 @@ impl GameOrchestrator {
         if let Some(voters) = input.field("crownTrialVoters").filter(|voters| !voters.is_null()) {
             rules_context["crownTrialVoters"] = voters.clone();
             rules_context["crownTrialNow"] = json!(self.now_ms());
+        }
+        if let Some(voters) = input.field("worldTravelVoters").filter(|voters| !voters.is_null()) {
+            rules_context["worldTravelVoters"] = voters.clone();
         }
         if let Some(voters) = input.field("levelTransitionVoters").filter(|voters| !voters.is_null()) {
             rules_context["levelTransitionVoters"] = voters.clone();
@@ -4559,6 +4639,42 @@ impl GameOrchestrator {
             }
             return self.non_action_response(&campaign_id, &player_id, &request_kind, &raw_message, pending_clarification.as_ref(), &head.question_check_id, &head.question_proposal_id, &non_action_state, &turn_id, &viewer, &idempotency_key, started).await;
         }
+        // Проверка отпечатка и возврат старого коммита идут общим путём ниже.
+        // При повторе закрытого дознания не перепланируем составное сообщение.
+        let replay_inquiry = if !input.has_commands() && inquiry_intent(&message).is_some() {
+            self.by_key(&campaign_id, &idempotency_key)?.is_some_and(|prior|
+                list(prior.get("events")).iter().any(|e| matches!(e["event_type"].as_str(), Some("GuardInquiryResolved" | "PersonalJusticeResolved"))))
+        } else {
+            false
+        };
+        if replay_inquiry {
+            input = input.with(vec![("commands", json!([]))]);
+        }
+        // Объяснение целиком принадлежит одному делу, даже если состоит из нескольких фраз.
+        if !input.has_commands() && explicit_npc_id.is_empty() && !head.npc_dialogue && pending_clarification.is_none()
+            && request_kind == "action"
+        {
+            if let Some((action, words)) = inquiry_intent(&message) {
+                let case = &visible_state["guard_inquiry"];
+                let personal = &visible_state["guard_case"];
+                if !matches!(action, "withdraw" | "explain") && personal["actor_id"] == player_id && personal["key"].is_string() {
+                    let command = json!({"command_type":"ResolveGuardEncounter", "actor_id":player_id,
+                        "resolution":action, "case_key":personal["key"], "skill":"athletics"});
+                    input = input.with(vec![("commands", json!([command]))]);
+                } else if matches!(action, "withdraw" | "explain") && case["actor_id"] == player_id && case["key"].is_string() {
+                    let command = if action == "explain" {
+                        json!({"command_type":"ResolveGuardEncounter", "actor_id":player_id, "resolution":"explain",
+                            "case_key":case["key"], "explanation":words})
+                    } else {
+                        let to = case["escape_to"].as_object()
+                            .ok_or_else(|| OrchestratorError::Rule(RuleError::new("GUARD_ESCAPE_BLOCKED", "Нет свободного пути от стражи.")))?;
+                        rules_context["serverAuthoritativeCombat"] = json!(true);
+                        json!({"command_type":"MoveActor", "actor_id":player_id, "guard_case_key":case["key"], "to":to})
+                    };
+                    input = input.with(vec![("commands", json!([command]))]);
+                }
+            }
+        }
         let constraints = constraints_of(&message);
         let steps: Vec<String> = action_sequence(Some(&str_value(message.clone())))
             .into_iter()
@@ -4618,6 +4734,10 @@ impl GameOrchestrator {
         };
         assert_narration_request_idempotency(duplicate.as_ref(), request_trace.as_ref(), &idempotency_request, &idempotency_key)?;
 
+        // В камере нельзя обойти ограничения обычной командой через разбор речи.
+        if duplicate.is_none() && !input.has_commands() && sk_society::law_and_order::custody_for(&authoritative_state, &player_id).is_some() {
+            return Err(OrchestratorError::Rule(RuleError::new("HERO_IN_CUSTODY", "Вы под стражей. Можно отбыть срок или попытаться сбежать из камеры.")));
+        }
         // Парлей: единственная развилка на оба входа (хотбар и окрик).
         let parley = self.parley_command_for(&input, &player_id, &message, &authoritative_state);
         if let Some(command) = parley.as_ref().filter(|_| sk_rules::validate::scenario_treaty_parley(&authoritative_state)) {
@@ -4637,6 +4757,41 @@ impl GameOrchestrator {
                 set(&mut parley_command, "verified_roll", payload);
             }
             input = input.with(vec![("commands", json!([parley_command]))]);
+        }
+        // Карточка привязана к заключённому и конкретному сроку. Кубик
+        // дорожной встречи или предыдущего заключения здесь не подходит.
+        if let Some(index) = input.find_command(|c| c["command_type"] == "ResolveGuardEncounter" && c["resolution"] == "escape")? {
+            let command = input.command_mut(index).cloned().unwrap_or(Value::Null);
+            let actor = Self::actor_of(&command, &player_id);
+            let key = &command["case_key"];
+            if manual_roll && verified_roll.is_none() && self.roll_registry.is_some() && duplicate.is_none() {
+                if let Some(custody) = sk_society::law_and_order::custody_for(&authoritative_state, &actor)
+                    .filter(|cell| cell["case_key"] == *key && cell["escape_attempted"] != true)
+                {
+                    let difficulty = custody["escape_dc"].clone();
+                    let preview = preview_d20_check(&authoritative_state, &json!({
+                        "actorId":actor,"kind":"check","skill":"athletics","difficulty":difficulty
+                    }))?;
+                    let context = json!({"kind":"custody-escape","policy":sk_society::law_and_order::JUSTICE_POLICY_ID,
+                        "case_key":key,"actor_id":actor,"skill":"athletics"});
+                    let card = self.register_card(&campaign_id, &actor, &preview, difficulty.clone(), preview["disadvantage"].clone(), context)?;
+                    let card = Self::with_skill(card, preview.get("skill"));
+                    let text = format!("Побег из камеры. Атлетика, СЛ {difficulty}. Бросьте d20. Попытка одна.");
+                    return Ok(Self::check_response(text, &turn_id, &authoritative_state, card));
+                }
+            }
+            if let Some(roll) = &verified_roll {
+                let (context, payload) = Self::roll_payload(roll);
+                let check = context.as_ref().unwrap_or(&Value::Null);
+                if check["kind"] != "custody-escape" || check["case_key"] != *key || check["actor_id"] != actor
+                    || check["policy"] != sk_society::law_and_order::JUSTICE_POLICY_ID
+                {
+                    return Err(context_mismatch("Этот бросок не относится к побегу из этой камеры"));
+                }
+                if let Some(target) = input.command_mut(index) {
+                    set(target, "verified_roll", payload);
+                }
+            }
         }
         // Побег от стражи — тот же двухфазный ручной кубик.
         if let Some(index) = input.find_command(|candidate| js::s(get(Some(candidate), "command_type")) == "ResolveGuardEncounter" && js::s(get(Some(candidate), "resolution")) == "flee")? {
@@ -5535,6 +5690,12 @@ impl GameOrchestrator {
         } else {
             None
         };
+        if let Some(command) = plan_check_index.and_then(|index| plan.get_mut("proposed_commands")?.as_array_mut()?.get_mut(index)) {
+            if is_str(command.get("command_type"), "MakeAbilityCheck") && sk_core::game::uses_2014(&authoritative_state)
+                && sk_rules::preview_checks::hearing_check(command.get("skill"), &message) {
+                set(command, "sense", str_value("hearing"));
+            }
+        }
         let plan_check = plan_check_index.and_then(|index| list(plan.get("proposed_commands")).get(index).cloned());
         // Таблица исходов (план Асстохана, 3.2): осмотру в авторской кампании
         // нечего открыть — прямой ответ до броска, без коммита.
@@ -5562,6 +5723,7 @@ impl GameOrchestrator {
                 &authoritative_state,
                 &json!({
                     "actorId": actor,
+                    "sense": command.get("sense"),
                     "kind": if is_str(command.get("command_type"), "MakeSavingThrow") { "save" } else { "check" },
                     "ability": nullish(command.get("ability"), None).cloned().unwrap_or(Value::Null),
                     "skill": nullish(command.get("skill"), None).cloned().unwrap_or(Value::Null),
@@ -5684,6 +5846,9 @@ impl GameOrchestrator {
             if let (Some(policy), Some(commit)) = (&policy, &check_commit) {
                 let check_event = list(commit.get("events")).iter().find(|event| is_str(event.get("event_type"), "AbilityCheckResolved") && js::truthy(at(Some(event), &["payload", "social_check"]))).cloned().unwrap_or(Value::Null);
                 assert_npc_social_check_fingerprint(&check_event, policy).map_err(registry_error)?;
+                if let Some(detail) = check_event.pointer("/payload/social_check/check_breakdown") {
+                    set(&mut rules_context, "socialCheckBreakdown", detail.clone());
+                }
                 check_outcome = npc_social_check_outcome(&check_event).ok_or_else(|| OrchestratorError::plain("Committed social check has no usable outcome"))?;
                 preceding_events = list(commit.get("events")).to_vec();
                 if preceding_rolls.is_empty() {
@@ -5713,7 +5878,11 @@ impl GameOrchestrator {
                             // Без модели повторяем только предложение по теме
                             // из проверенной реплики. Новых знаний оно не даёт.
                             if fallback {
-                                let last = list(visible_state.pointer("/social/conversations")).last();
+                                let perspective = sk_agents::subjective_memory::Perspective::new(
+                                    social_base_state.value(), npc_id, &player_id, sk_agents::subjective_memory::Audience::Dialogue,
+                                );
+                                let last = list(visible_state.pointer("/social/conversations")).last()
+                                    .filter(|row| row["npc_id"] == npc_id.as_str() && !perspective.hides(&row["id"]) && perspective.memories.is_empty());
                                 if let Some(line) = last.and_then(|talk| request_reading::follow_up_quote(&message, talk["npc_reply"].as_str()?)) {
                                     set(conversation, "npc_reply", str_value(line));
                                     set(conversation, "disclosed_fact_ids", json!([]));
@@ -5959,7 +6128,10 @@ impl GameOrchestrator {
             set(social, "token_usage", usage);
         }
         let divination = sk_agents::spell_out_of_combat::private_divination(&committed_events, &player_id);
-        let private_narration = divination.is_some() || committed_events.iter().any(|event| is_str(event.get("event_type"), "NpcConversationRecorded") && is_str(event.get("visibility"), "specific_player"));
+        let private_narration = divination.is_some() || committed_events.iter().any(|event| {
+            matches!(event["event_type"].as_str(), Some("NpcConversationRecorded" | "PersonalJusticeResolved" | "MerchantSaleCompleted"))
+                && is_str(event.get("visibility"), "specific_player")
+        });
         let resolver = actor_name_resolver(&committed_state);
         let explicit_combat_maneuver = maneuver;
         let deterministic_narrator: Option<Arc<dyn DeterministicNarrator>> = if explicit_combat_maneuver { Some(COMBAT_NARRATOR.clone()) } else { deterministic_narrator_for(&committed_events) };

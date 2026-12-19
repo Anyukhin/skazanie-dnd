@@ -722,3 +722,21 @@ fn modern_subclasses_are_versioned_on_import_without_changing_recorded_events() 
         assert!(class["subclasses"].as_array().unwrap().iter().all(|option| option["mechanicsSupport"] == "ruling-only"));
     }
 }
+
+#[test]
+fn phb_equipment_revision_keeps_the_recorded_explorers_pack() {
+    let mut document = phb_wizard_document("sage", json!([]), json!(["giant", "gnomish"]), "quarterstaff", wizard_spells(&WIZARD_SPELLS));
+    document["character"]["starterEquipmentChoices"]["pack"] = json!(["explorers-pack"]);
+    let state = slot_state(json!({ "ruleset_id": "dnd_5e_2014" }));
+    let command = import_into(&state, document, player()).expect("новый герой");
+    let mut event = character_import_event(Some(&command)).expect("событие");
+    assert_eq!(event["payload"]["phb_equipment_revision"], 2);
+    for (weight, rope) in [(59, 10), (55, 5)] {
+        let after = apply_character_lifecycle_event(&state, &event).expect("повтор");
+        let items = after["players"][0]["inventory"].as_array().expect("инвентарь");
+        let pack = items.iter().find(|item| item["catalog_id"] == "srd_5_2_1:explorers-pack").expect("набор");
+        assert_eq!(pack["weight"], weight);
+        assert!(pack["contents"].as_array().unwrap().iter().any(|item| item["name"] == "Пеньковая верёвка, 50 футов" && item["weight"] == rope));
+        event["payload"].as_object_mut().unwrap().shift_remove("phb_equipment_revision");
+    }
+}

@@ -150,6 +150,14 @@ fn spell_for_ruleset(spell: &Value, ruleset_id: &str) -> Value {
     }
     let id = js::s(card.get("id"));
     match id.as_str() {
+        "polymorph" => {
+            let forms: Vec<Value> = crate::wild_shape::WILD_SHAPE_FORMS.iter().map(|form| json!({
+                "id":form.id, "name":form.name, "challenge_rating":form.challenge_rating,
+                "hp":form.hp, "armor":form.armor, "speed":form.speed
+            })).collect();
+            card.insert("polymorphForms".into(), Value::Array(forms));
+            timed_condition_for_dnd2014(Value::Object(card))
+        }
         "true-strike" => {
             jsv::spread_into(
                 &mut card,
@@ -173,16 +181,6 @@ fn spell_for_ruleset(spell: &Value, ruleset_id: &str) -> Value {
                 })),
             );
             Value::Object(card)
-        }
-        "hex" => {
-            jsv::spread_into(
-                &mut card,
-                Some(&json!({
-                    "spellOptions": ["str", "dex", "con", "int", "wis", "cha"],
-                    "supportNote": "D&D 2014: выбранная характеристика получает помеху только на проверки; спасброски не меняются. Попадания заклинателя добавляют 1к6 некротического урона. Перенос после падения цели до 0 хитов и взаимодействие со «Снятием проклятия» ещё не исполняются.",
-                })),
-            );
-            timed_condition_for_dnd2014(Value::Object(card))
         }
         "resistance" => {
             jsv::spread_into(
@@ -615,6 +613,14 @@ struct Selection {
     prepared: Option<IndexSet<String>>,
 }
 
+/// Для чтения свитка важен список класса, независимо от подготовки и ячеек.
+pub fn scroll_caster(actor: &Value, id: &str) -> Option<(&'static str, i64)> {
+    let profile = caster_profile(Some(actor))?;
+    let spell = &SPELLS[spell_index(id)?];
+    class_spell_available(spell, profile, Some(actor))
+        .then(|| (profile.ability, maximum_spell_level(profile, bounded_level(Some(actor)))))
+}
+
 fn class_spell_available(spell: &Value, profile: CasterProfile, actor: Option<&Value>) -> bool {
     if profile.progression != Progression::Third {
         let ordinary = is_class_spell_available(Some(spell), profile.key, actor);
@@ -720,6 +726,21 @@ pub fn normalized_spell_selections_for(actor: Option<&Value>) -> Value {
 
 fn jsv_strings(items: impl IntoIterator<Item = String>) -> Value {
     Value::Array(items.into_iter().map(Value::String).collect())
+}
+
+/// Для новых команд. Домен не расходует подготовку, а при повторе
+/// заговора классовое место надо заполнить другим выбором игрока.
+pub fn exclude_domain_grants(benefits: &Value, known: &[String], prepared: &mut Vec<String>) -> Result<(), &'static str> {
+    let domain = array(benefits.get("domain_spells"));
+    prepared.retain(|id| !domain.iter().any(|spell| spell.as_str() == Some(id.as_str())));
+    for grant in array(benefits.get("spell_grants")) {
+        if matches!(grant["source"].as_str(), Some("light-domain" | "nature-domain"))
+            && known.iter().any(|id| grant["id"].as_str() == Some(id.as_str()))
+        {
+            return Err("Заговор домена уже получен. Выберите другой классовый заговор");
+        }
+    }
+    Ok(())
 }
 
 /// `domainSpellIdsFor(actor)`: заклинания домена, всегда подготовленные.

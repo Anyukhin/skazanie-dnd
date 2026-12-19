@@ -124,6 +124,10 @@ pub fn cast_cells(scene: &Scene<'_>, command: &Value, spell: &Value) -> Vec<Poin
     if !to.x.is_finite() || !to.y.is_finite() {
         return Vec::new();
     }
+    if let Some(area) = crate::areas::aim::Area::for_cast(scene.state, command, spell, radius) {
+        let center = Point::new((area.center.x + 0.5).floor(), (area.center.y + 0.5).floor());
+        return around(center, reach, |point| area.covers(scene,point,None));
+    }
     let shape = spell.get("areaShape").and_then(Value::as_str);
     if spell.get("areaOrigin").and_then(Value::as_str) == Some("self") && matches!(shape, Some("cone" | "cube")) {
         let Some(origin) = actor_point(scene.state, &actor_id) else { return Vec::new() };

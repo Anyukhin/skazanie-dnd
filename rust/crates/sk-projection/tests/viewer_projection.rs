@@ -39,6 +39,80 @@ fn text(value: &Value) -> String {
 }
 
 #[test]
+fn social_explanation_redacts_private_breakdown_and_only_the_hidden_dc() {
+    let state = private_state();
+    let conversation = json!({"hero_id":"hero","check_breakdown":{"schema_version":1,"modifier":4}});
+    let social = json!({"check_id":"ask","request_fingerprint":"private"});
+    let trace = json!({
+        "commands":[{"actor_id":"hero","social_check":social,"difficulty":17},{"actor_id":"hero","conversation":conversation}],
+        "rolls":[{"roll_id":"secret","difficulty":17},{"roll_id":"open","difficulty":12}],
+        "events":[
+            {"event_type":"AbilityCheckResolved","actor_id":"hero","visibility":"party","payload":{"roll_id":"secret","social_check":social,"difficulty":17}},
+            {"event_type":"NpcConversationRecorded","actor_id":"hero","visibility":"party","payload":{"conversation":conversation}}
+        ]
+    });
+    for actor in ["hero","other"] {
+        let view = turn_explanation_for_viewer(Some(&trace), Some(&user()), Some(&json!(actor)), Some(&state)).unwrap().unwrap();
+        assert_eq!(view["rolls"][1]["difficulty"], 12);
+        assert!(view["rolls"][0].get("difficulty").is_none());
+        assert!(view["commands"][0].get("difficulty").is_none());
+        assert!(!text(&view).contains("request_fingerprint"));
+        assert_eq!(text(&view).contains("check_breakdown"), actor == "hero");
+    }
+}
+
+#[test]
+fn guardian_preview_never_reveals_the_hidden_body_or_owner() {
+    let mut state = private_state();
+    state["mechanics"]["active_effects"] = json!([{
+        "id":"guard", "spell_id":"guardian-of-faith", "source_actor":"secret-caster",
+        "center":{"x":0,"y":0}, "radius_feet":10, "guardian_cells":[{"x":0,"y":0},{"x":1,"y":0}]
+    }]);
+    let hidden = room(&state, &user(), "hero");
+    let area = &hidden["mechanics"]["active_effects"][0];
+    assert!(area.get("guardian_cells").is_none());
+    assert_ne!(area["spell_id"], "guardian-of-faith");
+    state["mechanics"]["active_effects"][0]["center"]["x"] = json!(1);
+    let known = room(&state, &user(), "hero");
+    let area = &known["mechanics"]["active_effects"][0];
+    assert_eq!(area["guardian_cells"], json!([{"x":1,"y":0}]));
+    assert!(area.get("source_actor").is_none());
+}
+
+#[test]
+fn cylinder_height_requires_a_visible_center() {
+    for (x, visible) in [(0, false), (1, true)] {
+        let mut state = private_state();
+        state["mechanics"]["active_effects"] = json!([{
+            "id":"beam", "spell_id":"moonbeam", "source_actor":"hero", "radius_feet":5,
+            "center":{"x":x,"y":0}, "area_shape":"cylinder", "area_height_feet":40
+        }]);
+        let view = room(&state, &user(), "hero");
+        let area = &view["mechanics"]["active_effects"][0];
+        assert_eq!(area.get("area_height_feet"), visible.then_some(&json!(40)));
+    }
+}
+
+#[test]
+fn metric_spell_aim_requires_a_visible_matching_anchor_in_effects_and_events() {
+    for (x, meters, visible) in [(0, 0.1, false), (1, 0.1, false), (1, 1.6, true)] {
+        let mut state = private_state();
+        let point = json!({"x":meters, "z":0.0});
+        let anchor = json!({"x":x, "y":0});
+        state["mechanics"]["active_effects"] = json!([{
+            "id":"aim", "spell_id":"darkness", "source_actor":"hero", "radius_feet":10,
+            "center":anchor, "combat_point":point
+        }]);
+        let event = json!({"event_type":"SpellCast","actor_id":"hero","target_ids":[],
+            "payload":{"spell_id":"darkness","to":anchor,"combat_point":point}});
+        let view = room(&state, &user(), "hero");
+        let projected = events(&json!([event]), &user(), "hero", Some(&state));
+        assert_eq!(view["mechanics"]["active_effects"][0].get("combat_point"),visible.then_some(&point));
+        assert_eq!(projected[0]["payload"].get("combat_point"),visible.then_some(&point));
+    }
+}
+
+#[test]
 fn field_preview_shows_only_exposed_cells_and_bounds_the_cost() {
     let mut state = private_state();
     state["mechanics"]["active_effects"] = json!([{
@@ -510,6 +584,8 @@ fn observed_immunities_are_personal_and_caster_pools_stay_private() {
         {"event_type":"ResourceRestored","actor_id":"hero","target_ids":["goblin-secret"],"visibility":"public","payload":pool},
         {"event_type":"ResourceSpent","actor_id":"goblin-secret","target_ids":["hero"],"visibility":"public","payload":pool}
     ]);
+    assert_eq!(events(&raw, &user(), "hero", Some(&state)), json!([]));
+    state["mechanics"]["conditions"]["goblin-secret"] = json!([]);
     let safe = events(&raw, &user(), "hero", Some(&state));
     assert_eq!(safe[0]["payload"], json!({"resource":"spell_slots_1","amount":1}));
     assert_eq!(safe[1]["payload"], safe[0]["payload"]);
@@ -1112,4 +1188,64 @@ fn barrier_choice_is_a_flag_for_party_viewers_only_while_available() {
         let variant = normalize_campaign_state(&variant).expect("нормализация");
         assert!(room(&variant, &json!({ "role": "player", "heroIds": ["hero"] }), "hero").get("scenario_choices").is_none(), "{name}");
     }
+}
+#[test]
+fn charm_visibility_depends_on_the_viewer_and_never_uses_effect_id_as_a_source() {
+    let mut state = forecast_fixture(15,json!({}));
+    state["enemies"][0]["visibility"] = json!("specific_player");
+    state["enemies"][0]["player_id"] = json!("ally");
+    let charm = json!({"event_type":"ConditionAdded","actor_id":"goblin","target_ids":["hero"],
+        "payload":{"condition":"charmed","source_actor":"goblin","effect_id":"charm-person:secret-action",
+            "spell_id":"charm-person","charm_version":1,"duration":"seconds:3600","timing_version":2,
+            "started_at_seconds":0,"expires_at_seconds":3600}});
+    let mut current = apply_game_event(&state,&charm).unwrap();
+    let list=json!([charm]);
+    for effect in ["charmed","charm-aware"] {
+        let hidden = hero_view(&current,"hero");
+        let informed = hero_view(&current,"ally");
+        assert_eq!(hidden["mechanics"]["conditions"]["hero"][0]["id"],effect);
+        assert!(!text(&hidden).contains("goblin"));
+        assert!(!text(&hidden).contains("secret-action"));
+        assert_eq!(informed["mechanics"]["conditions"]["hero"][0]["source_actor"],"goblin");
+        assert!(!text(&informed["mechanics"]["conditions"]).contains("secret-action"));
+        assert_eq!(events(&list,&user(),"hero",Some(&current)),json!([]));
+        assert_eq!(events(&list,&user(),"ally",Some(&current))[0]["actor_id"],"goblin");
+        current=apply_game_event(&current,&json!({"event_type":"TimeAdvanced","payload":{"elapsed_minutes":60}})).unwrap();
+    }
+}
+
+#[test]
+fn radiance_does_not_disclose_the_history_of_exhaustion_sources() {
+    let mut state = forecast_fixture(15, json!({}));
+    let private = json!([{"effect_id":"prior-hidden-cast","source_actor":"hidden-npc","spell_id":"prior-source"}]);
+    state["mechanics"]["conditions"]["hero"] = json!([{
+        "id":"exhaustion:2","spell_id":"sickening-radiance","effect_id":"hidden-cast","source_actor":"hidden-npc",
+        "exhaustion_sources_version":1,"exhaustion_sources":private
+    }]);
+    let event = json!({"event_type":"ConditionAdded","actor_id":"hero","target_ids":["hero"],
+        "payload":{"condition":"exhaustion:2","effect_id":"hidden-cast","source_actor":"hidden-npc",
+            "exhaustion_sources_version":1,"exhaustion_sources":private}});
+    for view in [room(&state,&user(),"hero"),events(&json!([event]),&user(),"hero",Some(&state))] {
+        let data = text(&view);
+        assert!(data.contains("exhaustion:2"));
+        for key in ["exhaustion_sources","hidden-cast","hidden-npc","prior-source"] {
+            assert!(!data.contains(key),"{key}");
+        }
+    }
+}
+
+#[test]
+fn force_dome_reveals_only_edges_with_two_known_endpoints() {
+    let mut state = private_state();
+    let tile = json!({"x":1,"y":0});
+    state["scene"]["cells"].as_array_mut().unwrap().push(json!({"x":2,"y":0,"type":"floor","revealed":true}));
+    state["mechanics"]["active_effects"] = json!([{
+        "id":"dome", "spell_id":"wall-of-force", "source_actor":"secret-caster", "center":tile,
+        "cells":[tile,tile], "barrier":{"version":1,"kind":"force","sides":["west","east"]}
+    }]);
+    let view = room(&state, &user(), "hero");
+    let area = &view["mechanics"]["active_effects"][0];
+    assert_eq!(area["barrier"]["sides"], json!(["east"]));
+    assert_eq!(area["cells"], json!([tile]));
+    assert!(area.get("source_actor").is_none());
 }

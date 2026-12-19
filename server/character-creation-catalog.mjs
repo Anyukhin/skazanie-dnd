@@ -152,10 +152,13 @@ export function speciesBenefitsFor(speciesOptionId, rulesetId = LEGACY_DEFAULT_R
   const selectedSkills = resolved.selected_options.filter((entry) => entry.kind === 'skill').map((entry) => entry.id)
   const selectedTools = resolved.selected_options.filter((entry) => entry.kind === 'tool').map((entry) => entry.id)
   const selectedCantrips = resolved.selected_options.filter((entry) => entry.kind === 'cantrip').map((entry) => ({
-    id: entry.id, minimum_level: 1, ability: 'int', uses: 'at-will', source: 'species-choice',
+    id: entry.spell_id ?? entry.id, minimum_level: 1, ability: entry.ability ?? 'int', uses: 'at-will', source: 'species-choice',
   }))
   const ancestry = resolved.selected_options.find((entry) => entry.kind === 'ancestry') ?? null
   const mechanics = structuredClone(option.mechanics ?? {})
+  for (const entry of resolved.selected_options) {
+    if (entry.save_advantage_condition) mechanics.save_advantage_conditions = [...new Set([...(mechanics.save_advantage_conditions ?? []), entry.save_advantage_condition])]
+  }
   if (ancestry) {
     mechanics.damage_resistances = [...new Set([...(mechanics.damage_resistances ?? []), ancestry.damage_type])]
     mechanics.dragon_ancestry = {

@@ -12,6 +12,7 @@
 //! ключа (`undefined`), как в JS.
 
 use serde_json::{json, Map, Value};
+pub mod dialogue;
 use sk_core::js;
 use sk_core::text;
 
@@ -88,7 +89,8 @@ pub fn preview_d20_check(state: &Value, options: &Value) -> Result<Value, Halt> 
     let watch_swing = sk_npc_world::beast_taming::beast_watch_swing(state, Some(&skill_value), actor_id);
     let swing = |value: &Option<Value>, wanted: &str| value.as_ref().and_then(|value| value.get("swing")).and_then(Value::as_str) == Some(wanted);
     let advantage = check_advantage_condition_for(state, &id, Some(&ability_value)).is_some() || condition_ids_for(state, &id).contains("silvery-fortune") || swing(&weather_swing, "advantage") || watch_swing.is_some();
-    let disadvantage = check_disadvantage_condition_for(state, &id, Some(&ability_value)).is_some() || (check_skill == "stealth" && armor_stealth_disadvantage(actor)) || swing(&weather_swing, "disadvantage");
+    let disadvantage = crate::spells::hearing::storm_penalty(state, &id, &check_skill, options.get("sense"))
+        || check_disadvantage_condition_for(state, &id, Some(&ability_value)).is_some() || (check_skill == "stealth" && armor_stealth_disadvantage(actor)) || swing(&weather_swing, "disadvantage");
     let mut preview = Map::new();
     preview.insert("kind".into(), Value::String("check".into()));
     preview.insert("ability".into(), ability_value);
@@ -349,4 +351,13 @@ pub fn blessing_granted_events(command: &Value, state: &Value, grant: &BlessingG
         events.push(event_from(&party, "WorldFactRecorded", Some(json!({ "fact": Value::Object(fact) })), Some(&json!([]))));
     }
     events
+}
+
+/// Уточняем орган чувств только для уже назначенной проверки Восприятия.
+pub fn hearing_check(skill: Option<&Value>, action: &str) -> bool {
+    if canonical_skill_id(skill) != "perception" { return false; }
+    let words = action.to_lowercase();
+    words.split(|c: char| !c.is_alphabetic()).any(|word|
+        ["слуша", "вслуш", "прислуш", "подслуш", "услыш", "расслыш"].iter().any(|stem| word.starts_with(stem)))
+        || words.contains("на слух")
 }

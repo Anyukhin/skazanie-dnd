@@ -1,0 +1,49 @@
+.hd-wizard .hf-body[data-advancement] {
+  grid-template-columns: minmax(0, .86fr) minmax(0, .83fr) minmax(0, 1.31fr);
+  background: linear-gradient(90deg, var(--well), var(--panel), var(--well));
+}
+.hd-wizard [data-advancement] > .hf-options { order: 3; }
+.hd-wizard [data-advancement] > .hf-summary { order: 2; }
+.hd-wizard .advancement-portrait .hf-stage { height: clamp(165px, 26vh, 300px); overflow: hidden; }
+.hd-wizard .advancement-history {
+  min-height: 0;
+  overflow: auto;
+  padding: 18px;
+  background: var(--panel);
+  border-right: 1px solid var(--hf-rule);
+  color: var(--text);
+  font: 400 calc(16px * var(--hud-text-scale, 1))/1.4 var(--f-ui);
+}
+.hd-wizard .advancement-history h2 { margin: 0 0 12px; color: var(--text); font: 600 25px/1.2 var(--f-display); }
+.hd-wizard .advancement-history button {
+  display: grid;
+  grid-template-columns: 32px 1fr;
+  align-items: center;
+  width: 100%;
+  padding: 9px;
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--hf-rule);
+  color: inherit;
+  font: inherit;
+  overflow-wrap: anywhere;
+}
+.hd-wizard .advancement-history button[aria-current] { border-left: 3px solid var(--acc); color: var(--acc2); }
+.hd-wizard .advancement-history button:is(:hover,[aria-expanded=true]) { background: var(--raise); }
+.hd-wizard .advancement-history button b { color: var(--acc2); font: 600 22px var(--f-display); }
+.hd-wizard .advancement-history small { display: block; color: var(--text2); }
+.hd-wizard .advancement-entry { padding: 12px; background: var(--well); }
+.hd-wizard .advancement-entry p { margin: 5px 0; }
+.hd-wizard .advancement-delta, .hd-wizard .advancement-entry strong { color: var(--acc2); }
+@media (max-width: 1000px) {
+  .hd-wizard .hf-body[data-advancement] { display: flex; flex-direction: column; overflow: auto; }
+  .hd-wizard [data-advancement] > .hf-options { order: 0; flex: none; overflow: visible; }
+  .hd-wizard [data-advancement] > .hf-summary { flex: none; overflow: visible; }
+  .hd-wizard .advancement-history { order: 3; flex: none; max-height: 65vh; }
+}
+
+.hd-wizard .hf-body[data-advancement] .hf-summary:has(> .hf-spell-reader) > :is(.hd-heading,.advancement-delta,.hd-vitals) {
+  order: -2; flex: none; margin-block: 0;
+}
+.hd-wizard .hf-body[data-advancement] .hf-summary:has(> .hf-spell-reader) > .advancement-portrait { flex: none; }

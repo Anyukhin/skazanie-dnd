@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import { runInNewContext } from 'node:vm'
 
 // Находки плейтеста «Вечер вдвоём» 2026-12-05 (docs/known-limitations.md).
 const map = readFileSync(new URL('../src/DungeonMap.tsx', import.meta.url), 'utf8')
@@ -36,9 +37,44 @@ test('окно разговора называет открытую провер
   assert.match(notice, /onClick=\{\(\) => setNpcDossier\(null\)\}>К проверке</u)
 })
 
-test('незученный заговор в развитии героя предлагает «Изучить», а не «Изучен»', () => {
-  assert.match(inventory, /\{spell\.level === 0 \? \(known \? 'Изучен' : 'Изучить'\) : spellRules\.mode === 'spellbook'/u)
-  assert.doesNotMatch(inventory, /\{spell\.level === 0 \? 'Изучен' : 'Выбрать'\}/u)
+test('неизученный заговор в развитии предлагает «Изучить», изученный — «Убрать»', () => {
+  const grid = readFileSync(new URL('../src/hero-forge/SpellGrid.tsx', import.meta.url), 'utf8')
+  assert.match(inventory, /<SpellGrid spells=\{filteredDevelopmentSpells\}[\s\S]*?known=\{knownSpellIds\}/u)
+  const logic = body(grid, 'function choice(spell: Spell) {', 'function activate(')
+  const cantrip = { id: 'light', level: 0 }
+  for (const mode of ['known', 'prepared', 'spellbook']) {
+    const known = []
+    const choice = runInNewContext('(' + logic.replace('spell: Spell', 'spell') + ')', {
+      mode, known, full: undefined, prepared: [], book: mode === 'spellbook', preparing: false,
+    })
+    assert.equal(choice(cantrip).action, 'Изучить', mode)
+    assert.equal(choice(cantrip).selected, false, mode)
+    known.push(cantrip.id)
+    assert.equal(choice(cantrip).action, 'Убрать', mode)
+    assert.equal(choice(cantrip).selected, true, mode)
+  }
+  assert.match(grid, /<span>\{disabled \? 'В бою' : action\.action\}<\/span>/u)
+})
+
+test('создание героя объясняет заполненный лимит отдельно для заговоров, книги и подготовки', () => {
+  const grid = readFileSync(new URL('../src/hero-forge/SpellGrid.tsx', import.meta.url), 'utf8')
+  const logic = body(grid, 'function choice(spell: Spell) {', 'function activate(')
+  const full = { cantrips: true, learned: false, prepared: true }
+  const context = { mode: 'prepared', known: ['light'], prepared: ['heal'], preparing: false, book: false, full }
+  const choice = runInNewContext('(' + logic.replace('spell: Spell', 'spell') + ')', context)
+  assert.equal(choice({ id: 'mending', level: 0 }).action, 'Уберите другой заговор')
+  assert.equal(choice({ id: 'light', level: 0 }).action, 'Убрать')
+  const berry = { id: 'goodberry', level: 1 }
+  assert.equal(choice(berry).action, 'Сначала снимите подготовку')
+  assert.equal(choice({ id: 'heal', level: 1 }).action, 'Снять подготовку')
+  full.prepared = false
+  assert.equal(choice(berry).action, 'Подготовить')
+  Object.assign(context, { mode: 'spellbook', book: true })
+  assert.equal(choice(berry).action, 'В книгу')
+  full.learned = true
+  assert.equal(choice(berry).action, 'Освободите место в книге')
+  context.preparing = true
+  assert.equal(choice(berry).action, 'Подготовить')
 })
 
 test('линия «от себя» идёт к врагу под любым углом и наводится по нему', async () => {
@@ -60,4 +96,23 @@ test('линия «от себя» идёт к врагу под любым уг
   const evening = geometry.areaCells({ shape: 'line', origin, target: { x: 58, y: 35 }, originMode: 'self', sizeFeet: 100, cellFeet: 5 })
   assert.ok(evening.some((cell) => cell.x === 58 && cell.y === 35), 'случай вечера: (61,30) → (58,35)')
   assert.doesNotMatch(map, /selfLineMissesEnemy|onEightWayRay|SELF_LINE_OFF_RAY_REASON/u)
+})
+
+test('Выбор магии сразу показывает рабочие и уже выбранные карточки в обоих мастерах', () => {
+  const spells = ['verified', 'partial', 'heuristic', 'ruling-only', 'heuristic'].map((status, id) => ({
+    id, mechanics_support: status, mechanicsSupport: status, level: 1,
+  }))
+  const draft = { knownSpellIds: [2], preparedSpellIds: [3] }
+  for (const [file, name, filter] of [['CharacterCreationWizard', 'shownSpells', 'spellFilter'], ['InventoryViews', 'filteredDevelopmentSpells', 'spellLevelFilter']]) {
+    const source = readFileSync(new URL('../src/' + file + '.tsx', import.meta.url), 'utf8')
+    assert.ok(source.split('const [' + filter + ',')[1].split('\n')[0].includes("('combat')"))
+    const expression = source.split('const ' + name + ' = ')[1].split(/\r?\n  \}\)/)[0] + '\n})'
+    for (const mode of ['combat', 'all']) {
+      const shown = runInNewContext(expression, {
+        draft, ...draft, [filter]: mode, visibleCantrips: [], visibleLeveledSpells: spells, developmentSpells: spells,
+        developmentQuery: '', mechanicsSupportPresentation: status => ({ blocked: ['heuristic', 'ruling-only'].includes(status) }),
+      })
+      assert.deepEqual(Array.from(shown, spell => spell.id), mode === 'combat' ? [0, 1, 2, 3] : [0, 1, 2, 3, 4])
+    }
+  }
 })

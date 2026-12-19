@@ -1,7 +1,7 @@
 //! Вход и учётные записи (С0): `/api/auth/*` и `/api/admin/users`
 //! (`server/index.mjs:3971–4027`).
 //!
-//! Все шесть маршрутов сравнивают **сырой** `req.url`, поэтому
+//! Маршруты сравнивают **сырой** `req.url`, поэтому
 //! `/api/auth/me?x` в JS — 404; так и здесь ([`Matcher::raw`]).
 //! Тексты отказов и что ловит `try` маршрута — как в JS:
 //! `setup-admin`, `register` и `PATCH users` отвечают 400 без кода на любую
@@ -14,6 +14,7 @@ use axum::body::Body;
 use axum::http::{header, HeaderValue, Method, Response, StatusCode};
 use serde_json::{json, Value};
 use sk_store::accounts::{AccessPatch, Accounts};
+use subtle::ConstantTimeEq;
 
 use crate::access::{current_user, require_admin};
 use crate::core::blocking;
@@ -22,10 +23,12 @@ use crate::error::ApiError;
 use crate::http::{json, session_cookie};
 
 const TOO_MANY: &str = "Слишком много попыток. Попробуйте позже";
+pub(super) const OWNER_PATH: &str = "/api/auth/owner";
 
 pub fn routes() -> Vec<Route> {
     vec![
         Route::get(4088, Matcher::raw("/api/auth/me"), me),
+        Route::post(4089, Matcher::raw(OWNER_PATH), owner),
         Route::post(4092, Matcher::raw("/api/auth/setup-admin"), setup_admin),
         Route::post(4102, Matcher::raw("/api/auth/register"), register),
         Route::post(4111, Matcher::raw("/api/auth/login"), login),
@@ -60,9 +63,47 @@ fn accounts(ctx: &RouteCtx) -> std::sync::Arc<Accounts> {
 fn me(ctx: &mut RouteCtx) -> RouteFuture<'_> {
     Box::pin(async move {
         let user = current_user(ctx).await?;
+        if ctx.state.config.friends_mode() {
+            return Ok(json(StatusCode::OK, &json!({ "user": user, "setupRequired": false, "friendsMode": true })));
+        }
         let accounts = accounts(ctx);
         let has_admin = blocking(move || accounts.has_admin()).await??;
         Ok(json(StatusCode::OK, &json!({ "user": user, "setupRequired": !has_admin })))
+    })
+}
+
+fn require_password_mode(ctx: &RouteCtx) -> Result<(), ApiError> {
+    if ctx.state.config.friends_mode() {
+        return Err(ApiError::new(StatusCode::FORBIDDEN, "В этой игре доступ для друзей только по приглашению"));
+    }
+    Ok(())
+}
+
+fn owner(ctx: &mut RouteCtx) -> RouteFuture<'_> {
+    Box::pin(async move {
+        if !ctx.state.config.friends_mode() {
+            return Err(ApiError::api_not_found());
+        }
+        if ctx.state.limits.rate_limited(ctx.peer) {
+            return Err(too_many());
+        }
+        let body = ctx.json_body().await?;
+        let expected = ctx.state.config.friends_owner_hash.as_deref().ok_or_else(ApiError::api_not_found)?;
+        let key = body.get("key").and_then(Value::as_str).unwrap_or_default();
+        let provided = sk_core::hash::sha256_hex(key);
+        if !bool::from(provided.as_bytes().ct_eq(expected.as_bytes())) {
+            return Err(ApiError::new(StatusCode::UNAUTHORIZED, "Неверный ключ владельца"));
+        }
+        let nickname = body.get("nickname").and_then(Value::as_str).unwrap_or_default().to_owned();
+        let store = accounts(ctx);
+        let (user, token) = match blocking(move || store.friends_owner_session(&nickname)).await? {
+            Ok(session) => session,
+            Err(error) if error.code == Some("OWNER_CONFLICT") => return Err(ApiError::new(StatusCode::CONFLICT, error.message)),
+            Err(error) if error.code == Some("INVALID_NICKNAME") => return Err(ApiError::new(StatusCode::BAD_REQUEST, error.message)),
+            Err(error) => return Err(error.into()),
+        };
+        let response = json(StatusCode::OK, &json!({ "user": user, "setupRequired": false, "friendsMode": true }));
+        Ok(with_cookie(response, session_cookie(&ctx.headers, &token, false, ctx.state.config.cookie_secure)))
     })
 }
 
@@ -94,6 +135,7 @@ async fn create_account(ctx: &mut RouteCtx, admin: bool) -> Result<Result<(Value
 /// `POST /api/auth/setup-admin` (3974–3983).
 fn setup_admin(ctx: &mut RouteCtx) -> RouteFuture<'_> {
     Box::pin(async move {
+        require_password_mode(ctx)?;
         if ctx.state.limits.rate_limited(ctx.peer) {
             return Err(too_many());
         }
@@ -107,6 +149,7 @@ fn setup_admin(ctx: &mut RouteCtx) -> RouteFuture<'_> {
 /// `POST /api/auth/register` (3984–3992).
 fn register(ctx: &mut RouteCtx) -> RouteFuture<'_> {
     Box::pin(async move {
+        require_password_mode(ctx)?;
         if ctx.state.limits.rate_limited(ctx.peer) {
             return Err(too_many());
         }
@@ -120,6 +163,7 @@ fn register(ctx: &mut RouteCtx) -> RouteFuture<'_> {
 /// `POST /api/auth/login` (3993–4001): тело `null` или битое — как `{}`.
 fn login(ctx: &mut RouteCtx) -> RouteFuture<'_> {
     Box::pin(async move {
+        require_password_mode(ctx)?;
         if ctx.state.limits.rate_limited(ctx.peer) {
             return Err(too_many());
         }
@@ -145,7 +189,7 @@ fn logout(ctx: &mut RouteCtx) -> RouteFuture<'_> {
             let deleted = token.clone();
             blocking(move || store.delete_session(&deleted)).await??;
         }
-        let session_key = if token.is_empty() { String::new() } else { Accounts::session_key_for_token(&token) };
+        let session_key = ctx.state.accounts.session_key(&token);
         crate::streams::revoke_for_session(&ctx.state, session_key).await?;
         Ok(with_cookie(json(StatusCode::OK, &json!({ "ok": true })), session_cookie(&ctx.headers, "", true, ctx.state.config.cookie_secure)))
     })
@@ -188,6 +232,9 @@ fn admin_update_user(ctx: &mut RouteCtx) -> RouteFuture<'_> {
             Err(error) => return Err(ApiError::new(StatusCode::BAD_REQUEST, error.message)),
         };
         let accounts = accounts(ctx);
+        if ctx.state.config.friends_mode() && body.get("role").is_some() {
+            return Err(ApiError::new(StatusCode::FORBIDDEN, "В игре с друзьями роли менять нельзя"));
+        }
         let patch = access_patch(&body);
         let updated = match blocking(move || accounts.update_user_access(&id, patch)).await? {
             Ok(updated) => updated,

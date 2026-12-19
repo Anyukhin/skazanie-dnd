@@ -211,13 +211,22 @@ fn resolve_step(input: &Value, state: StateIn<'_>, dice: &mut dyn RulesDice, con
 
 /// `resolveCommandWithPauses` внутри движка.
 fn resolve_with_pauses_inner(input: &Value, state: StateIn<'_>, dice: &mut dyn RulesDice, context: &Context, uuid: Uuid<'_>, projection: Option<&mut MoveProjection<'_>>) -> Result<Resolved, Interrupt> {
+    let _resident_clock = crate::geometry::stormberg::residents::command_clock(context);
     match resolve_and_close(input, state, dice, context, uuid, projection) {
-        Ok(resolved) => Ok(resolved),
+        Ok(mut resolved) => {
+            for event in &mut resolved.events {
+                if event_type(event) == "ReactionWindowOpened" {
+                    crate::geometry::stormberg::residents::retain_time(&mut event["payload"]);
+                }
+            }
+            Ok(resolved)
+        }
         Err(Interrupt::Pause(mut pause)) => {
             let payload = pause.window_payload_mut();
             if !js::present(payload.get("pending_execution")) {
                 payload.insert("pending_execution".into(), pending_execution_for(context));
             }
+            crate::geometry::stormberg::residents::retain_time(&mut pause.window_event["payload"]);
             if context.resolve_depth() != 0 {
                 return Err(Interrupt::Pause(pause));
             }
@@ -275,6 +284,9 @@ fn resolve_reaction_preferences(result: Resolved, state: StateIn<'_>, input: &Va
         let after = chain.raw();
         let window = sk_core::game::combat(after).get("reaction_window").filter(|value| js::truthy(Some(value))).cloned();
         let Some(window) = window else { return Ok(combined) };
+        if matches!(window["trigger"].as_str(), Some("spell-consent" | "throw-consent")) {
+            return Ok(combined);
+        }
         let window_actor = js::s(window.get("actor_id"));
         let is_hero = after.get("players").and_then(Value::as_array).is_some_and(|players| players.iter().any(|player| sk_core::game::actor_id(player) == window_actor));
         if !is_hero {
@@ -358,7 +370,7 @@ pub fn resolve_commands_normalized(commands: &[Value], initial_state: &Normalize
 /// (`state = applyGameEvent(state, event)`), разбор шага получает его
 /// нормализацию, посчитанную один раз.
 fn resolve_plan_inner(commands: &[Value], initial_state: NormalizedState, dice: &mut dyn RulesDice, context: &Context, stop_attack_after_movement: bool, uuid: Uuid<'_>) -> Result<ResolvedPlan, Interrupt> {
-    let walking = matches!(commands, [command] if matches!(command["command_type"].as_str(), Some("MoveActor" | "AdvanceTime")))
+    let walking = matches!(commands, [command] if matches!(command["command_type"].as_str(), Some("MoveActor" | "AdvanceTime" | "PickpocketNpc")))
         && initial_state["mechanics"]["combat"]["active"] != true;
     let before = walking.then(|| crate::world_clock::world_time_seconds(&initial_state));
     let mut chain = EventChain::new(initial_state);
@@ -452,19 +464,32 @@ fn resolve_plan_inner(commands: &[Value], initial_state: NormalizedState, dice: 
         }
         let state = chain.raw();
         let after = crate::world_clock::world_time_seconds(state);
-        if (after / 3.0).floor() > (before / 3.0).floor()
+        let noticed = all_events.iter().find(|e| event_type(e) == "NpcPickpocketNoticed").and_then(|e| e["payload"]["npc_id"].as_str());
+        if (noticed.is_some() || (after / 3.0).floor() > (before / 3.0).floor())
+            && state["agentInteraction"].is_null()
             && !crate::spells::barriers::present(state)
             && !all_events.iter().any(|e| matches!(event_type(e), "NpcMoved" | "CombatStarted" | "ReactionWindowOpened"))
         {
             let from = all_events.iter().find(|e| event_type(e) == "ActorMoved").and_then(|e| e["payload"].get("from"));
             let burning = crate::burning_surface::burning_cells(state);
-            let step = sk_npc_world::npc_positioning::plan_resident_step(state, from, |x, y| {
+            let budget = if command["command_type"] == "AdvanceTime" {
+                ((after / 3.0).floor() - (before / 3.0).floor()).min(12.0) as usize
+            } else {
+                1
+            };
+            let scene = crate::tactical_geometry::Scene::new(state);
+            let unsafe_at = |x: i64, y: i64| {
                 burning.contains(&(x, y))
-                    || !crate::areas::shape::active_area_effects_at(state, Some(sk_geometry::Point::new(x as f64, y as f64)), None).is_empty()
-            });
-            if let Some(step) = step {
+                    || !crate::areas::shape::active_area_effects_at_in(&scene, Some(sk_geometry::Point::new(x as f64, y as f64)), None).is_empty()
+            };
+            let steps = if let Some(victim) = noticed {
+                sk_npc_world::npc_positioning::plan_guard_step(state, victim, unsafe_at)
+            } else {
+                sk_npc_world::npc_positioning::plan_resident_steps(state, from, budget, unsafe_at)
+            };
+            if !steps.is_empty() {
                 let source = command_with(command, "actor_id", Value::Null);
-                for event in crate::core::npc_world_events_from(&source, &Value::Array(vec![step])) {
+                for event in crate::core::npc_world_events_from(&source, &Value::Array(steps)) {
                     chain.apply(&event)?;
                     all_events.push(event);
                 }
@@ -505,11 +530,13 @@ impl RulesEngine {
 
     /// `validate(command, state, context)`.
     pub fn validate(&mut self, command: &Value, state: &Value, context: &Context) -> Result<Value, Halt> {
+        let _resident_clock = crate::geometry::stormberg::residents::command_clock(context);
         crate::validate::validate_command(command, state, context, &mut *self.uuid)
     }
 
     /// [`Self::validate`] над нормализованным состоянием.
     pub fn validate_normalized(&mut self, command: &Value, state: &NormalizedState, context: &Context) -> Result<Value, Halt> {
+        let _resident_clock = crate::geometry::stormberg::residents::command_clock(context);
         let ambient = state.in_ambient_mode()?;
         crate::validate::validate_normalized(command, ambient.value(), context, &mut *self.uuid)
     }

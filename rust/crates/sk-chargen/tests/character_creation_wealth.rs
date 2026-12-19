@@ -92,7 +92,7 @@ fn purchase_catalog_has_ordinary_priced_items_and_no_magic() {
         ("rope-silk-50-feet", 1_000, 5.0),
         ("srd_5_2_1:rope-hempen-50-feet", 100, 10.0),
         ("net", 100, 3.0),
-        ("dungeoneers-pack", 1_200, 56.5),
+        ("dungeoneers-pack", 1_200, 61.5),
     ] {
         assert!(has(&catalog, id, price, weight), "{id}");
     }
@@ -202,4 +202,22 @@ fn rolled_wealth_from_injected_dice_is_spent_like_the_rules_engine_would() {
     let result = m::resolve_starting_purchases(Some(&json!("barbarian")), Some(&roll), Some(&json!([{ "id": "srd_5_2_1:greataxe", "quantity": 1 }])));
     assert_eq!(result["remaining_currency"]["gold"], 50);
     assert_eq!(result["inventory"][0]["id"], "starting-wealth-wealth-1-1");
+}
+
+#[test]
+fn phb_pack_weights_match_contents_and_purchase_catalog() {
+    for (id, weight) in [
+        ("burglars-pack", 47.5), ("diplomats-pack", 35.0), ("dungeoneers-pack", 61.5), ("entertainers-pack", 38.0),
+        ("priests-pack", 23.0), ("scholars-pack", 12.0), ("srd_5_2_1:explorers-pack", 59.0),
+    ] {
+        let order = m::resolve_starting_purchases(
+            Some(&json!("bard")), Some(&json!({"class_id":"bard","total_gp":100,"id":"pack"})), Some(&json!([{ "id": id, "quantity": 1 }])),
+        );
+        let item = &order["inventory"][0];
+        let parts = item["contents"].as_array().expect("состав");
+        let sum: f64 = parts.iter().map(|part| part["weight"].as_f64().unwrap()).sum();
+        assert_eq!(sum, weight, "{id}");
+        assert_eq!(item["weight"].as_f64(), Some(weight));
+        assert!(catalog().iter().any(|entry| entry["id"] == id && entry["weight"].as_f64() == Some(weight)));
+    }
 }

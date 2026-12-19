@@ -9,6 +9,11 @@ use sk_rules::pause::Halt;
 use sk_rules::replay::replay_events;
 use sk_rules::resolve::api;
 
+#[path = "phb_field/terrain.rs"]
+mod terrain;
+#[path = "phb_field/objects.rs"]
+mod objects;
+
 struct Fixed(i64);
 
 impl Rng for Fixed {
@@ -381,7 +386,7 @@ fn forced_steps_through_spikes_and_teleport_over_them_are_distinct() {
     let (events, _) = resolve(&state, &cast("misty-step", 4, 2), 1).unwrap();
     assert_eq!(count(&events, "DamageApplied"), 0);
     let mut companion = cast("dimension-door", 4, 2);
-    companion["target_ids"] = json!(["ally"]);
+    companion["target_ids"] = json!(["ally", "enemy"]);
     reject(&initial("wizard", &["dimension-door"]), &companion, "TELEPORT_COMPANION_UNAVAILABLE");
 }
 

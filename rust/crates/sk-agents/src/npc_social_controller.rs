@@ -18,7 +18,14 @@
 //! находится в `dialogue`. Вариант v8 сохранён для
 //! сверки переноса без серверного режима живой речи.
 
+mod bonds;
 mod dialogue;
+mod personality;
+mod personas;
+mod ties;
+
+pub use bonds::{npc_bond, social_scene};
+pub use personality::ambient_voice;
 
 use std::collections::HashSet;
 use std::sync::Arc;
@@ -349,7 +356,8 @@ fn npc_speakable_claim_records<'a>(state: &'a Value, profile: &Value) -> R<Vec<&
     let profile_id = js::string(get(Some(profile), "id"));
     let mut out = Vec::new();
     for claim in claims {
-        if js::string(deref(claim, "holder_entity_id")?) == profile_id {
+        deref(claim, "holder_entity_id")?;
+        if sk_social::npc_social::npc_claim_is_current(claim, &profile_id) {
             out.push(claim);
         }
     }
@@ -740,6 +748,11 @@ fn private_material_texts(state: &Value, social: &Value, profile: &Value, player
         if !visibility_open(get(Some(claim), "visibility")) {
             let summary = get(Some(claim), "summary").filter(|value| js::truthy(Some(value))).or_else(|| get(Some(claim), "claim"));
             texts.push(clean(summary, 1_000));
+        }
+    }
+    for promise in arr(social.get("promises")) {
+        if same_npc(promise, profile) && promise["hero_id"] == player_id && promise["visibility"] == "specific_player" {
+            texts.push(clean(promise.get("text"), 500));
         }
     }
     for entry in conversations(social) {
@@ -1242,7 +1255,14 @@ fn relationship_of<'a>(social: &'a Value, profile: &Value, player_id: &str) -> O
 }
 
 fn brief_for(state: &Value, profile: &Value, player_id: &str, message: Option<&Value>, check: Option<&Value>, options: &BriefOptions<'_>) -> R<Value> {
-    let social = social_state(state);
+    let mut social = social_state(state);
+    let filtered;
+    let profile = if options.live {
+        filtered = dialogue::current_memory(state, &mut social, profile);
+        &filtered
+    } else {
+        profile
+    };
     let social = &social;
     let player = str_value(player_id);
     let already_said = already_said_for_brief(social, profile, player_id);
@@ -1266,9 +1286,11 @@ fn brief_for(state: &Value, profile: &Value, player_id: &str, message: Option<&V
         .iter()
         .filter(|entry| same_npc(entry, profile) && is_str(get(Some(entry), "hero_id"), player_id) && is_str(get(Some(entry), "status"), "open"))
         .collect();
-    let relevant_memory = relevant_npc_memory(social, profile, player_id, message, options.live.then_some(&recent_ids));
-    let speakable_facts = npc_facts(state, profile, message, 500, if options.live { FactUse::Dialogue } else { FactUse::Summary })?;
-    let speakable_claims = npc_claims(state, profile, message)?;
+    let continuation = options.live.then(|| dialogue::follow_up(message, current_conversation.last().copied())).flatten();
+    let topic = continuation.as_ref().or(message);
+    let relevant_memory = relevant_npc_memory(social, profile, player_id, topic, options.live.then_some(&recent_ids));
+    let speakable_facts = npc_facts(state, profile, topic, 500, if options.live { FactUse::Dialogue } else { FactUse::Summary })?;
+    let speakable_claims = npc_claims(state, profile, topic)?;
     let public_hooks = public_hooks_naming_npc(state, profile);
     let dossier_count = arr(get(Some(profile), "dossier")).iter().filter(|entry| dossier_visible(entry, player_id)).count();
     let relevant_memory_candidates = current_conversation.len() + dossier_count + if options.live { party_conversation.len() } else { 0 };
@@ -1329,6 +1351,9 @@ fn brief_for(state: &Value, profile: &Value, player_id: &str, message: Option<&V
                 .collect(),
         ),
     );
+    if options.live {
+        brief.insert("resolved_promises".into(), dialogue::resolved_promises(social, profile, player_id, topic));
+    }
     let recent: Vec<Map<String, Value>> = last_n(&current_conversation, 6)
         .iter()
         .map(|entry| {
@@ -1589,20 +1614,21 @@ fn living_disclosure(
     }
     let summary_of = |claim: &Value| js::s(get(Some(claim), "summary"));
     let rumor = claims.iter().find(|claim| is_str(get(Some(claim), "kind"), "rumor") && !already_said(&summary_of(claim)));
+    let hearsay = |claim: &Value| format!("Ходит такая молва: «{}»", summary_of(claim));
     if is_smalltalk(&asked) {
         // Житейский вопрос — житейский ответ; слух, если он есть, идёт следом,
         // как в живом разговоре: «да всё по-старому… а слыхали?»
         let chat = own(Manner::Says, Line::Smalltalk, false);
         return match rumor {
-            Some(rumor) => Disclosure { reply: format!("{} И, помолчав, добавляет тише: «{}»", chat.reply, js::string(get(Some(rumor), "summary"))), claim_ids: vec![js::string(get(Some(rumor), "id"))], fact_ids: Vec::new() },
+            Some(rumor) => Disclosure { reply: format!("{} И, помолчав, добавляет тише: {}", chat.reply, hearsay(rumor)), claim_ids: vec![js::string(get(Some(rumor), "id"))], fact_ids: Vec::new() },
             None => chat,
         };
     }
     if let Some(rumor) = rumor {
-        return Disclosure { reply: voice.spoken(Manner::Confides, &name, &seed, &js::string(get(Some(rumor), "summary"))), claim_ids: vec![js::string(get(Some(rumor), "id"))], fact_ids: Vec::new() };
+        return Disclosure { reply: voice.spoken(Manner::Confides, &name, &seed, &hearsay(rumor)), claim_ids: vec![js::string(get(Some(rumor), "id"))], fact_ids: Vec::new() };
     }
     if let Some(belief) = claims.iter().find(|claim| !already_said(&summary_of(claim))) {
-        return Disclosure { reply: voice.spoken(Manner::Says, &name, &seed, &js::string(get(Some(belief), "summary"))), claim_ids: vec![js::string(get(Some(belief), "id"))], fact_ids: Vec::new() };
+        return Disclosure { reply: voice.spoken(Manner::Says, &name, &seed, &format!("По-моему, {}", summary_of(belief))), claim_ids: vec![js::string(get(Some(belief), "id"))], fact_ids: Vec::new() };
     }
     if own_secret_asked {
         return own(Manner::Evades, Line::Evasive, false);
@@ -1719,6 +1745,8 @@ fn fallback_answer(profile: &Value, message: Option<&Value>, hooks: &[Value], fa
             let reply = if indirect {
                 let predicate = text::slice(&sentence, (char_len(&name) + 1) as i64, None);
                 format!("{name} говорит, что {predicate}")
+            } else if let Some(manner) = manner.filter(|_| reported) {
+                format!("{manner}: «Вот что поговаривают. {sentence}»")
             } else {
                 match manner.filter(|_| fact_id.is_some()) {
                     Some(manner) => format!("{manner}: «{sentence}»"),
@@ -1769,8 +1797,15 @@ fn raw_ids(raw: &Value, key: &str) -> Vec<String> {
 }
 
 #[allow(clippy::too_many_arguments)] // повторяет сигнатуру JS-функции
-fn normalized_result(raw: &Value, profile: &Value, state: &Value, player_id: &str, message: Option<&Value>, turn_id: Option<&Value>, check: Option<&Value>, leads: &[Value], living: bool) -> R<Map<String, Value>> {
-    let social = social_state(state);
+fn normalized_result(raw: &Value, profile: &Value, state: &Value, player_id: &str, message: Option<&Value>, turn_id: Option<&Value>, check: Option<&Value>, leads: &[Value], living: bool, model: bool) -> R<Map<String, Value>> {
+    let mut social = social_state(state);
+    let filtered;
+    let profile = if living {
+        filtered = dialogue::current_memory(state, &mut social, profile);
+        &filtered
+    } else {
+        profile
+    };
     let social = &social;
     let facts = npc_facts(state, profile, message, 500, FactUse::Summary)?;
     let memory = relevant_npc_memory(social, profile, player_id, message, None);
@@ -1793,10 +1828,10 @@ fn normalized_result(raw: &Value, profile: &Value, state: &Value, player_id: &st
     };
     let mut fact_ids = raw_ids(raw, "disclosed_fact_ids");
     fact_ids.extend(fallback.fact_ids.iter().cloned());
-    let disclosed_facts = allowed_unique(fact_ids, &allowed_facts);
+    let mut disclosed_facts = allowed_unique(fact_ids, &allowed_facts);
     let mut claim_ids = raw_ids(raw, "disclosed_claim_ids");
     claim_ids.extend(fallback.claim_ids.iter().cloned());
-    let disclosed_claims = allowed_unique(claim_ids, &allowed_claims);
+    let mut disclosed_claims = allowed_unique(claim_ids, &allowed_claims);
     let reply = if model_reply.is_empty() { fallback.reply } else { model_reply };
     let private = private_knowledge_disclosed(state, profile, &disclosed_facts, &disclosed_claims)? || {
         let mut all_facts = facts.clone();
@@ -1806,6 +1841,11 @@ fn normalized_result(raw: &Value, profile: &Value, state: &Value, player_id: &st
         reply_echoes_private_material(&reply, &texts, &baseline)
     };
     let visibility = if private { "specific_player" } else { "party" };
+    // Даже при снятой ссылке на личное знание реплика остаётся личной.
+    if living && model {
+        dialogue::retain_supported(&mut disclosed_facts, arr(get(world_memory(state), "facts")), &reply);
+        dialogue::retain_supported(&mut disclosed_claims, arr(get(world_memory(state), "epistemic_claims")), &reply);
+    }
     let stance = get(Some(raw), "stance").and_then(Value::as_str).filter(|stance| STANCES.contains(stance)).unwrap_or("neutral");
     let delta_source = get(Some(raw), "relationship_delta");
     let mut delta = if js::is_safe_integer_number(delta_source) { js::number(delta_source) } else { 0.0 };
@@ -2215,6 +2255,7 @@ struct RespondInput<'a> {
     just_seen: Option<&'a Value>,
     // Для проверки ответа нужны и запертые факты. В бриф уходит только state.
     original: &'a Value,
+    perspective: &'a crate::subjective_memory::Perspective<'a>,
     position: Option<&'a Value>,
     question_only: bool,
 }
@@ -2269,6 +2310,12 @@ impl NpcSocialController {
         // поступок, дал слово или выбрал вариант диалога с открытием улики.
         let deed = message.filter(|_| !js::is_true(field("questionOnly")));
 
+        let original = state;
+        let perspective = crate::subjective_memory::Perspective::new(
+            state, &npc_id, &js::s(Some(player_id)), crate::subjective_memory::Audience::Dialogue,
+        );
+        let subjective = perspective.dialogue_state(state, &npc_id);
+        let state = subjective.as_ref().unwrap_or(state);
         let social = social_state(state);
         let Some(persisted) = arr(get(Some(&social), "npcs")).iter().find(|npc| is_str(get(Some(npc), "id"), &npc_id)) else {
             return Ok(None);
@@ -2282,10 +2329,13 @@ impl NpcSocialController {
         let role = str_value("npc_social");
         let version = if self.living_voice { dialogue::VERSION } else { NPC_SOCIAL_PROMPT_VERSION };
         let contract = str_value(version);
-        let context_metadata = agent_context_metadata(
+        let mut context_metadata = agent_context_metadata(
             state,
             &AgentContextOptions { role: Some(&role), actor_id: Some(player_id), target_id: get(Some(&profile), "id"), contract_version: Some(&contract) },
         );
+        if !perspective.memories.is_empty() {
+            context_metadata["memory_contract"] = json!(crate::subjective_memory::CONTRACT);
+        }
         // План Асстохана, 3.4: тайну сценария хранитель раскрывает только после
         // успешной проверки. Запертая тайна не попадает ни в бриф модели, ни в
         // запасной ответ, ни в раскрытые факты; зацепка «знаю, но просто так не
@@ -2308,12 +2358,12 @@ impl NpcSocialController {
         // собеседника — ограничение для живого ответа и резерв на случай сбоя.
         let scripted = authored.as_ref().is_some_and(|entry| js::is_true(entry.get("scripted")) || !arr(entry.get("disclosed_fact_ids")).is_empty());
         let request = RespondInput {
-            state: reply_state, hero_id, message, turn_id, check, just_seen, original: state,
+            state: reply_state, hero_id, message, turn_id, check, just_seen, original, perspective: &perspective,
             position: authored.as_ref().and_then(|entry| entry.get("reply")),
             question_only: js::is_true(field("questionOnly")),
         };
         if let Some(authored) = authored.as_ref().filter(|_| !self.living_voice || self.llm_client.is_none() || scripted) {
-            let mut out = normalized_result(authored, &profile, state, &request.hero_id, message, turn_id, check, &leads, self.living_voice)?;
+            let mut out = normalized_result(authored, &profile, state, &request.hero_id, message, turn_id, check, &leads, self.living_voice, false)?;
             if self.living_voice {
                 out.insert("reply_source".into(), str_value("authored"));
             }
@@ -2322,8 +2372,19 @@ impl NpcSocialController {
             out.insert("prompt_version".into(), str_value("campaign-dialogues/v1"));
             return Ok(Some(Value::Object(out)));
         }
+        let recall = crate::subjective_memory::recollection(&js::s(message), &perspective.memories);
+        let offline = |fallback: &Value| -> R<Map<String, Value>> {
+            let quote = recall.as_ref().map(|line| json!({"reply":line}));
+            let mut out = normalized_result(quote.as_ref().unwrap_or(fallback), &profile, reply_state, &request.hero_id, message, turn_id, check, &leads, self.living_voice, false)?;
+            if quote.is_some() {
+                // Частная цитата не даёт прав и не открывает зацепки.
+                out.insert("visibility".into(), json!("specific_player"));
+                out.get_mut("conversation").unwrap()["visibility"] = json!("specific_player");
+            }
+            Ok(out)
+        };
         let Some(client) = self.llm_client.as_ref() else {
-            let mut out = normalized_result(&json!({}), &profile, reply_state, &request.hero_id, message, turn_id, check, &leads, self.living_voice)?;
+            let mut out = offline(&json!({}))?;
             with_hero_promise(&mut out, state, &profile, &request.hero_id, deed, turn_id, check, true);
             with_insult(&mut out, &profile, deed, check, true);
             with_hero_memory_line(&mut out, state, &profile, &request.hero_id);
@@ -2356,7 +2417,7 @@ impl NpcSocialController {
                 Ok(Some(Value::Object(out)))
             }
             Err(error) => {
-                let mut out = normalized_result(authored.as_ref().unwrap_or(&Value::Null), &profile, reply_state, &request.hero_id, message, turn_id, check, &leads, self.living_voice)?;
+                let mut out = offline(authored.as_ref().unwrap_or(&Value::Null))?;
                 if self.living_voice {
                     out.insert("reply_source".into(), str_value("fallback"));
                 }
@@ -2382,11 +2443,26 @@ impl NpcSocialController {
         let model = client.model();
         // У бесплатных маршрутов OpenRouter обязательные рассуждения тоже входят в лимит JSON-ответа.
         let max_tokens = if model.as_deref().is_some_and(is_openrouter_free_model) { 1400 } else { 700 };
-        let prompt = if self.living_voice { dialogue::PROMPT } else { NPC_SOCIAL_PROMPT };
-        let system = prompt_for_model_role(prompt, model.as_deref(), "npc");
+        // Живой разговор сам задаёт длину и стиль. Прежняя добавка требовала
+        // растянуть даже ответ на уточнение и вставить отступление.
+        let mut system = if self.living_voice {
+            dialogue::PROMPT.to_owned()
+        } else {
+            prompt_for_model_role(NPC_SOCIAL_PROMPT, model.as_deref(), "npc")
+        };
         let mut brief = brief_for(request.state, profile, &request.hero_id, request.message, request.check, options)?;
         if self.living_voice {
-            dialogue::prepare(&mut brief, request.state, profile, request.position);
+            dialogue::prepare(&mut brief, request.state, profile, request.position, request.check);
+        }
+        request.perspective.filter_echoes(&mut brief);
+        if sk_rules::witnesses::truth_bound(request.original, &js::s(profile.get("id"))) {
+            system.push_str("\nДополнение zone_of_truth/v1. Собеседник не может намеренно лгать. Он может молчать, уклониться от ответа или честно ошибаться, в том числе из-за собственной памяти.");
+            brief["truth_bound"] = json!(true);
+        }
+        if !request.perspective.memories.is_empty() {
+            system.push_str(crate::subjective_memory::INSTRUCTION);
+            brief["context_metadata"]["memory_contract"] = json!(crate::subjective_memory::CONTRACT);
+            brief["subjective_memories"] = json!(request.perspective.memories);
         }
         let mut sections = Map::new();
         sections.insert("npc_social_brief".into(), brief);
@@ -2414,7 +2490,7 @@ impl NpcSocialController {
             token_usage.entry("provider_cost").or_insert_with(|| Value::from(0));
         }
         let mut result = response.get("json").cloned().unwrap_or(Value::Null);
-        if self.living_voice {
+        if self.living_voice || !request.perspective.memories.is_empty() {
             dialogue::validate(&mut result, &sections["npc_social_brief"], request.original, request.question_only)?;
         }
         Ok(result)
@@ -2468,7 +2544,11 @@ impl NpcSocialController {
             result = js::spread(&result, json!({ "reply": unlooped }));
             repetition = repetition.or(Some("referral-trimmed"));
         }
-        let out = normalized_result(&result, profile, state, &request.hero_id, request.message, request.turn_id, request.check, leads, self.living_voice)?;
+        let mut out = normalized_result(&result, profile, state, &request.hero_id, request.message, request.turn_id, request.check, leads, self.living_voice, true)?;
+        if request.perspective.private {
+            out.insert("visibility".into(), json!("specific_player"));
+            out.get_mut("conversation").unwrap()["visibility"] = json!("specific_player");
+        }
         Ok((out, repetition))
     }
 }

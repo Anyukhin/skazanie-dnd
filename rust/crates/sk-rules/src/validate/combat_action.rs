@@ -174,6 +174,12 @@ fn with_fields(action: &Value, fields: &[(&str, Value)]) -> Value {
 
 /// Блок 71 (7608–7790): боевой приём (авторитетный бой).
 pub fn check_combat_action(v: &mut Validation<'_>) -> Step {
+    if v.command["command_type"] == "UseCombatAction" && crate::throw_creature::handles(v.state, &v.command) {
+        return crate::throw_creature::validate(v);
+    }
+    if v.command["command_type"] == "UseCombatAction" && v.command["action_id"] == "throw-item" {
+        return crate::throw_item::validate(v);
+    }
     if v.command.get("command_type").and_then(Value::as_str) != Some("UseCombatAction") || !(js::truthy(v.command.get("server_authoritative")) || v.context.truthy("serverAuthoritativeCombat")) {
         return Ok(());
     }
@@ -181,6 +187,10 @@ pub fn check_combat_action(v: &mut Validation<'_>) -> Step {
     let actor_id = js::s(v.command.get("actor_id"));
     let actor = sk_core::game::find_actor(state, &actor_id);
     let state_window = sk_core::game::combat(state).get("reaction_window");
+    if let Some(window) = state_window.filter(|window| window["trigger"] == "spell-consent") {
+        set_field(&mut v.command, "reaction_window", window.clone());
+        return Ok(());
+    }
     let reaction_window: Option<Value> = if v.context.is_true("indomitableResume") && js::truthy(v.command.get("reaction_window")) {
         v.command.get("reaction_window").cloned()
     } else {
@@ -232,8 +242,15 @@ pub fn check_combat_action(v: &mut Validation<'_>) -> Step {
             None => match reaction_spell.as_ref().filter(|spell| spell.get("actionType").and_then(Value::as_str) == Some("reaction")) {
                 Some(spell) => Some(reaction_spell_action(spell, reaction_option.as_ref())),
                 None => sk_combat_content::combat_actions::combat_action_for(actor, action_id_value.as_ref())
+                    .or_else(|| crate::spells::illusions::action_for(state, v.command.get("actor_id"), &action_id))
                     .or_else(|| enervation_continuation_action_for(state, v.command.get("actor_id"), action_id_value.as_ref()))
+                    .or_else(|| (action_id == crate::areas::overlap::ESCAPE && crate::areas::overlap::tentacles(state, &actor_id).is_some()).then(crate::areas::overlap::escape_card))
+                    .or_else(|| crate::resolve::spell::flight::card(state, &actor_id, &action_id))
+                    .or_else(|| (action_id == "drop-prone" && sk_core::game::uses_2014(state) && sk_core::game::combat_active(state)).then(crate::derived::drop_prone_card))
+                    .or_else(|| (crate::spells::caustic_brew::ACTIONS.contains(&action_id.as_str()) && sk_core::game::uses_2014(state)).then(|| crate::spells::caustic_brew::card(&action_id)))
+                    .or_else(|| (action_id == crate::spells::binding_ice::ACTION && sk_core::game::uses_2014(state)).then(crate::spells::binding_ice::card))
                     .or_else(|| crate::spells::vitality::action_for(state, v.command.get("actor_id"), action_id_value.as_ref()))
+                    .or_else(|| crate::witnesses::action_for(state, v.command.get("actor_id"), action_id_value.as_ref()))
                     .or_else(|| crate::spells::compulsion::action_for(state, v.command.get("actor_id"), action_id_value.as_ref()))
                     .or_else(|| crate::spells::heat_metal::action_for(state, v.command.get("actor_id"), action_id_value.as_ref().and_then(Value::as_str))),
             },
@@ -252,6 +269,12 @@ pub fn check_combat_action(v: &mut Validation<'_>) -> Step {
         return Err(rule("Это действие недоступно активному герою", "COMBAT_ACTION_NOT_AVAILABLE"));
     };
     let action = crate::executable::Executable::admit(Some(action), "действия")?;
+    if action_id == "stand-up" {
+        crate::geometry::movement::stand_up_cost(state, &actor_id)?;
+    }
+    if action_id == "drop-prone" && sk_core::game::has_condition(state, &actor_id, "prone") {
+        return Err(rule("Вы уже лежите", "ACTOR_ALREADY_PRONE"));
+    }
     if action_id == crate::spells::heat_metal::ACTION
         && (v.command.get("target_id").is_some_and(|id| !id.is_null() && id != &actor_id)
             || v.command.get("target_ids").and_then(Value::as_array).is_some_and(|ids| ids.iter().any(|id| id != &actor_id)))
@@ -308,6 +331,9 @@ pub fn check_combat_action(v: &mut Validation<'_>) -> Step {
         } else {
             if js::truthy(shape.as_ref()) {
                 return Err(rule("Друид уже в чужом облике: сначала он должен закончиться", "WILD_SHAPE_ALREADY_SHAPED"));
+            }
+            if sk_core::game::has_condition(state, &actor_id, "moonbeam-lock") {
+                return Err(rule("Сначала выйдите из лунного луча", "MOONBEAM_FORM_LOCKED"));
             }
             let Some(form) = sk_combat_content::wild_shape::wild_shape_form_for(actor, v.command.get("form_id")) else {
                 return Err(rule("Друиду пока некого принять: Дикий облик — со 2-го уровня", "WILD_SHAPE_NO_FORM"));
@@ -381,6 +407,58 @@ pub fn check_combat_action(v: &mut Validation<'_>) -> Step {
             return Err(rule("Направление Принуждения задаётся всем поражённым целям", "INVALID_COMBAT_ACTION_TARGET"));
         }
     }
+    if crate::resolve::spell::scout::card(state,v.command.get("actor_id"),&action_id).is_some() { return crate::resolve::spell::scout::validate(state,&v.command); }
+    if effect_kind.as_deref() == Some("scene-impression") {
+        if v.command.get("target_id").is_some_and(|id| !id.is_null() && id != &actor_id)
+            || v.command["target_ids"].as_array().is_some_and(|ids| ids.iter().any(|id| id != &actor_id)) {
+            return Err(rule("Нельзя менять цель исследования", "INVALID_COMBAT_ACTION_TARGET"));
+        }
+        if action["target"] == "point" {
+            let Some(from) = actor_point(state, &actor_id) else {
+                return Err(rule("Заклинатель должен находиться на карте", "MAP_POSITION_REQUIRED"));
+            };
+            let spell = json!({"kind":"utility","requiresSight":true});
+            super::spell::check_point_target(v, &spell, from, js::number(action.get("range")), false)?;
+            crate::spells::illusions::validate(state, &v.command, "", 0)?;
+        }
+        return Ok(());
+    }
+    if action_id == crate::resolve::spell::continued::telekinesis::ACTION {
+        let Some(from) = actor_point(state, &actor_id) else {
+            return Err(rule("Заклинатель должен находиться на карте", "MAP_POSITION_REQUIRED"));
+        };
+        super::spell::check_point_target(v, &json!({"kind":"utility","requiresSight":true}), from, 60., false)?;
+        return crate::resolve::spell::continued::telekinesis::movement(state, &v.command).map(|_| ());
+    }
+    if action_id == crate::resolve::spell::continued::earth::ACTION {
+        let Some(from) = actor_point(state, &actor_id) else {
+            return Err(rule("Заклинатель должен находиться на карте", "MAP_POSITION_REQUIRED"));
+        };
+        super::spell::check_point_target(v, &json!({"kind":"utility","requiresSight":true}), from, 120., false)?;
+        return crate::resolve::spell::continued::earth::plan(state, &v.command).map(|_| ());
+    }
+    if action["target"] == "point" && action["effect"]["kind"] == "spell-continuation" && crate::resolve::spell::continued::active_repeat::handles(&js::s(action["effect"].get("spell_id"))) {
+        let Some(from) = actor_point(state, &actor_id) else {
+            return Err(rule("Заклинатель должен находиться на карте", "MAP_POSITION_REQUIRED"));
+        };
+        let spell = if action_id == "sunbeam-repeat" { json!({"kind":"area-save","areaShape":"line","areaOrigin":"self"}) } else { json!({"kind":"utility"}) };
+        super::spell::check_point_target(v, &spell, from, js::number(action.get("range")), false)?;
+        return crate::resolve::spell::continued::active_repeat::validate(state, &v.command, from);
+    }
+    if action_id == "far-step-repeat" {
+        let Some(from) = actor_point(state, &actor_id) else {
+            return Err(rule("Заклинатель должен находиться на карте", "MAP_POSITION_REQUIRED"));
+        };
+        let spell = json!({"id":"far-step", "kind":"teleport", "requiresSight":true});
+        return super::spell::check_point_target(v, &spell, from, 60.0, false);
+    }
+    if crate::spells::caustic_brew::ACTIONS.contains(&action_id.as_str())
+        && !crate::spells::caustic_brew::valid(state, &actor_id, &action_id, &js::s(Some(&target_for(&v.command)))) {
+        return Err(rule("Нужно выбрать доступное существо, покрытое кислотой", "INVALID_COMBAT_ACTION_TARGET"));
+    }
+    if action_id == crate::spells::binding_ice::ACTION && !crate::spells::binding_ice::reachable(state, &actor_id, &js::s(Some(&target_for(&v.command)))) {
+        return Err(rule("Нужно выбрать доступное существо, скованное льдом Райма", "INVALID_COMBAT_ACTION_TARGET"));
+    }
     if action.get("target").and_then(Value::as_str) != Some("self") {
         check_action_target(v, &action, &actor_id, actor)?;
     }
@@ -411,7 +489,8 @@ fn check_action_target(v: &mut Validation<'_>, action: &Value, actor_id: &str, a
         return Err(invalid());
     }
     let lay_on_hands = action_id == Some("lay-on-hands") && sk_core::game::uses_2014(state);
-    if !lay_on_hands && target.is_some_and(|target| super::common::strict_equal(Some(&Value::String(sk_core::game::actor_id(target))), v.command.get("actor_id"))) {
+    let can_target_self = lay_on_hands || (action_id == Some("grasping-vine-pull") && sk_core::game::uses_2014(state));
+    if !can_target_self && target.is_some_and(|target| super::common::strict_equal(Some(&Value::String(sk_core::game::actor_id(target))), v.command.get("actor_id"))) {
         return Err(invalid());
     }
     if target.is_some_and(|target| !sk_core::game::is_living_actor(target)) && !can_target_dying && !continuation_matches {
@@ -475,10 +554,10 @@ fn check_action_target(v: &mut Validation<'_>, action: &Value, actor_id: &str, a
     };
     let distance = distance_between_actor_positions(state, actor_id, from, &target_id, to).unwrap_or(0.0);
     let self_heal = lay_on_hands && actor_id == target_id;
-    if (distance < 5.0 && !self_heal) || distance > maximum {
+    if (distance <= 0.0 && !self_heal) || distance > maximum {
         return Err(rule("Цель находится вне дальности действия", "TARGET_OUT_OF_RANGE"));
     }
-    if distance > 5.0 || (lay_on_hands && !self_heal) {
+    if distance > 5.0 || (!self_heal && (lay_on_hands || sk_core::game::combat_active(state))) {
         assert_clear_actor_trajectory(state, actor_id, &target_id, from, to, false)?;
     }
     // Проверяем особенности лечения после проверки стороны и дальности,

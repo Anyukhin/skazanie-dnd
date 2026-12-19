@@ -85,7 +85,7 @@ pub const SOURCE_SCOPED_BOOLEAN_CONDITIONS: [&str; 16] = [
 
 /// Острое словцо барда Знаний (`CUTTING_WORDS_ACTION_ID`).
 pub const CUTTING_WORDS_ACTION_ID: &str = "bard-kollegiya-znaniy-ostroe-slovtso";
-/// Боевой стиль «Оборона» (`PROTECTION_ACTION_IDS`).
+/// Боевой стиль «Защита» (`PROTECTION_ACTION_IDS`).
 pub const PROTECTION_ACTION_IDS: [&str; 2] = ["fighter-zaschita", "paladin-zaschita"];
 
 /// Подписи реакций с режимом (`REACTION_PREFERENCE_LABELS`), в порядке JS.
@@ -100,8 +100,8 @@ pub const REACTION_PREFERENCE_LABELS: [(&str, &str); 12] = [
     ("parry", "Парирование"),
     ("riposte", "Ответный удар"),
     (CUTTING_WORDS_ACTION_ID, "Острое словцо"),
-    ("fighter-zaschita", "Оборона"),
-    ("paladin-zaschita", "Оборона"),
+    ("fighter-zaschita", "Защита"),
+    ("paladin-zaschita", "Защита"),
 ];
 /// `REACTION_PREFERENCE_SPELL_IDS`.
 pub const REACTION_PREFERENCE_SPELL_IDS: [&str; 5] = ["counterspell", "shield", "absorb-elements", "hellish-rebuke", "silvery-barbs"];

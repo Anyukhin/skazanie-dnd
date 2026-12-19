@@ -70,6 +70,13 @@ pub fn make_ability_check(r: &mut Resolve<'_>) -> Flow {
         }
     };
     let conditions = condition_ids_for(&state, &actor_id);
+    if conditions.contains("synaptic-static") && sk_core::game::uses_2014(&state) {
+        let visibility = r.visibility();
+        let penalty = r.roll_dice(json!("1d6"), "spell:synaptic-static:check", actor_id_value.cloned().unwrap_or(Value::Null), visibility)?;
+        modifier -= js::number(penalty.get("total"));
+        r.rolls.push(penalty.clone());
+        r.events.push(event_from(&command, "DieRolled", Some(penalty), Some(&json!([]))));
+    }
     if conditions.contains("guidance-d4") {
         let visibility = r.visibility();
         let guidance = r.roll_dice(Value::String("1d4".into()), "spell:guidance", actor_id_value.cloned().unwrap_or(Value::Null), visibility)?;
@@ -79,8 +86,16 @@ pub fn make_ability_check(r: &mut Resolve<'_>) -> Flow {
         modifier += js::number(guidance.get("total"));
     }
     let silvery_fortune = conditions.contains("silvery-fortune");
-    let check_penalty = crate::checks::saves::check_disadvantage_condition_for(&state, &actor_id, Some(&ability_value));
-    let check_boost = crate::conditions::check_advantage_condition_for(&state, &actor_id, Some(&ability_value));
+    let check_penalty = crate::checks::saves::check_disadvantage_condition_for(&state, &actor_id, Some(&ability_value))
+        .or_else(|| crate::spells::hearing::storm_penalty(&state, &actor_id, &skill, command.get("sense")).then(|| "storm-sphere".into()));
+    let check_boost = crate::conditions::check_advantage_condition_for(&state, &actor_id, Some(&ability_value))
+        .or_else(|| crate::spells::charm::interaction(&state, &command, &actor_id, &skill).then(|| "charmed".to_string()))
+        .or_else(|| {
+            let quarry = js::s(Some(&r.target_id));
+            (sk_core::game::uses_2014(&state) && matches!(skill.as_str(), "perception" | "survival")
+                && !quarry.is_empty() && sk_core::game::has_condition(&state, &quarry, &format!("hunters-mark:{actor_id}")))
+                .then(|| "hunter-s-mark".into())
+        });
     let armor_stealth_penalty = skill == "stealth" && crate::core::armor_stealth_disadvantage(actor);
     let weather = crate::checks::saves::weather_check_swing_for(&state, Some(&skill_value), actor_id_value);
     let weather_reason = |swing: &str| weather.as_ref().filter(|entry| entry.get("swing").and_then(Value::as_str) == Some(swing)).and_then(|entry| entry.get("reason")).filter(|value| !value.is_null()).cloned();
@@ -165,6 +180,11 @@ pub fn make_ability_check(r: &mut Resolve<'_>) -> Flow {
                 summary.insert(key.into(), value.clone());
             }
         }
+        // Запись ответа может повториться после отдельного коммита проверки.
+        // Сохраняем расчёт здесь, пока бонусы действуют. СЛ закрыта.
+        if let Some(detail) = crate::preview_checks::dialogue::confirmed(&state, &command["actor_id"], &Value::Object(payload.clone()), &r.events, None) {
+            summary.insert("check_breakdown".into(), detail);
+        }
         payload.insert("social_check".into(), Value::Object(summary));
     }
     r.events.push(event_from(&source, "AbilityCheckResolved", Some(Value::Object(payload)), Some(&actor_targets(&command))));
@@ -242,7 +262,8 @@ pub fn make_saving_throw(r: &mut Resolve<'_>) -> Flow {
         modifier -= js::number(penalty.get("total"));
     }
     let resistance_options = json!({ "purpose": format!("saving_throw:{ability}"), "resistanceEligible": auto_failed.is_none() });
-    modifier += r.resistance_save_state(&state, actor_id_value, &resistance_options)?.bonus as f64;
+    let resistance = r.resistance_save_state(&state, actor_id_value, &resistance_options)?;
+    modifier += resistance.bonus as f64;
     modifier += crate::conditions::condition_save_bonus_for(&state, &actor_id, Some(&ability_value)) as f64;
     let silvery_fortune = auto_failed.is_none() && conditions.contains("silvery-fortune");
     let save_penalty = crate::conditions::save_disadvantage_condition_for(&state, &actor_id, Some(&ability_value));
@@ -261,6 +282,10 @@ pub fn make_saving_throw(r: &mut Resolve<'_>) -> Flow {
         Some(roll) => roll,
         None => roll_d20_with_species_luck(&state, &mut r.dice, &actor_id, &options, D20Method::RollCheck)?,
     };
+    let mut roll = r.finish_resistance(&state, &actor_id, &options, roll, &resistance)?;
+    if resistance.mode == "after-use" && auto_failed.is_none() {
+        roll["success"] = Value::Bool(js::number(roll.get("total")) >= js::number(options.get("difficulty")));
+    }
     r.rolls.push(roll.clone());
     let advantage_rule = js::truthy(command.get("advantage")) || js::truthy(command.get("disadvantage")) || save_penalty.is_some() || save_boost.is_some() || bloodied_frenzy;
     let source = command_with_rules(&command, &[if advantage_rule { rule_ids::ADVANTAGE } else { "" }]);

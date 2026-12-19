@@ -26,8 +26,8 @@
     {
       "id": "fighter-fighting-style", "classKey": "fighter", "name": "Боевой стиль", "unlockLevel": 1, "countsByLevel": { "1": 1 },
       "options": [
-        { "id": "fighting-style-defense", "name": "Защита" }, { "id": "fighting-style-dueling", "name": "Дуэлянт" },
-        { "id": "fighting-style-great-weapon", "name": "Сражение большим оружием" }, { "id": "fighting-style-protection", "name": "Оборона" },
+        { "id": "fighting-style-defense", "name": "Оборона" }, { "id": "fighting-style-dueling", "name": "Дуэлянт" },
+        { "id": "fighting-style-great-weapon", "name": "Сражение большим оружием" }, { "id": "fighting-style-protection", "name": "Защита" },
         { "id": "fighting-style-two-weapon", "name": "Сражение двумя оружиями" }, { "id": "fighting-style-archery", "name": "Стрельба" },
         { "id": "fighter-perehvat", "name": "Перехват" }, { "id": "fighting-style-superior-technique", "name": "Превосходная техника" },
         { "id": "fighting-style-blind", "name": "Сражение вслепую" }, { "id": "fighting-style-thrown", "name": "Сражение метательным оружием" },
@@ -52,8 +52,8 @@
     {
       "id": "paladin-fighting-style", "classKey": "paladin", "name": "Боевой стиль", "unlockLevel": 2, "countsByLevel": { "2": 1 },
       "options": [
-        { "id": "fighting-style-defense", "name": "Защита" }, { "id": "fighting-style-dueling", "name": "Дуэлянт" },
-        { "id": "fighting-style-great-weapon", "name": "Сражение большим оружием" }, { "id": "fighting-style-protection", "name": "Оборона" },
+        { "id": "fighting-style-defense", "name": "Оборона" }, { "id": "fighting-style-dueling", "name": "Дуэлянт" },
+        { "id": "fighting-style-great-weapon", "name": "Сражение большим оружием" }, { "id": "fighting-style-protection", "name": "Защита" },
         { "id": "fighting-style-blessed-warrior", "name": "Благословенный воин" }, { "id": "paladin-perehvat", "name": "Перехват" },
         { "id": "fighting-style-blind", "name": "Сражение вслепую" }
       ]
@@ -61,7 +61,7 @@
     {
       "id": "ranger-fighting-style", "classKey": "ranger", "name": "Боевой стиль", "unlockLevel": 2, "countsByLevel": { "2": 1 },
       "options": [
-        { "id": "fighting-style-archery", "name": "Стрельба" }, { "id": "fighting-style-defense", "name": "Защита" },
+        { "id": "fighting-style-archery", "name": "Стрельба" }, { "id": "fighting-style-defense", "name": "Оборона" },
         { "id": "fighting-style-dueling", "name": "Дуэлянт" }, { "id": "fighting-style-two-weapon", "name": "Сражение двумя оружиями" },
         { "id": "fighting-style-blind", "name": "Сражение вслепую" }, { "id": "fighting-style-druidic-warrior", "name": "Воин-друид" },
         { "id": "fighting-style-thrown", "name": "Сражение метательным оружием" }

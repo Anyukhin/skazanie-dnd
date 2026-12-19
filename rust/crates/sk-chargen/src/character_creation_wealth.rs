@@ -85,7 +85,11 @@ const PHB_TOOL_PRICES_CP: [(&str, i64); 37] = [
 /// профильного набора. Для покупки по PHB 2014 сохраняем её цену, но
 /// исправляем вес 50-футовой верёвки до 10 фунтов: `(price_cp, weight)`.
 fn phb_catalog_override(catalog_id: &str) -> Option<(i64, f64)> {
-    (catalog_id == "srd_5_2_1:rope-hempen-50-feet").then_some((100, 10.0))
+    match catalog_id {
+        "srd_5_2_1:rope-hempen-50-feet" => Some((100, 10.0)),
+        "srd_5_2_1:explorers-pack" => Some((1_000, 59.0)),
+        _ => None,
+    }
 }
 
 /// Позиции таблиц Arcane/Druidic Focus, Holy Symbol, Adventuring Gear и
@@ -173,11 +177,11 @@ const PHB_MISSING_EQUIPMENT: [(&str, &str, &str, i64, f64); 79] = [
     ("whetstone", "Точильный камень", "other", 1, 1.0),
     // Equipment Packs. Вес рассчитан по содержимому PHB; это один покупаемый
     // комплект и не превращает покупку в несколько несвязанных инстансов.
-    ("burglars-pack", "Набор взломщика", "pack", 1_600, 57.5),
+    ("burglars-pack", "Набор взломщика", "pack", 1_600, 47.5),
     ("diplomats-pack", "Набор дипломата", "pack", 3_900, 35.0),
-    ("dungeoneers-pack", "Набор исследователя подземелий", "pack", 1_200, 56.5),
+    ("dungeoneers-pack", "Набор исследователя подземелий", "pack", 1_200, 61.5),
     ("entertainers-pack", "Набор артиста", "pack", 4_000, 38.0),
-    ("priests-pack", "Набор священника", "pack", 1_900, 24.0),
+    ("priests-pack", "Набор священника", "pack", 1_900, 23.0),
     ("scholars-pack", "Набор учёного", "pack", 4_000, 12.0),
     // В таблице оружия PHB 2014 есть сеть; в сценовом catalog её пока нет.
     ("net", "Сеть", "weapon", 100, 3.0),
@@ -243,7 +247,7 @@ fn catalog_purchase_entry(catalog_id: &str, entry: &Value) -> Option<Value> {
     Some(json!({
         "id": catalog_id,
         "catalog_id": catalog_id,
-        "name": name,
+        "name": crate::starter_kit::phb_item_name(catalog_id, &name),
         "type": kind,
         "price_cp": js::num(price),
         "weight": js::num(weight),
@@ -529,8 +533,11 @@ pub fn resolve_starting_purchases(class_id: Option<&Value>, wealth_roll: Option<
         return error("PURCHASES_OVER_BUDGET", "Покупки превышают подтверждённое стартовое богатство".into());
     }
     let owned = |entry: &Value| js::truthy(entry.get("owned_asset"));
-    let inventory: Vec<Value> =
+    let mut inventory: Vec<Value> =
         selected.iter().filter(|(entry, _)| !owned(entry)).enumerate().map(|(index, (entry, quantity))| materialize_purchase(entry, *quantity, &wealth.id, index)).collect();
+    for item in &mut inventory {
+        crate::starter_kit::complete_phb_item(item);
+    }
     let owned_assets: Vec<Value> = selected
         .iter()
         .filter(|(entry, _)| owned(entry))

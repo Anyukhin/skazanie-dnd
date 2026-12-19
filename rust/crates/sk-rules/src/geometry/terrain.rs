@@ -238,9 +238,19 @@ impl<'a> MovementStepCost<'a> {
     /// `stepCost(step, pathMap)`: 5 футов, плюс труднопроходимость (по
     /// множителю) или чужое пространство, плюс ползком.
     pub fn step_cost_on(&self, step: Point, path_map: Option<&TacticalMap>) -> f64 {
+        self.step_price(step, path_map, true)
+    }
+
+    /// На проверенном непрерывном пути совпадение якорей не означает
+    /// проход сквозь фигуру. Пересечение проверено по её точному следу.
+    pub(crate) fn metric_cost(&self, step: Point) -> f64 {
+        self.step_price(step, self.map(), false)
+    }
+
+    fn step_price(&self, step: Point, path_map: Option<&TacticalMap>, discrete: bool) -> f64 {
         let terrain = if self.charges_difficult_at_on(step, path_map) {
             5 * (heavy_terrain_multiplier_at(&self.scene, step, Some(&self.lookup), self.large_mover()) - 1)
-        } else if !self.ignores_terrain && self.through_creature_at(step) {
+        } else if discrete && !self.ignores_terrain && self.through_creature_at(step) {
             5
         } else {
             0

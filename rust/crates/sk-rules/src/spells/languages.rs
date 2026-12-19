@@ -37,11 +37,11 @@ pub(crate) fn understands_speech(state: &Value, speaker_id: &str, target: &Value
     if !super::slots::understands_spell_language(Some(target)) || game::has_condition(state, &id, "cannot-understand-language") {
         return false;
     }
-    if game::has_condition(state, &id, "deafened") || js::is_true(target.get("deafened")) || super::senses::wholly_in_silence(state, &id) {
+    if !super::hearing::hears_speech(state, speaker_id, target) {
         return false;
     }
     let spoken = game::find_actor(state, speaker_id).and_then(|speaker| languages(speaker, false));
-    if spoken.as_ref().is_some_and(Vec::is_empty) || super::senses::wholly_in_silence(state, speaker_id) {
+    if spoken.as_ref().is_some_and(Vec::is_empty) {
         return false;
     }
     if game::has_condition(state, &id, "comprehend-languages") || game::has_condition(state, &id, "tongues") {

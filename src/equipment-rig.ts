@@ -70,8 +70,8 @@ export type EquipmentRig = {
   getFrame: (partKey: string) => Readonly<{ center: Vector3; quaternion: Quaternion; size: Vector3 }> | null
   /** Крепит объект, построенный в мировых координатах позы калибровки, к кости части. */
   attachRigid: (object: Object3D, partKey: string) => boolean
-  /** Кольцо на основной фаланге безымянного пальца в настоящем размере; false — у рига нет пальцев. */
-  mountRingOnFinger: (model: Object3D, side: EquipmentSide) => boolean
+  /** Кольцо на основной фаланге. Если у фигуры нет костей пальцев, крепим к кисти. */
+  mountRingOnFinger: (model: Object3D, side: EquipmentSide, finger?: 'ring' | 'middle') => boolean
   /** Брошь у левой ключицы, там, где застёгивают плащ; false — нет кости груди. */
   mountBrooch: (model: Object3D) => boolean
   mountHolySymbol: (model: Object3D) => boolean
@@ -964,15 +964,27 @@ export function createEquipmentRig(root: Group, options: { height: number; profi
     owned.push(object)
   }
 
-  const mountRingOnFinger = (model: Object3D, side: EquipmentSide): boolean => {
+  const mountRingOnFinger = (model: Object3D, side: EquipmentSide, finger: 'ring' | 'middle' = 'ring'): boolean => {
     if (disposed) return false
     const suffix = side === 'left' ? 'l' : 'r'
-    const base = nodes.find((node) => boneLike(node) && normalized(node.name) === `ring01${suffix}`)
-    const next = nodes.find((node) => boneLike(node) && normalized(node.name) === `ring02${suffix}`)
-    if (!base || !next) return false
+    const base = nodes.find((node) => boneLike(node) && normalized(node.name) === `${finger}01${suffix}`)
+    const next = nodes.find((node) => boneLike(node) && normalized(node.name) === `${finger}02${suffix}`)
+    // У старых фигур без костей пальцев общий якорь кисти не должен
+    // вытеснять другое кольцо при установке второго на ту же руку.
+    const role = side === 'left' ? 'rings-left' : 'rings-right'
+    const frame = frames.get(role)
+    const fingerBone = base && next ? base : undefined
+    const anchor = fingerBone ?? targetByRole.get(role)
+    if (!anchor || !frame) return false
     root.updateMatrixWorld(true)
-    const from = base.getWorldPosition(new Vector3())
-    const direction = next.getWorldPosition(new Vector3()).sub(from)
+    const from = anchor.getWorldPosition(new Vector3())
+    const direction = fingerBone && next
+      ? next.getWorldPosition(new Vector3()).sub(from)
+      : new Vector3(0, -height * .024, 0).applyQuaternion(frame.quaternion)
+    if (!fingerBone) {
+      const offset = finger === 'middle' ? .009 : -.009
+      from.add(new Vector3(offset, -.017, .024).multiplyScalar(height).applyQuaternion(frame.quaternion))
+    }
     if (direction.lengthSq() < 1e-10) return false
     const bounds = sourceBounds(model)
     if (bounds.isEmpty()) return false
@@ -983,7 +995,7 @@ export function createEquipmentRig(root: Group, options: { height: number; profi
     const rotation = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), direction.clone().normalize())
     const at = from.addScaledVector(direction, .45)
     const offset = bounds.getCenter(new Vector3()).multiplyScalar(scale).applyQuaternion(rotation)
-    placeOnBone(model, base, new Matrix4().compose(at.sub(offset), rotation, new Vector3(scale, scale, scale)))
+    placeOnBone(model, anchor, new Matrix4().compose(at.sub(offset), rotation, new Vector3(scale, scale, scale)))
     return true
   }
 

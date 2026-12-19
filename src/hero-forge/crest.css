@@ -1,0 +1,19 @@
+.hf-etch-mark{display:inline-grid;place-items:center;position:relative;width:var(--hf-icon-size, 44px);height:var(--hf-icon-size, 44px);aspect-ratio:1;isolation:isolate;vertical-align:middle;flex:none;--metal:#ab8051;--enamel:#624330;--contour:circle(49%);filter:drop-shadow(0 2px 2px #000b)}
+.hf-etch-mark.hf-etch-main img,.hf-etch-mark.hf-etch-branch img{display:block;position:absolute;inset:0;width:100%;height:100%;object-fit:contain;margin:auto;max-width:none;max-height:none;pointer-events:none}
+.hf-etch-mark.hf-etch-main img{filter:saturate(.85) sepia(.08)}
+.hf-etch-mark.hf-etch-branch img{width:84%;height:84%;filter:saturate(.72) sepia(.21) drop-shadow(0 1px 1px #080501) drop-shadow(0 -1px 0 #fbd29536)}
+.hf-etch-branch:before,.hf-etch-branch:after{content:'';position:absolute;clip-path:var(--contour);inset:0;z-index:-2;background:conic-gradient(from 25deg,#432c1d,var(--metal) 9%,#f0d7a2 16%,#644125 25%,#ae814c 34%,#402713 48%,#eac88d 63%,#60361f 77%,#d1a76c 90%,#432c1d)}
+.hf-etch-branch:after{z-index:-1;inset:4%;background:radial-gradient(ellipse at 38% 30%,#ffffff24,transparent 55%),radial-gradient(circle,var(--enamel) 12%,#151010 61%,var(--metal) 64%,#211713 67%)}
+.hf-etch-paladin,.hf-etch-fighter{--contour:polygon(50% 0,74% 10%,97% 12%,94% 46%,86% 68%,72% 84%,50% 100%,28% 84%,14% 68%,6% 46%,3% 12%,26% 10%);--enamel:#5f5951;--metal:#cea565}
+.hf-etch-fighter{--enamel:#79371f;--metal:#9d8870}
+.hf-etch-bard{--enamel:#793e84;--metal:#e7ad6e}
+.hf-etch-monk,.hf-etch-wizard,.hf-etch-barbarian{--contour:polygon(30% 1%,70% 1%,99% 30%,99% 70%,70% 99%,30% 99%,1% 70%,1% 30%)}
+.hf-etch-barbarian{--enamel:#902e20;--metal:#9c8061}
+.hf-etch-wizard{--enamel:#1e5890;--metal:#bfae86}
+.hf-etch-monk{--enamel:#97612b}
+.hf-etch-druid{--enamel:#47602b;--metal:#b88747}
+.hf-etch-ranger{--enamel:#1a6358;--metal:#a2844d}
+.hf-etch-rogue,.hf-etch-warlock,.hf-etch-sorcerer{--contour:polygon(50% 0,84% 13%,99% 50%,84% 87%,50% 100%,16% 87%,1% 50%,16% 13%);--enamel:#4e345b;--metal:#b59772}
+.hf-etch-warlock{--enamel:#39216b}
+.hf-etch-sorcerer{--enamel:#93291f}
+.hf-etch-cleric{--enamel:#925a1f;--metal:#ffdc95}

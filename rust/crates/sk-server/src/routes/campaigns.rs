@@ -439,9 +439,9 @@ async fn create_body(ctx: &mut RouteCtx, creator: &Value) -> Result<axum::respon
     let zero = Value::from(0);
     let requested_slot_count = js::number(nullish(nullish(boot("slotCount"), players_length.as_ref()), Some(&zero)));
     let min = MIN_PARTY_SLOTS as f64;
-    let max = MAX_PARTY_SLOTS as f64;
+    let max = if ctx.state.config.friends_mode() { 6.0 } else { MAX_PARTY_SLOTS as f64 };
     if !admin && (!has_bootstrap || !requested_slot_count.is_finite() || requested_slot_count < min || requested_slot_count > max) {
-        return Err(ApiError::new(StatusCode::BAD_REQUEST, format!("Число мест героев должно быть от {MIN_PARTY_SLOTS} до {MAX_PARTY_SLOTS}")).into());
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, format!("Число мест героев должно быть от {MIN_PARTY_SLOTS} до {max}")).into());
     }
     if !admin && js::truthy(body.get("state")) {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Обычный игрок создаёт кампанию только через проверенный мастер создания").into());
@@ -518,6 +518,9 @@ async fn create_body(ctx: &mut RouteCtx, creator: &Value) -> Result<axum::respon
     // с серверными местами. Чтение комнаты, загрузка старого журнала и
     // импорт готовой партии никогда не вычисляют её из названия сценария.
     let template = nullish(boot("worldTemplateId"), boot("world_template_id")).and_then(Value::as_str).map(str::trim);
+    if generated_state.is_some() && sk_scenario::protected_npcs::astohan_adventure(&state) {
+        state["ares_departure_required"] = json!(true);
+    }
     if generated_state.is_some() && uses_server_slots && template == Some("astohan-plains")
         && state.pointer("/campaignConcept/world_template_id").and_then(Value::as_str) == Some("astohan-plains")
         && sk_core::game::uses_2014(&state)

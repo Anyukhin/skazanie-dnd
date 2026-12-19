@@ -15,9 +15,9 @@ import type { BoardPoint } from './combat-animation'
 import type { LootContainerCard, TacticalCell, TacticalDoorState, TacticalMaterial, TacticalSurface } from './types'
 
 /** Семейство задаёт уровень громкости и частоту повторов (`combat-audio.ts`). */
-export type ActionAudioFamily = 'ui' | 'dice' | 'turn' | 'step' | 'door' | 'chest' | 'loot' | 'death'
+export type ActionAudioFamily = 'ui' | 'dice' | 'turn' | 'alarm' | 'step' | 'door' | 'chest' | 'loot' | 'death'
 
-export const ACTION_AUDIO_FAMILIES: readonly ActionAudioFamily[] = ['ui', 'dice', 'turn', 'step', 'door', 'chest', 'loot', 'death'] as const
+export const ACTION_AUDIO_FAMILIES: readonly ActionAudioFamily[] = ['ui', 'dice', 'turn', 'alarm', 'step', 'door', 'chest', 'loot', 'death'] as const
 
 /**
  * Полный словарь ключей раздела `actions`. Ключ вне словаря не звучит:
@@ -26,7 +26,7 @@ export const ACTION_AUDIO_FAMILIES: readonly ActionAudioFamily[] = ['ui', 'dice'
 export const ACTION_AUDIO_KEYS = [
   'ui:click', 'ui:tab', 'ui:confirm', 'ui:deny',
   'dice:roll',
-  'turn:start',
+  'turn:start', 'alarm:bell',
   'step', 'step:stone', 'step:wood', 'step:earth', 'step:grass', 'step:sand', 'step:metal',
   'step:ice', 'step:water', 'step:mud', 'step:rubble',
   'door:open', 'door:close', 'door:unlock', 'door:break',

@@ -11,7 +11,7 @@ import { batch, clamp01, smoothstep, type resources } from './spell-showcase-kit
 import { radiance } from './spell-showcase-radiance'
 
 type Shape = keyof typeof sculptures
-type Layout = 'single' | 'circle' | 'wall' | 'field' | 'rain' | 'crown' | 'arc'
+type Layout = 'tower' | 'echo' | 'single' | 'circle' | 'wall' | 'field' | 'rain' | 'crown' | 'arc'
 type Design = { shape: Shape; layout: Layout }
 const designs = new Map<string, Design>()
 function assign(shape: Shape, layout: Layout, ...ids: string[]) {
@@ -31,7 +31,8 @@ assign('fiend', 'single', 'infernal-calling', 'summon-fiend', 'summon-greater-de
 assign('fiend', 'circle', 'summon-lesser-demons', 'fear')
 assign('skull', 'single', 'speak-with-dead', 'animate-dead', 'summon-undead', 'spirit-of-death', 'false-life', 'feign-death')
 assign('skull', 'circle', 'danse-macabre', 'create-undead', 'circle-of-death', 'spirit-shroud')
-assign('mask', 'single', 'alter-self', 'disguise-self', 'seeming', 'minor-illusion', 'silent-image', 'mislead', 'major-image', 'programmed-illusion', 'phantasmal-force')
+assign('mask', 'single', 'alter-self', 'disguise-self', 'seeming', 'silent-image', 'mislead', 'major-image', 'programmed-illusion', 'phantasmal-force')
+assign('mask', 'echo', 'minor-illusion')
 assign('mask', 'circle', 'mirror-image', 'enemies-abound')
 assign('hand', 'single', 'bigby-s-hand', 'maximilian-s-earthen-grasp', 'shocking-grasp', 'chill-touch', 'inflict-wounds', 'vampiric-touch', 'telekinesis')
 
@@ -63,7 +64,8 @@ assign('rays', 'wall', 'wall-of-light')
 assign('sand', 'wall', 'wall-of-sand')
 assign('current', 'wall', 'wind-wall')
 assign('blade', 'wall', 'blade-barrier')
-assign('masonry', 'arc', 'wall-of-stone', 'galder-s-tower')
+assign('masonry', 'arc', 'wall-of-stone')
+assign('masonry', 'tower', 'galder-s-tower')
 assign('rays', 'arc', 'wall-of-force')
 assign('current', 'arc', 'wall-of-water')
 assign('crag', 'field', 'bones-of-the-earth', 'erupting-earth', 'earth-tremor', 'move-earth', 'mold-earth', 'transmute-rock')
@@ -111,7 +113,7 @@ export function sculptureLayer(
   const { keys } = sculptures[shape]
   const wall = layout === 'wall', arc = layout === 'arc'
   const bladeWall = wall && shape === 'blade'
-  const count = wall ? (bladeWall ? 2 : 1) : arc ? 3
+  const count = wall ? (bladeWall ? 2 : 1) : layout === 'tower' ? 4 : arc || layout === 'echo' ? 3
     : layout === 'circle' || layout === 'field' || layout === 'rain' ? motif.count : 1
   const material = rig.material(new THREE.MeshBasicMaterial({
     transparent: true, vertexColors: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
@@ -157,6 +159,22 @@ export function sculptureLayer(
             pitch = 0
             lift = .86
           }
+        } else if (layout === 'tower') {
+          bearing = i * Math.PI / 2
+          turn = bearing
+          radius = .43 * rise
+          size *= .84
+          frame[3] *= 1 + .85 * rise
+        } else if (layout === 'echo') {
+          // Из маски расходятся два отражения и на миг складываются обратно.
+          const side = i - 1
+          const split = smoothstep(.08, .43, t) * (1 - smoothstep(.56, .86, t))
+          bearing = Math.PI / 2
+          radius = side * split * extent * .96
+          turn += side * split * .57
+          roll = -side * split * .28
+          lift += .86 - Math.abs(side) * .32 * split
+          size *= side ? .71 * split : .96
         } else if (layout === 'field') {
           size *= .84
           radius = extent * (.35 + .35 * rise) * (1 + .2 * Math.sin(i * 3.8))
@@ -178,6 +196,21 @@ export function sculptureLayer(
           size *= .82
           lift += layout === 'crown' ? .48 : shape === 'hand' ? .53 : .79
           lift += movement === 'fall' ? .8 - 1.16 * rise : movement === 'rise' ? .75 * t : 0
+          if (movement === 'gather') {
+            lift += .81 * (1 - rise)
+            pitch += .65 * (1 - rise)
+          } else if (movement === 'surge') {
+            lift += .63 * Math.sin(Math.PI * t)
+            roll = -.58 * (1 - rise)
+          } else if (movement === 'orbit') {
+            radius = .43 * Math.sin(Math.PI * t)
+            roll = .22 * Math.sin(angle)
+          } else if (movement === 'bloom') {
+            size *= .5 + .61 * rise
+            pitch += .83 * (1 - rise)
+          } else if (movement === 'split') {
+            roll = .38 * Math.sin(Math.PI * 2 * t)
+          }
           if (movement === 'pulse') size *= 1 + .14 * Math.sin(4 * Math.PI * t)
           if (shape === 'steed') radius = .34 * (1 - 2 * t)
           if (shape === 'hand') {

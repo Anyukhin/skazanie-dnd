@@ -1,0 +1,118 @@
+.table-shell .server-column .chronicle-reading .chronicle-filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0;
+}
+.table-shell .server-column .chronicle-reading .chronicle-filters button.active {
+  background: var(--acc-soft);
+  color: var(--acc2);
+}
+.server-column .chat-panel .chronicle-reading .messages {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.server-column .chronicle-reading .messages .message .message-body {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  padding: 6px 0;
+}
+.server-column .chronicle-reading .messages .message-meta strong {
+  font: 600 calc(18px * var(--hud-text-scale, 1)) var(--f-display);
+  color: var(--acc2);
+}
+.server-column .chronicle-reading .messages .message .message-body p {
+  color: var(--text);
+  white-space: pre-wrap;
+}
+.chronicle-vote.agent-interaction {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+.chronicle-vote .agent-interaction__head b { color: var(--acc2); }
+.chronicle-vote .agent-interaction__head > p,
+.chronicle-vote .agent-interaction__head > .agent-interaction__policy { color: var(--text2); }
+.chronicle-vote .agent-voter-status {
+  grid-row: 2;
+  display: grid;
+  gap: 0;
+  padding: 0;
+}
+.chronicle-vote .agent-voter-status > span {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr);
+  padding: 6px 0;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--text);
+  font-size: var(--fs-md);
+}
+.chronicle-vote .agent-voter-status > span small {
+  display: flex;
+  gap: 4px;
+  justify-content: flex-end;
+  align-items: center;
+  text-align: right;
+  color: var(--text2);
+  font-size: var(--fs-sm);
+}
+.chronicle-vote .agent-voter-status > span.voted small { color: var(--acc2); }
+.chronicle-vote .agent-voter-status svg { flex: none; }
+.chronicle-vote .agent-options button {
+  flex-wrap: wrap;
+  min-height: 40px;
+  gap: 4px;
+  border-radius: 0;
+  clip-path: polygon(5px 0, 100% 0, 100% calc(100% - 5px), calc(100% - 5px) 100%, 0 100%, 0 5px);
+}
+.chronicle-vote .agent-options button:focus-visible { box-shadow: inset 0 0 0 2px var(--acc2); }
+.chronicle-vote .agent-options small { color: var(--text2); }
+.chronicle-strikes-body { position: relative; display: grid; gap: 6px; }
+.chronicle-strikes > header > b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chronicle-strikes > header > button { flex: none; }
+.chronicle-strikes .board-mini-log-row {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.chronicle-strikes .board-mini-log-row:is(:hover, :focus-visible) {
+  color: var(--acc2);
+  background: var(--acc-soft);
+}
+.chronicle-strike-detail {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: var(--text);
+  font: 500 13px/1.3 var(--f-ui);
+}
+.chronicle-strike-detail .battle-roll { margin: 0; padding: 0 4px; font-size: inherit; }
+.chronicle-strike-detail > span { display: block; }
+@media (max-width: 760px) {
+  .chronicle-strikes { color: var(--text); background: var(--well); max-width: 100%; }
+  .chronicle-strikes > header { display: flex; justify-content: space-between; align-items: center; }
+  .chronicle-strikes > header > b { min-width: 0; flex: 1 1 0; contain: inline-size; font: 600 13px var(--f-ui); }
+  .chronicle-strikes > header > button.game-action { padding-inline: 5px; font-size: 13px; }
+  .chronicle-strike-detail .battle-roll { gap: 0 4px; line-height: 1.25; }
+  .chronicle-strikes .board-mini-log-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 4px;
+    font: 500 13px/1.35 var(--f-ui);
+    color: var(--text);
+  }
+  .chronicle-strikes .board-mini-log-row > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .chronicle-strikes .board-mini-log-row > :is(em, small) { white-space: nowrap; color: var(--acc2); }
+}
+@media (max-width: 480px) {
+  .table-shell .server-column .chronicle-reading .chronicle-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

@@ -260,7 +260,7 @@ export function clipFloorStrips(mesh: THREE.Mesh, strips: FloorStrip[]) {
  * высот покрытия, его сетка пересобирается с опущенными швами и впадинами, и
  * вызывается `onRelief`. До того пол плоский, как прежде.
  */
-export function buildStyledFloors(map: TacticalMap, pack: GraphicsStylePack, { parallax, loadTexture, relief = null, onRelief, blend = null }: { parallax: boolean; loadTexture: StyledFloorTextureLoader; relief?: FloorReliefLevel | null; onRelief?: (key: string, geometry: THREE.BufferGeometry) => void; blend?: GroundBlend | null }) {
+export function buildStyledFloors(map: TacticalMap, pack: GraphicsStylePack, { parallax, loadTexture, relief = null, onRelief, blend = null, continuous = false }: { continuous?: boolean; parallax: boolean; loadTexture: StyledFloorTextureLoader; relief?: FloorReliefLevel | null; onRelief?: (key: string, geometry: THREE.BufferGeometry) => void; blend?: GroundBlend | null }) {
   const group = new THREE.Group()
   group.name = 'styled-floors'
   const keys = new Set<string>()
@@ -274,13 +274,15 @@ export function buildStyledFloors(map: TacticalMap, pack: GraphicsStylePack, { p
   let road: { texture: THREE.Texture; cells: number } | undefined
   for (const key of [...keys].sort()) {
     const wear = key === 'earth' && blend ? roadWear(map) : null
-    const source = pack.floors[key]
+    // Квадратная кладка сама выглядела как тактическая сетка. Для сплошного
+    // каменного пола берём рваные плиты из того же пакета, включая их рельеф.
+    const source = continuous && key === 'stone' ? pack.floors.flagstone ?? pack.floors[key] : pack.floors[key]
     const floor = wear ? { ...source, cells: Math.min(source.cells, 3.8) } : source
     const build = (reliefOptions: TileGroundRelief | null = null, strips?: FloorStrip[]) => {
       const geometry = createTileGroundGeometry(map, {
         include: (_x, _y, cell) => floorKeyForCell(map, cell) === key,
         uvCells: floor.cells,
-        seamless: (cell) => NATURAL_FLOORS.has(floorKeyForCell(map, cell) ?? ''),
+        seamless: (cell) => continuous || NATURAL_FLOORS.has(floorKeyForCell(map, cell) ?? ''),
         surfaceKey: (cell) => floorKeyForCell(map, cell),
         indexForGrass: key === 'grass',
         neutralShade: true,

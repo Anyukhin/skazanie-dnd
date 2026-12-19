@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 pub(super) struct EnemySight {
     pub(super) hidden: HashSet<String>,
     partial: HashMap<String, PublicPoint>,
+    pub(super) heard: HashSet<String>,
     private_names: Vec<String>,
 }
 
@@ -20,7 +21,11 @@ impl EnemySight {
         let options = for_narrator();
         for enemy in arr(state.get("enemies")) {
             let id = text_of(coalesce(enemy.get("id"), enemy.get("actor_id")), 120);
-            if !sk_tactics::security::survives_projection(enemy, Some(viewer), Some(&options)) {
+            let unseen_in_street = viewer["role"] == "player" && state["world_assault"].is_object()
+                && !sk_rules::geometry::stormberg::magic::assault_position(state, &id)
+                    .is_some_and(|point| super::street::position(state, &viewer["playerId"], &point).is_some());
+            if unseen_in_street || (enemy["world_resident"] == true && super::street::unavailable(state, &id))
+                || !sk_tactics::security::survives_projection(enemy, Some(viewer), Some(&options)) {
                 // Система боя называет участника в именительном или винительном
                 // падеже. Уход с открытой клетки не стирает прежние упоминания.
                 let name = ["character", "name"].iter().find_map(|key| enemy[*key].as_str().filter(|s| !s.is_empty())).unwrap_or(&id);
@@ -32,6 +37,20 @@ impl EnemySight {
                 }
                 sight.hidden.insert(id);
                 continue;
+            }
+            if viewer["role"] == "player" && sk_core::game::uses_2014(state) {
+                let observer = viewer["playerId"].as_str().unwrap_or_default();
+                if sk_core::game::has_condition(state, &id, "hidden") {
+                    sight.hidden.insert(id);
+                    continue;
+                }
+                if !observer.is_empty() && sk_rules::spells::visibility::unseen(state, observer, &id) {
+                    if !sk_rules::spells::visibility::audible(state, observer, &id) {
+                        sight.hidden.insert(id);
+                        continue;
+                    }
+                    sight.heard.insert(id.clone());
+                }
             }
             // Старая сцена без карты может описывать только отдельные клетки.
             // Если нет ни одной клетки фигуры, сохраняем прежний показ.
@@ -59,6 +78,18 @@ impl EnemySight {
                     sight.partial.insert(id, point);
                 } else {
                     sight.hidden.insert(id);
+                }
+            }
+        }
+        // После отхода карточка противника исчезает. Записи инициативы,
+        // оставшиеся ресурсы и позиции по-прежнему относятся к жителю.
+        if viewer["role"] == "player" {
+            if let Some(vitals) = state["mechanics"]["resident_vitals"].as_object() {
+                for (id, resident) in vitals {
+                    if !arr(state.get("enemies")).iter().any(|enemy| enemy["id"] == id.as_str())
+                        && super::street::position(state, &viewer["playerId"], &resident["world"]).is_none() {
+                        sight.hidden.insert(id.clone());
+                    }
                 }
             }
         }
@@ -90,6 +121,10 @@ impl EnemySight {
         self.hidden.contains(id)
     }
 
+    pub fn conceals_position(&self, id: &str) -> bool {
+        self.hidden(id) || self.partial.contains_key(id)
+    }
+
     pub fn hides(&self, value: &Value) -> bool {
         value.as_str().is_some_and(|id| self.hidden(id))
     }
@@ -110,6 +145,11 @@ impl EnemySight {
                 card["x"] = json!(point.x);
                 card["y"] = json!(point.y);
                 card.as_object_mut().unwrap().shift_remove("footprint");
+            }
+            // Слышна позиция на исследованной клетке. Облик, размер и
+            // состояние ран требуют зрения даже в уже знакомой комнате.
+            if self.heard.contains(&id) {
+                card = json!({"id":id,"name":"Слышимое существо","x":card["x"],"y":card["y"],"alive":card["alive"]});
             }
             cards.push(card);
         }

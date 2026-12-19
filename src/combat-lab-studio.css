@@ -1,0 +1,313 @@
+/* Настройка стенда. Сам бой и просмотр записи живут вне этой области. */
+.lab-studio-page.combat-lab-page,
+.combat-lab-page .lab-studio {
+  --studio-size: calc(16px * var(--hud-text-scale, 1));
+  --studio-line: #705739;
+  font: 500 var(--studio-size)/1.28 var(--f-ui);
+  color: var(--text);
+}
+.combat-lab-page.lab-studio-page {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  background: #16130f;
+}
+.lab-studio-page > .lab-command,
+.lab-studio-page > .combat-lab-note { padding-inline: clamp(14px, 2vw, 36px); }
+.lab-studio-page > .combat-lab-note { margin: 6px 0; }
+.lab-studio-page.lab-sandbox > header.lab-command {
+  background: linear-gradient(#30251c,#1c1712);
+  font-size: var(--studio-size);
+  position: static;
+}
+.lab-studio-page.lab-sandbox > header.lab-command h1,
+.combat-lab-page .lab-studio h2,
+.lab-studio-page.lab-entrance h2 {
+  font: 600 clamp(23px, 2vw, 31px)/1.14 var(--f-display);
+  color: var(--text);
+  margin: 0;
+}
+.lab-studio-page .lab-command > select { max-width: min(220px, 100%); }
+.lab-studio-page.lab-sandbox .lab-command button,
+.combat-lab-page .lab-studio :is(.lab-studio-panel,.lab-studio-book,.lab-place-hint,.lab-map-choice) button:not(.board-cell) {
+  font: 600 var(--studio-size)/1.15 var(--f-ui);
+  letter-spacing: normal;
+  text-transform: none;
+  border: 1px solid var(--studio-line);
+  border-radius: 0;
+  background: linear-gradient(#392c20,#231b14);
+  color: var(--text);
+  min-height: 37px;
+  padding: 7px 11px;
+  clip-path: polygon(0 7px,7px 0,calc(100% - 7px) 0,100% 7px,100% calc(100% - 7px),calc(100% - 7px) 100%,7px 100%,0 calc(100% - 7px));
+}
+.lab-studio-page.lab-sandbox .lab-command button.lab-start,
+.combat-lab-page .lab-studio :is(.lab-studio-panel,.lab-studio-book) button.combat-lab-primary:not(.board-cell) {
+  color: #ffefce;
+  background: linear-gradient(#a66535,#723c22);
+  border-color: #eabe7b;
+}
+.lab-studio-page .lab-command button[aria-pressed=true]:enabled,
+.combat-lab-page .lab-studio .lab-studio-panel button[aria-pressed=true]:enabled {
+  color: var(--acc2);
+  background: linear-gradient(90deg,#65473088,#73513326);
+  box-shadow: inset 3px 0 #e7b66e;
+}
+.lab-studio-page.lab-sandbox .lab-command button:focus-visible,
+.combat-lab-page .lab-studio button:focus-visible {
+  outline: 2px solid #ffdb93;
+  outline-offset: -3px;
+}
+.lab-studio-page .lab-staging {
+  background: #221c15;
+  font-size: var(--studio-size);
+}
+.lab-studio-page .lab-staging li { flex-wrap: wrap; gap: 4px; }
+.lab-studio-page .lab-staging small { color: var(--text2); }
+.lab-studio-page .lab-staging li[data-ready=true] small { color: #b7d7a2; }
+.lab-studio-page .lab-staging strong { color: var(--acc2); }
+.lab-studio-page .lab-gather { width: min(94%, 580px); }
+.lab-studio-page .lab-gather p { margin-block: 14px; }
+.lab-studio-page .lab-gather input { width: 100%; }
+.lab-studio-page > .lab-studio { flex: 1; display: flex; flex-direction: column; min-height: 470px; }
+.lab-studio > .combat-lab-error { margin: 0; padding: 8px 18px; background: #4a2118; }
+.combat-lab-page .lab-studio .combat-lab-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(390px, 31vw, 500px);
+  align-items: stretch;
+  gap: 0;
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  background: #191510;
+}
+.combat-lab-observer-page .lab-studio .combat-lab-workspace { height: max(540px, 68vh); }
+.lab-studio .combat-lab-field {
+  grid-column: 1;
+  grid-row: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 12px 0 0;
+}
+.lab-studio .combat-lab-field > :is(.lab-map-choice,.combat-lab-note,.lab-place-hint) {
+  margin: 0;
+  padding: 5px clamp(14px, 2vw, 34px);
+}
+.combat-lab-page .lab-studio .lab-map-choice select {
+  font: 600 clamp(21px,1.8vw,30px) var(--f-display);
+  border: none;
+  background: #191510;
+  color: var(--text);
+  padding: 2px;
+}
+.lab-studio .combat-lab-field > .lab-place-hint,
+.lab-studio .combat-lab-field > .combat-lab-note:last-child { order: 2; padding-block: 11px; }
+.combat-lab-page .lab-studio .combat-lab-board {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 230px;
+  margin-top: 6px;
+}
+.combat-lab-page .lab-studio .combat-lab-board .combat-lab-board-viewport {
+  position: relative;
+  min-height: 220px;
+  height: auto;
+  flex: 1;
+}
+.lab-studio .combat-lab-board-controls {
+  order: 1;
+  margin: 0;
+  padding: 6px 16px;
+  border-bottom: 1px solid #70573980;
+}
+.lab-studio :is(.combat-lab-board-viewport,.lab-studio-stage) > .board3d {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.lab-studio .combat-lab-piece.selected::after {
+  content: attr(title);
+  position: absolute;
+  left: 50%;
+  top: 90%;
+  transform: translateX(-50%);
+  color: #f6dfa7;
+  background: #160e09eb;
+  padding: 3px 7px;
+  width: max-content;
+  max-width: 180px;
+  font: 600 15px var(--f-ui);
+}
+.lab-studio-panel {
+  grid-column: 2;
+  grid-row: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--studio-line);
+  background: linear-gradient(110deg,#2c231a,#1b1713 58%);
+}
+.lab-studio-panel nav,
+.lab-studio-footer,
+.lab-studio-spell {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 16px;
+}
+.lab-studio-panel nav { gap: 0; padding: 0 9px; border-bottom: 1px solid var(--studio-line); }
+.combat-lab-page .lab-studio .lab-studio-panel nav button:not(.board-cell) {
+  flex: auto;
+  border: 0;
+  background: transparent;
+  padding: 14px 6px;
+  clip-path: none;
+  color: var(--text2);
+}
+.combat-lab-page .lab-studio .lab-studio-panel nav button[aria-pressed=true]:enabled {
+  color: var(--acc2);
+  box-shadow: inset 0 -2px var(--acc);
+  background: linear-gradient(transparent,#9a68262b);
+}
+.lab-studio .combat-lab-rosters {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px 18px 22px;
+  scrollbar-width: thin;
+}
+.lab-studio .combat-lab-rosters fieldset[hidden] { display: none; }
+.lab-studio .combat-lab-rosters fieldset { margin-bottom: 4px; }
+.lab-studio .combat-lab-rosters legend { font: 600 23px var(--f-display); }
+.lab-studio .combat-lab-rosters .combat-lab-placement-list { max-height: none; overflow: visible; }
+.lab-studio-footer { border-top: 1px solid var(--studio-line); }
+.lab-studio-maps small,.lab-studio-footer small { display: block; color: var(--text2); margin-top: 3px; font: 500 var(--studio-size) var(--f-ui); }
+.lab-studio .lab-studio-maps h2 { margin-bottom: 12px; }
+.combat-lab-page .lab-studio .lab-studio-maps button:not(.board-cell),
+.combat-lab-page .lab-studio .lab-studio-book .lab-book-grid button:not(.board-cell),
+.combat-lab-page .lab-studio .combat-lab-placement-list li > button:first-child {
+  justify-content: flex-start;
+  width: 100%;
+  min-width: 0;
+  gap: 12px;
+  clip-path: none;
+  text-align: left;
+  border: none;
+  border-bottom: 1px solid #aa926039;
+  background: transparent;
+  padding: 9px;
+  font: 600 calc(18px * var(--hud-text-scale, 1))/1.12 var(--f-display);
+}
+.lab-studio-maps button canvas { flex: none; width: 32%; height: auto; background: #110f0d; }
+.lab-studio-maps button span { flex: 1; overflow-wrap: anywhere; }
+.lab-studio-maps svg,.lab-studio-spells svg { flex: none; color: var(--acc2); }
+.combat-lab-page .lab-studio :is(.lab-studio-panel,.lab-studio-book) button:hover:enabled { background-color: #513e285e; filter: brightness(1.2); }
+.combat-lab-page .lab-studio :is(.combat-lab-note,details,label,.lab-book-hint) { font: 500 var(--studio-size)/1.32 var(--f-ui); }
+.combat-lab-page .lab-studio :is(input,select) { border-radius: 2px; padding: 7px; }
+.lab-studio .combat-lab-inline-actions { align-items: center; }
+.lab-studio .combat-lab-rosters .combat-lab-note { color: var(--text2); }
+.lab-studio .lab-studio-book[open] {
+  width: min(1420px,96vw);
+  background: #211b15;
+  color: var(--text);
+  padding: 16px;
+}
+.lab-studio-library {
+  display: grid;
+  min-height: 0;
+  height: 68dvh;
+  grid-template-columns: minmax(0,1fr) clamp(355px,32vw,450px);
+  gap: 18px;
+}
+.lab-studio-preview,.lab-studio-spells { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.lab-studio-preview { background: #171410; }
+.lab-studio-stage { position: relative; flex: 1; min-height: 145px; overflow: hidden; }
+.lab-studio-spell { flex-wrap: nowrap; }
+.lab-studio-spell .lab-book-hint { min-height: 0; }
+.lab-studio-spell button { flex-shrink: 0; }
+.lab-studio-spells .lab-book-count { margin-block: 14px; }
+.lab-studio-spells .lab-book-grid {
+  flex: 1;
+  grid-template-columns: minmax(0,1fr);
+  align-content: start;
+  max-height: none;
+  padding: 0;
+  gap: 0;
+}
+.combat-lab-page .lab-studio .lab-studio-book .lab-book-grid button[aria-pressed=true] {
+  background: linear-gradient(90deg,#65473088,#73513326);
+  color: var(--acc2);
+}
+@media (max-width: 920px), (max-height: 570px) {
+  .lab-studio-page.combat-lab-page { display: block; }
+  .combat-lab-page .lab-studio .combat-lab-workspace { display: flex; flex-direction: column; height: auto; }
+  .lab-studio-panel { order: 2; border-left: none; border-top: 1px solid var(--studio-line); }
+  .lab-studio .combat-lab-field { min-height: 54dvh; }
+  .lab-studio .combat-lab-rosters { min-height: 300px; max-height: 60dvh; flex: auto; }
+  .lab-studio .lab-studio-library { display: flex; flex-direction: column; flex: none; height: auto; }
+  .lab-studio-preview { min-height: 340px; }
+  .lab-studio-spells .lab-book-grid { min-height: 280px; max-height: 45dvh; }
+  .lab-studio .lab-book-bottom { position: sticky; bottom: -16px; background: #211b15; padding: 10px 0; z-index: 4; }
+  .lab-studio-page .lab-command > select { max-width: 100%; }
+  .lab-studio-page .lab-command { flex-wrap: wrap; }
+  .lab-studio-page .lab-command h1 { overflow-wrap: anywhere; }
+  .lab-studio .lab-place-hint form { flex-wrap: wrap; }
+  .lab-studio .lab-studio-book[open] { max-height: 96dvh; }
+}
+/* Сохраняем полную высоту названий даже в длинном списке заклинаний. */
+.combat-lab-page .lab-studio .lab-studio-book .lab-book-grid {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  scrollbar-width: thin;
+}
+.combat-lab-page .lab-studio .lab-studio-book .lab-book-grid button:not(.board-cell) {
+  flex: none;
+  min-height: 60px;
+  height: auto;
+  padding-block: 9px;
+  box-shadow: none;
+}
+.combat-lab-page .lab-studio .combat-lab-placement-list li > button:first-child {
+  font: 600 var(--studio-size)/1.15 var(--f-ui);
+  gap: 7px;
+  box-shadow: none;
+}
+.combat-lab-page .lab-studio .combat-lab-placement-list li > button.lab-book-open {
+  min-width: 40px;
+  padding-inline: 8px;
+}
+.combat-lab-page .lab-studio .combat-lab-placement-list li > button[aria-pressed=true],
+.combat-lab-page .lab-studio .lab-studio-book .lab-book-grid button[aria-pressed=true] {
+  box-shadow: inset 3px 0 var(--acc);
+}
+.combat-lab-page .lab-studio .combat-lab-rosters fieldset {
+  padding: 8px 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
+}
+.combat-lab-page .lab-studio .combat-lab-rosters fieldset[hidden] { display: none; }
+.lab-studio .combat-lab-field .board-minimap.tactical-compass {
+  --diameter: clamp(120px, 16vh, 156px);
+}
+.lab-studio .combat-lab-field .board-minimap.tactical-compass button:not(.board-cell) {
+  min-height: 0;
+  padding: 0;
+  min-width: 0;
+}
+.lab-studio-page.lab-sandbox > .lab-command { padding-inline: clamp(12px,1.5vw,26px); }
+@media (max-width: 600px) {
+  .lab-studio .combat-lab-field .board-minimap.tactical-compass { --diameter: 96px; }
+  .lab-studio .combat-lab-field .board-minimap.tactical-compass .compass-plus { top: 21%; }
+  .lab-studio .combat-lab-field .board-minimap.tactical-compass .compass-minus { top: 79%; }
+  .combat-lab-page .lab-studio .lab-map-choice select { font-size: 17px; }
+  .lab-studio .combat-lab-field > .lab-map-choice { padding-inline: 8px; }
+  .combat-lab-page .lab-studio-panel nav button:not(.board-cell) { padding-inline: 4px; }
+}

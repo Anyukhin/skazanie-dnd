@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Activity, Anvil, Axe, Bug, Cog, Flag, KeyRound, ScanSearch, Snowflake, BadgeCheck, BicepsFlexed, Bird, BookOpen, Brain, Castle, Check, ChevronUp,
   Clover, Compass, Crown, Cross, Crosshair, Drama, Droplets, Eye, Feather, Flame, Footprints,
@@ -7,7 +7,8 @@ import {
   Sword, Swords, Target, Telescope, TreePine, WandSparkles, Waves, Wind, Zap, type LucideIcon,
 } from 'lucide-react'
 import { ABILITY_LABELS } from './app-shared'
-import { subclassDescriptions } from './subclass-descriptions'
+import { StatHelp, abilityHints } from './character-creation/StatHelp'
+export { ClassPicker, HeroEmblem, SubclassBook } from './hero-forge/HeroPicker'
 import type { Player } from './types'
 import './development-choices.css'
 
@@ -60,10 +61,21 @@ export function ChoiceBook({ entries, selected, onChoose, children }: {
   entries: Choice[]; selected?: string; onChoose: (id: string) => void; children?: ReactNode
 }) {
   const [preview, setPreview] = useState('')
+  const index = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const list = index.current
+    const selectedButton = list?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]')
+    if (!list || !selectedButton) return
+    const bounds = list.getBoundingClientRect()
+    const item = selectedButton.getBoundingClientRect()
+    // Двигаем только список, чтобы повторное открытие выбора не сдвигало весь мастер.
+    if (item.top < bounds.top) list.scrollTop -= bounds.top - item.top
+    else if (item.bottom > bounds.bottom) list.scrollTop += item.bottom - bounds.bottom
+  }, [selected])
   const shown = entries.find(entry => entry.id === preview) ?? entries.find(entry => entry.id === selected) ?? entries[0]
   if (!shown) return null
   return <div className="choice-book">
-    <div className="choice-index">{entries.map(entry => <button key={entry.id} type="button"
+    <div ref={index} className="choice-index">{entries.map(entry => <button key={entry.id} type="button"
       aria-pressed={entry.id === selected} aria-current={entry.id === shown.id}
       onClick={() => {
         setPreview(entry.id)
@@ -81,21 +93,6 @@ export function ChoiceBook({ entries, selected, onChoose, children }: {
   </div>
 }
 
-export function SubclassBook({ options, value, onChange, onShowLevels }: {
-  options: { id: string; name: string }[]; value?: string; onChange: (name: string) => void; onShowLevels?: () => void
-}) {
-  return <ChoiceBook entries={options.map(entry => ({ ...entry, description: <>
-      <p>{subclassDescriptions[entry.id]}</p>
-      <small>{entry.id.startsWith('2024-')
-        ? 'Только справка. Особые механики этого подкласса 2024 пока не исполняются.'
-        : 'Описание по книге. В таблице уровней отмечено, какие умения работают в игре.'}</small>
-    </> }))}
-    selected={options.find(entry => entry.name === value)?.id}
-    onChoose={id => onChange(options.find(entry => entry.id === id)!.name)}>
-    {onShowLevels && <button type="button" className="game-action is-compact" onClick={onShowLevels}>Умения по уровням</button>}
-  </ChoiceBook>
-}
-
 export function AbilityIncreases({ scores, choice: points, onChange }: {
   scores: Player['abilities']; choice: string[]; onChange: (value: string[]) => void
 }) {
@@ -104,13 +101,13 @@ export function AbilityIncreases({ scores, choice: points, onChange }: {
     {Object.entries(ABILITY_LABELS).map(([id, name]) => {
       const score = scores[id as keyof typeof scores]
       const gain = points.filter(point => point === id).length
-      return <div key={id}>
+      return <StatHelp key={id} className="compact-increase" label={name} hint={abilityHints[id]}>
         <span>{name}</span><b>{score}{gain > 0 && <em> → {score + gain}</em>}</b>
         <button type="button" aria-label={name + ' +1'} aria-pressed={gain === 1} disabled={score >= 20}
           onClick={() => onChange(gain === 1 ? points.filter(point => point !== id) : [...points.filter(point => point !== id).slice(-1), id])}>+1</button>
         <button type="button" aria-label={name + ' +2'} aria-pressed={gain === 2} disabled={score > 18}
           onClick={() => onChange(gain === 2 ? [] : [id, id])}>+2</button>
-      </div>
+      </StatHelp>
     })}
   </div>
 }

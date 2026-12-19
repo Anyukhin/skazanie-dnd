@@ -195,7 +195,7 @@ export function isDifficultTerrain(state: GameState, point: { x: number; y: numb
 
 /** Пересекающиеся области берут наибольшую цену. Проекция уже отсекла
  * скрытые клетки. Индекс нужен, чтобы не обходить все заросли на каждом шаге. */
-function terrainMultiplierAt(state: GameState, map: TacticalMap | null | undefined, waterWalk: boolean) {
+export function terrainMultiplierAt(state: GameState, map: TacticalMap | null | undefined, waterWalk: boolean) {
   const cells = new Map<string, number>()
   const templates: Array<[AreaEffectWithCells, number]> = []
   for (const effect of state.mechanics?.active_effects ?? []) {
@@ -270,6 +270,9 @@ export function occupiedBoardPositions(state: GameState, exceptId?: string) {
   ;(state.scene_npcs ?? []).forEach((npc) => {
     if (npc.alive !== false) occupied.add(boardPositionKey(npc.x, npc.y))
   })
+  for (const effect of state.mechanics?.active_effects ?? []) {
+    for (const cell of effect.guardian_cells ?? []) occupied.add(boardPositionKey(cell.x, cell.y))
+  }
   return occupied
 }
 
@@ -468,10 +471,9 @@ export function buildMovementPaths(state: GameState, actor: BoardActor, cellFeet
   return result
 }
 
-export function movementCellReason(state: GameState, actor: BoardActor, cell: MapCell, remainingFeet: number, paths: Map<string, MovementPath>) {
+export function movementCellReason(cell: MapCell, occupied: boolean, remainingFeet: number, route: MovementPath | undefined) {
   if (cell.type !== 'floor' && cell.type !== 'door') return 'Клетка непроходима'
-  if (occupiedBoardPositions(state, actor.id).has(boardPositionKey(cell.x, cell.y))) return 'Клетка занята'
-  const route = paths.get(boardPositionKey(cell.x, cell.y))
+  if (occupied) return 'Клетка занята'
   if (!route) return 'Нет доступного маршрута: путь перекрыт стеной, дверью или предметом'
   if (route.costFeet > remainingFeet) return `Нужно ${route.costFeet} фт, осталось ${Math.max(0, remainingFeet)} фт`
   return null
@@ -528,7 +530,7 @@ const TARGET_CONDITION_REASONS: Record<string, string> = {
   blinded: 'цель ослеплена',
   paralyzed: 'цель парализована',
   petrified: 'цель окаменела',
-  prone: 'цель сбита с ног',
+  prone: 'цель лежит',
   restrained: 'цель опутана',
   stunned: 'цель оглушена',
   unconscious: 'цель без сознания',
@@ -538,7 +540,7 @@ const ATTACKER_CONDITION_REASONS: Record<string, string> = {
   blinded: 'атакующий ослеплён',
   frightened: 'атакующий испуган',
   poisoned: 'атакующий отравлен',
-  prone: 'атакующий сбит с ног',
+  prone: 'атакующий лежит',
   restrained: 'атакующий опутан',
 }
 
@@ -724,12 +726,13 @@ const CONDITION_LABELS: Record<string, string> = {
   petrified: 'Окаменел',
   restrained: 'Опутан',
   grappled: 'Схвачен',
-  prone: 'Сбит с ног',
+  prone: 'Лежит',
   poisoned: 'Отравлен',
   blinded: 'Ослеплён',
   frightened: 'Испуган',
   charmed: 'Очарован',
   invisible: 'Невидим',
+  hidden: 'Скрыт',
   disengaged: 'Отход',
   dodging: 'Уклонение',
   helped: 'Помощь',
@@ -756,6 +759,10 @@ const CONDITION_LABELS: Record<string, string> = {
      бросок и концентрация, у этого — плоская единица до первой атаки. */
   'minor-blessing': 'Малое благословение',
   bane: 'Порча',
+  'bane-d4': 'Порча',
+  'compelled-duel': 'Вызов на дуэль',
+  'charm-aware': 'Помнит об очаровании',
+  'duel-free-movement': 'Свободный выход из дуэли',
   'metamagic-quickened': 'Ускоренное заклинание',
   'favored-foe': 'Избранный враг',
   'hunters-mark': 'Метка охотника',
@@ -771,7 +778,8 @@ const CONDITION_LABELS: Record<string, string> = {
 }
 
 const IMPLEMENTED_CONDITIONS = new Set([
-  'dead', 'unconscious', 'disengaged', 'bless', 'bless-d4', 'bane', 'minor-blessing', 'beacon-of-hope', 'death-ward',
+  'hidden', 'mind-whip', 'frozen-statue',
+  'dead', 'unconscious', 'disengaged', 'bless', 'bless-d4', 'bane', 'bane-d4', 'compelled-duel', 'duel-free-movement', 'minor-blessing', 'beacon-of-hope', 'death-ward',
   'aura-of-life', 'aura-of-protection', 'metamagic-quickened', 'fled', 'surrendered', 'longstrider', 'ablaze',
 ])
 
@@ -834,6 +842,8 @@ const CONDITION_DURATION_LABELS: Record<string, string> = {
   'until-next-own-turn-end': 'до конца следующего собственного хода',
   'until-own-turn-start': 'до начала своего хода',
   'until-own-turn-end': 'до конца своего хода',
+  'until-next-target-turn-end': 'до конца следующего хода цели',
+  'until-thawed': 'до оттаивания',
   'until-source-next-turn': 'до начала следующего хода источника',
   'until-removed': 'до снятия состояния',
   // Срок «пока держится концентрация» движок пишет одним словом.
@@ -874,6 +884,30 @@ function burningDurationLabel(duration: string) {
 }
 
 function enabledContractCondition(id: string) {
+  if (id === 'contingency') return {
+    label: 'Предосторожность',
+    explanation: 'Подготовленная защита сработает один раз при выбранном условии. Не расставайтесь с личной статуэткой.',
+  }
+  if (/^mirror-image:[1-3]$/u.test(id)) return {
+    label: 'Отражения · ' + id.slice(-1),
+    explanation: 'При направленной атаке один из двойников может принять удар на себя.',
+  }
+  if (id === 'fire-shield-warm' || id === 'fire-shield-chill') return {
+    label: id === 'fire-shield-warm' ? 'Тёплый щит' : 'Холодный щит',
+    explanation: id === 'fire-shield-warm' ? 'Сопротивление холоду и ответный урон огнём.' : 'Сопротивление огню и ответный урон холодом.',
+  }
+  if (id === 'polymorphed') return {
+    label: 'Превращение',
+    explanation: 'У зверя свои хиты и основная атака. В этом облике нельзя колдовать и пользоваться снаряжением.',
+  }
+  if (id === 'suggested-course' || id === 'suggestion-turn') return {
+    label: 'Внушение',
+    explanation: 'Существо выполняет поручение. Урон от заклинателя или его спутников прерывает внушение.',
+  }
+  if (id === 'well-fed') return {
+    label: 'Сытость',
+    explanation: 'Одна чудо-ягода насыщает на сутки с момента поедания. Голод отдельно не рассчитывается.',
+  }
   if (id.startsWith('protected-from-energy:')) {
     const damageType = ELEMENT_DAMAGE_LABELS[id.slice('protected-from-energy:'.length).toLocaleLowerCase('ru')] ?? 'стихии'
     return {
@@ -901,7 +935,7 @@ function enabledContractCondition(id: string) {
   }
   if (id === 'stoneskin') return {
     label: 'Каменная кожа',
-    explanation: 'Сопротивление дробящему, колющему и рубящему урону от немагических атак оружием.',
+    explanation: 'Сопротивление немагическому дробящему, колющему и рубящему урону.',
   }
   if (id === 'circle-of-power') return {
     label: 'Круг силы',
@@ -929,11 +963,31 @@ function enabledContractCondition(id: string) {
   }
   if (id.startsWith('aid-hit-point-maximum:')) return {
     label: 'Подмога',
-    explanation: 'Максимум хитов временно увеличен. Прибавка снимается после продолжительного отдыха.',
+    explanation: 'Текущие хиты и их максимум временно увеличены. При нескольких наложениях действует наибольшая прибавка.',
+  }
+  if (id === 'diseased') return {
+    label: 'Болезнь',
+    explanation: 'Эффект можно снять магией, которая излечивает болезни.',
+  }
+  if (id === 'mind-whip') return {
+    label: 'Психическая плеть Таши',
+    explanation: 'До конца следующего хода нельзя использовать реакции. На следующем ходу цель выбирает что-то одно — перемещение, действие или бонусное действие.',
+  }
+  if (id === 'frozen-statue') return {
+    label: 'Ледяная статуя',
+    explanation: 'Существо погибло от «Конуса холода» и останется замороженным, пока лёд не растает.',
   }
   if (id === 'enervated') return {
     label: 'Обессиливание',
     explanation: 'Пока сохраняется связь, заклинатель может действием повторить некротический урон и восстановить половину нанесённого урона в виде хитов.',
+  }
+  if (id === 'spell-effect:telekinesis') return {
+    label: 'Телекинез',
+    explanation: 'Действием можно снова перенести видимый свободный груз без расхода ячейки. Существа и носимые предметы недоступны.',
+  }
+  if (id === 'spell-effect:move-earth') return {
+    label: 'Движение почвы',
+    explanation: 'Можно повторить выбранное изменение на другом свободном участке земли или песка. Это займёт 10 минут.',
   }
   if (id === 'shillelagh') return {
     label: 'Дубинка',
@@ -947,11 +1001,13 @@ export function conditionPresentation(condition: { id: string; duration?: string
   const duration = typeof condition === 'string' ? null : condition.duration
   const isAbsorbingElement = id.startsWith('absorbing-element:') || id.startsWith('absorbing-element-rider:')
   const contract = enabledContractCondition(id)
-  const status: ConditionRuleStatus = id.startsWith('resistance-') || isAbsorbingElement || id.startsWith('weapon-coated') || IMPLEMENTED_CONDITIONS.has(id)
+  const status: ConditionRuleStatus = id.startsWith('resistance-') || isAbsorbingElement || id.startsWith('weapon-coated') || IMPLEMENTED_CONDITIONS.has(id) || /^(mirror-image:[1-3]|fire-shield-(warm|chill))$/u.test(id)
     ? 'implemented'
     : contract || PARTIAL_CONDITIONS.has(id) ? 'partial' : 'marker'
   const statusLabel = status === 'implemented' ? 'эффект работает' : status === 'partial' ? 'эффект частичный' : 'только маркер'
-  const explanation = contract?.explanation ?? (id === 'resistance-d4'
+  const explanation = contract?.explanation ?? (id === 'hidden'
+    ? 'Герой спрятался. Атака оружием выдаст его местоположение.'
+    : id === 'resistance-d4'
     ? 'Добавляет 1к4 к одному спасброску — до или после броска.'
     : id === 'ablaze'
       ? 'Горящая трава подожгла существо: 1к4 урона огнём в начале каждого его хода, три хода. Тушат союзник рядом действием, вода и зелье лечения.'
@@ -975,7 +1031,7 @@ export function conditionPresentation(condition: { id: string; duration?: string
     status,
     statusLabel,
     explanation,
-    duration: duration ? (id === 'ablaze' ? burningDurationLabel(String(duration)) : conditionDurationLabel(String(duration))) : null,
+    duration: id === 'well-fed' ? '24 часа после еды' : id === 'contingency' && duration === 'seconds:864000' ? '10 дней' : duration ? (id === 'ablaze' ? burningDurationLabel(String(duration)) : conditionDurationLabel(String(duration))) : null,
   }
 }
 
@@ -1031,6 +1087,7 @@ export const CONDITION_ICON_ACTION_ALIASES: Readonly<Record<string, string>> = O
   'chill-touch-undead': 'chill-touch',
   longstrider: 'longstrider',
   bane: 'bane',
+  'bane-d4': 'bane',
   'metamagic-quickened': 'quickened-spell',
   'favored-foe': 'favored-foe',
   'hunters-mark': 'hunters-mark',

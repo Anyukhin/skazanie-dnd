@@ -1,6 +1,9 @@
 import { ChoiceBook } from './DevelopmentChoices'
 import { ChoiceLabel } from './character-creation/IllustratedChoices'
+import { StatHelp } from './character-creation/StatHelp'
+import { skillHintFor } from './character-creation/copy'
 import './character-creation.css'
+import { rangerHumanoids, rangerLanguages } from '../server/character-creation-class-options.mjs'
 import { useState } from 'react'
 import { resolveCharacterCreationFeat } from '../server/character-creation-feats.mjs'
 
@@ -127,6 +130,7 @@ export function PhbCharacterOptions({
   abilities,
   knownSkillIds,
   knownToolIds,
+  knownLanguageIds = [],
   variantHuman,
   featOnly = false,
   featContext,
@@ -173,6 +177,7 @@ export function PhbCharacterOptions({
     disabled,
     name,
     kind,
+    skills = false,
   }: {
     title: string
     options: Array<{ id: string; label: string }>
@@ -182,17 +187,20 @@ export function PhbCharacterOptions({
     disabled?: (id: string) => boolean
     name: string
     kind?: 'language' | 'tool' | 'equipment'
-  }) => <fieldset className={`creation-choice-group${kind ? ' hw-picture-group' : ''}`} key={name}>
+    skills?: boolean
+  }) => <fieldset className={`creation-choice-group${skills ? ' compact-knowledge' : ''}${kind ? ' hw-picture-group' : ''}`} key={name}>
     <legend>{title}</legend>
     <span aria-live="polite">{selected.length}/{count}</span>
     <div>
       {options.map((entry) => {
         const checked = selected.includes(entry.id)
         const isDisabled = !checked && (selected.length >= count || disabled?.(entry.id) === true)
-        return <label key={entry.id}>
+        const control = <label key={entry.id}>
           <input type="checkbox" name={name} checked={checked} disabled={isDisabled} onChange={() => onToggle(entry.id)} />
           {kind ? <ChoiceLabel kind={kind} entry={entry} /> : <span>{entry.label}</span>}
         </label>
+        return skills ? <StatHelp key={entry.id} className="compact-expertise" label={entry.label}
+          hint={skillHintFor(entry.id) || 'Мастерство можно выбрать только для известного владения.'}>{control}</StatHelp> : control
       })}
     </div>
   </fieldset>
@@ -207,7 +215,9 @@ export function PhbCharacterOptions({
     const ownedForExpertise = new Set([...knownSkills, ...knownTools, ...selectedSkills.map(token), ...(option.tool_proficiencies ?? []).map(token)])
     const favored = record(classChoices.favored_enemy)
     const favoredType = text(favored.type)
-    const favoredRaces = Array.isArray(favored.races) ? favored.races.map((value) => text(value)) : ['', '']
+    const favoredRaces = [0, 1].map((index) => Array.isArray(favored.races) ? text(favored.races[index]) : '')
+    const enemyLanguages = rangerLanguages(favoredType, favoredRaces).filter((id) => !knownLanguageIds.includes(id))
+    const invalidEnemyLanguage = Boolean(favored.language) && !enemyLanguages.includes(text(favored.language))
     const currentDomainChoices = currentSubclass?.choices ?? {}
 
     return <>
@@ -230,7 +240,7 @@ export function PhbCharacterOptions({
       </section>}
       {option.id === 'rogue' && expertiseChoice && <>
         {renderSelection({
-          title: 'Мастерство (2 уже известных владения)', name: 'phb-rogue-expertise',
+          skills: true, title: 'Мастерство (2 уже известных владения)', name: 'phb-rogue-expertise',
           options: list(expertiseChoice.options).map((entry) => ({ id: idOf(entry), label: optionLabel(idOf(entry), catalog.skills, idOf(entry) === 'thieves_tools' ? 'Воровские инструменты' : idOf(entry)) })).filter((entry) => entry.id),
           selected: selectedExpertise, count: 2, disabled: (id) => !ownedForExpertise.has(token(id)),
           onToggle: (id) => updateClassChoices((choices) => ({ expertise: toggle(selectedIds(choices, ['expertise']), id, 2) })),
@@ -238,28 +248,34 @@ export function PhbCharacterOptions({
         <p className="creation-support-note">Мастерство выбирается только среди владений, полученных расой, предысторией или классом.</p>
       </>}
       {option.id === 'ranger' && <section className="creation-form">
-        <label><span>Избранный враг</span><select value={favoredType} onChange={(event) => updateClassChoices({ favored_enemy: { type: event.target.value, races: event.target.value === 'humanoids' ? favoredRaces : [], language: text(favored.language) } })}>
+        <label><span>Избранный враг</span><select value={favoredType} onChange={(event) => updateClassChoices({ favored_enemy: { type: event.target.value, races: event.target.value === 'humanoids' ? ['', ''] : [], language: null } })}>
           <option value="">Выберите тип</option>
           {RANGER_ENEMIES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </select></label>
         {favoredType === 'humanoids' && <div className="creation-form">
-          {[0, 1].map((index) => <label key={index}><span>Раса гуманоидов {index + 1}</span><input value={favoredRaces[index] ?? ''} onChange={(event) => updateClassChoices({ favored_enemy: { type: favoredType, races: favoredRaces.map((race, i) => i === index ? event.target.value : race), language: text(favored.language) } })} /></label>)}
+          {[0, 1].map((index) => <label key={index}><span>Раса гуманоидов {index + 1}</span>
+            <select value={favoredRaces[index]} onChange={(event) => updateClassChoices({ favored_enemy: { type: favoredType, races: favoredRaces.map((race, i) => i === index ? event.target.value : race), language: null } })}>
+              <option value="">Выберите расу</option>
+              {rangerHumanoids.map(({ id, label }) => <option key={id} value={id} disabled={favoredRaces[1 - index] === id}>{label}</option>)}
+            </select></label>)}
         </div>}
-        <label><span>Изучаемый язык</span><select value={text(favored.language)} onChange={(event) => updateClassChoices({ favored_enemy: { type: favoredType, races: favoredType === 'humanoids' ? favoredRaces : [], language: event.target.value } })}>
-          <option value="">Выберите язык</option>{catalog.languages.map((entry) => <option key={entry.id} value={entry.id}>{entryName(entry)}</option>)}
-        </select></label>
+        {invalidEnemyLanguage && <button type="button" onClick={() => updateClassChoices({ favored_enemy: { ...favored, language: null } })}>Убрать недоступный язык врага</button>}
+        {enemyLanguages.length > 0 && <label><span>Изучаемый язык</span><select value={text(favored.language)} onChange={(event) => updateClassChoices({ favored_enemy: { type: favoredType, races: favoredType === 'humanoids' ? favoredRaces : [], language: event.target.value } })}>
+          <option value="">Выберите язык</option>{catalog.languages.filter((entry) => enemyLanguages.includes(entry.id)).map((entry) => <option key={entry.id} value={entry.id}>{entryName(entry)}</option>)}
+        </select></label>}
         <label><span>Предпочитаемая местность</span><select value={text(selectedValue(classChoices, ['natural_explorer', 'naturalExplorer']))} onChange={(event) => updateClassChoices({ natural_explorer: event.target.value })}>
           <option value="">Выберите местность</option>{RANGER_TERRAINS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </select></label>
       </section>}
       {currentSubclass?.id === 'knowledge' && <>
         {renderSelection({
-          title: 'Домен знаний: навыки', name: 'phb-knowledge-skills', options: list(currentDomainChoices.knowledge_skills?.options).map((entry) => ({ id: idOf(entry), label: optionLabel(idOf(entry), catalog.skills) })),
+          skills: true, title: 'Домен знаний: навыки', name: 'phb-knowledge-skills', options: list(currentDomainChoices.knowledge_skills?.options).map((entry) => ({ id: idOf(entry), label: optionLabel(idOf(entry), catalog.skills) })),
           selected: selectedIds(classChoices, ['knowledge_skills']), count: 2,
           onToggle: (id) => updateClassChoices((choices) => ({ knowledge_skills: toggle(selectedIds(choices, ['knowledge_skills']), id, 2) })),
         })}
         {renderSelection({
           title: 'Домен знаний: языки', name: 'phb-knowledge-languages', kind: 'language', options: catalog.languages.map((entry) => ({ id: entry.id, label: entryName(entry) })),
+          disabled: (id) => knownLanguageIds.includes(id),
           selected: selectedIds(classChoices, ['knowledge_languages']), count: 2,
           onToggle: (id) => updateClassChoices((choices) => ({ knowledge_languages: toggle(selectedIds(choices, ['knowledge_languages']), id, 2) })),
         })}
@@ -270,6 +286,13 @@ export function PhbCharacterOptions({
         </select></label>
         <label><span>Навык домена природы</span><select value={text(selectedValue(classChoices, ['nature_skill']))} onChange={(event) => updateClassChoices({ nature_skill: event.target.value })}>
           <option value="">Выберите навык</option>{list(currentDomainChoices.nature_skill?.options).map((entry) => <option key={idOf(entry)} value={idOf(entry)}>{optionLabel(idOf(entry), catalog.skills)}</option>)}
+        </select></label>
+      </section>}
+      {currentSubclass?.genie_spells && <section className="creation-form">
+        <label><span>Вид гения</span><select value={text(classChoices.genie_kind)} onChange={(event) => updateClassChoices({ genie_kind: event.target.value })}>
+          <option value="">Выберите вид гения</option>
+          <option value="dao">Дао</option><option value="djinni">Джинн</option>
+          <option value="efreeti">Ифрит</option><option value="marid">Марид</option>
         </select></label>
       </section>}
       {currentSubclass?.id === 'draconic-bloodline' && <section className="creation-form">
@@ -316,6 +339,7 @@ export function PhbCharacterOptions({
     if (type === 'language') return renderSelection({
       kind: 'language',
       title: featChoiceLabel(key), name: `phb-feat-${featEntry.id}-${key}`, options: catalog.languages.map((entry) => ({ id: entry.id, label: entryName(entry) })),
+      disabled: (id) => knownLanguageIds.includes(id) || list(featContext?.languages).includes(id),
       selected: selectedIds(featChoices, [key]), count, onToggle: (id) => updateFeatChoices((choices) => ({ [key]: toggle(selectedIds(choices, [key]), id, count) })),
     })
     if (type === 'weapon') return renderSelection({
@@ -331,7 +355,7 @@ export function PhbCharacterOptions({
       const toolOptions = catalog.tools.map((entry) => ({ id: entry.id, label: entryName(entry) }))
       return <div key={key}>
         <p aria-live="polite">Одарённый: {total}/3 владений</p>
-        {key === 'skills' && renderSelection({ title: featChoiceLabel(key), name: `phb-feat-${featEntry.id}-skills`, options: skillOptions, selected: selectedSkills, count: 3, disabled: (id) => knownSkills.has(token(id)) || (total >= 3 && !selectedSkills.includes(id)), onToggle: (id) => updateFeatChoices((choices) => ({ skills: toggle(selectedIds(choices, ['skills']), id, 3, [selectedIds(choices, ['tools'])]) })) })}
+        {key === 'skills' && renderSelection({ skills: true, title: featChoiceLabel(key), name: `phb-feat-${featEntry.id}-skills`, options: skillOptions, selected: selectedSkills, count: 3, disabled: (id) => knownSkills.has(token(id)) || (total >= 3 && !selectedSkills.includes(id)), onToggle: (id) => updateFeatChoices((choices) => ({ skills: toggle(selectedIds(choices, ['skills']), id, 3, [selectedIds(choices, ['tools'])]) })) })}
         {key === 'tools' && renderSelection({ kind: 'tool', title: featChoiceLabel(key), name: `phb-feat-${featEntry.id}-tools`, options: toolOptions, selected: selectedTools, count: 3, disabled: (id) => knownTools.has(token(id)) || (total >= 3 && !selectedTools.includes(id)), onToggle: (id) => updateFeatChoices((choices) => ({ tools: toggle(selectedIds(choices, ['tools']), id, 3, [selectedIds(choices, ['skills'])]) })) })}
       </div>
     }
@@ -369,7 +393,7 @@ export function PhbCharacterOptions({
       {visibleFeats.length > 0 ? <ChoiceBook selected={featSelection?.id} onChoose={id => updateFeat(id)}
         entries={visibleFeats.map((entry) => {
           const status = featPrerequisiteStatus(entry, option, abilities)
-          if (featOnly && featContext) {
+          if (featContext) {
             const result = resolveCharacterCreationFeat(entry.id, entry.id === featSelection?.id ? featSelection.choices : {}, featContext)
             status.available = true
             status.failures = []

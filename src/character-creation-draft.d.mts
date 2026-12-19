@@ -131,6 +131,14 @@ export interface LoadoutWeapon {
   name: string
 }
 
+export function creationSpeed(input: {
+  base: number
+  strength: number
+  bonus?: number
+  ignorePenalty?: boolean
+  items?: ReadonlyArray<{ equipped?: boolean; strength_requirement?: number }>
+}): number
+
 export function starterItemName(
   item: { name?: string; catalog_id?: string } | null | undefined,
   catalogItems?: ReadonlyArray<{ id: string; name: string; catalog_id?: string }>,
@@ -159,3 +167,5 @@ export function alignBackgroundEquipmentWithTools(
   previousTools: ReadonlyArray<string>,
   nextTools: ReadonlyArray<string>,
 ): Record<string, string[]>
+
+export function chosenSpeciesSkills(groups: ReadonlyArray<{ id: string; kind: string; options?: ReadonlyArray<{ id: string; kind?: string }> }> | undefined, choices: Readonly<Record<string, ReadonlyArray<string>>>): string[]

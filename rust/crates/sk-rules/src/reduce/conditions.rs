@@ -24,8 +24,13 @@ fn condition_uses_effect_identity(condition: &str, payload: &Value) -> bool {
     if !present(payload.get("effect_id")) {
         return false;
     }
-    (condition == crate::spells::restoration::MAXIMUM_REDUCTION && payload.get("reduction_version").and_then(Value::as_i64) == Some(1))
+    payload["maximum_version"] == 1
+        || payload["ongoing_version"] == 1
+        || condition == "eyebite-resisted"
+        || (condition == crate::spells::restoration::MAXIMUM_REDUCTION && payload.get("reduction_version").and_then(Value::as_i64) == Some(1))
         || (condition == crate::spells::protection::EVIL_AND_GOOD && payload.get("ward_version").and_then(Value::as_i64) == Some(1))
+        || condition == "moonbeam-lock"
+        || condition == "mind-whip"
         || condition == "longstrider"
         || (condition == "witch-bolt-link" && payload["continuation_version"] == 1)
         || (condition == crate::spells::heat_metal::SPELL && payload["continuation_version"] == 1)
@@ -71,11 +76,29 @@ pub fn condition_added(state: &mut Value, event: &Event) {
     };
     put("id", Value::String(condition.clone()));
     put("duration", duration.clone());
+    if payload["ongoing_version"] == 1 {
+        put("ongoing_version", json!(1));
+        if payload["spell_id"] == "flame-arrows" {
+            put("shots_remaining", payload["shots_remaining"].clone());
+        }
+    }
+    if payload["maximum_version"] == 1 {
+        put("maximum_version", json!(1));
+        put("maximum_amount", json!(safe_int(payload.get("maximum_amount"), 0).max(0)));
+    }
     if condition == crate::spells::restoration::MAXIMUM_REDUCTION && payload.get("reduction_version").and_then(Value::as_i64) == Some(1) {
         put("reduction_version", Value::from(1));
         put("reduction_amount", Value::from(safe_int(payload.get("reduction_amount"), 0).max(0)));
     }
     put("source_actor", source_actor.clone());
+    if condition.starts_with("exhaustion:") && payload["exhaustion_sources_version"] == 1
+        && payload["exhaustion_sources"].as_array().is_some_and(|levels| (1..=6).contains(&levels.len())) {
+        put("exhaustion_sources_version", json!(1));
+        put("exhaustion_sources", payload["exhaustion_sources"].clone());
+    }
+    if condition == "charmed" && payload["charm_version"] == 1 {
+        put("charm_version", json!(1));
+    }
     if present(payload.get("source_item_id")) {
         put("source_item_id", Value::String(s(payload.get("source_item_id"))));
     }
@@ -138,6 +161,12 @@ pub fn condition_added(state: &mut Value, event: &Event) {
         put("target_actor_id", Value::String(s(payload.get("target_actor_id"))));
         put("true_strike_armed", Value::Bool(is_true(payload.get("true_strike_armed"))));
     }
+    if condition == "transfer-mark" && payload["mark_version"] == 1 {
+        put("mark_version", Value::from(1));
+        put("mark_ready", Value::Bool(false));
+        put("target_actor_id", payload["target_actor_id"].clone());
+    }
+    if payload["scout"]["version"] == 1 { put("scout", payload["scout"].clone()); }
     put("spell_option", or_null(payload.get("spell_option")));
     if payload.get("skill_buff_version").and_then(Value::as_f64) == Some(1.0) {
         put("skill_buff_version", Value::from(1));
@@ -145,6 +174,7 @@ pub fn condition_added(state: &mut Value, event: &Event) {
     put("slot_level", or_null(payload.get("slot_level")));
     if payload.as_object().is_some_and(|map| map.contains_key("continuation_version")) {
         put("continuation_version", Value::from(safe_int(payload.get("continuation_version"), 0).max(0)));
+        if payload["continuation_version"] == 2 && payload["cast_turn"].is_string() { put("cast_turn", payload["cast_turn"].clone()); }
         if payload["continuation_version"] == 2 && payload["spell_id"] == "grasping-vine" {
             put("continuation_origin", payload["continuation_origin"].clone());
         }
@@ -223,15 +253,50 @@ pub fn condition_added(state: &mut Value, event: &Event) {
     }
 }
 
+fn after_haste(items: &mut Vec<Value>, now: f64, combat: bool, ended_at: f64) {
+    if items.iter().any(|entry| entry["id"] == "hasted") { return; }
+    items.retain(|entry| entry["id"] != "haste-lethargy");
+    let mut entry = json!({"id":"haste-lethargy","spell_id":"haste","duration":"until-next-target-turn-end"});
+    if !combat {
+        if now >= ended_at + 6.0 { return; }
+        entry["expires_at_seconds"] = sk_core::js::num(ended_at + 6.0);
+    }
+    items.push(entry);
+}
+
 pub fn condition_removed(state: &mut Value, event: &Event) {
     let target = target_of(event);
     let condition = s(event.payload.get("condition"));
     let effect = present(event.payload.get("effect_id")).then(|| s(event.payload.get("effect_id")));
+    if sk_core::game::conditions(state, &target).iter().any(|entry| {
+        entry["id"] == condition && super::vitals::timed_temporary_hp(entry) && effect.as_ref().is_none_or(|id| entry["effect_id"].as_str() == Some(id))
+    }) {
+        if let Some(hp) = mechanics_mut(state).get_mut("temporary_hp").and_then(Value::as_object_mut) { hp.shift_remove(&target); }
+    }
     if condition == crate::spells::revival::REPOSE {
         let now = crate::world_clock::world_time_seconds(state);
         crate::spells::revival::interrupt(conditions_mut(state, &target), effect.as_deref(), now);
     }
-    conditions_mut(state, &target).retain(|item| s(item.get("id")) != condition || effect.as_ref().is_some_and(|effect| s(item.get("effect_id")) != *effect));
+    let mut ended = Vec::new();
+    let mut maximum = Vec::new();
+    let now = crate::world_clock::world_time_seconds(state);
+    let combat = sk_core::game::combat_active(state);
+    let mut haste = false;
+    let conditions = conditions_mut(state, &target);
+    conditions.retain(|item| {
+        let keep = s(item.get("id")) != condition || effect.as_ref().is_some_and(|effect| s(item.get("effect_id")) != *effect);
+        if !keep && item["maximum_version"] == 1 { maximum.push(item.clone()); }
+        haste |= !keep && item["id"] == "hasted" && item["ongoing_version"] == 1;
+        if !keep && crate::spells::charm::active(item) {
+            ended.push(item.clone());
+        }
+        keep
+    });
+    if haste { after_haste(conditions, now, combat, now); }
+    for entry in ended {
+        crate::spells::charm::remember(conditions, &entry);
+    }
+    if !maximum.is_empty() { crate::spells::local_magic::ended(state, &target, &maximum); }
 }
 
 pub fn spell_saving_throw_resolved(state: &mut Value, event: &Event) {
@@ -305,6 +370,9 @@ pub fn concentration_started(state: &mut Value, event: &Event) {
 }
 
 pub fn concentration_ended(state: &mut Value, event: &Event) {
+    if event.payload["settled_wall_version"] == 1 {
+        crate::spells::barriers::settle(state, &event.payload["effect_id"]);
+    }
     let target = target_of(event);
     let effect = clear_concentration_effect(state, &target, event.payload.get("effect_id"), summon_cleanup(&event.payload));
     let reason = event.payload.get("reason").filter(|v| !v.is_null()).map(|v| s(Some(v))).unwrap_or_else(|| "ended".into());
@@ -470,6 +538,9 @@ pub(crate) fn restore_shape(state: &mut Value, target: &str, shape: &Value, exce
     }
     let contract_two = shape.get("shape_contract_version").and_then(Value::as_f64) == Some(2.0);
     replace_actor(state, target, |current| {
+        if shape["form"]["polymorph_version"] == 1 {
+            crate::spells::polymorph::replace(current, &original["stats"]);
+        }
         let attack_profile = current.get("attack_profile").cloned();
         if let Some(map) = current.as_object_mut() {
             map.shift_remove("footprint");
@@ -506,6 +577,8 @@ pub(crate) fn clear_concentration_effect(state: &mut Value, target: &str, reques
     if effect.is_empty() {
         return None;
     }
+    let now = crate::world_clock::world_time_seconds(state);
+    let combat = sk_core::game::combat_active(state);
     let mechanics_map = mechanics_mut(state);
     if let Some(effects) = mechanics_map.get_mut("active_effects").and_then(Value::as_array_mut) {
         effects.retain(|entry| {
@@ -519,13 +592,43 @@ pub(crate) fn clear_concentration_effect(state: &mut Value, target: &str, reques
         let ending_heroism = items.iter().find(|condition| s(condition.get("id")) == "heroism" && s(condition.get("effect_id")) == effect).cloned();
         if let Some(heroism) = ending_heroism {
             let temporary = safe_int(mechanics_map.get("temporary_hp").and_then(|t| t.get(owner.as_str())), 0);
-            if temporary <= safe_int(heroism.get("temporary_hp_amount"), 0).max(0) {
+            let owns = if heroism["timing_version"] == 2 {
+                heroism["owns_temporary_hp"] == true
+            } else {
+                temporary <= safe_int(heroism.get("temporary_hp_amount"), 0).max(0)
+            };
+            if owns {
                 if let Some(map) = mechanics_map.get_mut("temporary_hp").and_then(Value::as_object_mut) {
                     map.shift_remove(&owner);
                 }
             }
         }
-        let kept: Vec<Value> = items.into_iter().filter(|condition| s(condition.get("effect_id")) != effect).collect();
+        let mut haste = None;
+        let mut kept: Vec<Value> = items.into_iter().filter_map(|mut condition| {
+            if condition["effect_id"] == effect && condition["ongoing_version"] == 1 {
+                let deadline = condition["expires_at_seconds"].as_f64().unwrap_or(f64::INFINITY);
+                if condition["id"] == "hasted" {
+                    haste = Some(now.min(deadline));
+                } else if condition["spell_id"] == "flesh-to-stone" && condition["id"] == "petrified" && now >= deadline {
+                    // Досрочная потеря концентрации снимает камень. Полный срок
+                    // оставляет отдельное состояние до исцеления.
+                    if let Some(fields) = condition.as_object_mut() {
+                        for key in ["expires_at_seconds", "started_at_seconds", "expiry_policy", "timing_version", "ongoing_version"] {
+                            fields.shift_remove(key);
+                        }
+                    }
+                    condition["duration"] = Value::Null;
+                    condition["effect_id"] = Value::Null;
+                    return Some(condition);
+                }
+            }
+            if condition["exhaustion_sources_version"] == 1 {
+                crate::areas::exhaustion::after_concentration(condition, &effect)
+            } else {
+                (s(condition.get("effect_id")) != effect).then_some(condition)
+            }
+        }).collect();
+        if let Some(ended_at) = haste { after_haste(&mut kept, now, combat, ended_at); }
         if let Some(map) = mechanics_map.get_mut("conditions").and_then(Value::as_object_mut) {
             map.insert(owner, Value::Array(kept));
         }

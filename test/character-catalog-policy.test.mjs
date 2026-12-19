@@ -236,3 +236,35 @@ test('у специализаций есть описание, у каждого
     assert.equal(ids.size, index ? 70 : 114)
   }
 })
+
+test('дары жреца не занимают места в редакторе и при случайной подготовке 2014', () => {
+  const cleric = {
+    id: 'hero', level: 1, characterClass: 'cleric', subclass: 'Домен света',
+    classSkillProficiencies: ['insight', 'medicine'], abilities: { wis: 16 },
+    creationSpellGrants: [{ id: 'light', source: 'light-domain' }], creationBenefits: { domain_spells: ['burning-hands', 'faerie-fire'] },
+  }
+  const ordinary = ['mending', 'guidance', 'sacred-flame', 'bane', 'guiding-bolt', 'bless', 'healing-word']
+  const all = [...ordinary, 'light', 'burning-hands', 'faerie-fire']
+  const room = { ...policy, spell_ids: all, class_spell_ids: { cleric: [...ordinary, 'light'] }, subclass_ids: ['cleric-domen-sveta'] }
+  const command = advancement.nextRandomAdvancementCommand(cleric, 1, 'dnd_5e_2014', () => 0, room)
+  assert.equal(command.command_type, 'SetSpellSelections')
+  assert.deepEqual(command.known_spell_ids.sort(), ordinary.slice(0, 3).sort())
+  assert.deepEqual(command.prepared_spell_ids.sort(), ordinary.slice(3).sort())
+  const life = { ...cleric, subclass: 'Домен жизни', creationSpellGrants: [], creationBenefits: { domain_spells: ['bless', 'cure-wounds'] } }
+  const ids = (edition) => spells.fallbackCombatSpells(life, edition, room).map((spell) => spell.id)
+  assert.ok(!ids('dnd_5e_2014').includes('bless'))
+  assert.ok(ids('dnd_5e_2014').includes('light'))
+  assert.ok(ids('srd_5_2_1').includes('bless'))
+})
+
+
+test('обновление другого места не сбрасывает черновик, смена уровня или серверного выбора его заменяет', () => {
+  const old = { id: 'hero', characterClass: 'paladin', level: 3, hp: 24, characterSetupStage: 'leveling' }
+  const draft = { ...old, subclass: 'Клятва смотрителей', preparedSpellIds: ['bless'] }
+  const update = { ...old, hp: 19 }
+  assert.deepEqual(progression.refreshDevelopmentDraft(old, update, draft), { ...draft, hp: 19 })
+  for (const change of [{ id: 'ally' }, { level: 4 }, { subclass: 'Клятва мести' }, { characterSetupStage: undefined }]) {
+    const next = { ...update, ...change }
+    assert.deepEqual(progression.refreshDevelopmentDraft(old, next, draft), next)
+  }
+})

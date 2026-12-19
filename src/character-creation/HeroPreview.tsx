@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Rotate3D } from 'lucide-react'
+import { Rotate3D, RotateCcw, RotateCw } from 'lucide-react'
 import { SpeciesEmblem } from './emblems'
 import type { ActorAppearance, HeroAppearanceV1 } from '../types'
 import type { previewInput, showHero } from './hero-scene'
@@ -13,10 +13,11 @@ type HeroPreviewProps = {
   name: string
   customization?: HeroAppearanceV1
   appearance?: ActorAppearance
+  controls?: boolean
   portrait?: boolean
 }
 
-export function HeroPreview({ classId, speciesId, raceId, equipmentIds, name, customization, appearance, portrait = false }: HeroPreviewProps) {
+export function HeroPreview({ classId, speciesId, raceId, equipmentIds, name, customization, appearance, controls = false, portrait = false }: HeroPreviewProps) {
   const canvas = useRef<HTMLCanvasElement>(null)
   const [ready, setReady] = useState(false)
   const [angle, setAngle] = useState(speciesId === 'centaur' || speciesId === 'bariaur' ? 56 : 20)
@@ -47,13 +48,13 @@ export function HeroPreview({ classId, speciesId, raceId, equipmentIds, name, cu
     const restore = () => setGeneration(value => value + 1)
     target.addEventListener('webglcontextrestored', restore)
     import('./hero-scene').then(({ showHero, previewInput }) => {
-      if (!signal.aborted) setScene({ ...showHero(target, signal), input: previewInput })
+      if (!signal.aborted) setScene({ ...showHero(target, signal, undefined, controls), input: previewInput })
     }).catch(() => { if (!signal.aborted) setReady(false) })
     return () => {
       target.removeEventListener('webglcontextrestored', restore)
       controller.abort()
     }
-  }, [generation])
+  }, [generation, controls])
 
   useEffect(() => {
     if (!scene) return
@@ -94,6 +95,10 @@ export function HeroPreview({ classId, speciesId, raceId, equipmentIds, name, cu
         setAngle(((drag.current.angle + delta) % 360 + 360) % 360)
       }}
       onLostPointerCapture={() => { drag.current = null }} />
-    {ready && <Rotate3D className="hero-preview-turn" aria-hidden="true" size={20} />}
+    {ready && (controls ? <div className="hero-preview-controls" role="group" aria-label="Поворот модели">
+      <button type="button" aria-label="Повернуть влево" onClick={() => setAngle(current => (current + 330) % 360)}><RotateCcw size={17} /></button>
+      Поворот
+      <button type="button" aria-label="Повернуть вправо" onClick={() => setAngle(current => (current + 30) % 360)}><RotateCw size={17} /></button>
+    </div> : <Rotate3D className="hero-preview-turn" aria-hidden="true" size={20} />)}
   </div>
 }

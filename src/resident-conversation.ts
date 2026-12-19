@@ -1,4 +1,5 @@
 import type { BoardAnimationActor, TacticalBoardProps } from './TacticalBoard'
+import { isMeetingPathClear, planNpcMeeting, sampleNpcMeeting, type MeetingKind } from './npc-meeting-motion'
 import { mistTraceVisible } from './spell-mist'
 import { cellIndex, passableAt, revealedAt, SURFACES } from './tactical-map-client'
 import type { TacticalMap } from './types'
@@ -8,6 +9,7 @@ export type Neighbor = {
   x: number
   y: number
   greeting?: boolean
+  yaw?: number
 }
 type Ask = NonNullable<TacticalBoardProps['askResidentPair']>
 type Pair = [BoardAnimationActor, BoardAnimationActor]
@@ -125,5 +127,136 @@ export function createResidentConversation() {
     }
     return { speaker: neighbors.get(pair[turn].id), text: lines[turn] }
   }
-  return { frame, attention, reset }
+  return { frame, attention, reset, busy: () => !!current }
+}
+
+export type ResidentScene = {
+  key: string
+  from: string
+  to: string
+  kind: MeetingKind
+  lines: [string, string]
+}
+
+type Meeting = {
+  scene: ResidentScene
+  plan: NonNullable<ReturnType<typeof planNpcMeeting>>
+  pair: Pair
+  started: number
+  sample: ReturnType<typeof sampleNpcMeeting>
+}
+
+// Траектория существует только на время показа. Снимки сервера и координаты
+// для выбора цели остаются прежними, даже когда фигура отошла от поста.
+export function createResidentMeetings() {
+  let pending: AbortController | undefined
+  let response: ResidentScene | undefined
+  let active: Meeting | undefined
+  let next = 0
+  let skip: string | undefined
+  let revision: number | undefined
+  let dirty = false
+  let checkedMap: TacticalMap | undefined
+  let checkedActors: BoardAnimationActor[] | undefined
+  const played = new Set<string>()
+
+  function pause(changedScene = false) {
+    if (changedScene) {
+      played.clear()
+      skip = undefined
+      next = 0
+    }
+    checkedActors = undefined
+    checkedMap = undefined
+    pending?.abort()
+    pending = undefined
+    response = undefined
+    active = undefined
+  }
+
+  function begin(props: TacticalBoardProps, now: number, quiet: boolean) {
+    const { map, animationActors: actors, askResidentScene: ask } = props
+    if (props.conditionVersion !== revision) {
+      revision = props.conditionVersion
+      // Ходьба меняет версию с каждым шагом. Следующее обращение
+      // увидит новый поступок, но общий интервал не сокращается.
+      dirty = true
+      skip = undefined
+    }
+    if (!map || !actors || !ask || quiet) {
+      pause()
+      return
+    }
+    if (active) {
+      if (map !== checkedMap || actors !== checkedActors) {
+        checkedMap = map
+        checkedActors = actors
+        if (!active.pair.every(a => samePost(a, actors.find(b => b.id === a.id))) || !isMeetingPathClear(active.plan, map, actors)) {
+          pause()
+          return
+        }
+      }
+      active.sample = sampleNpcMeeting(active.plan, now - active.started)
+      if (active.sample.done) {
+        active = undefined
+        next = Math.max(next, now + 5)
+      }
+    }
+  }
+
+  function pose(id: string) {
+    if (active?.scene.from === id) return active.sample.first
+    if (active?.scene.to === id) return active.sample.second
+  }
+
+  function frame(props: TacticalBoardProps, neighbors: Map<string, Neighbor>, now: number, busy: boolean) {
+    const { map, askResidentScene: ask } = props
+    if (!map || !ask) return
+    if (active && !active.pair.every(a => samePost(a, neighbors.get(a.id)?.actor))) pause()
+    if (response) {
+      const scene = response
+      response = undefined
+      const first = neighbors.get(scene.from), second = neighbors.get(scene.to)
+      if (first && second && ((!active && !busy) || scene.kind !== 'greeting') && !played.has(scene.key)
+        && !first.actor.seatId && !second.actor.seatId
+        && residentVisible(map, first.actor, second.actor)) {
+        const plan = planNpcMeeting({
+          map, first: { ...first.actor, yaw: first.yaw }, second: { ...second.actor, yaw: second.yaw },
+          actors: props.animationActors ?? [],
+          kind: scene.kind, lines: scene.lines,
+        })
+        if (plan) {
+          active = { scene, pair: [first.actor, second.actor], plan, started: now, sample: sampleNpcMeeting(plan, 0) }
+          played.add(scene.key)
+          if (played.size > 64) played.delete(played.values().next().value!)
+        }
+      }
+      if (!active) skip = scene.from
+    }
+    if ((!active || dirty) && !pending && now >= next && neighbors.size >= 2) {
+      dirty = false
+      const ids = [...neighbors.values()].filter(n => !n.actor.seatId && n.actor.id !== skip)
+        .map(n => n.actor.id).sort().slice(0, 12)
+      skip = undefined
+      next = now + 5
+      if (ids.length >= 2) {
+        const controller = new AbortController()
+        pending = controller
+        void ask(ids, controller.signal).then(result => {
+          if (pending === controller && result && ids.includes(result.from) && ids.includes(result.to) && result.from !== result.to) response = result
+        }).catch(() => {}).finally(() => {
+          if (pending === controller) pending = undefined
+        })
+      }
+    }
+    if (active) {
+      const { speaker, phase } = active.sample
+      return { phase, kind: active.scene.kind, mover: active.pair[active.plan.mover].id,
+        speaker: speaker == null ? undefined : neighbors.get(active.pair[speaker].id),
+        text: speaker == null ? undefined : active.scene.lines[speaker] }
+    }
+    return pending ? { phase: 'waiting', text: undefined, speaker: undefined } : undefined
+  }
+
+  return { begin, frame, pose, pause }
 }

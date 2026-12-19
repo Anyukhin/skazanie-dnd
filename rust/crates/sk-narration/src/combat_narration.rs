@@ -166,11 +166,12 @@ fn defeated_enemy(state: &Value, id: Option<&Value>) -> JsResult<bool> {
 // ---------------------------------------------------------------------------
 
 /// Причина конца боя словами стола; незнакомый служебный код не печатается.
-const ENCOUNTER_END_TEXT: [(&str, &str); 9] = [
+const ENCOUNTER_END_TEXT: [(&str, &str); 10] = [
     ("resolved", "исход подтверждён"),
     ("victory", "победа"),
     ("enemies_defeated", "противники повержены"),
     ("party_defeated", "отряд пал"),
+    ("party_retreated", "отряд оторвался от преследователей"),
     ("party_incapacitated", "отряд не может продолжать бой"),
     ("surrendered", "противник сдался"),
     ("truce", "стороны заключили перемирие"),
@@ -928,6 +929,43 @@ fn roll_text(natural: f64, modifier: f64, total: f64) -> String {
 /// Строки хода и строки про небо.
 fn tactical_narration_lines(list: &[Value], state: &Value, options: Option<&Value>) -> JsResult<(Vec<String>, Vec<String>)> {
     let mut meaningful: Vec<String> = Vec::new();
+    // Суммы и исходы личного дела предназначены только для журнала владельца.
+    for event in list.iter().filter(|e| event_type(e) == Some("PersonalJusticeResolved")) {
+        let p = &event["payload"];
+        let paid = p["paid_cp"].as_u64().unwrap_or(0);
+        let coins = if paid % 100 == 0 { format!("{} зм", paid / 100) } else { format!("{paid} мм") };
+        let success = p["success"] == true;
+        let line = match p["resolution"].as_str() {
+            Some("hearing") => "Стража проводила вас в городской суд Штормберга. Судья готов выслушать ваше объяснение.".to_owned(),
+            Some("search") if p["evidence_count"].as_u64().unwrap_or(0) > 0 =>
+                "При обыске нашли вещи, чьё происхождение подтверждает журнал. Показания о текущем деле проверяются отдельно.".to_owned(),
+            Some("search") => "Обыск окончен. Краденых вещей не обнаружили. Показания остаются в деле.".to_owned(),
+            Some("fine") => format!("Вы заплатили штраф в размере {coins}. Дело закрыто."),
+            Some("bribe") if success => format!("Страж принял {coins} и отпустил вас."),
+            Some("bribe") => "Страж отказался от денег и сообщил о попытке подкупа. Розыск усилен.".to_owned(),
+            Some("surrender") => "Вы сдались страже. В камере можно отбыть срок или попытаться бежать.".to_owned(),
+            Some("serve") => "Вы отбыли срок и вышли на свободу.".to_owned(),
+            Some("escape") if success => "Побег удался. Вы на свободе, но стража продолжает вас искать.".to_owned(),
+            Some("escape") => "Стража пресекла побег. Придётся отбыть оставшийся срок.".to_owned(),
+            _ => continue,
+        };
+        meaningful.push(line);
+    }
+    // В журнал попадает только подтверждённый итог, без слов героя и скрытых сведений.
+    for event in list.iter().filter(|e| event_type(e) == Some("GuardInquiryResolved")) {
+        let line = match payload_field(event, "verdict").and_then(Value::as_str) {
+            Some("escaped") if list.iter().any(|e| event_type(e) == Some("WantedLevelRaised")
+                && payload_field(e, "reason").and_then(Value::as_str) == Some("inquiry_escape")) =>
+                "Вы ушли от стражи. В этом краю вас разыскивают за побег.",
+            Some("escaped") => "Вы ушли от стражи, не закончив объяснение.",
+            Some("contradicted") => "Стража выслушала вас. Ваши слова расходятся с показаниями очевидца. Опрос окончен с предупреждением.",
+            Some("warning") if payload_field(event, "kind").and_then(Value::as_str) == Some("theft") =>
+                "Стража сверила показания и выслушала вас. За попытку кражи на этот раз ограничились предупреждением.",
+            Some("warning") => "Стража выслушала вас и сверила показания. На этот раз ограничились предупреждением.",
+            _ => continue,
+        };
+        meaningful.push(line.to_owned());
+    }
     let mut turns: Vec<String> = Vec::new();
     let mut sky: Vec<String> = Vec::new();
     let mut book = Phrasebook::new();
@@ -1663,6 +1701,8 @@ pub fn combat_narration(events: &[Value], state: &Value, options: Option<&Value>
 
 /// Типы событий, про которые этот рассказчик умеет говорить.
 pub const COMBAT_NARRATION_EVENT_TYPES: &[&str] = &[
+    "GuardInquiryResolved",
+    "PersonalJusticeResolved",
     "ActionReadied",
     "ActorMoved",
     "AreaAttackResolved",

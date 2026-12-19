@@ -2,7 +2,41 @@
 
 use super::{speech::Line, Batch};
 
-pub(super) const SYSTEM: &str = include_str!("../../../../../../prompts/npc_controller/ambient_pair_v1.txt");
+pub(super) const SYSTEM: &str = include_str!("../../../../../../prompts/npc_controller/ambient_pair_v3.txt");
+
+/// В общей для зрителей беседе слышен только тон. Причину отношения,
+/// имя и данные поступка не передаём даже в локальную модель.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Tone {
+    Neutral,
+    Warm,
+    Concerned,
+    Guarded,
+    Tense,
+}
+
+impl Tone {
+    pub(super) fn description(self) -> Option<&'static str> {
+        match self {
+            Self::Neutral => None,
+            Self::Warm => Some("дружелюбно"),
+            Self::Concerned => Some("с заботой"),
+            Self::Guarded => Some("сдержанно"),
+            Self::Tense => Some("настороженно"),
+        }
+    }
+}
+
+pub(super) fn tone(state: &serde_json::Value, from: &str, to: &str) -> Tone {
+    let Some(bond) = sk_agents::npc_social_controller::npc_bond(state, from, to) else { return Tone::Neutral };
+    match (bond["tone"].as_str(), bond["emotion"].is_string()) {
+        (Some("warm"), true) => Tone::Concerned,
+        (Some("warm"), false) => Tone::Warm,
+        (Some("guarded"), true) => Tone::Tense,
+        (Some("guarded"), false) => Tone::Guarded,
+        _ => Tone::Neutral,
+    }
+}
 
 // Две разрозненные мысли хуже готовой пары. У вопроса и ответа должно
 // быть общее слово, как в примере промпта. Это эвристика, а не разбор смысла.
@@ -137,6 +171,31 @@ pub(super) fn offline(batch: &Batch, window: u64) -> Vec<Line> {
         subjects(&b.kind)
     };
     let offset = a.id.bytes().chain(b.id.bytes()).fold(0usize, |n, byte| n.wrapping_mul(31).wrapping_add(byte as usize));
-    let (question, answer) = options[offset.wrapping_add(window as usize) % options.len()];
+    let index = offset.wrapping_add(window as usize);
+    let (question, answer) = if a.tone == Tone::Neutral && b.tone == Tone::Neutral {
+        options[index % options.len()]
+    } else {
+        neighbour_lines(a.tone, b.tone, index)
+    };
     vec![Line { npc_id: a.id.clone(), text: question.into() }, Line { npc_id: b.id.clone(), text: answer.into() }]
+}
+
+// В каждой колонке вопрос и ответ об одном и том же. Каждый выбирает
+// собственную интонацию, поэтому дружелюбие может остаться без ответа.
+fn neighbour_lines(first: Tone, second: Tone, index: usize) -> Exchange {
+    let questions = match first {
+        Tone::Concerned => ["Тебе тут хватает света?", "Я тебе не мешаю работать?", "Тебе не слишком шумно здесь?"],
+        Tone::Warm => ["Здорово тут на свету, правда?", "Хорошо вдвоём за делом, а?", "Слышишь, как славно тут гомонят?"],
+        Tone::Guarded => ["Тебе здесь достаточно светло?", "Тебе обязательно работать рядом?", "Здесь всегда такой шум?"],
+        Tone::Tense => ["Тебе всё ещё мало света?", "Тебе здесь мало места?", "Тебе этот шум совсем не мешает?"],
+        Tone::Neutral => ["Как тебе здешний свет?", "Удобно тебе рядом со мной?", "А шум работе не мешает?"],
+    };
+    let answers = match second {
+        Tone::Concerned => ["Мне хватает, лишь бы тебе светло было.", "Мне удобно, лишь бы тебя не потеснить.", "Мне не мешает, за тебя волнуюсь."],
+        Tone::Warm => ["Да, на свету куда приятнее.", "С тобой и работа спорится.", "Я под этот гомон даже напеваю."],
+        Tone::Guarded => ["Мне и такого света хватит.", "Мне бы побольше места.", "Для меня это привычный шум."],
+        Tone::Tense => ["Мне тоже нужен свет.", "Мне бы сейчас поработать в одиночестве.", "Мне и без разговоров шумно."],
+        Tone::Neutral => ["Мне пока хватает дневного света.", "Места здесь хватает на двоих.", "За работой шума почти не замечаю."],
+    };
+    (questions[index % questions.len()], answers[index % answers.len()])
 }

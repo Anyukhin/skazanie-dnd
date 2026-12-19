@@ -87,3 +87,21 @@ test('сессия привязана к позициям обоих участ�
   state.scene.cells.find((cell) => cell.x === 2 && cell.y === 2).revealed = false
   assert.equal(trade.merchantVisit(state, hero, npc.id), null)
 })
+
+test('прощание с Ладой остаётся в истории, Глеб видит приветствие и только свой текущий ответ', () => {
+  const task = { id:'1', npc_id:'astohan-ares', hero_id:'gleb', npc_reply:'Вот карта.' }
+  const depart = { ...task, id:'2', hero_id:'lada', npc_reply:'Счастливого пути. Берегите карту.' }
+  const next = { ...task, id:'3', npc_reply:'Путь открыт.' }
+  const view = (entries, pending) => {
+    const { previousConversations } = trade.npcConversationHistory({ conversations:entries }, task.npc_id)
+    return trade.npcTranscript(previousConversations, 'gleb', pending)
+  }
+  assert.equal(view([depart]).lastLine, undefined)
+  assert.equal(view([task,depart]).lastLine, task)
+  assert.deepEqual(view([task,depart]).visibleTranscript, [task,depart])
+  // SSE уже принёс ответ, но бросок ещё не показан.
+  assert.equal(view([task,depart,next], {after:'2'}).lastLine, task)
+  assert.deepEqual(view([task,depart,next], {after:'2'}).visibleTranscript, [task,depart])
+  assert.equal(view([next], {}).lastLine, undefined)
+  assert.equal(view([task,depart,next]).lastLine, next)
+})

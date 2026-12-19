@@ -146,6 +146,7 @@ export type CombatActionProposal = {
  */
 export type TwoPhaseCheckCommand =
   | { command_type: 'ProposeParley'; actor_id: string; skill: 'persuasion' | 'intimidation' }
+  | { command_type: 'ResolveGuardEncounter'; actor_id: string; resolution: 'escape'; case_key: string }
   | { command_type: 'ResolveGuardEncounter'; actor_id: string; resolution: GuardResolution; skill: 'stealth' | 'athletics' }
   | { command_type: 'AnswerTavernDiceRound'; actor_id: string; approach: TavernDiceApproach }
   | { command_type: 'CalmBeast'; actor_id: string; beast_id: string }
@@ -199,6 +200,7 @@ export type AgentInteraction = {
   difficulty?: number
   roll?: DiceRollEvent
   destinationLocationId?: string
+  worldTravel?: { schemaVersion: 1; actorId: string; point: { location_id: string; x: number; z: number } }
   questAbandonment?: { schemaVersion: 1; questId: string }
   questAcceptance?: { schemaVersion: 1; questId: string }
   scenarioTreaty?: { schemaVersion: 1; actorId: string }
@@ -264,6 +266,8 @@ export type Player = {
     experience_for_next_level: number | null
     proficiency_bonus: number
     passive_perception: number
+    saving_throws?: Partial<Record<keyof CharacterAbilityScores, { total: number; proficient: boolean }>>
+    skills?: Record<string, { total: number; proficient: boolean; expertise: boolean }>
     /** Инициатива из листа: модификатор Ловкости и бонусы происхождения. */
     initiative?: number
     /** Сводка заклинателя — только своему герою, та же формула, что у CastSpell. */
@@ -405,8 +409,10 @@ export type CombatSpell = {
   upcastRadiusPerLevel?: number
   requiresSight?: boolean
   areaShape?: 'sphere' | 'cone' | 'line' | 'cube' | 'cylinder'
+  areaHeightFeet?: number
   /** Для куба сторона в футах; `radius` остаётся радиусом круглых областей. */
   areaSideFeet?: number
+  areaWidthFeet?: number
   /** Авторитетная версия геометрии, присланная сервером в профиле заклинания. */
   areaGeometryVersion?: AreaGeometryVersion
   duration?: string
@@ -479,6 +485,7 @@ export type CombatSpell = {
   breakOnDamageFromSourceAllies?: boolean
   requiresLanguage?: boolean
   spellOptions?: string[]
+  polymorphForms?: Array<{ id: string; name: string; challenge_rating: number; hp: number; armor: number; speed: number }>
   onHitSaveAbility?: 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha'
   onHitConditions?: string[]
   onHitConditionDuration?: string
@@ -714,6 +721,29 @@ export function spellSlotAvailabilityFor(
   return { resource, levels, fixedLevel: null, ready: levels.length > 0, usingFallback: false }
 }
 
+export function spellProjectileKind(spell: Partial<CombatSpell> | undefined | null, ruleset: string | undefined, targetLimit: number) {
+  if (spell?.id === 'magic-missile') return 'missile'
+  // Серия рукопашных ударов тоже использует beams, но требует разных целей.
+  if (ruleset === 'dnd_5e_2014' && spell?.kind === 'attack' && spell.attackKind !== 'melee'
+    && targetLimit > 1 && (spell.beamScaling || Number(spell.beams) > 0)) return 'beam'
+  return null
+}
+
+/** Продолжить вручную заданную последовательность лучей по кругу. */
+export function fillBeamTargets(ids: string[], count: number): string[] {
+  if (!ids.length || ids.length >= count) return ids
+  return Array.from({ length: count }, (_, index) => ids[index % ids.length])
+}
+
+export function spellTargetFields(target: { memory?: MemoryEdit; targetIds: string[]; missileTargetIds?: string[]; beamTargetIds?: string[] }) {
+  return {
+    target_ids: [...new Set(target.targetIds)],
+    ...(target.memory ?? {}),
+    ...(target.beamTargetIds ? { beam_target_ids: target.beamTargetIds } : {}),
+    ...(target.missileTargetIds ? { missile_target_ids: target.missileTargetIds } : {}),
+  }
+}
+
 /** Состояние выбора цели: повторный клик снимает цель, лишняя не добавляется. */
 export function toggleCombatSpellTargetIds(current: readonly string[], targetId: string, maximum: number, canAdd = true): string[] {
   const id = String(targetId)
@@ -759,7 +789,8 @@ export type ItemUseOptions = {
 
 export type InventoryItem = {
   id: string
-  contents?: Array<{ name: string; quantity: number; weight?: number }>
+  water_filled?: number
+  contents?: Array<{ name: string; quantity: number; weight?: number; water_filled?: number }>
   catalog_id?: string
   spellcasting_focus?: string[]
   focus_mode?: 'held' | 'worn'
@@ -996,6 +1027,8 @@ export type EncounterProposal = {
 }
 
 export type MerchantQuoteBreakdown = {
+  customer_adjustment_percent?: number
+  resale_limit_cp?: number
   catalog_base_unit_cp: number
   merchant_adjustment_percent?: number
   merchant_adjustment_cp?: number
@@ -1064,6 +1097,15 @@ export type MerchantServiceQuote = {
 }
 
 export type MerchantView = {
+  customer?: {
+    charisma_modifier: number
+    charisma_discount_bps: number
+    relationship: number
+    relationship_discount_bps: number
+    purchases: number
+    loyalty_discount_bps: number
+    discount_bps: number
+  }
   merchant: Merchant
   actor_id: string
   balance?: Currency
@@ -1143,6 +1185,7 @@ export type TacticalZoneKind = 'interior' | 'exterior'
 export type TacticalFloorDirection = 'horizontal' | 'vertical'
 export type TacticalSpawnRole = 'party' | 'enemy' | 'neutral'
 /** Ребро смотрит только на восток или на юг: канонизация даёт ему один ключ. */
+export type BarrierSide = 'west' | 'east' | 'north' | 'south'
 export type TacticalEdgeDirection = 'e' | 's'
 
 /** Логическое представление клетки: остальной код о слоях не знает. */
@@ -1198,6 +1241,7 @@ export type SceneObjectIntent = 'sit' | 'stand' | 'inspect' | 'open' | 'lockpick
 export type TacticalProp = {
   id: string
   assetId: string
+  looseWeightLb?: number
   /** Публичная подпись из серверного словаря, без скрытого содержимого. */
   label?: string
   /** Дробная координата в клетках. */
@@ -1345,7 +1389,7 @@ export type CombatAction = {
   /** Собственная иконка для продолжения уже наложенного заклинания. */
   iconId?: string
   category: 'common' | 'class'
-  target: 'self' | 'ally' | 'enemy' | 'creature'
+  target: 'self' | 'ally' | 'enemy' | 'creature' | 'point'
   actionType: 'action' | 'bonus_action' | 'reaction' | 'free'
   range: number
   description: string
@@ -1366,6 +1410,7 @@ export type CombatAction = {
 }
 
 export type Enemy = {
+  world_resident?: boolean
   id: string
   name: string
   /** Exact combat statistics are present only when server-side knowledge reveals them. */
@@ -1446,7 +1491,16 @@ export type MapFeedback = {
   kind: 'damage' | 'miss' | 'move' | 'defeat'
 }
 
+/** Точка атласа. Высота определяется геометрией сервера. */
+export type WorldSpellPoint = { x: number; z: number; floor: 0 | 1 }
+
 export type BattleEvent = {
+  worldWeapon?: boolean
+  worldCast?: boolean
+  worldHits?: { residentId: string; damage: number; hp: number; dead: boolean; position: WorldSpellPoint & { location_id?: string } }[]
+  worldFrom?: WorldSpellPoint
+  worldTo?: WorldSpellPoint
+  radiusFeet?: number
   id: string
   sceneTurn?: number
   round?: number
@@ -1467,6 +1521,12 @@ export type BattleEvent = {
   teleport?: boolean
   /** Клиент может достроить путь для анимации; старые проекции журнала его не содержат. */
   path?: Array<{ x: number; y: number }>
+  /** Подтверждённые сервером повороты в метрах, включая старт и финиш. */
+  movementMode?: 'long_jump'
+  thrownItem?: { owner_id: string; container_id: string; origin: { x: number; y: number }; origin_point?: { x: number; z: number } }
+  combatPath?: Array<{ x: number; z: number }>
+  sourceActorId?: string
+  ally?: boolean
   distanceFeet?: number
   roll?: { die?: number; modifier?: number; total: number; difficulty?: number; hit: boolean }
   rollMode?: 'normal' | 'advantage' | 'disadvantage'
@@ -1556,6 +1616,17 @@ export type BattleEvent = {
 }
 
 export type Scene = {
+  impressions?: Array<{
+    id: string
+    label: string
+    form: 'chest' | 'barrel' | 'footsteps' | 'bell' | 'knight'
+    point: { x: number; y: number }
+    combat_point?: { x: number; z: number }
+    recognized: boolean
+    detail?: string
+    check?: { total: number; success: boolean }
+    actions: Array<Omit<CombatAction, 'category'>>
+  }>
   title: string
   location: string
   location_id?: string
@@ -1820,7 +1891,8 @@ export type ActorFootprint = {
 export type SceneDialogueOption = {
   id: string
   label: string
-  check?: { skill: string; dc: number }
+  check?: { skill: string; dc?: number; preview?: import('./dialogue-check').DialoguePreview }
+  evidence_ids?: string[]
   /** Вопрос уже задавали — серый пункт, как в BG3. */
   asked: boolean
   /** Вариант закрывает разговор. */
@@ -1840,9 +1912,72 @@ export type PartyTable = {
   members: Array<{ name: string; owner: boolean; ready: boolean; arrived: boolean; hero?: string }>
   messages: Array<{ seat: number; author: string; id: string; text: string }>
   links: Array<{ viewer: number; holder: number; status: 'pending' | 'granted' | 'denied' | 'revoked' }>
+  purses?: Array<{ viewer: number; holder: number; revision: number; status: 'pending' | 'closed' | 'granted' }>
+}
+
+export type RoadEvent = {
+  id: string
+  site: { x: number; z: number }
+  kind: 'caravan' | 'forest'
+  title: string
+  text: string
+  stage: 'start' | 'examined' | 'done'
+  choices: { id: string; label: string }[]
+}
+
+export type CityJobAction = 'accept' | 'inspect' | 'complete' | 'claim'
+export type CityJob = {
+  id: string
+  title: string
+  kind: 'bandits' | 'cargo' | 'rescue' | 'samples'
+  level: number
+  reward_cp: number
+  stage: 'offered' | 'active' | 'investigating' | 'return' | 'done'
+  hint: string
+  action: CityJobAction | null
+  action_label: string
+  site?: { x: number; z: number; name: string }
+  proof?: { id: string; name: string }
+  actor_id?: string
+}
+
+export type CityErrand = {
+  title: string
+  route?: string
+  goods?: {grain: number; flour: number; bread: number}
+  stage: number
+  resident_id: string
+  line: string
+  choices: Array<{id:string; label:string}>
+  hint: string
+  done: boolean
+  last_reply?: string
+  actor_id?: string
+  choice_id?: string
+}
+
+export type MemoryChoice = {
+  target_id: string
+  target_name: string
+  event_id: string
+  source_minutes: number
+  summary: string
+  min_slot_level: number
+}
+
+export type MemoryEdit = {
+  memory_event_id: string
+  memory_mode: 'erase' | 'recall' | 'alter' | 'replace'
+  memory_text?: string
 }
 
 export type GameState = {
+  scouts?: import('./scout-visuals').Scout[]
+  memoryChoices?: MemoryChoice[]
+  citadel_access?: string[]
+  city_jobs?: CityJob[]
+  road_events?: RoadEvent[]
+  stormberg_errands?: Record<string,CityErrand>
   partyTable?: PartyTable
   sessionCode: string
   campaign: string
@@ -1889,6 +2024,11 @@ export type GameState = {
   mapFeedback?: MapFeedback[]
   /** Deterministic combat facts recorded without invoking the narrator. */
   battleLog?: BattleEvent[]
+  worldBystander?: { x: number; z: number; floor?: 0 | 1; location_id: string }
+  worldUnavailableResidents?: string[]
+  worldResidentPauses?: Array<{ id: string; heldAt: number; expiresAt: number }>
+  worldResidents?: Array<{ id: string; hp: number; maxHp: number; dead: boolean; position: WorldSpellPoint }>
+  worldScorches?: Array<WorldSpellPoint & { id: string; location_id: string; radiusFeet: number }>
   /** Bounded committed bargain/purchase/sale facts for replay and agent context. */
   economyLog?: EconomyLogEntry[]
   messages: Message[]
@@ -1941,6 +2081,8 @@ export type GameState = {
    * уже прочитанного списка.
    */
   loot_containers?: LootContainersProjection
+  /** Предметы открытого сундука видны только герою в пределах досягаемости. */
+  world_chests?: WorldChestCard[]
   /**
    * Звери сцены и спутники отряда: кого можно уговорить, против какой СЛ и кто
    * уже идёт следом. Ветка принадлежит игроку целиком, кроме стат-блока и CR.
@@ -1952,6 +2094,8 @@ export type GameState = {
    * необязательными, потому что второй проекции у клиента нет и быть не должно.
    */
   law?: LawProjection
+  guard_inquiry?: GuardInquiry | null
+  guard_case?: GuardCase | null
   /**
    * Жизнь таверны: кости и выпивка. Приезжает только в сцене заведения, и
    * только собранной сервером карточкой — характера соперника, его пассивных
@@ -1974,7 +2118,9 @@ export type GameState = {
    * Разговоры сцены с вариантами ответа: собеседник → приветствие и варианты
    * для героя-зрителя. Собирает сервер; вне боя и только для авторской кампании.
    */
+  awaiting_departure?: string[]
   scene_dialogues?: Record<string, SceneDialogue>
+  dialogue_evidence?: Array<{ id: string; topic: string; text: string }>
   /**
    * Сценарные решения, которые герой-зритель может предложить отряду сейчас
    * («Сломать барьер»). Сервер присылает ключ, только пока действие доступно;
@@ -2051,6 +2197,9 @@ export type ReputationTier = 'reviled' | 'distrusted' | 'unknown' | 'respected' 
 export type SceneNpcStance = 'neutral' | 'friendly' | 'wary' | 'hostile' | 'panicked'
 
 export type SceneNpcProjection = {
+  /** Только уже пройденные и видимые клетки, включая начало и конец. */
+  recent_path?: Array<{ x: number; y: number }>
+  guard_call?: { key: string; role: 'witness' | 'guard'; arrived?: boolean }
   seat_id?: string
   id: string
   activity?: { kind: string; text: string }
@@ -2093,6 +2242,7 @@ export type SocialProjection = {
     reply_source?: 'model' | 'offline' | 'fallback' | 'authored'
     stance: 'friendly' | 'neutral' | 'guarded' | 'hostile'
     disclosed_fact_ids: string[]
+    check_breakdown?: import('./dialogue-check').DialogueBreakdown
     disclosed_claim_ids: string[]
     visibility: 'party' | 'specific_player'
     check?: {
@@ -2280,7 +2430,17 @@ export type LootItemCard = {
  * игрока до контейнера дотягивается: `can_inspect` — тот же признак, и он
  * решается сервером, а не расстоянием, посчитанным в браузере.
  */
+export type WorldChestCard = {
+  id: string
+  name: string
+  status: 'available' | 'emptied'
+  items?: LootItemCard[]
+}
+
 export type LootContainerCard = {
+  catalog_id?: string
+  combat_point?: { x: number; z: number }
+  world?: { x: number; z: number; floor?: 0 | 1; location_id?: string }
   schema_version?: number
   id: string
   kind: 'corpse' | 'captive' | 'abandoned' | 'cache' | 'dropped'
@@ -2421,6 +2581,48 @@ export type BeastsProjection = {
 
 /** Чем можно ответить страже. Список закрыт сервером (`server/law-and-order.mjs`). */
 export type GuardResolution = 'fine' | 'surrender' | 'fight' | 'flee'
+
+/** Личный вопрос по происшествию на этой карте. Направление побега даёт сервер. */
+export type GuardInquiry = {
+  key: string
+  actor_id: string
+  guard_id: string
+  witness_id: string
+  kind: 'theft' | 'violence'
+  question: string
+  testimony: string
+  additional_witness_id?: string
+  additional_testimony?: string
+  escape_to: { x: number; y: number } | null
+}
+
+export type PersonalResolution = 'explain' | 'search' | 'fine' | 'bribe' | 'surrender' | 'serve' | 'escape' | 'hearing'
+export type GuardCaseOption = {
+  id: PersonalResolution
+  enabled: boolean
+  reason?: string
+  summary: string
+  cost_cp?: number
+}
+
+/** Дело только текущего героя. Условия и доступность действий определяет сервер. */
+export type GuardCase = {
+  venue?: 'court' | 'prison'
+  actor_id: string
+  key: string
+  phase: 'inquiry' | 'wanted' | 'custody'
+  guard_id?: string
+  guard_name?: string
+  options: GuardCaseOption[]
+  searched: boolean
+  evidence: string[]
+  balance_cp: number
+  fine_cp: number
+  bribe_cp: number
+  custody_minutes: number
+  remaining_minutes?: number
+  level: number
+}
 
 export type GuardEncounterOption = {
   id: GuardResolution
@@ -2735,6 +2937,7 @@ export type MonsterActionProfile = {
 }
 
 export type CombatActionEconomy = {
+  levitation_spent?: number
   action?: boolean
   bonus_action?: boolean
   reaction?: boolean
@@ -2742,6 +2945,7 @@ export type CombatActionEconomy = {
   /** Первое взаимодействие с предметом в текущем ходу (D&D 2014). */
   object_interaction?: boolean
   movement_spent?: number
+  run_up?: { x: number; z: number; feet: number; end: { x: number; z: number } }
   movement_remaining?: number
   movement_bonus?: number
   extra_actions?: number
@@ -2807,6 +3011,7 @@ export function movementEffectTimeLabel(remainingSeconds: number): string {
 }
 
 export type CombatReactionWindow = {
+  opened_at?: number
   id: string
   trigger: 'attack-hit' | 'attack-missed' | string
   /** Окно выбора, которое не тратит реакцию (например, Resistance 2014). */
@@ -2820,6 +3025,8 @@ export type CombatReactionWindow = {
   action_ids: string[]
   action_options: Array<{ id: string; name: string; description?: string; resource?: string | null; slot_level?: number; cost?: number; requires_beneficiary?: boolean }>
   damage?: { raw_amount?: number; applied_amount?: number; damage_type?: string; resistant?: boolean; temporary_hp_before?: number; temporary_hp_after?: number; temporary_hp_absorbed?: number; hp_before?: number; hp_after?: number } | null
+  combat_point?: { x: number; z: number }
+  to?: { x: number; y: number }
   pending_spell?: { id: string; name: string; level: number; slot_level?: number; source_url?: string }
   trigger_roll?: { roll_id?: string; kept?: number; modifier?: number; total?: number; armor_class?: number; difficulty?: number; ability?: string; save_event_type?: string; hit?: boolean; critical?: boolean }
   fighter_level?: number
@@ -2875,7 +3082,22 @@ export type TruceState = {
   tribute_cp?: number
 }
 
+export type CombatAlarm = {
+  prop_id: string
+  x: number
+  z: number
+  anchor: { x: number; y: number }
+  status: 'armed' | 'cut' | 'rung' | 'stopped'
+  watchman_id?: string
+  warning?: string
+  rule_id: string
+}
+
 export type CombatMechanics = {
+  throw_item_options?: Array<{ item_id: string; range_feet: number }>
+  throw_options?: Array<{ target_id: string; range_feet: number; mass_category: string; unavailable_reason?: string }>
+  alarm?: CombatAlarm
+  world_origin?: { version: 1; center: { x: number; z: number; floor?: 1; location_id?: string }; originCell: { x: number; y: number } }
   active?: boolean
   round?: number
   initiative?: CombatInitiativeEntry[]
@@ -2900,6 +3122,7 @@ export type HeroReactionMode = {
 
 export type CrownChoice = 'defend' | 'escape' | 'serve'
 export type CrownTrial = {
+  venue?: 'court' | 'prison'
   encounter_id: string
   status: 'held' | 'caught' | 'offered' | 'escaped' | 'served' | 'released' | 'sentenced'
   survivors: string[]
@@ -2911,8 +3134,25 @@ export type CrownTrial = {
   next?: string
 }
 
+export type WorldTurns = {
+  actor_id: string
+  round: number
+  order: string[]
+  remaining_m: number
+  speed_m: number
+}
+
+type WitnessQuestion = { id: string, name: string, speaker: string, spell_id: string }
+export type WitnessPanel = {
+  actor_id: string
+  questions: WitnessQuestion[]
+  last?: { question: WitnessQuestion, answer: string } | null
+}
+
 export type GameMechanics = Record<string, unknown> & {
+  witness_panel?: WitnessPanel
   crown_trial?: CrownTrial
+  world_turns?: WorldTurns
   positions?: import('./exploration-walk').WalkPositions
   /** Свои режимы реакций; чужие проекция не отдаёт. */
   reaction_preferences?: Record<string, Record<string, ReactionMode>>
@@ -2962,9 +3202,9 @@ export type GameMechanics = Record<string, unknown> & {
   /** Следы стихий на карте (этап Г2): игроку — только открытые клетки текущей карты. */
   terrain_marks?: import('./terrain-marks').TerrainMark[]
   /** Мировые часы: по ним гаснет горение следа вне боя. */
-  world_time?: { elapsed_minutes?: number }
+  world_time?: { elapsed_minutes?: number; second_remainder?: number }
   /** Чужой облик существа (Дикий облик, Превращение): чей и какой. */
-  shapes?: Record<string, { form?: { id?: string; name?: string; wild_shape?: boolean } }>
+  shapes?: Record<string, { form?: { id?: string; name?: string; wild_shape?: boolean; polymorph_version?: number; attack_profile?: { name?: string } } }>
   /** Временные хиты по участникам; у неопознанного врага ключа нет. */
   temporary_hp?: Record<string, number>
   conditions?: Record<string, Array<{ id: string; duration?: string | null; source_actor?: string | null; source_item_id?: string | null; spellcasting_ability?: string | null; magical_weapon?: boolean; effect_id?: string | null; repeat_save_timing?: 'turn-end' | null; repeat_save_on_damage?: boolean; damage_save_advantage?: boolean; break_on_damage_from_source_allies?: boolean; save_ability?: string | null; save_dc?: number | null; spell_id?: string | null; spell_option?: string | null; last_used_turn?: string | null; bonus_enabled?: boolean }>>
@@ -2973,17 +3213,25 @@ export type GameMechanics = Record<string, unknown> & {
     effect_id?: string
     spell_id?: string
     source_actor?: string
+    combat_point?: { x: number; z: number }
     center?: { x: number; y: number }
     cells?: Array<{ x: number; y: number }>
     radius_feet?: number
+    guardian_cells?: Array<{ x: number; y: number }>
     area_side_feet?: number
     area_shape?: string
+    area_height_feet?: number
     geometry_version?: AreaGeometryVersion
     grid_origin?: { x: number; y: number }
     difficult_terrain?: boolean
     movement_cost_multiplier?: number
     obscurement?: 'heavy' | 'magical-darkness'
-    barrier?: { version: 1; kind: 'force' | 'stone'; side: 'west' | 'east' | 'north' | 'south' }
+    barrier?: { version: 1 } & (
+      | { kind: 'stone' | 'passage' | 'force'; side: BarrierSide; sides?: never }
+      | { kind: 'force'; sides: BarrierSide[]; radiusFeet: number; side?: never }
+      | { kind: 'ring'; radiusFeet: number }
+    )
+    remaining_seconds?: number
     trigger_on_enter?: boolean
     trigger_on_turn_end?: boolean
     save_ability?: string | null
@@ -3108,6 +3356,7 @@ export type GameEvent = {
  * а доска может проиграть только фактически зафиксированные события.
  */
 export type CombatVisualBatch = {
+  guardOutcome?: { actorId: string; key: string; text: string }
   id: string
   events: GameEvent[]
   npcTurns: Array<{
@@ -3376,6 +3625,7 @@ export type CharacterCreationCatalog = {
 }
 
 export type StarterEquipmentItem = {
+  strength_requirement?: number
   catalog_id?: string
   name?: string
   description?: string

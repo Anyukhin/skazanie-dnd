@@ -722,6 +722,24 @@ class RateContext extends PannerContext {
 
 const voicePeak = (gain) => gain.gain.events.find((event) => event[0] === 'set')?.[1]
 
+test('запись полёта перемещается от руки к цели только при известных координатах', async () => {
+  const context = new RateContext()
+  const manifest = JSON.parse(readFileSync(join(repositoryRoot, 'public/assets/audio/combat/manifest.json'), 'utf8'))
+  const audio = createCombatAudio({ audioContextFactory: () => context, manifest, loader: async () => ({ duration: .7 }) })
+  const cue = { ...fireball, spellId: 'fire-bolt', kind: 'projectile', projectileCount: 1 }
+  try {
+    await audio.unlock()
+    const spatial = { source: { pan: 0 }, target: { pan: .6 } }
+    assert.ok(await audio.playCue(cue, 'launch', { spatial }))
+    const pan = context.panners[0].pan.events
+    assert.deepEqual(pan[0], ['set', 0, context.currentTime])
+    assert.deepEqual(pan[1], ['ramp', .6, context.sources[0].stops[0]])
+    assert.ok(await audio.playCue({ ...cue, id: 'hidden-target' }, 'launch', { spatial: { source: { pan: -.3 } } }))
+    assert.equal(context.panners[1].pan.value, -.3)
+    assert.deepEqual(context.panners[1].pan.events, [])
+  } finally { await audio.dispose() }
+})
+
 test('разброс повтора: скорость ±5 %, громкость ±1.5 дБ, повтор той же реплики стабилен', () => {
   const rates = new Set()
   for (let index = 0; index < 40; index += 1) {

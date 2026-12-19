@@ -10,6 +10,9 @@ use sk_geometry::world_map::world_location_by_id;
 
 mod astohan;
 mod landings;
+mod procedural;
+
+pub use procedural::temperament;
 
 pub const POLICY: &str = "skazanie:residents-v1";
 
@@ -187,13 +190,13 @@ const SCOUT: Work = Work {
 
 fn likes(activity: &str, asset: &str) -> bool {
     match activity {
-        "cook" => matches!(asset, "kitchen_stove" | "bread_oven" | "cauldron" | "bar_counter" | "campfire" | "hearth_fire"),
+        "cook" => matches!(asset, "kitchen_stove" | "bread_oven" | "cauldron" | "bar_counter" | "campfire" | "hearth_fire" | "fireplace" | "prep_table"),
         "fish" => matches!(asset, "fish_rack" | "fishing_nets" | "rowboat" | "mooring_post" | "fishing_crates"),
-        "study" => matches!(asset, "writing_desk" | "scales_table" | "book_lectern" | "scroll_rack"),
+        "study" => matches!(asset, "writing_desk" | "scales_table" | "book_lectern" | "scroll_rack" | "shop_counter" | "market_stall" | "notice_board"),
         "tend" => matches!(asset, "town_well" | "well" | "flower_bed" | "flowers" | "planter" | "garden_bed"),
-        "craft" => matches!(asset, "workbench" | "anvil" | "forge" | "millstone" | "cart"),
+        "craft" => matches!(asset, "workbench" | "anvil" | "forge" | "millstone" | "cart" | "sawhorse" | "woodpile"),
         "watch" => matches!(asset, "guard_brazier" | "signpost" | "notice_board" | "banner" | "campfire" | "lantern_post"),
-        "carry" => matches!(asset, "crate" | "crate_stack" | "barrel" | "market_stall" | "sack" | "cart" | "grain_sacks"),
+        "carry" => matches!(asset, "crate" | "crate_stack" | "barrel" | "market_stall" | "sack" | "cart" | "grain_sacks" | "rain_barrel" | "hitching_post" | "barrel_stack" | "goods_baskets"),
         _ => false,
     }
 }
@@ -212,7 +215,7 @@ fn generated(state: &Value, id: &str) -> Vec<Value> {
     let history = about(&state["campaignConcept"], &["era", "genre", "preset", "worldHistory", "worldSummary"]);
     let tech = ["современн", "космическ", "постапок", "кибер", "орбитальн", "будущ", "электрич"].iter().any(|word| history.contains(word) || local.contains(word));
     let craft = if tech { &TECH } else { &MAKER };
-    let (pool, count): (Vec<&Work>, usize) = match kind {
+    let (mut pool, count): (Vec<&Work>, usize) = match kind {
         "port" if !tech => (vec![&FISHER, &PORTER, &CLERK, &COOK, craft], 3),
         "port" | "capital" | "city" | "town" => (vec![&PORTER, &CLERK, craft, &COOK, &WATCH], 3),
         "village" => (vec![&GROWER, craft, &COOK, &PORTER], 2),
@@ -228,6 +231,18 @@ fn generated(state: &Value, id: &str) -> Vec<Value> {
         _ => return Vec::new(),
     };
     let seed = format!("{}\0{id}\0{local}\0{history}", text(map.get("seed"), 200));
+    let mut posts = procedural::Posts::new(state);
+    // В городе, на рынке и на военном посту есть публичная служба.
+    // Деревне, одинокому трактиру или мастерской гарнизон не приписываем.
+    let guarded = matches!(kind, "city" | "town" | "capital" | "port" | "fortress" | "market" | "trading_post" | "outpost" | "camp")
+        || here(&["торговая площадь", "рынок", "базар", "застава", "военный лагерь"]);
+    let guard = guarded && posts.is_some() && !array(state["social"].get("npcs")).iter().any(|npc| {
+        npc["location_id"] == id && array(npc.get("tags")).iter().any(|tag| tag == "guard" || tag == "marshal")
+    });
+    if posts.is_some() {
+        pool.retain(|work| work.role != WATCH.role);
+        if pool.len() < 2 { pool.push(&PORTER); }
+    }
     let props = array(state["scene"]["map"].get("props"));
     let post = |work: &Work| props.iter().filter(|prop| likes(work.activity, prop["assetId"].as_str().unwrap_or_default()))
         .filter_map(|prop| prop["id"].as_str()).find(|id| !id.is_empty() && id.encode_utf16().count() <= 53);
@@ -237,7 +252,40 @@ fn generated(state: &Value, id: &str) -> Vec<Value> {
     }).collect();
     choices.sort_by_key(|(_, anchor, digest)| (anchor.is_none(), *digest));
     let mut residents: Vec<Value> = Vec::new();
-    for (work, anchor, digest) in choices.into_iter().take(count) {
+    if guard {
+        choices.push((&WATCH, None, hash::sha256(format!("{seed}\0{}", WATCH.role).as_bytes())));
+    }
+    let workers = if guard { 2 } else { count };
+    for index in 0..workers + usize::from(guard) {
+        let duty = guard && index == workers;
+        let choice = if duty {
+            choices.len().checked_sub(1)
+        } else {
+            choices.iter().enumerate().filter(|(_, (work, ..))| !guard || work.role != WATCH.role)
+                .min_by_key(|(_, (work, ..))| posts.as_ref().and_then(|layout| layout.work(work)).map_or(usize::MAX, |v| v.0))
+                .map(|(i, _)| i)
+        };
+        let Some(choice) = choice else { continue };
+        let (work, original, digest) = choices.remove(choice);
+        let mut anchor = original;
+        let mut station = None;
+        let working;
+        if let Some(layout) = posts.as_mut() {
+            if duty {
+                station = layout.patrol();
+                if station.is_none() { continue; }
+            } else if let Some((_, workplace, cell)) = layout.work(work) {
+                working = workplace;
+                anchor = Some(working.as_str());
+                station = Some(cell);
+            } else if let Some(cell) = layout.neighbor() {
+                // В неоткрытом трактире есть двор, но кухня ещё в тумане.
+                // Сохраняем назначение для будущей работы, скрытый предмет
+                // не включаем в событие размещения на улице.
+                station = Some(cell);
+            }
+            if let Some(cell) = station { layout.reserve(cell); }
+        }
         let names = if work.appearance == "female" {
             ["Тея", "Эльна", "Сива", "Яна", "Лика", "Эмма", "Дара", "Марла", "Ника", "Ирма", "Тара", "Айла"]
         } else {
@@ -250,7 +298,18 @@ fn generated(state: &Value, id: &str) -> Vec<Value> {
         }).find(|name| !known.iter().chain(&residents).any(|npc| npc["name"] == *name)) else { continue };
         let key = hash::sha256_hex(format!("{id}\0{}", work.role).as_bytes());
         let mut profile = work.profile(&key[..16], &name, anchor);
-        if residents.len() < 2 {
+        if let Some((x,y)) = station {
+            profile["tags"].as_array_mut().unwrap().push(json!(format!("station:{x},{y}")));
+        }
+        if duty {
+            profile["tags"].as_array_mut().unwrap().push(json!("guard"));
+        }
+        if let Some(style) = temperament(&profile) {
+            profile["voice"] = json!(format!("{} {}",work.voice,style.speech));
+            profile["speech_profile"]["mannerism"] = json!(style.speech);
+            profile["goals"] = json!([work.goal,style.aim]);
+        }
+        if residents.len() < 2 && !duty {
             profile["tags"].as_array_mut().unwrap().push(json!("resident-pair"));
         }
         let habits = [

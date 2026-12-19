@@ -161,7 +161,7 @@ fn loot_of(object: &SceneObject) -> Result<Value, Interrupt> {
 /// Урон по `targetId` с разбором защит и последствиями нуля хитов.
 fn apply_object_damage(r: &mut Resolve<'_>, state: &Value, target_id: &str, amount: Value, damage_type: Option<&Value>, prop_id: &Value, reason: &str) -> Flow {
     let damage_type = damage_type.cloned().unwrap_or(Value::Null);
-    let resolved = r.resolve_damage_payload(state, target_id, amount, &damage_type, None, None)?;
+    let resolved = r.resolve_damage_payload(state, target_id, amount, &damage_type, None, Some(&json!({"kind":reason,"magical":false})))?;
     let mut payload = spread_value(Some(&resolved));
     payload.insert("prop_id".into(), prop_id.clone());
     payload.insert("reason".into(), json!(reason));
@@ -175,6 +175,9 @@ fn apply_object_damage(r: &mut Resolve<'_>, state: &Value, target_id: &str, amou
 
 /// `OperateSceneObject` (19280–19723).
 pub fn operate_scene_object(r: &mut Resolve<'_>) -> Flow {
+    if r.command["prop_id"] == super::alarm::ROPE {
+        return super::alarm::operate(r);
+    }
     let Some(map) = ensure_map(r)? else {
         return Err(rule("Для объекта нужна тактическая карта", "TACTICAL_MAP_REQUIRED"));
     };
@@ -187,6 +190,9 @@ pub fn operate_scene_object(r: &mut Resolve<'_>) -> Flow {
         return super::seating::operate(r, &map);
     }
     let tactical_prop = map.props[index].clone();
+    if matches!(tactical_prop.state.as_str(), "burning-object" | "burning-intact") {
+        return Err(rule("Нельзя воспользоваться горящим предметом", "SCENE_OBJECT_ALREADY_ALTERED"));
+    }
     let prop = props[index].clone();
     let prop_id = Value::String(tactical_prop.id.clone());
     let scenario_clue = sk_scenario::campaign_scenario::scenario_inspection_for_prop(&r.state, &map.location_id, &tactical_prop.id);

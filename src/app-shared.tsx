@@ -552,7 +552,7 @@ export const DIFFICULTY_LABELS: Record<string, string> = {
 /** Масштаб интерфейса: настройки его меняют, корень приложения применяет. */
 export const UI_SCALE_MIN = 80
 export const UI_SCALE_MAX = 150
-export const UI_SCALE_PRESETS = [80, 90, 100, 110, 115, 125, 150]
+export const UI_SCALE_DEFAULT = 100
 export const clampUiScale = (value: number) => Math.min(UI_SCALE_MAX, Math.max(UI_SCALE_MIN, Math.round(value / 5) * 5))
 
 /**

@@ -328,6 +328,16 @@ pub fn event_summary(event: &Value, resolve_name: &dyn Fn(Option<&Value>) -> Opt
             format!("Награда распределена между {}", if text.is_empty() { "никем; всё осталось нераспределённым".to_string() } else { text })
         }
         "CombatStarted" => format!("Бой начался; инициатива определена для {} участников", t(&length(&ev("target_ids")))),
+        "ActorMoved" if p("altitude_version") == Some(Value::from(1)) => {
+            let name = or_text(target0(), "Участник");
+            let altitude = int(&at(&p("to"), "altitude_ft"), 0);
+            match t(&p("trigger")).as_str() {
+                "feather-fall" => format!("{name} плавно приземляется без урона"),
+                "fall" => format!("{name} падает с высоты {} фт.", int(&p("distance"), 0)),
+                _ if altitude == 0 => format!("{name} опускается на землю"),
+                _ => format!("{name} меняет высоту до {altitude} фт."),
+            }
+        }
         "ActorMoved" => format!("{} перемещается на {} фт.", or_text(actor(), "Участник"), int(&p("distance"), 0)),
         "TurnEnded" => format!("{} завершает ход", or_text(actor(), "Участник")),
         "TurnStarted" => format!("Начинается ход {}, раунд {}", or_text(target0(), "следующего участника"), int(&p("round"), 1)),
@@ -411,6 +421,10 @@ pub fn event_summary(event: &Value, resolve_name: &dyn Fn(Option<&Value>) -> Opt
         "MerchantAvailabilityChanged" => format!("Торговец {} {}", t(&p("merchant_id")), if truthy(&p("available_after")) { "доступен" } else { "недоступен" }),
         "AbilityCheckResolved" => format!("Проверка {}: {} против СЛ {}", t(&p("ability")), t(&p("total")), t(&p("difficulty"))),
         "SavingThrowResolved" => format!("Спасбросок {}: {} против СЛ {}{}", t(&p("ability")), t(&p("total")), t(&p("difficulty")), save_suffixes(&payload, true)),
+        "SpellSavingThrowResolved" if event["payload"]["spell_id"] == "polymorph" && truthy(&p("willing_target")) =>
+            "Цель согласна на превращение, спасбросок не нужен".into(),
+        "SpellSavingThrowResolved" if event["payload"]["spell_id"] == "mass-suggestion" && truthy(&p("automatic_success")) =>
+            "Внушение не действует на цель".into(),
         "SpellSavingThrowResolved" => format!(
             "Спасбросок от {}: {} против СЛ {} — {}{}",
             or_text(p("spell_id"), "заклинания"),
@@ -429,6 +443,24 @@ pub fn event_summary(event: &Value, resolve_name: &dyn Fn(Option<&Value>) -> Opt
         "ConcentrationEnded" => format!("Концентрация прекращена: {}", or_text(p("reason"), "эффект завершён")),
         "ResourceSpent" => format!("{}: {} → {}", t(&p("resource")), t(&p("before")), t(&p("after"))),
         "EnemyKnowledgeRevealed" => format!("{} опознан: отряд знает точные ОЗ и КД", t(&resolve_name(p("enemy_id").as_ref()))),
+        "ConditionAdded" if t(&p("condition")) == "magic-flight" => format!("{} может лететь", or_text(target0(), "Участник")),
+        "ConditionAdded" if t(&p("condition")) == "levitating" => format!("{} зависает в воздухе", or_text(target0(), "Участник")),
+        "ShapeChanged" if event["payload"]["form"]["polymorph_version"] == 1 => {
+            let form = p("form");
+            format!("Новый облик — {}. Хиты {} · КД {}", t(&at(&form, "name")), t(&at(&form, "hp")), t(&at(&form, "armor")))
+        }
+        "ConditionAdded" if event["payload"]["condition"] == "polymorphed" && event["payload"]["spell_option"].is_string() =>
+            "Существо принимает облик зверя".into(),
+        "ConditionAdded" if event["payload"]["condition"] == "contingency" =>
+            "Защитное заклинание подготовлено и ждёт своего условия".into(),
+        "ConditionAdded" if event["payload"]["condition"] == "suggested-course" =>
+            "Цель приняла внушение".into(),
+        "ConditionAdded" if event["payload"]["condition"] == "suggestion-turn" =>
+            "Цель исполняет поручение".into(),
+        "ConditionRemoved" if event["payload"]["condition"] == "suggested-course" =>
+            "Внушение закончилось".into(),
+        "ConditionRemoved" if event["payload"]["condition"] == "contingency" =>
+            "Предосторожность закончилась".into(),
         "ConditionAdded" => format!("Добавлено состояние: {}", t(&p("condition"))),
         "ConditionImmunityResolved" => format!("{} невосприимчиво: состояние {} не наложено", or_text(target0(), "Существо"), t(&p("condition"))),
         "MonsterAbilityRecharged" => format!("{}: «{}» снова наготове", or_text(target0(), "Существо"), t(&or(p("name"), p("action_id")))),
@@ -457,6 +489,31 @@ pub fn event_summary(event: &Value, resolve_name: &dyn Fn(Option<&Value>) -> Opt
             }
         }
         "NpcPocketPicked" => format!("{} незаметно обчищает карман: {}", or_text(actor(), "Герой"), or_text(p("npc_name"), "прохожий")),
+        "NpcAssaulted" if p("schema_version") == Some(Value::from(2))
+            && matches!(t(&p("cause")).as_str(), "world_spell" | "world_weapon")
+            && (p("hit").is_some() || p("damage").is_some() || truthy(&p("dead"))) => {
+            let name = or_text(p("npc_name"), "Мирный житель");
+            let attack = if t(&p("cause")) == "world_weapon" { "Атака оружием" } else { "Заклинание" };
+            let damage = int(&p("damage"), 0);
+            let outcome = if truthy(&p("dead")) {
+                format!("смертельное ранение, {damage} урона")
+            } else if p("hit") == Some(Value::Bool(false)) {
+                "промах".into()
+            } else if damage > 0 {
+                format!("{damage} урона")
+            } else {
+                "без урона".into()
+            };
+            format!("{attack} — {name}, {outcome}")
+        }
+        "NpcAssaulted" if p("schema_version") == Some(Value::from(2)) && t(&p("cause")) == "world_spell" => {
+            let name = or_text(p("npc_name"), "Мирный житель");
+            if p("identified") == Some(Value::Bool(true)) {
+                format!("{name} замечает, кто применил заклинание, и зовёт на помощь")
+            } else {
+                format!("{name} попадает в область заклинания и зовёт на помощь")
+            }
+        }
         "NpcAssaulted" => format!("{} набрасывается с кулаками — цель: {}. Боя нет, но свидетели это запомнят", or_text(actor(), "Герой"), or_text(p("npc_name"), "мирный человек")),
         // Цена провала свободного действия (3.2) — запись ведущего; строка одна
         // для шума и внимания, чтобы и сводка не выдала, следят ли за местом.
@@ -565,6 +622,8 @@ pub fn event_summary(event: &Value, resolve_name: &dyn Fn(Option<&Value>) -> Opt
         "TruceEstablished" => format!("Объявлено перемирие: говорит {}", or_text(at(&p("truce"), "leader_name"), "предводитель")),
         "TruceBroken" => format!("Перемирие нарушено ({})", if p("broken_by").as_ref().and_then(Value::as_str) == Some("enemies") { "противником" } else { "отрядом" }),
         "ParleySettled" => format!("Уговор на переговорах: {}", or_text(or(p("term_label"), p("outcome")), "без условий")),
+        "LootContainerCreated" if p("container").as_ref().is_some_and(sk_director::loot_containers::is_world_chest) =>
+            format!("Открыт сундук «{}»", or_text(at(&p("container"), "name"), "Запасы")),
         "LootContainerCreated" => format!("После схватки остаётся то, что можно обыскать: {}", or_text(at(&p("container"), "name"), "добыча")),
         "LootContainerTaken" => format!("{} забирает добычу из «{}»", or_text(named(p("recipient_id")), "Отряд"), or_text(p("container_name"), "найденного")),
         "GuardEncounterStarted" => {
@@ -577,6 +636,26 @@ pub fn event_summary(event: &Value, resolve_name: &dyn Fn(Option<&Value>) -> Opt
             );
             text::trim(&text).to_string()
         }
+        "PersonalJusticeResolved" => match p("resolution").as_ref().and_then(Value::as_str) {
+            Some("hearing") => "Стража проводила героя в городской суд Штормберга".into(),
+            Some("search") if int(&p("evidence_count"), 0) > 0 => "Обыск окончен. В сумке есть вещи с подтверждённым происхождением из кражи".into(),
+            Some("search") => "При обыске краденых вещей не обнаружили".into(),
+            Some("fine") => format!("Герой уплатил штраф в размере {} мм", int(&p("paid_cp"), 0)),
+            Some("bribe") if p("success") == Some(Value::Bool(true)) => "Страж принял деньги и закрыл дело".into(),
+            Some("bribe") => "Страж отверг взятку. Розыск усилен".into(),
+            Some("surrender") => "Герой сдался страже и оказался в камере".into(),
+            Some("serve") => "Срок отбыт, герой на свободе".into(),
+            Some("escape") if p("success") == Some(Value::Bool(true)) => "Герой бежал из камеры. Розыск усилен".into(),
+            Some("escape") => "Попытка побега сорвалась. Осталось отбыть срок".into(),
+            _ => "Стража рассмотрела дело".into(),
+        },
+        "GuardInquiryResolved" => match p("verdict").as_ref().and_then(Value::as_str) {
+            Some("escaped") => "Герой ушёл от опроса стражи".into(),
+            Some("contradicted") => "Стража сверила показания и не приняла отрицание. Опрос окончен с предупреждением".into(),
+            Some("warning") if p("kind").as_ref().and_then(Value::as_str) == Some("theft") =>
+                "Стража выслушала объяснение и вынесла предупреждение за попытку кражи".into(),
+            _ => "Стража сверила показания, выслушала объяснение и ограничилась предупреждением".into(),
+        },
         "GuardEncounterResolved" => match p("resolution").as_ref().and_then(Value::as_str) {
             Some("fine") => format!("Вира страже уплачена: {} мм", int(&p("paid_cp"), 0)),
             Some("surrender") => format!(
@@ -686,4 +765,19 @@ pub fn event_summary(event: &Value, resolve_name: &dyn Fn(Option<&Value>) -> Opt
         }
         _ => t(&event_type),
     }
+}
+
+#[test]
+fn street_assault_summary_distinguishes_damage_miss_and_legacy_events() {
+    let mut event = serde_json::json!({"event_type":"NpcAssaulted",
+        "payload":{"schema_version":2,"cause":"world_weapon","npc_name":"Мира","hit":false,"damage":0}});
+    assert!(event_summary_plain(&event).contains("Атака оружием — Мира, промах"));
+    event["payload"]["cause"] = Value::from("world_spell");
+    event["payload"]["hit"] = Value::from(true);
+    event["payload"]["damage"] = Value::from(4);
+    assert!(event_summary_plain(&event).contains("Заклинание — Мира, 4 урона"));
+    event["payload"]["dead"] = Value::from(true);
+    assert!(event_summary_plain(&event).contains("смертельное ранение"));
+    event["payload"] = serde_json::json!({"npc_name":"Мира"});
+    assert!(event_summary_plain(&event).contains("с кулаками"));
 }

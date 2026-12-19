@@ -50,6 +50,20 @@ pub fn spell_area_created(state: &mut Value, event: &Event) {
     mechanics_mut(state).insert("active_effects".into(), Value::Array(effects));
 }
 
+pub fn spell_area_moved(state: &mut Value, event: &Event) {
+    let payload = &event.payload;
+    if payload["movement_version"] != 1 { return; }
+    let Some(effects) = mechanics_mut(state).get_mut("active_effects").and_then(Value::as_array_mut) else { return };
+    let Some(zone) = effects.iter_mut().find(|zone| zone["effect_id"] == payload["effect_id"] && zone["spell_id"] == payload["spell_id"]) else { return };
+    let Some(fields) = zone.as_object_mut() else { return };
+    for key in ["center", "combat_point", "grid_origin"] {
+        fields.shift_remove(key);
+        if let Some(value) = payload.get(key) { fields.insert(key.into(), value.clone()); }
+    }
+    if payload.get("grid_origin").is_some() { fields.insert("geometry_version".into(), json!(sk_geometry::circular_area_geometry::CIRCULAR_AREA_GEOMETRY_VERSION)); }
+    else { fields.shift_remove("geometry_version"); }
+}
+
 pub fn spell_area_triggered(state: &mut Value, event: &Event) {
     let triggered = s(event.payload.get("effect_id"));
     let actor = target_of(event);

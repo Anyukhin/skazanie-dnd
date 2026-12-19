@@ -340,10 +340,14 @@ async fn view(ctx: &RouteCtx, user: Value) -> Result<Response, ApiError> {
 /// Витрина и доступность торговца (5463–5471).
 fn merchant_view_reply(core: &GameCore, campaign_id: &str, room: &Room, merchant_id: &str, actor: &str, version: i64) -> Result<(StatusCode, Value), Failure> {
     let state = latest_campaign_state(core, campaign_id, room.state.as_ref())?;
+    let merchant_id = merchant_id.trim();
+    if let Err(error) = sk_rules::merchants::check_counter(&state, actor, merchant_id) {
+        return Ok((StatusCode::CONFLICT, json!({"error":error.message,"code":error.code})));
+    }
     let Some(view) = sk_economy::merchant_economy::merchant_view_for(&state, Some(&Value::String(merchant_id.to_string())), Some(&Value::String(actor.to_string()))) else {
         return Ok((StatusCode::NOT_FOUND, json!({ "error": "Торговец или герой не найден", "code": "MERCHANT_NOT_FOUND" })));
     };
-    let availability = sk_economy::merchant_economy::merchant_trade_availability_for(&state, view.get("merchant"), false);
+    let availability = sk_economy::merchant_economy::merchant_trade_availability_for_actor(&state, view.get("merchant"), false, actor);
     if !availability.can_trade {
         let status = if availability.code == Some("MERCHANT_NOT_FOUND") { StatusCode::NOT_FOUND } else { StatusCode::CONFLICT };
         let error = availability.reason.filter(|reason| !reason.is_empty()).unwrap_or_else(|| "Торговец сейчас недоступен".to_string());

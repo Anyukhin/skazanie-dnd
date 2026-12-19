@@ -3,7 +3,12 @@ import type { CombatSpell, Player } from './types'
 import { readySpellOptions, readyWeaponRange } from './ready-action'
 import type { CommandOutcome } from './useGameSession'
 import './ready-action.css'
+import { RibbonGlyph } from './RibbonGlyph'
+import { CombatIcon } from './CombatIcon'
+import { hudMeasurements } from './world-combat-measures'
+import './action-moments.css'
 
+const { distance, describeDistances } = hudMeasurements(true)
 const triggers = [
   ['enemy-approaches', 'Враг подойдёт вплотную'],
   ['enemy-casts-spell', 'Враг начнёт колдовать'],
@@ -57,8 +62,8 @@ export function ReadyActionDialog({ weapons, spells, resources, cantripsOnly, re
   return <dialog ref={dialog} className="ready-action" aria-labelledby="ready-title"
     onCancel={event => { event.preventDefault(); if (!busy) onCancel() }}
     onKeyDown={event => event.stopPropagation()}>
-    <h2 id="ready-title">Подготовить действие</h2>
-    <fieldset disabled={busy}>
+    <h2 id="ready-title"><CombatIcon id="ready-action" kind="action" size={40} compact />Подготовить действие</h2>
+    <fieldset className="moment-triggers" disabled={busy}>
       <legend>Когда среагировать?</legend>
       {triggers.map(([id, label]) => <label key={id}>
         <input type="radio" name="ready-trigger" value={id} checked={trigger === id} onChange={() => setTrigger(id)} />
@@ -70,11 +75,15 @@ export function ReadyActionDialog({ weapons, spells, resources, cantripsOnly, re
       <div className="ready-choices" onChange={() => { setLevel(undefined); setError('') }}>
         {weapons.map(item => <label key={item.id}>
           <input type="radio" name="ready-choice" checked={weapon === item} onChange={() => setChoice('item:' + item.id)} />
-          Атака · {item.name}<span>{readyWeaponRange(item).label}</span>
+          <CombatIcon id={item.id} kind="weapon" hint={item.name} size={34} compact />
+          <b>{item.name}</b><span>{describeDistances(readyWeaponRange(item).label)}</span>
         </label>)}
         {choices.map(({ spell }) => <label key={spell.id}>
           <input type="radio" name="ready-choice" checked={magic?.spell === spell} onChange={() => setChoice('spell:' + spell.id)} />
-          {spell.name}<span>{spell.level ? circle(spell.level) + ' круг' : 'Заговор'}</span>
+          <RibbonGlyph id={spell.id} kind="spell" detailKind={spell.kind} damageType={spell.damageType} hint={spell.name} size={34} compact />
+          <b>{spell.name}<small>{spell.level ? circle(spell.level) + ' круг' : 'Заговор'}
+            {spell.target === 'self' ? ' · На себя' : spell.range > 0 ? ' · ' + distance(spell.range) : ''}</small></b>
+          {spell.damage && <span>База · {spell.damage}</span>}
         </label>)}
       </div>
       {!weapons.length && !choices.length && <small>Нужно экипированное оружие с боеприпасами или доступное заклинание за действие.</small>}
@@ -85,18 +94,18 @@ export function ReadyActionDialog({ weapons, spells, resources, cantripsOnly, re
       </label>}
     </fieldset>
     <div className="ready-cost" aria-live="polite">
-      <strong>Сейчас</strong> · 1 действие{cost && ' и ' + cost}
-      {magic && '. Удержание требует концентрации и заменит прежнюю.'}
-      {magic?.spell.components?.material?.consumed && ' Расходуется материал — ' + magic.spell.components.material.description}
-      <br /><strong>При ответе</strong> · 1 реакция{cost && ', без повторной оплаты'}
-      {weapon && ' · ' + readyWeaponRange(weapon).detail}
+      <div><strong>Сейчас</strong><span>1 действие{cost && ' и ' + cost}</span></div>
+      <div><strong>При ответе</strong><span>1 реакция{cost && ', без повторной оплаты'}
+        {weapon && ' · ' + describeDistances(readyWeaponRange(weapon).detail)}</span></div>
+      {magic && <small>Удержание требует концентрации и заменит прежнюю.
+        {magic.spell.components?.material?.consumed && ' Расходуется материал — ' + magic.spell.components.material.description}</small>}
     </div>
     <small>Если до начала вашего следующего хода вы не ответите, подготовка пропадёт. Расходы не вернутся.</small>
     {!reactionReady && <strong>Реакция уже потрачена.</strong>}
     {error && <p role="alert">{error}</p>}
     <footer>
-      <button type="button" disabled={busy} onClick={onCancel}>Отмена</button>
-      <button type="button" disabled={busy || !valid} onClick={submit}>Подготовить</button>
+      <button className="game-action" type="button" disabled={busy} onClick={onCancel}>Отмена</button>
+      <button className="game-action is-primary" type="button" disabled={busy || !valid} onClick={submit}>Подготовить</button>
     </footer>
   </dialog>
 }

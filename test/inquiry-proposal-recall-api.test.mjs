@@ -66,7 +66,7 @@ test('пролог и находки доступны по вопросу, по�
   const reports = 'Напомни, что было в трёх донесениях?'
   for (const say of [ask, narrate]) {
     const body = await say(reports)
-    assert.match(body.narration, /застава сожжена.*сборщик налогов исчез.*в порту появился человек/u)
+    assert.match(body.narration, /застава сожжена.*сборщик налогов исчез у Митглайда.*в порту Штормберга появился человек/u)
     assert.doesNotMatch(body.narration, /изнутри|ворота/u)
     assert.equal(body.turn_consumed, false)
   }
@@ -79,7 +79,7 @@ test('пролог и находки доступны по вопросу, по�
   await narrate('Идём всей группой на Пепельную заставу.')
   assert.equal((await state()).scene.location, 'Пепельная застава')
   assert.doesNotMatch((await ask('Кто стоит у карты?')).narration, /Арес стоит/u)
-  assert.match((await ask(reports)).narration, /сборщик налогов исчез.*в порту появился человек/u)
+  assert.match((await ask(reports)).narration, /сборщик налогов исчез у Митглайда.*в порту Штормберга появился человек/u)
 })
 
 test('просьба дать разведчика получает ответ маршала о гарнизоне', { timeout: runnerTimeout(120_000) }, async (t) => {

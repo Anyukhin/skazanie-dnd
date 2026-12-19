@@ -379,7 +379,7 @@ fn enemies(state: &Value) -> &[Value] {
 
 /// `occupiesSpace(state, actor, includeDowned)`: герой на нуле хитов, пока
 /// он не погиб, — всё ещё существо на своей клетке.
-fn occupies_space(state: &Value, actor: &Value, include_downed: bool) -> bool {
+pub(crate) fn occupies_space(state: &Value, actor: &Value, include_downed: bool) -> bool {
     if game::is_living_actor(actor) {
         return true;
     }
@@ -469,6 +469,17 @@ pub fn occupied_positions(state: &Value, except_actor_id: Option<&str>, include_
         }
         for cell in actor_footprint_cells_at(state, &game::actor_id(actor), None) {
             occupied.insert(key_of(cell));
+        }
+    }
+    occupied.extend(occupied_without_actors(state));
+    occupied
+}
+
+pub(crate) fn occupied_without_actors(state: &Value) -> KeySet {
+    let mut occupied = KeySet::new();
+    for effect in game::mechanics(state).get("active_effects").and_then(Value::as_array).into_iter().flatten() {
+        if let Some(cells) = crate::areas::guardian::occupied(effect) {
+            occupied.extend(cells.iter().map(|cell| key_of(Point::from_value(Some(cell)))));
         }
     }
     if has_scene_npcs(state) {
@@ -859,6 +870,14 @@ fn final_step_blocked(map: Option<&TacticalMap>, from: Point, trajectory: &[Poin
 /// Перекрыта ли линия: внутренние клетки непрозрачны или кромка закрыта.
 fn line_interior_blocked(scene: &Scene<'_>, from: Point, trajectory: &[Point]) -> bool {
     let map = scene.map();
+    // В диагональном шаге через угол купола обе выходные кромки могут
+    // быть открыты, а входные — закрыты. Проверяем и обратную сторону.
+    if crate::spells::barriers::present(scene.state) && trajectory.iter().enumerate().any(|(index, point)| {
+        let previous = if index == 0 { from } else { trajectory[index - 1] };
+        point.x != previous.x && point.y != previous.y && sight_edge_blocked(map, *point, previous)
+    }) {
+        return true;
+    }
     let interior = &trajectory[..trajectory.len().saturating_sub(1)];
     interior.iter().enumerate().any(|(index, point)| {
         let previous = if index == 0 { from } else { trajectory[index - 1] };
@@ -883,6 +902,40 @@ pub fn assert_clear_trajectory_in(scene: &Scene<'_>, from: Point, to: Point) -> 
         return Err(RuleError::new(TRAJECTORY_BLOCKED, "Траекторию перекрывает стена или граница карты"));
     }
     Ok(trajectory)
+}
+
+/// Луч через фактические точки внутри карты. При пересечении угла проверяем
+/// обе стороны и четыре кромки, иначе прострел зависит от направления.
+pub fn combat_ray(scene: &Scene<'_>, from: Point, to: Point) -> TrajectoryDetails {
+    let anchor = |p: Point| Point::new((p.x + 0.5).floor(), (p.y + 0.5).floor());
+    let mut at = anchor(from);
+    let end = anchor(to);
+    let mut ray = TrajectoryDetails { trajectory: Vec::new(), blocked: !is_transparent_cell(scene.cell(at)) };
+    if scene.cells().is_empty() {
+        ray.blocked = false;
+        return ray;
+    }
+    let dx = to.x - from.x;
+    let dy = to.y - from.y;
+    let open = |a, b| is_transparent_cell(scene.cell(b)) && !sight_edge_blocked(scene.map(), a, b);
+    while !ray.blocked && at != end && ray.trajectory.len() < scene.cells().len() {
+        let tx = if at.x == end.x { f64::INFINITY } else { (at.x + dx.signum() * 0.5 - from.x) / dx };
+        let ty = if at.y == end.y { f64::INFINITY } else { (at.y + dy.signum() * 0.5 - from.y) / dy };
+        let x = Point::new(at.x + dx.signum(), at.y);
+        let y = Point::new(at.x, at.y + dy.signum());
+        if (tx - ty).abs() < 1e-12 {
+            let next = Point::new(x.x, y.y);
+            ray.blocked = !(open(at, x) && open(at, y) && open(x, next) && open(y, next));
+            at = next;
+        } else {
+            let next = if tx < ty { x } else { y };
+            ray.blocked = !open(at, next);
+            at = next;
+        }
+        ray.trajectory.push(at);
+    }
+    ray.blocked |= at != end;
+    ray
 }
 
 /// Подробности одной линии: `{ trajectory, blocked }`.
@@ -946,6 +999,14 @@ pub fn actor_trajectory_details_in(scene: &Scene<'_>, attacker_id: &str, target_
     let visible_ends = revealed(&ends);
     let source_cells = if !visible_starts.is_empty() { visible_starts } else if allow_hidden_target { starts } else { Vec::new() };
     let target_cells = if !visible_ends.is_empty() { visible_ends } else if allow_hidden_target { ends } else { Vec::new() };
+    if game::combat_active(state) && !source_cells.is_empty() && !target_cells.is_empty() {
+        if let (Some(a), Some(b)) = (from, to) {
+            let start = crate::geometry::footprint::combat_center(state, attacker_id, a);
+            let end = crate::geometry::footprint::combat_center(state, target_id, b);
+            let ray = combat_ray(scene, start, end);
+            return vec![ActorTrajectory { start, end, trajectory: ray.trajectory, blocked: ray.blocked }];
+        }
+    }
     let mut result = Vec::with_capacity(source_cells.len() * target_cells.len());
     for start in &source_cells {
         for end in &target_cells {
@@ -1048,10 +1109,7 @@ pub fn high_ground_between(state: &Value, from: Option<Point>, to: Option<Point>
 /// между стрелком и целью — тела и обстановка на линии огня.
 pub fn cover_between(state: &Value, attacker_id: &str, target_id: &str, from: Option<Point>, to: Option<Point>) -> Value {
     let none = || json!({ "level": "none", "armorClassBonus": 0, "blockers": [] });
-    let (Some(from_point), Some(to_point)) = (from, to) else { return none() };
-    let attacker = game::find_actor(state, attacker_id);
-    let target = game::find_actor(state, target_id);
-    let distance = sk_geometry::actor_footprint::cells_distance_feet(&to_grid(&footprint_cells(attacker, Some(from_point))), &to_grid(&footprint_cells(target, Some(to_point))));
+    let distance = crate::geometry::footprint::distance_between_actor_positions(state, attacker_id, from, target_id, to);
     match distance {
         None => return none(),
         Some(distance) if distance <= 5.0 => return none(),
@@ -1059,6 +1117,8 @@ pub fn cover_between(state: &Value, attacker_id: &str, target_id: &str, from: Op
     }
     let scene = Scene::new(state);
     let props = prop_cover_by_cell(scene.map());
+    let blades: Vec<_> = game::mechanics(state)["active_effects"].as_array().into_iter().flatten()
+        .filter(|area| area["spell_id"] == "blade-barrier" && game::uses_2014(state)).collect();
     let actors = game::list_actors(state);
     let mut best: Option<(&'static str, i64, Vec<String>, Vec<String>)> = None;
     for entry in actor_trajectory_details_in(&scene, attacker_id, target_id, from, to, false) {
@@ -1084,6 +1144,9 @@ pub fn cover_between(state: &Value, attacker_id: &str, target_id: &str, from: Op
             let scenery: Vec<(&'static str, String)> = line
                 .iter()
                 .filter_map(|point| {
+                    if blades.iter().any(|area| crate::areas::shape::position_in_effect_in(&scene, Some(*point), area, None)) {
+                        return Some(("three-quarters", "Стена клинков".to_owned()));
+                    }
                     let cell = scene.cell(*point);
                     let feature = js::s(cell.and_then(|cell| cell.get("feature")));
                     let from_feature = terrain_cover(&feature).map(|level| (level, feature.clone()));
@@ -1134,10 +1197,6 @@ pub fn cover_between(state: &Value, attacker_id: &str, target_id: &str, from: Op
         result.insert("scenery".into(), js::strings_value(scenery));
     }
     Value::Object(result)
-}
-
-fn to_grid(points: &[Point]) -> Vec<GridCell> {
-    points.iter().map(|point| GridCell::new(point.x as i64, point.y as i64)).collect()
 }
 
 /// `hasClearTrajectory(state, from, to)`.

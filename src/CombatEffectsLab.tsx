@@ -1,8 +1,8 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Play, RotateCcw, Search, Sparkles, Swords, Volume2, VolumeX } from 'lucide-react'
 import catalogPayload from '../data/dndsu-spells-0-6.json'
 import mechanicsOverrides from '../data/dndsu-spell-mechanics-overrides.json'
-import { attackVisualStyle, attackVisualStyleForActor, attackVisualStyleForModelKey, combatAnimationCuesFromEvents, type AttackKind, type BoardPoint } from './combat-animation'
+import { attackVisualStyleForModelKey, combatAnimationCuesFromEvents, type AttackKind, type BoardPoint } from './combat-animation'
 import type { CombatAudio } from './combat-audio'
 import { areaCells, type AreaBounds, type AreaShape } from './area-geometry'
 import { modelKeysForEquipmentSlot } from '../server/equipment-visuals.mjs'
@@ -11,7 +11,10 @@ import { SPELL_AUDIO_SIGNATURES } from './spell-audio'
 import { tacticalMapFromCells } from './tactical-map-client'
 import { Board3DStage, type BoardAnimationActor, type BoardCellNode } from './TacticalBoard'
 import type { ActorAppearance, CombatSpell, CombatVisualBatch, GameEvent, MapCell } from './types'
+import { hudMeasurements } from './world-combat-measures'
+import { RibbonGlyph } from './RibbonGlyph'
 import './combat-effects-lab.css'
+import './combat-lab-review.css'
 
 type CatalogSpell = CombatSpell & {
   school?: string
@@ -42,6 +45,7 @@ type PreviewEntry = SpellEntry | AttackEntry
 type PreviewMode = 'spells' | 'attacks'
 type SpellFilter = 'all' | 'damage' | 'control' | 'support' | 'utility'
 
+const { distance } = hudMeasurements(true)
 const WIDTH = 14
 const HEIGHT = 10
 export const COMBAT_EFFECTS_PREVIEW_BOUNDS: AreaBounds = Object.freeze({ minX: 1, minY: 1, maxX: WIDTH - 2, maxY: HEIGHT - 2 })
@@ -479,11 +483,37 @@ export type CombatEffectsLabProps = {
   onSoundMutedChange?: (muted: boolean) => void
 }
 
-function attackStyle(entry: AttackEntry) {
-  const [cue] = combatAnimationCuesFromEvents(buildPreviewEvents(entry, 0))
-  if (cue?.kind !== 'strike') return entry.id
-  if (entry.id === 'natural') return attackVisualStyleForActor(cue, { appearance: { profile: 'beast' } })
-  return attackVisualStyle(cue)
+function spellCaption(spell: CatalogSpell) {
+  return [spell.level ? spell.level + ' круг' : 'Заговор', spell.school].filter(Boolean).join(' · ')
+}
+
+function searchText(text: string) {
+  return text.toLocaleLowerCase('ru').replaceAll('ё', 'е').trim()
+}
+
+export function matchesEffect(entry: PreviewEntry, query: string) {
+  const title = entry.type === 'spell'
+    ? [entry.spell.name, entry.spell.englishName, entry.spell.school].join(' ')
+    : entry.name
+  return searchText(previewId(entry) + ' ' + title).includes(searchText(query))
+}
+
+export function CombatSpellPreview({ spellId, revision }: { spellId: string; revision: number }) {
+  const entry = spellEntries.find(item => item.spell.id === spellId)
+  return entry ? <EffectBoard current={entry} replay={revision} /> : <p>Нет показа для этого заклинания</p>
+}
+
+function EffectBoard({ current, replay, combatAudio }: { current: PreviewEntry; replay: number; combatAudio?: CombatAudio }) {
+  const map = useMemo(() => tacticalMapFromCells(PREVIEW_CELLS), [])
+  const boardActors = useMemo(() => previewBoardActors(current), [current])
+  const cells = useMemo(() => boardActors.map(actorNode), [boardActors])
+  const events = useMemo(() => current ? buildPreviewEvents(current, replay) : [], [current, replay])
+  // В режиме стенда доска ждёт загрузки фигур и проигрывает первый пакет.
+  // В обычной партии первый пакет — история, которую нельзя повторять при входе.
+  const batch = useMemo<CombatVisualBatch | null>(() => current ? {
+    id: `effects-lab:${current.type}:${previewId(current)}:${replay}`, events, npcTurns: [],
+  } : null, [current, replay, events])
+  return map && <Board3DStage lab={{ revision: replay }} map={map} campaignId="combat-effects-lab" columns={WIDTH} rows={HEIGHT} irregular={false} ariaLabel="Карта галереи боевых эффектов" themeKey="combat-lab" artUrl={null} cells={cells} overlayCells={[]} lighting={false} viewResetKey={`${current?.type}:${previewId(current)}`} animationsEnabled visualBatch={batch} animationActors={boardActors} wheelZoomRequiresAltKey combatAudio={combatAudio} />
 }
 
 export function CombatEffectsLab({ combatAudio, soundMuted: soundMutedProp, onSoundMutedChange }: CombatEffectsLabProps = {}) {
@@ -499,100 +529,87 @@ export function CombatEffectsLab({ combatAudio, soundMuted: soundMutedProp, onSo
 
   const entries = useMemo<PreviewEntry[]>(() => mode === 'spells' ? spellEntries : ATTACKS, [mode])
   const filteredEntries = useMemo(() => {
-    const normalized = query.trim().toLocaleLowerCase('ru')
     return entries.filter((entry) => {
-      const matchesQuery = !normalized || `${previewId(entry)} ${entry.type === 'spell' ? `${entry.spell.name} ${entry.spell.englishName ?? ''}` : entry.name}`.toLocaleLowerCase('ru').includes(normalized)
-      if (!matchesQuery) return false
+      if (!matchesEffect(entry, query)) return false
       if (entry.type === 'attack') return true
       if (level !== 'all' && entry.spell.level !== Number(level)) return false
       return category === 'all' || spellCategory(entry.spell, entry.family) === category
     })
   }, [entries, query, level, category])
-  const current = entries.find((entry) => entry.type === 'spell' ? entry.spell.id === selectedId : entry.id === selectedId) ?? entries[0]
-  const map = useMemo(() => tacticalMapFromCells(PREVIEW_CELLS), [])
-  const boardActors = useMemo(() => previewBoardActors(current), [current])
-  const cells = useMemo(() => boardActors.map(actorNode), [boardActors])
-  const events = useMemo(() => current ? buildPreviewEvents(current, replay) : [], [current, replay])
-  const cues = useMemo(() => combatAnimationCuesFromEvents(events), [events])
+  const current = filteredEntries.find(entry => previewId(entry) === selectedId) ?? filteredEntries[0]
+    ?? entries.find(entry => previewId(entry) === selectedId) ?? entries[0]
+  const listRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const list = listRef.current
+    const row = list?.querySelector<HTMLElement>('[aria-selected=true]')
+    if (!list || !row) return
+    const offset = row.getBoundingClientRect().top - list.getBoundingClientRect().top
+    if (offset < 0 || offset + row.offsetHeight > list.clientHeight) list.scrollTop += offset - (list.clientHeight - row.offsetHeight) / 2
+  }, [current, filteredEntries])
+  const cueCount = useMemo(() => combatAnimationCuesFromEvents(buildPreviewEvents(current, 0)).length, [current])
   const soundFamily = current?.type === 'spell' ? current.soundFamily : null
   const ownSound = current?.type === 'spell' ? SPELL_AUDIO_SIGNATURES[current.spell.id] : undefined
   const areaMeta = useMemo(() => current?.type === 'spell' ? previewAreaMeta(current.spell) : null, [current])
 
-  // В режиме стенда доска ждёт загрузки фигур и проигрывает первый пакет.
-  // В обычной партии первый пакет — история, которую нельзя повторять при входе.
-  const batch = useMemo<CombatVisualBatch | null>(() => current ? {
-    id: `effects-lab:${current.type}:${previewId(current)}:${replay}`, events, npcTurns: [],
-  } : null, [current, replay, events])
-  const hasPlayed = replay > 0
+  const hasPlayed = replay > 0 && selectedId === previewId(current)
 
-  const play = () => {
-    if (!current) return
-    stageRef.current?.scrollIntoView({ block: 'start', behavior: 'instant' })
-    setReplay((value) => value + 1)
-    void combatAudio?.unlock()
-  }
-
-  function selectEntry(id: string) {
-    if (id === selectedId) return
-    // У повторного выбора прежней карточки должен быть новый идентификатор
-    // показа, иначе проигрыватель примет реплику за повтор события из журнала.
+  function play(id = previewId(current)) {
+    stageRef.current?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+    // Новый номер позволяет повторить ту же карточку с тем же набором событий.
     setReplay(value => value + 1)
     setSelectedId(id)
-    void combatAudio?.unlock()
+    if (!soundMuted) void combatAudio?.unlock()
   }
 
   const countLabel = mode === 'spells' ? `${filteredEntries.length} из ${spellEntries.length} заклинаний` : `${filteredEntries.length} вариантов атаки`
-  const support = current?.type === 'spell' ? `D&D 2014 · ${supportLabel(current.support)}` : 'Просмотр физического такта'
+  const support = current?.type === 'spell' ? `${spellCaption(current.spell)} · ${supportLabel(current.support)}` : 'Физическая атака по учебной цели'
 
-  return <section className="combat-effects-lab" aria-labelledby="combat-effects-lab-title">
-    <header className="combat-effects-lab-header">
-      <div>
-        <h2 id="combat-effects-lab-title">Визуальная проверка</h2>
-        <p>Сравнение заклинаний и атак на тестовой арене. Здесь нет расхода ресурсов и правил кампании.</p>
-      </div>
-      <div className="combat-effects-lab-header-count">{mode === 'spells' ? '0-6 круг' : 'Физические атаки'}<strong>{countLabel}</strong></div>
-    </header>
-
+  return <section className="combat-effects-lab lab-review-effects" aria-labelledby="combat-effects-lab-title">
+    <h2 id="combat-effects-lab-title" className="sr-only">Галерея боевых эффектов</h2>
     <div className="combat-effects-lab-layout">
       <aside className="combat-effects-lab-catalog" aria-label="Каталог эффектов">
         <div className="combat-effects-lab-mode-tabs" role="tablist" aria-label="Тип эффекта">
-          <button type="button" role="tab" aria-selected={mode === 'spells'} onClick={() => { setMode('spells'); setSelectedId('fireball'); setCategory('all'); setLevel('all') }}><Sparkles size={15} />Заклинания</button>
-          <button type="button" role="tab" aria-selected={mode === 'attacks'} onClick={() => { setMode('attacks'); setSelectedId('slash'); setCategory('all'); setLevel('all') }}><Swords size={15} />Атаки</button>
+          <button type="button" role="tab" aria-selected={mode === 'spells'} onClick={() => { setMode('spells'); setReplay(0); setQuery(''); setSelectedId('fireball'); setCategory('all'); setLevel('all') }}><Sparkles size={15} />Заклинания</button>
+          <button type="button" role="tab" aria-selected={mode === 'attacks'} onClick={() => { setMode('attacks'); setReplay(0); setQuery(''); setSelectedId(ATTACKS[0].id); setCategory('all'); setLevel('all') }}><Swords size={15} />Атаки</button>
         </div>
-        <label className="combat-effects-lab-search"><Search size={16} /><span className="sr-only">Поиск</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Название или id" /></label>
+        <label className="combat-effects-lab-search"><Search size={16} /><span className="sr-only">Поиск</span><input value={query} onChange={(event) => setQuery(event.target.value)} type="search" placeholder={mode === 'spells' ? 'Название, школа или код' : 'Название или код'} /></label>
         {mode === 'spells' && <div className="combat-effects-lab-filters">
           <label>Круг<select value={level} onChange={(event) => setLevel(event.target.value)}><option value="all">Все круги</option>{[0, 1, 2, 3, 4, 5, 6].map((value) => <option value={value} key={value}>{value === 0 ? 'Заговоры' : `${value} круг`}</option>)}</select></label>
           <label>Категория<select value={category} onChange={(event) => setCategory(event.target.value as SpellFilter)}><option value="all">Все</option><option value="damage">Урон</option><option value="control">Контроль</option><option value="support">Поддержка</option><option value="utility">Утилита</option></select></label>
         </div>}
-        <div className="combat-effects-lab-list" role="listbox" aria-label={mode === 'spells' ? 'Заклинания' : 'Типы атаки'}>
+        <div ref={listRef} className="combat-effects-lab-list" role="listbox" aria-label={mode === 'spells' ? 'Заклинания' : 'Типы атаки'}>
           {filteredEntries.map((entry) => {
             const id = entry.type === 'spell' ? entry.spell.id : entry.id
             const active = current?.type === entry.type && id === (current.type === 'spell' ? current.spell.id : current.id)
-            return <button type="button" role="option" aria-selected={active} className={active ? 'selected' : ''} key={id} onClick={() => selectEntry(id)}>
-              <span className="combat-effects-lab-list-main"><strong>{entry.type === 'spell' ? entry.spell.name : entry.name}</strong><small>{entry.type === 'spell' ? `Круг ${entry.spell.level} · ${entry.family}` : attackStyle(entry)}</small></span>
-              {entry.type === 'spell' && <span className={`combat-effects-lab-support ${entry.support}`}>{entry.support === 'verified' ? '✓' : entry.support === 'partial' ? '~' : '?'}</span>}
+            return <button type="button" role="option" aria-selected={active} className={active ? 'selected' : ''} key={id} onClick={() => play(id)}>
+              {entry.type === 'spell' ? <RibbonGlyph kind="spell" id={id} detailKind={entry.spell.kind} damageType={entry.spell.damageType} size={40} /> : <Swords size={28} />}
+              <span className="combat-effects-lab-list-main">
+                <strong>{entry.type === 'spell' ? entry.spell.name : entry.name}</strong>
+                {entry.type === 'spell' && <small>{spellCaption(entry.spell)}</small>}
+              </span>
             </button>
           })}
-          {!filteredEntries.length && <p className="combat-effects-lab-empty">Ничего не найдено.</p>}
+          {!filteredEntries.length && <div className="combat-effects-lab-empty">Ничего не найдено.
+            <button type="button" onClick={() => { setQuery(''); setLevel('all'); setCategory('all') }}>Сбросить фильтры</button></div>}
         </div>
+        <span className="lab-review-count" role="status">{countLabel}</span>
       </aside>
 
       <div className="combat-effects-lab-stage" ref={stageRef}>
         <div className="combat-effects-lab-stage-head">
           <div><h3>{current?.type === 'spell' ? current.spell.name : current?.name}</h3><p>{support}</p></div>
           <div className="combat-effects-lab-stage-actions">
-            <button type="button" className="combat-effects-lab-play" onClick={play} disabled={!current}>{hasPlayed ? <RotateCcw size={16} /> : <Play size={16} />}{hasPlayed ? 'Повторить' : 'Воспроизвести'}</button>
+            <button type="button" className="combat-effects-lab-play" onClick={() => play()} disabled={!current}>{hasPlayed ? <RotateCcw size={16} /> : <Play size={16} />}{hasPlayed ? 'Повторить' : 'Воспроизвести'}</button>
             <button type="button" className={`combat-effects-lab-sound ${soundMuted ? 'muted' : ''}`} aria-pressed={!soundMuted} onClick={() => (onSoundMutedChange ? onSoundMutedChange(!soundMuted) : setLocalSoundMuted((value) => !value))} title={soundMuted ? 'Включить звук эффекта' : 'Выключить звук эффекта'}>{soundMuted ? <VolumeX size={16} /> : <Volume2 size={16} />}</button>
           </div>
         </div>
         <div className="combat-effects-lab-board-shell">
-          {map && <Board3DStage lab={{ revision: replay }} map={map} campaignId="combat-effects-lab" columns={WIDTH} rows={HEIGHT} irregular={false} ariaLabel="Карта галереи боевых эффектов" themeKey="combat-lab" artUrl={null} cells={cells} overlayCells={[]} lighting={false} viewResetKey={`${current?.type}:${previewId(current)}`} animationsEnabled visualBatch={batch} animationActors={boardActors} wheelZoomRequiresAltKey combatAudio={combatAudio} />}
-          {!batch && <div className="combat-effects-lab-board-empty"><Play size={20} /><span>Нажмите «Воспроизвести»</span></div>}
+          <EffectBoard current={current} replay={replay} combatAudio={hasPlayed && !soundMuted ? combatAudio : undefined} />
         </div>
         <footer className="combat-effects-lab-stage-meta">
-          {areaMeta && <span>Размер каста: {areaMeta.shape}, {areaMeta.sizeFeet} футов{areaMeta.clipped ? ' · окно превью обрезано' : ''}</span>}
-          <span>{ownSound ? `Звук: свой — ${ownSound.steps.map((step) => SOUND_PHASE_LABELS[step.phase]).join(', ')}` : soundFamily ? `Звук: ${SOUND_LABELS[soundFamily]} после нажатия` : 'Звук: профиль физической атаки после нажатия'}</span>
-          <span>Эффектов: {cues.length}</span>
+          {areaMeta && <span>Область действия · {areaMeta.shape}, {distance(areaMeta.sizeFeet)}{areaMeta.clipped ? ' · видна часть области' : ''}</span>}
+          <span>{ownSound ? `Звук · ${ownSound.steps.map((step) => SOUND_PHASE_LABELS[step.phase]).join(', ')}` : soundFamily ? `Звук · ${SOUND_LABELS[soundFamily]} после нажатия` : 'Звук · профиль физической атаки после нажатия'}</span>
+          <span>Эффектов · {cueCount}</span>
         </footer>
       </div>
     </div>

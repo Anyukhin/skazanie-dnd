@@ -10,7 +10,7 @@ export type TacticalNarrationFields = {
   narration_author?: string
 }
 
-export function twoPhaseCheckCommandFor(command: { command_type: string; intent?: unknown }): TwoPhaseCheckCommand | null
+export function twoPhaseCheckCommandFor(command: { command_type: string; intent?: unknown; resolution?: unknown; case_key?: unknown }): TwoPhaseCheckCommand | null
 
 export const NARRATION_PREVIEW_TEXT_MAX_BYTES: number
 export const NARRATION_PREVIEW_EVENT_MAX_BYTES: number

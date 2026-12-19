@@ -372,7 +372,7 @@
           }
         ],
         "monsters": "<sha256:820b24bb1bccd44d999eecef3833dcb8bfcd50eb18e73bcd019c5afd5d5a9283:333207>",
-        "maps": "<sha256:166bba6546046a8047749a0547a73113afaadff414c243ce8ec4dc76ceb7a052:58197>",
+        "maps": "<sha256:ef9b3c307a97ae12d98b76e3717edbdcd2e9289ca3635319c9fdb1eb3f155603:141045>",
         "encounterThemes": [
           {
             "id": "generic",
@@ -15955,7 +15955,7 @@
           }
         ],
         "monsters": "<sha256:820b24bb1bccd44d999eecef3833dcb8bfcd50eb18e73bcd019c5afd5d5a9283:333207>",
-        "maps": "<sha256:166bba6546046a8047749a0547a73113afaadff414c243ce8ec4dc76ceb7a052:58197>",
+        "maps": "<sha256:ef9b3c307a97ae12d98b76e3717edbdcd2e9289ca3635319c9fdb1eb3f155603:141045>",
         "encounterThemes": [
           {
             "id": "generic",
@@ -16951,7 +16951,7 @@
                     "status": "verified"
                   },
                   {
-                    "name": "Оборона",
+                    "name": "Защита",
                     "status": "partial"
                   },
                   {
@@ -17285,16 +17285,16 @@
             "gameEvents": [],
             "events": []
           },
-          "<sha256:c4e405101da8d4a7a88a5ab1bcb15d23678da3f45a3e676fa8d3aa9ce1f02f61:4072>",
-          "<sha256:01af1d24af1ce9c615e6e06c52bc11e33289ad1b2c1235789d83eab2da2c8b0e:6425>",
-          "<sha256:e96cb3c1a279b7e46c11782db25ab7940fce0de8bb1174bb102442ca8f881a64:5439>",
-          "<sha256:7e02c890db02a3155ef866e72fc253a60041caedfdc0b9a7537bc15a6e9a348c:4217>",
-          "<sha256:5e2da55c51b9f775d02fd26cfe7116b709fb38a6581c021ab5342ebaf98bd566:6439>",
-          "<sha256:c037092727bcc9f02d5ee46a2aba351ffb1240b03cf70331533028ee273800f0:4134>",
-          "<sha256:3baeffde65fa1be65d4bf17e674bbce80462e1205dfae15d337a098ec6656a36:4218>",
-          "<sha256:3e45646ab9b5b90f536433144df070071cc5fa321fa6db1426259e71693e6f9d:6443>",
-          "<sha256:a0867b004addd56d8d474ba693362e53228b3e28b011ad04a2033bc61b3d568b:6055>",
-          "<sha256:da114343787c08507dd0736c507037199773cd73fefa3efebac2d9c0491727a1:4112>"
+          "<sha256:01ecb03b0a6e3db734fa8f680dc5641d924b7fdab62109f432c3256d48061cd0:4071>",
+          "<sha256:134d5a4bff97f3c641b96b05996197d926ed1e6ea916ec01ca59d332fcd6da62:6424>",
+          "<sha256:31d2cd87570dc35351c9a380dc203cbb1b59bb3165611d94492e217b8737a58c:5438>",
+          "<sha256:186db26bbc8b9adb9e69b3c0eb24dc3890da3b6e2f58949228c2b02b765f288e:4216>",
+          "<sha256:991d752fa5931cf0b3c7fcf5dea3654e1e7c79367ed0ea92da6ca04ee4847158:6438>",
+          "<sha256:12ddb1e50d54f5810499db684308f920739ae97d1ba1caefd03c16d5dc49c55c:4133>",
+          "<sha256:85d0107634d72850dc5e488cf53d350c1dcd37a1c4a5e5d382d8b6a49ec8fb03:4217>",
+          "<sha256:b92db76335acf68841a7f49f8c9828e60714cf2547aafebe1b6be2d09fd45f51:6442>",
+          "<sha256:7d5bc2405b75751fd6fb69551443d08bc0cd6b1901027680697ec712e24295a8:6054>",
+          "<sha256:76329ff257fe22feb9ce796ed39135110b71354eb5bb369cf5ec784e7c8e7e5a:4111>"
         ]
       },
       "wait_run": 0
@@ -17323,11 +17323,11 @@
         "scenario": "duel",
         "seed": 2,
         "frames": [
-          "<sha256:c037092727bcc9f02d5ee46a2aba351ffb1240b03cf70331533028ee273800f0:4134>",
-          "<sha256:3baeffde65fa1be65d4bf17e674bbce80462e1205dfae15d337a098ec6656a36:4218>",
-          "<sha256:3e45646ab9b5b90f536433144df070071cc5fa321fa6db1426259e71693e6f9d:6443>",
-          "<sha256:a0867b004addd56d8d474ba693362e53228b3e28b011ad04a2033bc61b3d568b:6055>",
-          "<sha256:da114343787c08507dd0736c507037199773cd73fefa3efebac2d9c0491727a1:4112>"
+          "<sha256:12ddb1e50d54f5810499db684308f920739ae97d1ba1caefd03c16d5dc49c55c:4133>",
+          "<sha256:85d0107634d72850dc5e488cf53d350c1dcd37a1c4a5e5d382d8b6a49ec8fb03:4217>",
+          "<sha256:b92db76335acf68841a7f49f8c9828e60714cf2547aafebe1b6be2d09fd45f51:6442>",
+          "<sha256:7d5bc2405b75751fd6fb69551443d08bc0cd6b1901027680697ec712e24295a8:6054>",
+          "<sha256:76329ff257fe22feb9ce796ed39135110b71354eb5bb369cf5ec784e7c8e7e5a:4111>"
         ]
       }
     },
@@ -17359,16 +17359,16 @@
         "scenario": "duel",
         "seed": 2,
         "frames": [
-          "<sha256:c4e405101da8d4a7a88a5ab1bcb15d23678da3f45a3e676fa8d3aa9ce1f02f61:4072>",
-          "<sha256:01af1d24af1ce9c615e6e06c52bc11e33289ad1b2c1235789d83eab2da2c8b0e:6425>",
-          "<sha256:e96cb3c1a279b7e46c11782db25ab7940fce0de8bb1174bb102442ca8f881a64:5439>",
-          "<sha256:7e02c890db02a3155ef866e72fc253a60041caedfdc0b9a7537bc15a6e9a348c:4217>",
-          "<sha256:5e2da55c51b9f775d02fd26cfe7116b709fb38a6581c021ab5342ebaf98bd566:6439>",
-          "<sha256:c037092727bcc9f02d5ee46a2aba351ffb1240b03cf70331533028ee273800f0:4134>",
-          "<sha256:3baeffde65fa1be65d4bf17e674bbce80462e1205dfae15d337a098ec6656a36:4218>",
-          "<sha256:3e45646ab9b5b90f536433144df070071cc5fa321fa6db1426259e71693e6f9d:6443>",
-          "<sha256:a0867b004addd56d8d474ba693362e53228b3e28b011ad04a2033bc61b3d568b:6055>",
-          "<sha256:da114343787c08507dd0736c507037199773cd73fefa3efebac2d9c0491727a1:4112>"
+          "<sha256:01ecb03b0a6e3db734fa8f680dc5641d924b7fdab62109f432c3256d48061cd0:4071>",
+          "<sha256:134d5a4bff97f3c641b96b05996197d926ed1e6ea916ec01ca59d332fcd6da62:6424>",
+          "<sha256:31d2cd87570dc35351c9a380dc203cbb1b59bb3165611d94492e217b8737a58c:5438>",
+          "<sha256:186db26bbc8b9adb9e69b3c0eb24dc3890da3b6e2f58949228c2b02b765f288e:4216>",
+          "<sha256:991d752fa5931cf0b3c7fcf5dea3654e1e7c79367ed0ea92da6ca04ee4847158:6438>",
+          "<sha256:12ddb1e50d54f5810499db684308f920739ae97d1ba1caefd03c16d5dc49c55c:4133>",
+          "<sha256:85d0107634d72850dc5e488cf53d350c1dcd37a1c4a5e5d382d8b6a49ec8fb03:4217>",
+          "<sha256:b92db76335acf68841a7f49f8c9828e60714cf2547aafebe1b6be2d09fd45f51:6442>",
+          "<sha256:7d5bc2405b75751fd6fb69551443d08bc0cd6b1901027680697ec712e24295a8:6054>",
+          "<sha256:76329ff257fe22feb9ce796ed39135110b71354eb5bb369cf5ec784e7c8e7e5a:4111>"
         ]
       }
     },
@@ -17385,13 +17385,13 @@
         "scenario": "duel",
         "seed": 2,
         "frames": [
-          "<sha256:7e02c890db02a3155ef866e72fc253a60041caedfdc0b9a7537bc15a6e9a348c:4217>",
-          "<sha256:5e2da55c51b9f775d02fd26cfe7116b709fb38a6581c021ab5342ebaf98bd566:6439>",
-          "<sha256:c037092727bcc9f02d5ee46a2aba351ffb1240b03cf70331533028ee273800f0:4134>",
-          "<sha256:3baeffde65fa1be65d4bf17e674bbce80462e1205dfae15d337a098ec6656a36:4218>",
-          "<sha256:3e45646ab9b5b90f536433144df070071cc5fa321fa6db1426259e71693e6f9d:6443>",
-          "<sha256:a0867b004addd56d8d474ba693362e53228b3e28b011ad04a2033bc61b3d568b:6055>",
-          "<sha256:da114343787c08507dd0736c507037199773cd73fefa3efebac2d9c0491727a1:4112>"
+          "<sha256:186db26bbc8b9adb9e69b3c0eb24dc3890da3b6e2f58949228c2b02b765f288e:4216>",
+          "<sha256:991d752fa5931cf0b3c7fcf5dea3654e1e7c79367ed0ea92da6ca04ee4847158:6438>",
+          "<sha256:12ddb1e50d54f5810499db684308f920739ae97d1ba1caefd03c16d5dc49c55c:4133>",
+          "<sha256:85d0107634d72850dc5e488cf53d350c1dcd37a1c4a5e5d382d8b6a49ec8fb03:4217>",
+          "<sha256:b92db76335acf68841a7f49f8c9828e60714cf2547aafebe1b6be2d09fd45f51:6442>",
+          "<sha256:7d5bc2405b75751fd6fb69551443d08bc0cd6b1901027680697ec712e24295a8:6054>",
+          "<sha256:76329ff257fe22feb9ce796ed39135110b71354eb5bb369cf5ec784e7c8e7e5a:4111>"
         ]
       }
     },
@@ -17446,7 +17446,7 @@
       "headers": {},
       "body": null,
       "status": 200,
-      "body_norm": "<sha256:73a6dfb5bccbd0f803324dc50fb7511d0ab1cab7bb13cbf4dd5248ef2775bc5d:83822>",
+      "body_norm": "<sha256:f51b51d1b8eb5fa433fedeabe2af3800a1fb9608a9c8a0ee5c75296f190ba5b5:83810>",
       "headers_norm": {
         "content-disposition": "attachment; filename=\"combat-lab-report.json\""
       }
@@ -17512,7 +17512,7 @@
                     "status": "verified"
                   },
                   {
-                    "name": "Оборона",
+                    "name": "Защита",
                     "status": "partial"
                   },
                   {
@@ -17846,16 +17846,16 @@
             "gameEvents": [],
             "events": []
           },
-          "<sha256:c4e405101da8d4a7a88a5ab1bcb15d23678da3f45a3e676fa8d3aa9ce1f02f61:4072>",
-          "<sha256:01af1d24af1ce9c615e6e06c52bc11e33289ad1b2c1235789d83eab2da2c8b0e:6425>",
-          "<sha256:e96cb3c1a279b7e46c11782db25ab7940fce0de8bb1174bb102442ca8f881a64:5439>",
-          "<sha256:7e02c890db02a3155ef866e72fc253a60041caedfdc0b9a7537bc15a6e9a348c:4217>",
-          "<sha256:5e2da55c51b9f775d02fd26cfe7116b709fb38a6581c021ab5342ebaf98bd566:6439>",
-          "<sha256:c037092727bcc9f02d5ee46a2aba351ffb1240b03cf70331533028ee273800f0:4134>",
-          "<sha256:3baeffde65fa1be65d4bf17e674bbce80462e1205dfae15d337a098ec6656a36:4218>",
-          "<sha256:3e45646ab9b5b90f536433144df070071cc5fa321fa6db1426259e71693e6f9d:6443>",
-          "<sha256:a0867b004addd56d8d474ba693362e53228b3e28b011ad04a2033bc61b3d568b:6055>",
-          "<sha256:da114343787c08507dd0736c507037199773cd73fefa3efebac2d9c0491727a1:4112>"
+          "<sha256:01ecb03b0a6e3db734fa8f680dc5641d924b7fdab62109f432c3256d48061cd0:4071>",
+          "<sha256:134d5a4bff97f3c641b96b05996197d926ed1e6ea916ec01ca59d332fcd6da62:6424>",
+          "<sha256:31d2cd87570dc35351c9a380dc203cbb1b59bb3165611d94492e217b8737a58c:5438>",
+          "<sha256:186db26bbc8b9adb9e69b3c0eb24dc3890da3b6e2f58949228c2b02b765f288e:4216>",
+          "<sha256:991d752fa5931cf0b3c7fcf5dea3654e1e7c79367ed0ea92da6ca04ee4847158:6438>",
+          "<sha256:12ddb1e50d54f5810499db684308f920739ae97d1ba1caefd03c16d5dc49c55c:4133>",
+          "<sha256:85d0107634d72850dc5e488cf53d350c1dcd37a1c4a5e5d382d8b6a49ec8fb03:4217>",
+          "<sha256:b92db76335acf68841a7f49f8c9828e60714cf2547aafebe1b6be2d09fd45f51:6442>",
+          "<sha256:7d5bc2405b75751fd6fb69551443d08bc0cd6b1901027680697ec712e24295a8:6054>",
+          "<sha256:76329ff257fe22feb9ce796ed39135110b71354eb5bb369cf5ec784e7c8e7e5a:4111>"
         ]
       }
     },
@@ -17945,10 +17945,10 @@
         "status": "passed",
         "scenario": "ranged",
         "seed": 5,
-        "frames": "<sha256:73267db5c504559f5eb0effadcd2070f43143451972886f63819510acdfb2fc0:113231>",
+        "frames": "<sha256:ea52a54e7f672455a1ce35d3a9d36c0ba9ed6a1a82e7ffffb4fb97279c3dd4c0:113211>",
         "trace": {
-          "initial_state": "<sha256:774e0ee027303534a38ef3edc5657e0b2bb9f62bda3cd96aca5abf418632072d:32425>",
-          "final_state": "<canonical:c33c535e761b6eeb0b9de506d4cd2bb161a09890c11ca88f8907053f1545edd9>",
+          "initial_state": "<sha256:f19f7998314978f2a28a2c1643e890c05765ec7b1825739ecdbc310de3038177:32424>",
+          "final_state": "<canonical:ee7202936aaf25168619c5c4fbe2c6c90b56c4fa53a20816b518e24d831e15c5>",
           "rolls": [
             {
               "min": 1,
@@ -18253,11 +18253,11 @@
         "scenario": "custom",
         "seed": 3,
         "frames": [
-          "<sha256:7b602f062a5edf0d27f5dc0ccbea3562addd91f7600e6255a5fb39485c80a69d:4317>",
-          "<sha256:ef98edc5f38620ec44590c0750251f4f00f5be5f82b92890527afc4ab77662bd:5806>",
-          "<sha256:57cd91eb8699e3a1a4ad8bd766b898d4a3406073edacd4c80a391e4f01772756:8205>",
-          "<sha256:0b573c69e73126d013e66ea6d2829a8310627ac19c9c81578af6337b718d4166:11699>",
-          "<sha256:5b507ebac3287d69b290a0a3417c736faffb42e985a92dbde70a5a760579d15d:5809>"
+          "<sha256:488d4eb624be3c64f588d5a235526604d48ca1ee2bf0e4e3605f77fee770dbaa:4316>",
+          "<sha256:dc55da12a517755e38c15b5659d195b5f32bb9689f11de3afea450bac3b5744b:5805>",
+          "<sha256:488260da5aa7ab98dc3569a73908641bc1d6adf9f2d022ec63eae8ced23e1585:8204>",
+          "<sha256:f8aef0ef6022774c12a41f32b68a3fbc6cdfc6227aacf12bd638b6c07dc1599b:11698>",
+          "<sha256:f6a2b8928ef06759694a5ba218a146a6b92a3fced8784deff5793c00ce491caa:5808>"
         ]
       },
       "wait_run": 2
@@ -18276,15 +18276,15 @@
         "scenario": "custom",
         "seed": 3,
         "frames": [
-          "<sha256:7b602f062a5edf0d27f5dc0ccbea3562addd91f7600e6255a5fb39485c80a69d:4317>",
-          "<sha256:ef98edc5f38620ec44590c0750251f4f00f5be5f82b92890527afc4ab77662bd:5806>",
-          "<sha256:57cd91eb8699e3a1a4ad8bd766b898d4a3406073edacd4c80a391e4f01772756:8205>",
-          "<sha256:0b573c69e73126d013e66ea6d2829a8310627ac19c9c81578af6337b718d4166:11699>",
-          "<sha256:5b507ebac3287d69b290a0a3417c736faffb42e985a92dbde70a5a760579d15d:5809>"
+          "<sha256:488d4eb624be3c64f588d5a235526604d48ca1ee2bf0e4e3605f77fee770dbaa:4316>",
+          "<sha256:dc55da12a517755e38c15b5659d195b5f32bb9689f11de3afea450bac3b5744b:5805>",
+          "<sha256:488260da5aa7ab98dc3569a73908641bc1d6adf9f2d022ec63eae8ced23e1585:8204>",
+          "<sha256:f8aef0ef6022774c12a41f32b68a3fbc6cdfc6227aacf12bd638b6c07dc1599b:11698>",
+          "<sha256:f6a2b8928ef06759694a5ba218a146a6b92a3fced8784deff5793c00ce491caa:5808>"
         ],
         "trace": {
-          "initial_state": "<sha256:1ef8aadfebc5b81da68c03c23993650f1b9ca3d21e0c7c65957d662bab88c3b0:51087>",
-          "final_state": "<canonical:29eef5e49e4a538d47ce06437b13c170215115b0b65d3596f74a6d98bd634240>",
+          "initial_state": "<sha256:8429d5882f27e80a346895fef2cc2b6cfea3651552b9cda2fa3f63f956979704:51086>",
+          "final_state": "<canonical:7a4f1a1378ca3daeb33cef04975d1200cfb5ae69791f3c39b4affa4f1bfaee58>",
           "rolls": [
             {
               "min": 1,
@@ -18360,7 +18360,7 @@
         "status": "passed",
         "scenario": "opportunity-attack",
         "seed": 9,
-        "frames": "<sha256:395ad7c68b3529d4c14656567d4b979e26111601ee1d35bb3b908ecebec602bb:78092>"
+        "frames": "<sha256:6bc33d80effacecb3e98f9bbd7c9202945860dedc16675baa5eb331d5bae2b50:78077>"
       },
       "wait_run": 3
     },

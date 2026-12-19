@@ -301,12 +301,21 @@ pub fn choose_dialogue_option(r: &mut Resolve<'_>) -> Flow {
     put(&mut conversation, "hero_id", r.command.get("actor_id"));
     put(&mut conversation, "player_message", option.get("label"));
     conversation.insert("npc_reply".into(), json!(reply));
+    if sk_core::game::uses_2014(&r.state) {
+        conversation.insert("recorded_at_minutes".into(), json!(crate::world_clock::world_time_seconds(&r.state) / 60.));
+    }
     conversation.insert("stance".into(), json!("neutral"));
     conversation.insert("disclosed_fact_ids".into(), if revealable { json!([reveal_fact_id]) } else { json!([]) });
     conversation.insert("disclosed_claim_ids".into(), json!([]));
     conversation.insert("visibility".into(), json!("party"));
     if let Some(check) = social_skill {
         conversation.insert("check".into(), json!({ "skill": field(check, "skill"), "success": field(check, "success"), "total": field(check, "total") }));
+    }
+    if let Some(roll) = payload_of(&r.events, "AbilityCheckResolved").filter(|_| check.is_some()) {
+        let dc = option["check"]["dc"].as_i64().filter(|_| roll["difficulty"] == option["check"]["dc"]);
+        if let Some(detail) = crate::preview_checks::dialogue::confirmed(&r.state, &r.command["actor_id"], roll, &r.events, dc) {
+            conversation.insert("check_breakdown".into(), detail);
+        }
     }
     r.events.push(event_from(&r.command, "NpcConversationRecorded", Some(json!({ "conversation": Value::Object(conversation) })), Some(&pair)));
     court::consequences(r, &option, &outcome, &chosen_event_id);

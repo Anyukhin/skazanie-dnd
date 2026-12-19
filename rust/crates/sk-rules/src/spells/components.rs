@@ -286,11 +286,7 @@ pub fn spell_component_availability_for(state: &Value, actor: Option<&Value>, sp
     let verbal = js::truthy(components.get("verbal")) && !subtle;
     let somatic = js::truthy(components.get("somatic")) && !subtle;
     let material = components.get("material").filter(|value| js::truthy(Some(value)));
-    let position = crate::tactical_geometry::actor_point(state, &actor_id);
-    let silence = sk_core::game::mechanics(state)
-        .get("active_effects")
-        .and_then(Value::as_array)
-        .is_some_and(|effects| effects.iter().any(|effect| effect.get("spell_id").and_then(Value::as_str) == Some("silence") && crate::areas::shape::position_in_effect(state, position, effect, actor)));
+    let silence = verbal && super::senses::wholly_in_silence(state, &actor_id);
     if verbal && (silence || conditions.contains("silenced") || conditions.contains("gagged")) {
         return ComponentAvailability::refuse("SPELL_VERBAL_COMPONENT_BLOCKED", "Для заклинания нужно произнести слова; сейчас это невозможно.");
     }
@@ -331,7 +327,18 @@ pub fn spell_component_availability_for(state: &Value, actor: Option<&Value>, sp
             return ComponentAvailability::refuse("SPELL_MATERIAL_COMPONENT_UNSUPPORTED", note);
         }
         let spell_id = js::s(spell_value.get("id"));
-        if matches!(spell_id.as_str(), "cordon-of-arrows" | "conjure-barrage" | "conjure-volley" | "swift-quiver") {
+        if spell_id == crate::resolve::spell::contingency::SPELL && sk_core::game::uses_2014(state) {
+            if crate::resolve::spell::contingency::figurine(state, actor, None).is_none() {
+                return ComponentAvailability::refuse("SPELL_MATERIAL_COMPONENT_REQUIRED", "Нужна ваша личная статуэтка стоимостью от 1500 зм.");
+            }
+            if !free_hand {
+                return ComponentAvailability::refuse("SPELL_MATERIAL_HAND_REQUIRED", "Освободите руку, чтобы достать статуэтку.");
+            }
+        } else if spell_id == super::warding_bond::SPELL {
+            if !super::warding_bond::wearing(state, actor) {
+                return ComponentAvailability::refuse("SPELL_MATERIAL_COMPONENT_REQUIRED", "Наденьте платиновое кольцо стоимостью от 50 зм.");
+            }
+        } else if matches!(spell_id.as_str(), "cordon-of-arrows" | "conjure-barrage" | "conjure-volley" | "swift-quiver") {
             let items = spell_inventory_for(state, actor);
             if let Some(reason) = super::ammunition::requirement(&spell_id, &items, None) {
                 return ComponentAvailability::refuse("SPELL_MATERIAL_COMPONENT_REQUIRED", reason);

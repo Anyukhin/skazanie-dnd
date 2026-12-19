@@ -1640,6 +1640,12 @@ impl EventStore {
         crate::images::get(&inner.conn, hash)
     }
 
+    /// Текущие права при исполнении решения, в том числе после перезапуска.
+    /// Чтение через соединение ядра не занимает замок HTTP-аккаунтов.
+    pub fn decision_memberships(&self, campaign_id: &str) -> crate::accounts::AccountResult<Vec<Value>> {
+        crate::accounts::Accounts::campaign_memberships_on(&self.lock().conn, campaign_id)
+    }
+
     /// Прямой доступ к базе для импорта и инструментов.
     pub fn with_connection_mut<T>(&self, operation: impl FnOnce(&mut Connection) -> StoreResult<T>) -> StoreResult<T> {
         let mut inner = self.lock();

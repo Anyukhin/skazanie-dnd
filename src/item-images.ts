@@ -3,7 +3,17 @@
 // его вида. Файлы лежат в public/assets/items/<asset-id>.png.
 import starterPresentation from '../data/starter-item-presentation.json'
 
+const MATERIAL_ART: Readonly<Record<string, string>> = {
+  "srd-5-2-1-material-familiar-incense": "/assets/items/starter-2014/incense.png",
+  "srd-5-2-1-material-platinum-ring-50gp": "/assets/ui/action-icons/warding-bond.png",
+  "srd-5-2-1-material-magic-mouth-10gp": "/assets/ui/action-icons/magic-mouth.png",
+  "srd-5-2-1-material-ivory-statuette-1500gp": "/assets/ui/action-icons/contingency.png"
+}
+
 export const ITEM_IMAGE_IDS: ReadonlySet<string> = new Set([
+  'item-dnd-5e-2014-spell-scroll-magic-missile',
+  'item-dnd-5e-2014-spell-scroll-misty-step',
+  'item-goodberry',
   'item-scenario-astohan-kaelan-tear',
   'item-scenario-astohan-lomar-ward',
   'item-srd-5-2-1-acid',
@@ -175,6 +185,8 @@ export type ItemImageInput = {
   imagePosition?: string
   /** Картинку загрузил игрок или ведущий (этап В5): она важнее любой заготовки. */
   imageCustom?: boolean
+  source_spell_id?: string
+  capabilities?: { use?: { kind: string } | null }
 }
 
 type StarterPresentation = { description: string; image: string; imagePosition?: string; legacy_images?: string[] }
@@ -211,10 +223,16 @@ export function itemImageFor(item: ItemImageInput): string | null {
   if (legacyStarter?.image) return legacyStarter.image
   const runtime = String(item.image ?? '').trim()
   if (runtime) return runtime
+  if (!item.catalog_id && (item.capabilities?.use?.kind === 'goodberry' || item.source_spell_id === 'goodberry')
+    && ITEM_IMAGE_IDS.has('item-goodberry')) return '/assets/items/item-goodberry.png'
   for (const value of [item.id, item.stock_id, item.catalog_id]) {
     const normalized = normalizeItemIdentifier(value)
     const imageId = normalized ? `item-${normalized}` : ''
     if (imageId && ITEM_IMAGE_IDS.has(imageId)) return `/assets/items/${imageId}.png`
+  }
+  for (const value of [item.catalog_id, item.stock_id, item.id]) {
+    const key = normalizeItemIdentifier(value)
+    if (Object.hasOwn(MATERIAL_ART, key)) return MATERIAL_ART[key]
   }
   const starter = starterItemPresentationFor(item)
   if (starter?.image) return starter.image

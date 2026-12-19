@@ -75,6 +75,16 @@ pub fn strip_derived_fields(state: &mut Value) {
     }
 }
 
+pub(crate) fn drop_prone_card() -> Value {
+    json!({
+        "id":"drop-prone", "name":"Лечь", "category":"common", "target":"self", "actionType":"free",
+        "range":0, "exploration":"combat-only", "mechanicsSupport":"verified",
+        "description":"Лечь без затрат перемещения. Чтобы встать, потребуется половина скорости.",
+        "sourceUrl":"https://5e14.dnd.su/articles/mechanics/158-movement-and-position/",
+        "effect":{"kind":"drop_prone"}
+    })
+}
+
 // --- входы и память ------------------------------------------------------------
 
 /// Входы вычисления помимо самого героя.
@@ -89,6 +99,15 @@ struct Inputs {
     /// `enervationContinuationActionFor(state, actor.id)` — хвост боевых действий.
     continuation: Option<Value>,
     vitality: bool,
+    break_ice: bool,
+    clean_acid: [bool; 2],
+    evade_tentacles: bool,
+    warding_bond: bool,
+    dismiss_defenses: Vec<Value>,
+    transfer_mark: Option<Value>,
+    strike_actions: Vec<Value>,
+    flame_actions: Vec<Value>,
+    drop_prone: bool,
     compulsion: bool,
 }
 
@@ -99,11 +118,20 @@ impl Inputs {
             core_catalog: state.is_some_and(sk_ruleset::catalog_policy::active),
             ruleset_id: sk_combat_content::combat_spells::ruleset_id_of(options.as_ref()),
             class_resources_2024: sk_combat_content::combat_actions::class_resource_options_for(state).class_resources_2024,
+            flame_actions: state.map(|s| crate::resolve::spell::continued::flame::cards(s, actor.get("id"))).unwrap_or_default(),
+            strike_actions: state.map(|s| crate::spells::strikes::extra_actions(s, actor.get("id"))).unwrap_or_default(),
+            transfer_mark: state.and_then(|s| crate::spells::strikes::transfer_card(s, actor.get("id"))),
+            dismiss_defenses: state.map(|s| crate::spells::defense::cards(s, actor.get("id"))).unwrap_or_default(),
+            warding_bond: state.is_some_and(|state| crate::spells::warding_bond::active(state, actor.get("id"))),
+            evade_tentacles: state.is_some_and(|s| crate::areas::overlap::tentacles(s, &sk_core::game::actor_id(actor)).is_some()),
+            clean_acid: state.map(|s| crate::spells::caustic_brew::available(s, actor)).unwrap_or_default(),
+            break_ice: state.is_some_and(|state| crate::spells::binding_ice::available(state, actor)),
             vitality: state.is_some_and(|state| crate::spells::vitality::active(state, actor.get("id"))),
             continuation: state.and_then(|state| {
                 crate::enervation_link::enervation_continuation_action_for(state, actor.get("id"), None)
                     .or_else(|| crate::spells::heat_metal::action_for(state, actor.get("id"), Some(crate::spells::heat_metal::ACTION)))
             }),
+            drop_prone: state.is_some_and(|s| sk_core::game::uses_2014(s) && sk_core::game::combat_active(s)),
             compulsion: state.is_some_and(|state| crate::spells::compulsion::active(state, actor.get("id"))),
         }
     }
@@ -112,7 +140,16 @@ impl Inputs {
         self.core_catalog.hash(hasher);
         self.ruleset_id.hash(hasher);
         self.class_resources_2024.hash(hasher);
+        self.evade_tentacles.hash(hasher);
+        self.break_ice.hash(hasher);
+        self.clean_acid.hash(hasher);
         self.vitality.hash(hasher);
+        self.warding_bond.hash(hasher);
+        for card in &self.flame_actions { hash_value(card, hasher); }
+        for card in &self.strike_actions { hash_value(card, hasher); }
+        if let Some(card) = &self.transfer_mark { hash_value(card, hasher); }
+        for card in &self.dismiss_defenses { hash_value(card, hasher); }
+        self.drop_prone.hash(hasher);
         self.compulsion.hash(hasher);
         match &self.continuation {
             Some(action) => {
@@ -160,8 +197,29 @@ impl Entry {
                 if let Some(continuation) = &self.inputs.continuation {
                     actions.push(continuation.clone());
                 }
+                actions.extend(self.inputs.dismiss_defenses.iter().cloned());
+                actions.extend(self.inputs.transfer_mark.iter().cloned());
+                actions.extend(self.inputs.strike_actions.iter().cloned());
+                actions.extend(self.inputs.flame_actions.iter().cloned());
+                if self.inputs.warding_bond {
+                    actions.push(crate::spells::warding_bond::card());
+                }
+                if self.inputs.evade_tentacles {
+                    actions.push(crate::areas::overlap::escape_card());
+                }
+                for (id, available) in crate::spells::caustic_brew::ACTIONS.into_iter().zip(self.inputs.clean_acid) {
+                    if available {
+                        actions.push(crate::spells::caustic_brew::card(id));
+                    }
+                }
+                if self.inputs.break_ice {
+                    actions.push(crate::spells::binding_ice::card());
+                }
                 if self.inputs.vitality {
                     actions.extend(crate::spells::vitality::cards());
+                }
+                if self.inputs.drop_prone {
+                    actions.push(drop_prone_card());
                 }
                 if self.inputs.compulsion {
                     actions.extend(crate::spells::compulsion::cards());

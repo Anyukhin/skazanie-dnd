@@ -42,6 +42,31 @@
 
 ## Магия Книги игрока 2014
 
+В текущем каталоге PHB кругов 0–6 из 307 карточек 105 имеют статус
+`verified`, 119 — `partial`, 83 — `heuristic`, 0 — `ruling-only`.
+[Сводка по всем 439 карточкам](known-limitations.md#срез-декабря-2026--показ-и-исполнение-заклинаний)
+включает дополнения. Статус описывает правило редакции 2014 года.
+В аудите без приложенных доказательств `accepted` равен нулю. Для полной
+приёмки нужны подтверждения сценариев, одного статуса механики недостаточно.
+
+Для пересчёта из корня выполните команду. В первой строке будет весь каталог,
+во второй — PHB, статусы идут в порядке таблицы.
+
+```powershell
+node --input-type=module -e "
+import { auditSpellAcceptance } from './server/spell-acceptance-audit.mjs'
+import catalog from './data/dndsu-spells-0-6.json' with { type: 'json' }
+const phb = new Set(catalog.spells.filter(s => s.sourceBooks.some(b => /^player\x27s handbook$/i.test(b))).map(s => s.id))
+const { spells, summary } = auditSpellAcceptance()
+for (const rows of [spells, spells.filter(s => phb.has(s.spellId))]) {
+  console.log(rows.length, ['verified','partial','heuristic','ruling-only'].map(k => rows.filter(s => s.availability.supportStatus === k).length))
+}
+console.log('accepted', summary.accepted)
+"
+```
+
+**История изменений.**
+
 При сверке 12 декабря 2026 года у 89 из 307 заклинаний PHB кругов 0–6
 изменился профиль правил редакции 2014. Из них 30 впервые получили исполнимую
 часть. До `verified` доведены «Брызги кислоты», «Луч холода»,

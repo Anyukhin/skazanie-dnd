@@ -1,0 +1,28 @@
+.pickup-chooser {
+  margin: auto;
+  width: min(22rem, 92vw);
+  max-height: 70dvh;
+  overflow-y: auto;
+  padding: 1rem;
+  color: #f0dfc0;
+  background: #211e19;
+  border: 1px solid #aa8652;
+  border-radius: .5rem;
+}
+.pickup-chooser::backdrop { background: #100e0b80; }
+.pickup-chooser button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  width: 100%;
+  margin-top: .5rem;
+  padding: .6rem;
+  text-align: left;
+  color: inherit;
+  background: #352f25;
+  border: 1px solid #796449;
+  border-radius: .25rem;
+}
+.pickup-chooser button:is(:hover, :focus-visible) { outline: 2px solid #deb572; }
+.pickup-chooser small { text-align: right; color: #dfc79c; }

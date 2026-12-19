@@ -316,17 +316,17 @@ function sorcerer({ torso, cloth, brass: metal }: Tailor) {
     bead([0, 1.45, .15], [.018, .019, .016], '#66b6bb'))
 }
 
-export function dressVillager(root: T.Object3D, style: Villager, procedural: boolean) {
-  const female = style === 'elva' || style === 'ilara'
+export function dressVillager(root: T.Object3D, style: Villager, procedural: boolean, face: Villager = style) {
+  const female = face === 'elva' || face === 'ilara'
   const kit = tailor(root, procedural, female)
   root.traverse(node => {
     if (!(node instanceof T.Mesh)) return
     if (/^(Body|Arms_1|Male_Ranger_Body.*|Male_Ranger_Head_Hood|Hair_.*|mage-.*|helmet.*|spell-focus|rogue-.*|quiver|torso-.*|belt|(?:right|left)-(?:shoulder|upper-arm))$/u.test(node.name)) node.visible = false
   })
-  portrait(root, kit, style)
-  if (!female) sleeves(kit, style)
+  portrait(root, kit, face)
+  if (style !== 'elva' && style !== 'ilara') sleeves(kit, style)
   footwear(root, kit, style)
-  if (style === 'marten' || style === 'torren' || female) return merchantAttire(kit, style)
+  if (style === 'marten' || style === 'torren' || style === 'elva' || style === 'ilara') return merchantAttire(kit, style)
   if (style === 'halvar' || style === 'watcher') return cloak(kit, style === 'halvar')
   const dress = { lars: ferryman, toban: miller, gedrik: commander, lomar: sorcerer }
   dress[style](kit)

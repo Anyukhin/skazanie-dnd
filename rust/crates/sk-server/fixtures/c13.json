@@ -1397,7 +1397,8 @@
                 "tags": [
                   "resident",
                   "activity:study",
-                  "female"
+                  "female",
+                  "resident-pair"
                 ],
                 "inventory": [],
                 "dossier": []
@@ -1413,7 +1414,8 @@
                 "tags": [
                   "resident",
                   "activity:carry",
-                  "male"
+                  "male",
+                  "resident-pair"
                 ],
                 "inventory": [],
                 "dossier": []
@@ -1543,8 +1545,8 @@
               "name": "Айла Фенн",
               "role": "учётчица грузов",
               "location_id": "location-1",
-              "x": 5,
-              "y": 11,
+              "x": 4,
+              "y": 9,
               "anchor_prop_id": "ts-table_small-1",
               "stance": "neutral",
               "alive": true,
@@ -2431,7 +2433,8 @@
                 "tags": [
                   "resident",
                   "activity:study",
-                  "female"
+                  "female",
+                  "resident-pair"
                 ],
                 "inventory": [],
                 "dossier": []
@@ -2447,7 +2450,8 @@
                 "tags": [
                   "resident",
                   "activity:carry",
-                  "male"
+                  "male",
+                  "resident-pair"
                 ],
                 "inventory": [],
                 "dossier": []
@@ -2577,8 +2581,8 @@
               "name": "Айла Фенн",
               "role": "учётчица грузов",
               "location_id": "location-1",
-              "x": 5,
-              "y": 11,
+              "x": 4,
+              "y": 9,
               "anchor_prop_id": "ts-table_small-1",
               "stance": "neutral",
               "alive": true,
@@ -3038,7 +3042,7 @@
           },
           "social": {
             "schema_version": 4,
-            "npcs": "<sha256:135c2344486faf360ef1e96b58f73d01ea14d422c2d5e619b97a5ac12d2ef159:4131>",
+            "npcs": "<sha256:f6670f0ee25670b5a518f993a380c58f9acf122aa6611086fa8132a7ac7ebe80:4163>",
             "relationships": {
               "npc-59170ffd1890-1": {
                 "hero-1": 0,
@@ -3521,11 +3525,11 @@
                 "source_event_id": "<uuid>"
               },
               {
-                "npc_id": "resident-3cf3f57641d92c5a",
+                "npc_id": "starter-provisioner",
                 "location_id": "location-1",
-                "x": 4,
-                "y": 10,
-                "anchor_prop_id": "ts-table_small-1",
+                "x": 8,
+                "y": 11,
+                "anchor_prop_id": "ts-stairs-up-2",
                 "placement_reason": "role-suitable-post",
                 "policy_id": "skazanie:npc-world-v1",
                 "source_event_id": "<uuid>"
@@ -3541,21 +3545,21 @@
                 "source_event_id": "<uuid>"
               },
               {
-                "npc_id": "resident-f706943dd0d2e149",
+                "npc_id": "resident-3cf3f57641d92c5a",
                 "location_id": "location-1",
-                "x": 5,
-                "y": 11,
+                "x": 4,
+                "y": 10,
                 "anchor_prop_id": "ts-table_small-1",
                 "placement_reason": "role-suitable-post",
                 "policy_id": "skazanie:npc-world-v1",
                 "source_event_id": "<uuid>"
               },
               {
-                "npc_id": "starter-provisioner",
+                "npc_id": "resident-f706943dd0d2e149",
                 "location_id": "location-1",
-                "x": 8,
-                "y": 11,
-                "anchor_prop_id": "ts-stairs-up-2",
+                "x": 4,
+                "y": 9,
+                "anchor_prop_id": "ts-table_small-1",
                 "placement_reason": "role-suitable-post",
                 "policy_id": "skazanie:npc-world-v1",
                 "source_event_id": "<uuid>"
@@ -3567,12 +3571,12 @@
                 "max_hp": 4,
                 "alive": true
               },
-              "resident-3cf3f57641d92c5a": {
+              "resident-aecba589d8d2ebaf": {
                 "hp": 4,
                 "max_hp": 4,
                 "alive": true
               },
-              "resident-aecba589d8d2ebaf": {
+              "resident-3cf3f57641d92c5a": {
                 "hp": 4,
                 "max_hp": 4,
                 "alive": true
@@ -3860,8 +3864,8 @@
               "name": "Айла Фенн",
               "role": "учётчица грузов",
               "location_id": "location-1",
-              "x": 5,
-              "y": 11,
+              "x": 4,
+              "y": 9,
               "anchor_prop_id": "ts-table_small-1",
               "stance": "neutral",
               "alive": true,
@@ -4174,7 +4178,7 @@
           },
           "social": {
             "schema_version": 4,
-            "npcs": "<sha256:135c2344486faf360ef1e96b58f73d01ea14d422c2d5e619b97a5ac12d2ef159:4131>",
+            "npcs": "<sha256:f6670f0ee25670b5a518f993a380c58f9acf122aa6611086fa8132a7ac7ebe80:4163>",
             "relationships": {
               "npc-59170ffd1890-1": {
                 "hero-1": 0,
@@ -4657,11 +4661,11 @@
                 "source_event_id": "<uuid>"
               },
               {
-                "npc_id": "resident-3cf3f57641d92c5a",
+                "npc_id": "starter-provisioner",
                 "location_id": "location-1",
-                "x": 4,
-                "y": 10,
-                "anchor_prop_id": "ts-table_small-1",
+                "x": 8,
+                "y": 11,
+                "anchor_prop_id": "ts-stairs-up-2",
                 "placement_reason": "role-suitable-post",
                 "policy_id": "skazanie:npc-world-v1",
                 "source_event_id": "<uuid>"
@@ -4677,21 +4681,21 @@
                 "source_event_id": "<uuid>"
               },
               {
-                "npc_id": "resident-f706943dd0d2e149",
+                "npc_id": "resident-3cf3f57641d92c5a",
                 "location_id": "location-1",
-                "x": 5,
-                "y": 11,
+                "x": 4,
+                "y": 10,
                 "anchor_prop_id": "ts-table_small-1",
                 "placement_reason": "role-suitable-post",
                 "policy_id": "skazanie:npc-world-v1",
                 "source_event_id": "<uuid>"
               },
               {
-                "npc_id": "starter-provisioner",
+                "npc_id": "resident-f706943dd0d2e149",
                 "location_id": "location-1",
-                "x": 8,
-                "y": 11,
-                "anchor_prop_id": "ts-stairs-up-2",
+                "x": 4,
+                "y": 9,
+                "anchor_prop_id": "ts-table_small-1",
                 "placement_reason": "role-suitable-post",
                 "policy_id": "skazanie:npc-world-v1",
                 "source_event_id": "<uuid>"
@@ -4703,12 +4707,12 @@
                 "max_hp": 4,
                 "alive": true
               },
-              "resident-3cf3f57641d92c5a": {
+              "resident-aecba589d8d2ebaf": {
                 "hp": 4,
                 "max_hp": 4,
                 "alive": true
               },
-              "resident-aecba589d8d2ebaf": {
+              "resident-3cf3f57641d92c5a": {
                 "hp": 4,
                 "max_hp": 4,
                 "alive": true
@@ -4996,8 +5000,8 @@
               "name": "Айла Фенн",
               "role": "учётчица грузов",
               "location_id": "location-1",
-              "x": 5,
-              "y": 11,
+              "x": 4,
+              "y": 9,
               "anchor_prop_id": "ts-table_small-1",
               "stance": "neutral",
               "alive": true,
@@ -5800,7 +5804,8 @@
                 "tags": [
                   "resident",
                   "activity:study",
-                  "female"
+                  "female",
+                  "resident-pair"
                 ],
                 "inventory": [],
                 "dossier": []
@@ -5816,7 +5821,8 @@
                 "tags": [
                   "resident",
                   "activity:carry",
-                  "male"
+                  "male",
+                  "resident-pair"
                 ],
                 "inventory": [],
                 "dossier": []
@@ -5946,8 +5952,8 @@
               "name": "Айла Фенн",
               "role": "учётчица грузов",
               "location_id": "location-1",
-              "x": 5,
-              "y": 11,
+              "x": 4,
+              "y": 9,
               "anchor_prop_id": "ts-table_small-1",
               "stance": "neutral",
               "alive": true,
@@ -6819,7 +6825,8 @@
                 "tags": [
                   "resident",
                   "activity:study",
-                  "female"
+                  "female",
+                  "resident-pair"
                 ],
                 "inventory": [],
                 "dossier": []
@@ -6835,7 +6842,8 @@
                 "tags": [
                   "resident",
                   "activity:carry",
-                  "male"
+                  "male",
+                  "resident-pair"
                 ],
                 "inventory": [],
                 "dossier": []
@@ -6965,8 +6973,8 @@
               "name": "Айла Фенн",
               "role": "учётчица грузов",
               "location_id": "location-1",
-              "x": 5,
-              "y": 11,
+              "x": 4,
+              "y": 9,
               "anchor_prop_id": "ts-table_small-1",
               "stance": "neutral",
               "alive": true,
@@ -7712,7 +7720,8 @@
                 "tags": [
                   "resident",
                   "activity:study",
-                  "female"
+                  "female",
+                  "resident-pair"
                 ],
                 "inventory": [],
                 "dossier": []
@@ -7728,7 +7737,8 @@
                 "tags": [
                   "resident",
                   "activity:carry",
-                  "male"
+                  "male",
+                  "resident-pair"
                 ],
                 "inventory": [],
                 "dossier": []
@@ -7824,9 +7834,9 @@
               "name": "Рей Вейн",
               "role": "носильщик",
               "location_id": "location-1",
-              "x": 37,
-              "y": 19,
-              "anchor_prop_id": "prop-255-crate_stack",
+              "x": 2,
+              "y": 15,
+              "anchor_prop_id": "prop-174-crate_stack",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
@@ -7858,9 +7868,9 @@
               "name": "Айла Фенн",
               "role": "учётчица грузов",
               "location_id": "location-1",
-              "x": 28,
-              "y": 6,
-              "anchor_prop_id": "prop-209-table_long",
+              "x": 3,
+              "y": 15,
+              "anchor_prop_id": "prop-309-bed",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
@@ -8589,7 +8599,8 @@
                 "tags": [
                   "resident",
                   "activity:study",
-                  "female"
+                  "female",
+                  "resident-pair"
                 ],
                 "inventory": [],
                 "dossier": []
@@ -8605,7 +8616,8 @@
                 "tags": [
                   "resident",
                   "activity:carry",
-                  "male"
+                  "male",
+                  "resident-pair"
                 ],
                 "inventory": [],
                 "dossier": []
@@ -8701,9 +8713,9 @@
               "name": "Рей Вейн",
               "role": "носильщик",
               "location_id": "location-1",
-              "x": 37,
-              "y": 19,
-              "anchor_prop_id": "prop-255-crate_stack",
+              "x": 2,
+              "y": 15,
+              "anchor_prop_id": "prop-174-crate_stack",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
@@ -8735,9 +8747,9 @@
               "name": "Айла Фенн",
               "role": "учётчица грузов",
               "location_id": "location-1",
-              "x": 28,
-              "y": 6,
-              "anchor_prop_id": "prop-209-table_long",
+              "x": 3,
+              "y": 15,
+              "anchor_prop_id": "prop-309-bed",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
@@ -9163,7 +9175,7 @@
           },
           "social": {
             "schema_version": 4,
-            "npcs": "<sha256:135c2344486faf360ef1e96b58f73d01ea14d422c2d5e619b97a5ac12d2ef159:4131>",
+            "npcs": "<sha256:f6670f0ee25670b5a518f993a380c58f9acf122aa6611086fa8132a7ac7ebe80:4163>",
             "relationships": {
               "npc-59170ffd1890-1": {
                 "hero-1": 0,
@@ -9528,11 +9540,11 @@
                 "source_event_id": "<uuid>"
               },
               {
-                "npc_id": "resident-3cf3f57641d92c5a",
+                "npc_id": "starter-provisioner",
                 "location_id": "location-1",
-                "x": 28,
-                "y": 13,
-                "anchor_prop_id": "prop-226-crate",
+                "x": 22,
+                "y": 24,
+                "anchor_prop_id": "prop-116-market_stall",
                 "placement_reason": "role-suitable-post",
                 "policy_id": "skazanie:npc-world-v1",
                 "source_event_id": "<uuid>"
@@ -9548,21 +9560,21 @@
                 "source_event_id": "<uuid>"
               },
               {
-                "npc_id": "resident-f706943dd0d2e149",
+                "npc_id": "resident-3cf3f57641d92c5a",
                 "location_id": "location-1",
-                "x": 31,
-                "y": 7,
-                "anchor_prop_id": "prop-197-table_long",
+                "x": 8,
+                "y": 20,
+                "anchor_prop_id": "prop-183-chest",
                 "placement_reason": "role-suitable-post",
                 "policy_id": "skazanie:npc-world-v1",
                 "source_event_id": "<uuid>"
               },
               {
-                "npc_id": "starter-provisioner",
+                "npc_id": "resident-f706943dd0d2e149",
                 "location_id": "location-1",
-                "x": 22,
-                "y": 24,
-                "anchor_prop_id": "prop-116-market_stall",
+                "x": 8,
+                "y": 19,
+                "anchor_prop_id": "prop-179-alchemy_table",
                 "placement_reason": "role-suitable-post",
                 "policy_id": "skazanie:npc-world-v1",
                 "source_event_id": "<uuid>"
@@ -9574,12 +9586,12 @@
                 "max_hp": 4,
                 "alive": true
               },
-              "resident-3cf3f57641d92c5a": {
+              "resident-aecba589d8d2ebaf": {
                 "hp": 4,
                 "max_hp": 4,
                 "alive": true
               },
-              "resident-aecba589d8d2ebaf": {
+              "resident-3cf3f57641d92c5a": {
                 "hp": 4,
                 "max_hp": 4,
                 "alive": true
@@ -9833,9 +9845,9 @@
               "name": "Рей Вейн",
               "role": "носильщик",
               "location_id": "location-1",
-              "x": 28,
-              "y": 13,
-              "anchor_prop_id": "prop-226-crate",
+              "x": 8,
+              "y": 20,
+              "anchor_prop_id": "prop-183-chest",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
@@ -9867,9 +9879,9 @@
               "name": "Айла Фенн",
               "role": "учётчица грузов",
               "location_id": "location-1",
-              "x": 31,
-              "y": 7,
-              "anchor_prop_id": "prop-197-table_long",
+              "x": 8,
+              "y": 19,
+              "anchor_prop_id": "prop-179-alchemy_table",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
@@ -10656,7 +10668,8 @@
                 "tags": [
                   "resident",
                   "activity:study",
-                  "female"
+                  "female",
+                  "resident-pair"
                 ],
                 "inventory": [],
                 "dossier": []
@@ -10672,7 +10685,8 @@
                 "tags": [
                   "resident",
                   "activity:carry",
-                  "male"
+                  "male",
+                  "resident-pair"
                 ],
                 "inventory": [],
                 "dossier": []
@@ -10802,8 +10816,8 @@
               "name": "Айла Фенн",
               "role": "учётчица грузов",
               "location_id": "location-1",
-              "x": 5,
-              "y": 11,
+              "x": 4,
+              "y": 9,
               "anchor_prop_id": "ts-table_small-1",
               "stance": "neutral",
               "alive": true,
@@ -11675,7 +11689,8 @@
                 "tags": [
                   "resident",
                   "activity:study",
-                  "female"
+                  "female",
+                  "resident-pair"
                 ],
                 "inventory": [],
                 "dossier": []
@@ -11691,7 +11706,8 @@
                 "tags": [
                   "resident",
                   "activity:carry",
-                  "male"
+                  "male",
+                  "resident-pair"
                 ],
                 "inventory": [],
                 "dossier": []
@@ -11821,8 +11837,8 @@
               "name": "Айла Фенн",
               "role": "учётчица грузов",
               "location_id": "location-1",
-              "x": 5,
-              "y": 11,
+              "x": 4,
+              "y": 9,
               "anchor_prop_id": "ts-table_small-1",
               "stance": "neutral",
               "alive": true,
@@ -13806,13 +13822,13 @@
         "event_type": "NpcPlaced",
         "actor_id": null,
         "payload": {
-          "npc_id": "resident-3cf3f57641d92c5a",
-          "npc_name": "Рей Вейн",
-          "npc_role": "носильщик",
+          "npc_id": "starter-provisioner",
+          "npc_name": "Мартен Рыжий",
+          "npc_role": "Странствующий торговец припасами",
           "location_id": "location-1",
-          "x": 4,
-          "y": 10,
-          "anchor_prop_id": "ts-table_small-1",
+          "x": 8,
+          "y": 11,
+          "anchor_prop_id": "ts-stairs-up-2",
           "placement_reason": "role-suitable-post",
           "policy_id": "skazanie:npc-world-v1",
           "vitality": {
@@ -13848,12 +13864,12 @@
         "event_type": "NpcPlaced",
         "actor_id": null,
         "payload": {
-          "npc_id": "resident-f706943dd0d2e149",
-          "npc_name": "Айла Фенн",
-          "npc_role": "учётчица грузов",
+          "npc_id": "resident-3cf3f57641d92c5a",
+          "npc_name": "Рей Вейн",
+          "npc_role": "носильщик",
           "location_id": "location-1",
-          "x": 5,
-          "y": 11,
+          "x": 4,
+          "y": 10,
           "anchor_prop_id": "ts-table_small-1",
           "placement_reason": "role-suitable-post",
           "policy_id": "skazanie:npc-world-v1",
@@ -13869,13 +13885,13 @@
         "event_type": "NpcPlaced",
         "actor_id": null,
         "payload": {
-          "npc_id": "starter-provisioner",
-          "npc_name": "Мартен Рыжий",
-          "npc_role": "Странствующий торговец припасами",
+          "npc_id": "resident-f706943dd0d2e149",
+          "npc_name": "Айла Фенн",
+          "npc_role": "учётчица грузов",
           "location_id": "location-1",
-          "x": 8,
-          "y": 11,
-          "anchor_prop_id": "ts-stairs-up-2",
+          "x": 4,
+          "y": 9,
+          "anchor_prop_id": "ts-table_small-1",
           "placement_reason": "role-suitable-post",
           "policy_id": "skazanie:npc-world-v1",
           "vitality": {
@@ -14037,13 +14053,13 @@
         "event_type": "NpcPlaced",
         "actor_id": null,
         "payload": {
-          "npc_id": "resident-3cf3f57641d92c5a",
-          "npc_name": "Рей Вейн",
-          "npc_role": "носильщик",
+          "npc_id": "starter-provisioner",
+          "npc_name": "Мартен Рыжий",
+          "npc_role": "Странствующий торговец припасами",
           "location_id": "location-1",
-          "x": 37,
-          "y": 19,
-          "anchor_prop_id": "prop-255-crate_stack",
+          "x": 16,
+          "y": 23,
+          "anchor_prop_id": "market-stall-4",
           "placement_reason": "role-suitable-post",
           "policy_id": "skazanie:npc-world-v1",
           "vitality": {
@@ -14079,13 +14095,13 @@
         "event_type": "NpcPlaced",
         "actor_id": null,
         "payload": {
-          "npc_id": "resident-f706943dd0d2e149",
-          "npc_name": "Айла Фенн",
-          "npc_role": "учётчица грузов",
+          "npc_id": "resident-3cf3f57641d92c5a",
+          "npc_name": "Рей Вейн",
+          "npc_role": "носильщик",
           "location_id": "location-1",
-          "x": 28,
-          "y": 6,
-          "anchor_prop_id": "prop-209-table_long",
+          "x": 2,
+          "y": 15,
+          "anchor_prop_id": "prop-174-crate_stack",
           "placement_reason": "role-suitable-post",
           "policy_id": "skazanie:npc-world-v1",
           "vitality": {
@@ -14100,13 +14116,13 @@
         "event_type": "NpcPlaced",
         "actor_id": null,
         "payload": {
-          "npc_id": "starter-provisioner",
-          "npc_name": "Мартен Рыжий",
-          "npc_role": "Странствующий торговец припасами",
+          "npc_id": "resident-f706943dd0d2e149",
+          "npc_name": "Айла Фенн",
+          "npc_role": "учётчица грузов",
           "location_id": "location-1",
-          "x": 16,
-          "y": 23,
-          "anchor_prop_id": "market-stall-4",
+          "x": 3,
+          "y": 15,
+          "anchor_prop_id": "prop-309-bed",
           "placement_reason": "role-suitable-post",
           "policy_id": "skazanie:npc-world-v1",
           "vitality": {
@@ -14213,13 +14229,13 @@
         "event_type": "NpcPlaced",
         "actor_id": null,
         "payload": {
-          "npc_id": "resident-3cf3f57641d92c5a",
-          "npc_name": "Рей Вейн",
-          "npc_role": "носильщик",
+          "npc_id": "starter-provisioner",
+          "npc_name": "Мартен Рыжий",
+          "npc_role": "Странствующий торговец припасами",
           "location_id": "location-1",
-          "x": 28,
-          "y": 13,
-          "anchor_prop_id": "prop-226-crate",
+          "x": 22,
+          "y": 24,
+          "anchor_prop_id": "prop-116-market_stall",
           "placement_reason": "role-suitable-post",
           "policy_id": "skazanie:npc-world-v1",
           "vitality": {
@@ -14255,13 +14271,13 @@
         "event_type": "NpcPlaced",
         "actor_id": null,
         "payload": {
-          "npc_id": "resident-f706943dd0d2e149",
-          "npc_name": "Айла Фенн",
-          "npc_role": "учётчица грузов",
+          "npc_id": "resident-3cf3f57641d92c5a",
+          "npc_name": "Рей Вейн",
+          "npc_role": "носильщик",
           "location_id": "location-1",
-          "x": 31,
-          "y": 7,
-          "anchor_prop_id": "prop-197-table_long",
+          "x": 8,
+          "y": 20,
+          "anchor_prop_id": "prop-183-chest",
           "placement_reason": "role-suitable-post",
           "policy_id": "skazanie:npc-world-v1",
           "vitality": {
@@ -14276,13 +14292,13 @@
         "event_type": "NpcPlaced",
         "actor_id": null,
         "payload": {
-          "npc_id": "starter-provisioner",
-          "npc_name": "Мартен Рыжий",
-          "npc_role": "Странствующий торговец припасами",
+          "npc_id": "resident-f706943dd0d2e149",
+          "npc_name": "Айла Фенн",
+          "npc_role": "учётчица грузов",
           "location_id": "location-1",
-          "x": 22,
-          "y": 24,
-          "anchor_prop_id": "prop-116-market_stall",
+          "x": 8,
+          "y": 19,
+          "anchor_prop_id": "prop-179-alchemy_table",
           "placement_reason": "role-suitable-post",
           "policy_id": "skazanie:npc-world-v1",
           "vitality": {
@@ -14365,13 +14381,13 @@
         "event_type": "NpcPlaced",
         "actor_id": null,
         "payload": {
-          "npc_id": "resident-3cf3f57641d92c5a",
-          "npc_name": "Рей Вейн",
-          "npc_role": "носильщик",
+          "npc_id": "starter-provisioner",
+          "npc_name": "Мартен Рыжий",
+          "npc_role": "Странствующий торговец припасами",
           "location_id": "location-1",
-          "x": 4,
-          "y": 10,
-          "anchor_prop_id": "ts-table_small-1",
+          "x": 8,
+          "y": 11,
+          "anchor_prop_id": "ts-stairs-up-2",
           "placement_reason": "role-suitable-post",
           "policy_id": "skazanie:npc-world-v1",
           "vitality": {
@@ -14407,12 +14423,12 @@
         "event_type": "NpcPlaced",
         "actor_id": null,
         "payload": {
-          "npc_id": "resident-f706943dd0d2e149",
-          "npc_name": "Айла Фенн",
-          "npc_role": "учётчица грузов",
+          "npc_id": "resident-3cf3f57641d92c5a",
+          "npc_name": "Рей Вейн",
+          "npc_role": "носильщик",
           "location_id": "location-1",
-          "x": 5,
-          "y": 11,
+          "x": 4,
+          "y": 10,
           "anchor_prop_id": "ts-table_small-1",
           "placement_reason": "role-suitable-post",
           "policy_id": "skazanie:npc-world-v1",
@@ -14428,13 +14444,13 @@
         "event_type": "NpcPlaced",
         "actor_id": null,
         "payload": {
-          "npc_id": "starter-provisioner",
-          "npc_name": "Мартен Рыжий",
-          "npc_role": "Странствующий торговец припасами",
+          "npc_id": "resident-f706943dd0d2e149",
+          "npc_name": "Айла Фенн",
+          "npc_role": "учётчица грузов",
           "location_id": "location-1",
-          "x": 8,
-          "y": 11,
-          "anchor_prop_id": "ts-stairs-up-2",
+          "x": 4,
+          "y": 9,
+          "anchor_prop_id": "ts-table_small-1",
           "placement_reason": "role-suitable-post",
           "policy_id": "skazanie:npc-world-v1",
           "vitality": {

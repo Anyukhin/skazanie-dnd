@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo } from 'react'
 import { memoryTransportRequestInit } from './ai-client'
-import { residentVisible } from './resident-conversation'
+import { residentVisible, type ResidentScene } from './resident-conversation'
+import { onAssignment } from './resident-route'
 import { actorFootprintSize } from './tactical-ui'
 import type { BoardAnimationActor } from './TacticalBoard'
 import type { TacticalMap } from './types'
@@ -11,7 +12,7 @@ function neighbors(map: TacticalMap, actors: BoardAnimationActor[], actorId: str
   const hero = actors.find(a => a.kind === 'hero' && a.id === actorId && !a.defeated)
   if (!hero) return []
   const distance = (a: BoardAnimationActor) => Math.hypot(a.x - hero.x, a.y - hero.y)
-  return actors.filter(a => a.kind === 'neutral' && a.activity && !a.defeated && actorFootprintSize(a) === 1
+  return actors.filter(a => a.kind === 'neutral' && a.activity && !onAssignment(a) && !a.defeated && actorFootprintSize(a) === 1
     && distance(a) <= 12 && residentVisible(map, a, hero)).sort((a, b) => distance(a) - distance(b))
 }
 
@@ -19,6 +20,8 @@ export function createResidentLines(room: string, actorId: string) {
   const ready = new Map<string, string>()
   let visible = new Map<string, string>()
   let pending: { controller: AbortController; ids: Set<string> } | undefined
+  let meeting: { controller: AbortController; ids: string[] } | undefined
+  let sceneRetryAt = 0
   let exchange: { controller: AbortController; ids: string[] } | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   let retryAt = 0
@@ -99,6 +102,38 @@ export function createResidentLines(room: string, actorId: string) {
     }
   }
 
+  // Сервер отбирает только открытые обоим свидетелям события. Текст
+  // из старого кадра нельзя показывать после возвращения на ту же карту.
+  async function scene(ids: string[], cancel: AbortSignal): Promise<ResidentScene | undefined> {
+    if (meeting || cancel.aborted || Date.now() < sceneRetryAt || ids.length < 2 || ids.length > 12 || !ids.every(id => visible.has(id))) return
+    const controller = new AbortController()
+    meeting = { controller, ids }
+    const signal = AbortSignal.any([cancel, controller.signal, AbortSignal.timeout(5000)])
+    try {
+      const response = await fetch(`/api/rooms/${encodeURIComponent(room)}/ambient`, memoryTransportRequestInit({
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ actor_id: actorId, npc_ids: ids, social_scene: true }), signal,
+      }))
+      if (!response.ok) return
+      const body = await response.json()
+      if (signal.aborted) return
+      if (Number.isFinite(body?.retry_after_ms) && body.retry_after_ms > 5000) {
+        sceneRetryAt = Date.now() + Math.min(body.retry_after_ms, 60_000)
+      }
+      const data = body?.scene
+      if (!data || !ids.includes(data.from) || !ids.includes(data.to) || data.from === data.to
+        || !visible.has(data.from) || !visible.has(data.to) || typeof data.key !== 'string' || !/^[0-9a-f]{24}$/.test(data.key)
+        || !['support', 'respect', 'dispute', 'greeting'].includes(data.kind)
+        || !Array.isArray(data.lines) || data.lines.length !== 2
+        || !data.lines.every((line: unknown) => typeof line === 'string' && line.trim() && line.length <= 160)) return
+      return { key: data.key, from: data.from, to: data.to, kind: data.kind, lines: data.lines }
+    } catch {
+      return
+    } finally {
+      if (meeting?.controller === controller) meeting = undefined
+    }
+  }
+
   function update(map: TacticalMap | null, actors: BoardAnimationActor[]) {
     const next = new Map((map ? neighbors(map, actors, actorId) : []).map(a => [a.id, a.activity!.kind + ':' + a.activity!.text]))
     for (const [id, kind] of visible) {
@@ -106,6 +141,10 @@ export function createResidentLines(room: string, actorId: string) {
       ready.delete(id)
       // Даже если житель снова выйдет из тумана до ответа, старая строка уже не годится.
       pending?.ids.delete(id)
+      if (meeting?.ids.includes(id)) {
+        meeting.controller.abort()
+        meeting = undefined
+      }
       if (exchange?.ids.includes(id)) {
         exchange.controller.abort()
         exchange = undefined
@@ -130,7 +169,7 @@ export function createResidentLines(room: string, actorId: string) {
     return text
   }
 
-  return { take, pair, update, stop: () => update(null, []) }
+  return { take, pair, scene, update, stop: () => update(null, []) }
 }
 
 export function useResidentLines(room: string, actorId: string, map: TacticalMap | null,

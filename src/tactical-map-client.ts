@@ -192,17 +192,29 @@ export function spellBarrierMap(
   let edges: TacticalMap['edges'] | null = null
   for (const { cells, barrier } of effects) {
     if (barrier?.version !== 1 || !cells?.length || (sightOnly && barrier.kind === 'force')) continue
-    const dx = barrier.side === 'west' ? -1 : barrier.side === 'east' ? 1 : 0
-    const dy = barrier.side === 'north' ? -1 : barrier.side === 'south' ? 1 : 0
-    for (const { x, y } of cells) {
+    if (barrier.kind === 'ring') continue
+    for (const [index, { x, y }] of cells.entries()) {
+      const side = barrier.sides ? barrier.sides[index] : barrier.side
+      if (!side) continue
+      const dx = side === 'west' ? -1 : side === 'east' ? 1 : 0
+      const dy = side === 'north' ? -1 : side === 'south' ? 1 : 0
       if (!revealedAt(map, x, y) || !revealedAt(map, x + dx, y + dy)) continue
       const edge = canonicalEdge(x, y, x + dx, y + dy)
       if (!edge) continue
       edges ??= { ...map.edges }
-      edges[edgeKey(edge.x, edge.y, edge.dir)] = { ...edge, kind: 'wall', blocksMove: true, blocksSight: true, cover: 'none', doorId: null }
+      const key = edgeKey(edge.x, edge.y, edge.dir)
+      if (barrier.kind === 'passage') {
+        if (edges[key]?.kind === 'wall' && !edges[key].doorId) delete edges[key]
+      } else {
+        edges[key] = { ...edge, kind: 'wall', blocksMove: true, blocksSight: true, cover: 'none', doorId: null }
+      }
     }
   }
-  return edges ? { ...map, edges } : map
+  if (!edges) return map
+  // Ключ окружения 3D должен меняться и при появлении/закрытии проёма,
+  // даже когда каноническая карта сцены осталась прежней.
+  const terrainHash = map.terrainHash + ':' + fnv1a(JSON.stringify(edges))
+  return { ...map, edges, terrainHash }
 }
 
 export function edgeBetween(map: TacticalMap, ax: number, ay: number, bx: number, by: number): TacticalEdge | null {
@@ -466,6 +478,7 @@ function decodeProp(value: unknown): TacticalProp | null {
   return {
     id,
     assetId: text(raw.assetId, 120),
+    ...(typeof raw.looseWeightLb === 'number' && raw.looseWeightLb > 0 ? { looseWeightLb: raw.looseWeightLb } : {}),
     ...(text(raw.label, 120) ? { label: text(raw.label, 120) } : {}),
     x: Number(raw.x) || 0,
     y: Number(raw.y) || 0,

@@ -4,7 +4,7 @@ import { bead, cord, finish, paint, panel, sides, tau, wrap, type Tailor } from 
 const navy = '#2c465c', brass = '#bd9250', smoke = '#665c50', ash = '#352f2d'
 const grey = '#787979', steel = '#797474'
 
-function weathered(sentry: boolean) {
+function weathered(sentry: boolean, parade = false) {
   return finish(0, ctx => {
     ctx.fillStyle = sentry ? '#303f54' : '#85827b'
     ctx.fillRect(0, 0, 512, 512)
@@ -26,6 +26,7 @@ function weathered(sentry: boolean) {
       ctx.fillStyle = next() < .5 ? '#e5c4a322' : '#160f0c46'
       ctx.fillRect(next() * 512, next() * 512, 1, 1 + next() * 9)
     }
+    if (parade) return
     for (let i = 0; i < 70; i++) {
       const x = next() * 512, y = 520 - next() ** 2 * (sentry ? 228 : 98)
       const stain = ctx.createRadialGradient(x, y, 0, x, y, 57)
@@ -37,7 +38,7 @@ function weathered(sentry: boolean) {
   })
 }
 
-function watchHelm({ head, brass: metal }: Tailor) {
+export function watchHelm({ head, brass: metal }: Tailor) {
   head('halvar-kettle-helm', metal, wrap([
     [1.894, .001, .001, -.017, smoke], [1.879, .044, .049, -.017, steel],
     [1.862, .077, .091, -.017, '#a29984'], [1.813, .108, .125, -.017, steel],
@@ -67,7 +68,7 @@ function hood({ head, cloth }: Tailor) {
 }
 
 export function cloak(kit: Tailor, sentry: boolean) {
-  const { torso, cloth, brass: metal } = kit
+  const { torso, cloth } = kit
   const shade = sentry ? navy : '#5e4035'
   if (sentry) watchHelm(kit)
   else hood(kit)
@@ -80,7 +81,12 @@ export function cloak(kit: Tailor, sentry: boolean) {
     [.943, .222, .187, -.022, shade], [.811, .243, .193, -.026, shade],
     [.773, .246, .196, -.027, sentry ? brass : smoke], [.765, .247, .198, -.027, ash],
   ], .004))
-  torso(sentry ? 'halvar-burnt-cloak' : 'watcher-faded-cloak', weathered(sentry), panel(60, 22, (u, i) => {
+  mantle(kit,sentry)
+  insignia(kit,sentry)
+}
+
+export function mantle({ torso }: Tailor, sentry: boolean, parade = false) {
+  torso(sentry ? 'halvar-burnt-cloak' : 'watcher-faded-cloak', weathered(sentry || parade, parade), panel(60, 22, (u, i) => {
     const v = i / 22, spread = 1 - (1 - v) ** 14, gap = sentry ? .32 + 1.42 * spread : .11 + 1.77 * spread
     const a = gap + (tau - 2 * gap) * u + (sentry ? -.06 : .11) * spread
     const fold = Math.cos(11 * a + 1.2 * v) + .43 * Math.cos(16 * a - v)
@@ -90,6 +96,9 @@ export function cloak(kit: Tailor, sentry: boolean) {
     return [w * Math.sin(a), 1.571 - v * (sentry ? 1.05 : 1.206) - .025 * spread + torn * v ** 11,
       -.025 + d * Math.cos(a) - (sentry ? .166 : .163) * v - (sentry ? 0 : .074 * spread), '#faf6f0', .81 + .18 * fold]
   }))
+}
+
+export function insignia({torso,cloth,brass:metal}:Tailor,sentry:boolean) {
   torso(sentry ? 'halvar-collar' : 'watcher-cowl', cloth, wrap([
     [1.564, .069, .069, -.022, ash, -.018], [1.58, .094, .104, -.021, ash, -.047], [1.56, .139, .134, -.019, sentry ? navy : grey, -.069],
     [1.531, .224, .176, -.018, sentry ? smoke : grey, -.077], [1.505, .27, .188, -.019, sentry ? ash : smoke, -.09],

@@ -457,6 +457,12 @@ pub fn assert_turn(command: &Value, state: &Value, context: &Context) -> Step {
         }
     }
     if game::uses_2014(state) && !matches!(command_type.as_str(), "EndTurn" | "EndCombat") {
+        if actor_conditions.iter().any(|c| c["id"] == "haste-lethargy") {
+            return Err(rule("После «Ускорения» до конца следующего хода нельзя двигаться и совершать действия", "HASTE_LETHARGY"));
+        }
+        if actor_conditions.iter().any(|c| c["id"] == "suggestion-turn" && c["spell_id"] == "mass-suggestion") {
+            return Err(rule("В этом ходу существо исполняет поручение", "SUGGESTION_RESTRICTS_TURN"));
+        }
         if let Some(turn) = actor_conditions.iter().find(|condition| condition["id"] == "confusion-turn") {
             if turn["spell_option"] != "attack" || command_type == "MakeAttack" {
                 return Err(rule("В этом ходу действия существа определило «Смятение»", "CONFUSION_RESTRICTS_TURN"));
@@ -472,10 +478,16 @@ pub fn assert_turn(command: &Value, state: &Value, context: &Context) -> Step {
     }
     let target = js::string(Some(&target_for(command)));
     let charmed_by_target = actor_conditions.iter().any(|condition| condition_text(condition) == "charmed" && js::s(at(Some(condition), "source_actor")) == target);
-    if charmed_by_target && (matches!(command_type.as_str(), "MakeAttack" | "CastSpell" | "UseCombatAction") || command_type == "UseMonsterAction" && command["action_id"] == "tentacles") {
+    // Цели заклинаний 2014 проверяем после построения области и всех лучей,
+    // чтобы не запрещать помощь и не пропускать вред второй цели.
+    let protected_spell = command_type == "CastSpell" && !game::uses_2014(state);
+    if charmed_by_target && (matches!(command_type.as_str(), "MakeAttack" | "UseCombatAction") || protected_spell || command_type == "UseMonsterAction" && command["action_id"] == "tentacles") {
         return Err(rule("Очарованное существо не может атаковать очаровавшего его", "CHARMED_ATTACK_FORBIDDEN"));
     }
     let economy = economy_at(combat, &actor_key);
+    if game::uses_2014(state) {
+        crate::resolve::spell::summon::check_order(state, &actor_key, &command_type)?;
+    }
     assert_normal_action_frame_available(command, economy)?;
     let pending_normal_action = has_untouched_normal_action_frame(economy);
     let truthy_field = |name: &str| js::truthy(economy.and_then(|economy| economy.get(name)));
@@ -484,7 +496,19 @@ pub fn assert_turn(command: &Value, state: &Value, context: &Context) -> Step {
     // «Замедление» разрешает выбрать только один из двух видов действий.
     // Реакции и бесплатные операции проверяются отдельно.
     let slowed = uses_2014 && actor_conditions.iter().any(|entry| condition_text(entry) == "slowed");
+    // Психическая плеть Таши ограничивает только следующий ход. Несколько шагов
+    // перемещения или несколько атак в рамках одного действия допускаются.
+    let whipped = uses_2014 && actor_conditions.iter().any(|entry| entry["id"] == "mind-whip" && entry["duration"] == "until-own-turn-end");
+    let moved = js::safe_int(economy.and_then(|e| e.get("movement_spent")), 0) > 0;
+    let acted = resource_spent(economy, "action") || js::safe_int(economy.and_then(|e| e.get("attacks_used")), 0) > 0;
+    if whipped && command_type == "MoveActor" && !context.truthy("compelledMove") && (acted || resource_spent(economy, "bonus_action")) {
+        return Err(rule("После действия или бонусного действия «Психическая плеть Таши» не позволяет перемещаться", "MIND_WHIP_MOVEMENT_FORBIDDEN"));
+    }
     let unavailable = |resource: &str| {
+        if whipped && matches!(resource, "action" | "bonus_action")
+            && (moved || resource == "action" && resource_spent(economy, "bonus_action") || resource == "bonus_action" && acted) {
+            return true;
+        }
         resource_spent(economy, resource) || slowed && match resource {
             "action" => resource_spent(economy, "bonus_action"),
             "bonus_action" => resource_spent(economy, "action"),
@@ -497,7 +521,9 @@ pub fn assert_turn(command: &Value, state: &Value, context: &Context) -> Step {
                 return Err(rule("В диком облике друид не колдует: сначала вернитесь в свой облик", "WILD_SHAPE_NO_SPELLS"));
             }
             let options = json!({ "rulesetId": state.get("ruleset_id").cloned().unwrap_or(Value::Null) });
-            let spell = sk_combat_content::combat_spells::combat_spell_for(find_actor(), command.get("spell_id"), Some(&options));
+            let spell = crate::spells::scroll::source(state, find_actor(), command)?
+                .map(|source| source.card)
+                .or_else(|| sk_combat_content::combat_spells::combat_spell_for(find_actor(), command.get("spell_id"), Some(&options)));
             let action_type = spell.as_ref().and_then(|spell| spell.get("actionType")).and_then(Value::as_str);
             let quickened = condition_ids_for(state, &actor_key).contains("metamagic-quickened") && action_type == Some("action");
             let resource = if quickened || action_type == Some("bonus_action") {
@@ -545,6 +571,8 @@ pub fn assert_turn(command: &Value, state: &Value, context: &Context) -> Step {
         "UseCombatAction" => {
             let action = sk_combat_content::combat_actions::combat_action_for(find_actor(), action_id)
                 .or_else(|| crate::enervation_link::enervation_continuation_action_for(state, actor_id, action_id))
+                .or_else(|| crate::resolve::spell::flight::card(state, &actor_key, &js::s(action_id)))
+                .or_else(|| (action_id.and_then(Value::as_str) == Some("drop-prone") && uses_2014).then(crate::derived::drop_prone_card))
                 .or_else(|| crate::spells::vitality::action_for(state, actor_id, action_id))
                 .or_else(|| crate::spells::compulsion::action_for(state, actor_id, action_id))
                 .or_else(|| crate::spells::heat_metal::action_for(state, actor_id, action_id.and_then(Value::as_str)));

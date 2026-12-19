@@ -24,7 +24,7 @@ pub(crate) fn blind(state: &Value, id: &str) -> bool {
         || (conditions.contains("magical-darkness") && !sees_in_magical_darkness(game::find_actor(state, id)))
 }
 
-fn obscured(state: &Value, viewer_id: &str, targets: &[Point]) -> bool {
+fn obscured(state: &Value, viewer_id: &str, targets: &[Point], target_id: &str) -> bool {
     let origins = actor_footprint_cells_at(state, viewer_id, None);
     if origins.is_empty() || targets.is_empty() {
         return false;
@@ -34,14 +34,20 @@ fn obscured(state: &Value, viewer_id: &str, targets: &[Point]) -> bool {
     // Не совмещаем две разные линии: хотя бы одна пара клеток должна
     // одновременно обходить препятствия и не пересекать завесу.
     let mut has_trajectory = false;
+    let metric = game::combat_active(state);
+    let center = |id: &str, at: Point| crate::geometry::footprint::combat_center(state, id, at);
+    let origins = if metric { vec![center(viewer_id, origins[0])] } else { origins };
+    let end = [if metric { center(target_id, targets[0]) } else { targets[0] }];
+    let targets = if metric { &end[..] } else { targets };
     for from in origins {
         for &to in targets {
-            let ray = trajectory_details_in(&scene, from, to);
+            let ray = if metric { crate::tactical_geometry::combat_ray(&scene, from, to) } else { trajectory_details_in(&scene, from, to) };
             if ray.blocked && !scene.cells().is_empty() {
                 continue;
             }
             has_trajectory = true;
-            let penetrates_darkness = devils_sight && (from.x - to.x).abs().max((from.y - to.y).abs()) * 5.0 <= 120.0;
+            let distance = if metric { (from.x - to.x).hypot(from.y - to.y) } else { (from.x - to.x).abs().max((from.y - to.y).abs()) };
+            let penetrates_darkness = devils_sight && distance * 5.0 <= 120.0;
             let blocked = obscurants(state).any(|area| {
                 if penetrates_darkness && area["obscurement"] == "magical-darkness" {
                     return false;
@@ -63,12 +69,12 @@ pub fn obscured_between(state: &Value, viewer_id: &str, target_id: &str) -> bool
     if viewer_id == target_id || obscurants(state).next().is_none() {
         return false;
     }
-    obscured(state, viewer_id, &actor_footprint_cells_at(state, target_id, None))
+    obscured(state, viewer_id, &actor_footprint_cells_at(state, target_id, None), target_id)
 }
 
 /// Закрыта ли точка в пределах карты для заклинания, требующего зрения.
 pub fn obscured_to(state: &Value, viewer_id: &str, destination: Point) -> bool {
-    obscurants(state).next().is_some() && obscured(state, viewer_id, &[destination])
+    obscurants(state).next().is_some() && obscured(state, viewer_id, &[destination], "")
 }
 
 /// Проверка реакции в клетке, откуда цель выходит за пределы досягаемости.
@@ -76,13 +82,14 @@ pub(crate) fn sees_departure(state: &Value, viewer_id: &str, target_id: &str, at
     if !game::uses_2014(state) {
         return true;
     }
-    if blind(state, viewer_id) {
+    if blind(state, viewer_id) || game::has_condition(state, target_id, "shadow-of-moil")
+        || !super::illumination::can_see_in_dark_zone(state, viewer_id, at) {
         return false;
     }
-    if crate::spells::barriers::present(state) && !crate::geometry::forced::has_clear_actor_trajectory(state, viewer_id, target_id, actor_point(state, viewer_id), Some(at), true) {
+    if (!state["scene"]["cells"].as_array().is_none_or(Vec::is_empty) || crate::spells::barriers::present(state)) && !crate::geometry::forced::has_clear_actor_trajectory(state, viewer_id, target_id, actor_point(state, viewer_id), Some(at), true) {
         return false;
     }
-    obscurants(state).next().is_none() || !obscured(state, viewer_id, &actor_footprint_cells_at(state, target_id, Some(at)))
+    obscurants(state).next().is_none() || !obscured(state, viewer_id, &actor_footprint_cells_at(state, target_id, Some(at)), target_id)
 }
 
 const OUTDOOR_SIGHT_CELLS: f64 = 12.0;
@@ -143,7 +150,7 @@ pub(crate) fn scouted_cells(state: &Value, id: &str, origin: Point, map: Tactica
             if target == origin {
                 return true;
             }
-            if blind || props.as_ref().is_some_and(|props| !open_ray(&map, props, origin, target)) {
+            if blind || !super::illumination::can_see_in_dark_zone_in(&scene, id, target) || props.as_ref().is_some_and(|props| !open_ray(&map, props, origin, target)) {
                 return false;
             }
             veils.is_empty() || !std::iter::once(origin).chain(line_cells(origin, target)).any(|point|
@@ -200,4 +207,33 @@ pub(crate) fn wind_removals(state: &Value, command: &Value, incoming: &Value) ->
         }
     }
     removals
+}
+
+/// PHB 2014. Горят только пятифутовые кубы, соприкоснувшиеся с огнём.
+/// Незатронутая часть сохраняет прежний источник, срок и уже наложенные путы.
+pub(crate) fn burn_web(state: &Value, web: &Value, impact: &Value, command: &Value) -> Option<(Vec<Point>, Value, Vec<String>)> {
+    use crate::areas::shape::{area_cells_of_in, cells_json};
+    use serde_json::json;
+    let scene = Scene::new(state);
+    let hot: KeySet = area_cells_of_in(&scene, impact).into_iter().map(key_of).collect();
+    let (burned, remaining): (Vec<_>, Vec<_>) = area_cells_of_in(&scene, web).into_iter().partition(|p| hot.contains(&key_of(*p)));
+    if burned.is_empty() { return None; }
+    let released = game::list_actors(state).into_iter().map(game::actor_id).filter(|id| {
+        game::conditions(state, id).iter().any(|c| c["id"] == "restrained" && c["effect_id"] == web["effect_id"])
+            && !actor_footprint_cells_at(state, id, None).iter().any(|p| remaining.contains(p))
+    }).collect();
+    let id = format!("{}:burning:{}", web["effect_id"].as_str()?, command["command_id"].as_str()?);
+    let mut fire = json!({
+        "id":id, "effect_id":id, "source_actor":command["actor_id"], "spell_id":"web:burning",
+        "cells":cells_json(&burned), "trigger_on_turn_start":true, "open_flame":true,
+        "damage":"2d4", "damage_type":"fire", "web_burn_version":1
+    });
+    // В бою отсчёт ведём до следующей фазы поджигателя, в том числе
+    // при смене раунда. Две границы раунда — страховка на случай его гибели.
+    let seconds = if game::combat_active(state) {
+        fire["expires_round"] = json!(js::safe_int(game::combat(state).get("round"), 1).saturating_add(2));
+        12
+    } else { 6 };
+    crate::areas::lifecycle::stamp(fire.as_object_mut()?, &json!({"durationSeconds":seconds}), crate::world_clock::world_time_seconds(state), false);
+    Some((remaining, fire, released))
 }

@@ -70,7 +70,11 @@ pub fn legacy_offer(state: &Value) -> Option<Value> {
     Some(offer)
 }
 
-fn changed(r: &mut Resolve<'_>, command: &Value, payload: Value) {
+fn changed(r: &mut Resolve<'_>, command: &Value, mut payload: Value) {
+    super::city_justice::crown(&r.state, &mut payload);
+    if payload["venue"] == "prison" && payload["status"] == "held" {
+        payload["summary"] = json!("Стража отвела выживших в городскую тюрьму Штормберга. Лекарь перевязал раны. Можно выступить перед городским судом, отбыть срок или попытаться бежать.");
+    }
     let mut source = command_with(command, "visibility", json!("party"));
     source["house_rule_id"] = json!(RULE);
     let mut event = event_from(&source, "CrownCustodyChanged", Some(payload), r.state.get("partyMemberIds"));
@@ -175,6 +179,14 @@ pub(super) fn decide(r: &mut Resolve<'_>) -> Flow {
     let ready = r.project_events()?;
     let Some(hero) = game::player_actor(&ready, &actor_id).filter(|hero| game::actor_hp(hero) > 0 && !is_dead_hero(&ready, &actor_id)) else { return Ok(()) };
     let mut payload = custody(&ready);
+    let city = survivors(&ready).iter().all(|hero|super::city_justice::arrived(&ready,hero));
+    if city && marker["choice"] == "defend" {
+        // Только после согласия отряда. Слушание и приговор входят в один коммит.
+        let mut hearing = payload.clone();
+        hearing["venue"] = json!("court");
+        hearing["summary"] = json!("Стража проводила выживших из городской тюрьмы в зал суда Штормберга. Судья предоставил слово защите.");
+        changed(r, &command, hearing);
+    }
     payload["actor_id"] = json!(actor_id);
     payload["statement"] = marker["statement"].clone();
     let (status, minutes, summary) = if marker["choice"] == "serve" {
@@ -198,6 +210,16 @@ pub(super) fn decide(r: &mut Resolve<'_>) -> Flow {
             (false, false) => ("sentenced", 1440, "«Свидетели говорят другое». Судья оставил отряд под стражей ещё на сутки. Срок прошёл. Вещи вернули, дверь в галерею открыта."),
         }
     };
+    let summary = if city {
+        match status {
+            "escaped" => "Смена караула прошла мимо. Вы выбрались через служебный ход за городской тюрьмой. Корона по-прежнему считает вас врагами.",
+            "caught" => "Часовой заметил вас у служебного хода. Вас вернули в камеру городской тюрьмы. В суде ещё можно выступить в свою защиту.",
+            "released" => "«Я дам вам шанс доказать это делом». Вам вернули вещи. Вы свободны и стоите на ступенях суда, но говорить от имени короны не вправе.",
+            "sentenced" => "Суд назначил ещё сутки под стражей. Срок прошёл. Вещи вернули, ворота городской тюрьмы открыты.",
+            "served" => "Суд зачёл время в камере и назначил ещё сутки. Поутру следующего дня вас выпустили за ворота городской тюрьмы.",
+            _ => summary,
+        }
+    } else { summary };
     if minutes > 0 {
         r.append_world_time_consequences(&command, Some(&json!(minutes)), Some(&json!("minute")), Default::default())?;
     }
@@ -212,7 +234,7 @@ pub(super) fn decide(r: &mut Resolve<'_>) -> Flow {
     let digest = sk_core::hash::sha256_hex(js::s(command.get("command_id")).as_bytes());
     let fact = json!({
         "id": format!("fact:crown-trial-{}", &digest[..24]), "subject_id": ARES_ID,
-        "predicate": "lore", "object": status, "summary": format!("Штормберг. {summary}"),
+        "predicate": "lore", "object": status, "summary": format!("Королевский суд. {summary}"),
         "visibility": "party", "status": "active", "source_command_id": command["command_id"],
         "recorded_at_minutes": sk_social::npc_social::campaign_elapsed_minutes(&ready) + f64::from(minutes),
     });

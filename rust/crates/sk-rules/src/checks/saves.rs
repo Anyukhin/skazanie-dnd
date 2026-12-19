@@ -197,6 +197,9 @@ pub fn fear_source_in_sight(state: &Value, id: &str, source_id: &str) -> bool {
 
 /// `frightenedSourceInSight(state, id)`: в 2014 страх мешает, пока источник на виду.
 pub fn frightened_source_in_sight(state: &Value, id: &str) -> bool {
+    if sk_core::game::uses_2014(state) && sk_core::game::has_condition(state, id, "heroism") {
+        return false;
+    }
     if !sk_core::game::uses_2014(state) {
         return true;
     }
@@ -287,8 +290,7 @@ pub fn surprised_participants(state: &Value, party: &[String], enemies: &[String
             continue;
         }
         for observer in observers {
-            if crate::spells::senses::sees_invisible(state, observer)
-                && threats.iter().any(|threat| crate::spells::senses::sees_invisible_mover(state, observer, threat))
+            if threats.iter().any(|threat| crate::spells::senses::sees_invisible_mover(state, observer, threat))
             {
                 continue;
             }
@@ -371,9 +373,21 @@ pub fn condition_attack_modifiers(state: &Value, attacker_id: &str, target_id: &
     if crate::spells::field::obscured_between(state, target_id, attacker_id) {
         result.advantage.push("attacker:unseen".into());
     }
+    let phb = sk_core::game::uses_2014(state);
+    if phb {
+        if crate::spells::visibility::unlit(state, attacker_id, target_id) {
+            result.disadvantage.push("target:unlit".into());
+        }
+        if attacker_conditions.contains("shadow-of-moil") || crate::spells::visibility::unlit(state, target_id, attacker_id) {
+            result.advantage.push("attacker:unseen".into());
+        }
+    }
     let devils_sight = sees_in_magical_darkness(find(state, attacker_id));
     let flag = |effect: Option<&Value>, key: &str| js::truthy(effect.and_then(|effect| effect.get(key)));
     for condition in &attacker_conditions {
+        if phb && condition == "invisible" && attacker_conditions.contains("faerie-fire") {
+            continue;
+        }
         let effect = condition_effect(condition);
         if flag(effect, "attackAdvantage") {
             result.advantage.push(format!("attacker:{condition}"));
@@ -393,11 +407,18 @@ pub fn condition_attack_modifiers(state: &Value, attacker_id: &str, target_id: &
         }
     }
     for condition in &target_conditions {
+        if phb && condition == "invisible" && target_conditions.contains("faerie-fire") {
+            continue;
+        }
         let effect = condition_effect(condition);
         if flag(effect, "grantsAttackAdvantage") {
             result.advantage.push(format!("target:{condition}"));
         }
         if condition == "magical-darkness" && devils_sight {
+            continue;
+        }
+        if condition == "blurred" && sk_core::game::uses_2014(state)
+            && crate::spells::defense::ignores_illusions(state, attacker_id, target_id, options.distance_feet) {
             continue;
         }
         if flag(effect, "grantsAttackDisadvantage") {

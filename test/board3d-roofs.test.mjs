@@ -76,6 +76,7 @@ test('в срезе кровля затеняет раскрытую комна�
 test('скатная крыша строится из видимой interior-zone и канонического контура стен', () => {
   const controller = roofs3d.createBoard3DRoofs(mapFor(), render.DEFAULT_BOARD_PALETTE, { wallHeight: .68 })
   try {
+    assert.deepEqual([...controller.structuralRoles].sort(), ['chimney_brick', 'roof_dormer_roundtile'])
     const shell = controller.group.getObjectByName('roof-shells')
     const structure = controller.group.getObjectByName('roof-structures')
     const upperWalls = controller.group.getObjectByName('roof-upper-walls')
@@ -175,6 +176,7 @@ test('полный вид и cutaway держат героя ростом 1.25 �
 test('свод склепа имеет криволинейную оболочку и каменные рёбра', () => {
   const controller = roofs3d.createBoard3DRoofs(mapFor({ theme: 'crypt', levelIndex: -1 }), render.DEFAULT_BOARD_PALETTE)
   try {
+    assert.deepEqual(controller.structuralRoles, [], 'свод не требует загрузки труб и слуховых окон')
     const shell = controller.group.getObjectByName('vault-shell')
     const ribs = meshesNamed(controller.group, 'vault-rib:')
     assert.ok(shell, 'для crypt строится оболочка свода')

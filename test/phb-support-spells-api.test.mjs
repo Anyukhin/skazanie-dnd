@@ -205,6 +205,38 @@ test('Аура живучести вне боя даёт десять приме
   assert.equal(hero(await api.replay(), caster).hp, 50)
 })
 
+async function castWithConsent(api, key, spell, itemId, level) {
+  const command = cast(spell)
+  const slots = state => state.mechanics.resources[caster]['spell_slots_' + level].current
+  const quantity = state => hero(state, caster).inventory.find(item => item.id === itemId)?.quantity ?? 0
+  const before = await api.room()
+  const answer = (request, action_id) => {
+    const window = request.authoritative_state.mechanics.combat.reaction_window
+    assert.equal(window.trigger, 'spell-consent')
+    assert.equal(window.actor_id, ally)
+    assert.equal(request.mechanics.some(event => event.event_type === 'ItemConsumed'), false)
+    assert.equal(slots(request.authoritative_state), slots(before))
+    assert.equal(quantity(request.authoritative_state), 1)
+    return { command_type: 'UseCombatAction', actor_id: ally, action_id, reaction_window_id: window.id }
+  }
+  const refused = await api.send(key + '-offer', command)
+  await api.send(key + '-decline', answer(refused, 'decline-reaction'), 200, api.guest)
+  const declined = await api.room()
+  assert.equal(quantity(declined), 1)
+  assert.equal(slots(declined), slots(before))
+  assert.equal(has(declined, spell), false)
+  const request = await api.send(key, command)
+  const accept = answer(request, 'accept-spell')
+  const accepted = await api.send(key + '-accept', accept, 200, api.guest)
+  assert.equal((await api.send(key + '-accept', accept, 200, api.guest)).idempotent_replay, true)
+  assert.equal((await api.send(key, command)).idempotent_replay, true)
+  const after = await api.room()
+  assert.equal(quantity(after), 0)
+  assert.equal(slots(after), slots(before) - 1)
+  assert.ok(has(after, spell))
+  return accepted
+}
+
 test('Защита от зла и добра расходует святую воду и даёт нежити помеху при атаке', options, async (t) => {
   const holy = await materializeCatalogItem('srd_5_2_1:holy-water', { id: 'flask', quantity: 1 })
   const spell = 'protection-from-evil-and-good'
@@ -215,14 +247,14 @@ test('Защита от зла и добра расходует святую в�
     },
   })
   await api.send('hostile', cast(spell, 'foe'), 400)
-  const first = await api.send('protect', cast(spell))
+  const first = await castWithConsent(api, 'protect', spell, 'flask', 1)
   assert.ok(first.mechanics.some((event) => event.event_type === 'ItemConsumed' && event.payload.item_id === 'flask'))
-  assert.equal(first.authoritative_state.mechanics.resources[caster].spell_slots_1.current, 1)
-  assert.equal((await api.send('protect', cast(spell))).idempotent_replay, true)
+  assert.equal((await api.room()).mechanics.resources[caster].spell_slots_1.current, 1)
   await api.send('end-caster', { command_type: 'EndTurn', actor_id: caster })
   await api.send('end-ally', { command_type: 'EndTurn', actor_id: ally }, 200, api.guest)
   await api.send('decline-reroll', { command_type: 'UseCombatAction', actor_id: ally, action_id: 'decline-reaction' }, 200, api.guest)
   const events = (await readJournal(api.server, 'PHB-PROTECT', { useSnapshots: false })).events
+  assert.equal(events.filter(e => e.event_type === 'ItemConsumed' && e.payload.item_id === 'flask').length, 1)
   const repeat = events.find((e) => e.event_type === 'SpellSavingThrowResolved' && e.payload.spell_id === 'charm-person')
   assert.equal(repeat?.payload.mode, 'advantage')
   const attack = events.find((e) => e.event_type === 'AttackResolved' && e.actor_id === 'foe')
@@ -269,19 +301,19 @@ test('Аура очищения учитывает вход и выход сою
   assert.equal(hero(await api.replay()).hp, 3)
 })
 
-test('Повторная «Подмога» не складывает прибавки максимума и не расходует ячейку на неподдержанную замену', options, async (t) => {
+test('Повторная «Подмога» усиливает новую цель без суммирования прибавок для прежней', options, async (t) => {
   const pouch = await materializeCatalogItem('srd_5_2_1:component-pouch', { id: 'pouch', quantity: 1 })
   const api = await campaign(t, 'PHB-AID', ['aid'], { inventory: [pouch] })
   const buff = cast('aid', ally, { slot_level: 3 })
   const initial = await api.send('strength', buff)
   assert.equal(hero(initial.authoritative_state).maxHp, 70)
   assert.equal(hero(initial.authoritative_state).hp, 20)
-  const repeat = await api.send('overlap', { ...buff, target_ids: [caster, ally] }, 400)
-  assert.equal(repeat.code, 'AID_ALREADY_ACTIVE')
+  await api.send('overlap', { ...buff, target_ids: [caster, ally] })
   const after = await api.replay()
   assert.equal(hero(after).maxHp, 70)
-  assert.equal(hero(after, caster).maxHp, 60)
-  assert.equal(after.mechanics.resources[caster].spell_slots_3.current, 1)
+  assert.equal(hero(after).hp, 20)
+  assert.equal(hero(after, caster).maxHp, 70)
+  assert.equal(after.mechanics.resources[caster].spell_slots_3.current, 0)
 })
 
 test('Аура жизни поднимает с нуля перед спасброском от смерти, кроме цели с запретом лечения', options, async () => {
@@ -340,12 +372,13 @@ test('Каменная кожа требует пыль и уменьшает ф
   const dust = await materializeCatalogItem('srd_5_2_1:material-diamond-dust-100gp', { id: 'dust', quantity: 1 })
   const api = await campaign(t, 'PHB-STONE', ['stoneskin'], { characterClass: 'wizard', combat: true, inventory: [dust], foeSetup: { attackBonus: 20 } })
   await api.send('enemy', cast('stoneskin', 'foe'), 400)
-  const stone = await api.send('skin', cast('stoneskin'))
+  const stone = await castWithConsent(api, 'skin', 'stoneskin', 'dust', 4)
   assert.ok(stone.mechanics.some((event) => event.event_type === 'ItemConsumed' && event.payload.item_id === 'dust'))
   assert.ok(has(stone.authoritative_state, 'stoneskin'))
   await api.send('end-caster', { command_type: 'EndTurn', actor_id: caster })
   await api.send('end-ally', { command_type: 'EndTurn', actor_id: ally }, 200, api.guest)
   const { events } = await readJournal(api.server, 'PHB-STONE', { useSnapshots: false })
+  assert.equal(events.filter(e => e.event_type === 'ItemConsumed' && e.payload.item_id === 'dust').length, 1)
   const damage = events.find((e) => e.event_type === 'DamageApplied' && e.actor_id === 'foe')
   assert.equal(damage?.target_ids[0], ally)
   assert.ok(damage.payload.resistant)

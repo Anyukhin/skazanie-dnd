@@ -1,0 +1,148 @@
+/* Сетка и фон общие с развитием. Внутренние панели мастера компактнее
+   прежнего полноэкранного бланка и зависят от ширины своей колонки. */
+.creation-forge-backdrop { padding: 0 }
+.hero-wizard.creation-forge {
+  width: 100%; height: 100dvh;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
+  border: 0; border-radius: 0;
+  --cw-accent-text: var(--hf-gold);
+  --cw-heading: var(--hf-text);
+  --cw-muted: var(--hf-muted);
+  --cw-raised: #2a1e16ac;
+  --cw-selected: #59321cc9;
+  --cw-own: #1d140fa8;
+  --cw-sunken: #160e0ac9;
+}
+.creation-forge .hw-header { min-height: 0; gap: clamp(6px, 1vw, 18px); flex-wrap: nowrap }
+.creation-forge .creation-brand { flex: none }
+.creation-forge .creation-brand h2 {
+  color: var(--hf-gold); font: 700 clamp(23px, 2vw, 34px)/1.1 var(--f-display);
+  letter-spacing: .06em; font-variant: small-caps;
+}
+.creation-brand small { font-size: 11px; color: var(--hf-muted) }
+.creation-forge .hw-steps {
+  min-width: 0; flex-direction: row; align-items: center; gap: 2px;
+  padding: 2px; border: 0; background: none; overflow: auto hidden;
+  scrollbar-width: thin; scrollbar-color: var(--hf-rule) transparent;
+}
+.creation-forge .hw-step {
+  flex: none; min-height: 40px; padding: 4px clamp(2px, .34vw, 9px);
+  gap: 5px; background: none; border: 0; color: var(--hf-text);
+}
+.creation-forge .hw-step > i { width: 22px; height: 22px; color: var(--hf-gold) }
+.creation-forge .hw-step b { font-size: clamp(13px, 1.05vw, 18px); white-space: nowrap }
+.creation-forge .hw-step small { display: none }
+.creation-forge .hw-step:disabled { color: var(--hf-muted) }
+.creation-forge .hw-step:disabled > i { color: inherit; border-color: var(--hf-rule) }
+.creation-forge .hw-step:is(.attention, .current) > i {
+  background: #793b1b; border-color: var(--hf-gold); color: #ffe3a9; box-shadow: 0 0 10px #d8923859;
+}
+.creation-forge .hw-step:is(.current, :hover:enabled, .done) { color: var(--hf-gold) }
+.creation-forge .hw-step.attention { color: var(--cw-attention) }
+.creation-forge .hw-footer { min-height: 0 }
+.creation-forge .hw-footer-note { color: var(--hf-text) }
+.creation-forge .hw-footer-note.error { color: var(--cw-attention) }
+
+.creation-forge .hw-main, .creation-live, .creation-details {
+  padding: clamp(13px, 1.45vw, 26px); gap: 13px;
+  overflow-wrap: anywhere;
+}
+.creation-forge .hw-main { container: options / inline-size }
+.creation-forge .hw-main > * { flex: none; min-width: 0 }
+.creation-forge .hw-main .hf-classes { flex: 1 0 auto }
+.creation-forge .hw-main-head { gap: 7px }
+.creation-forge :is(.hw-main-head h3, .hw-aside-title, .look-heading h3, .creation-live h3) {
+  font: 700 clamp(21px, 1.7vw, 30px)/1.1 var(--f-display);
+  font-variant: small-caps; color: var(--hf-text);
+}
+.creation-forge .hf-body > .hw-aside {
+  display: flex; padding: 0; background: none; box-shadow: none; border: 0; outline: 0;
+}
+.creation-live, .creation-details {
+  display: flex; flex-direction: column; flex: none;
+  border: 1px solid var(--hf-rule); background: var(--hf-panel);
+  outline: 1px solid #e8ba6e2b; outline-offset: -6px;
+  box-shadow: inset 0 0 28px #100a0866;
+}
+.creation-live { --hf-icon-size: clamp(42px, 4vw, 64px); gap: 10px }
+.creation-live header { display: flex; align-items: center; gap: 12px }
+.creation-live header > div { min-width: 0 }
+.creation-live :is(dt, span) {
+  color: var(--hf-gold); font-size: clamp(10px, .82vw, 13px);
+  letter-spacing: .04em; text-transform: uppercase;
+}
+.creation-live dl { display: flex; justify-content: space-between; gap: 6px }
+.creation-live :is(dd, b) { display: block; font: 700 clamp(16px, 1.23vw, 22px)/1.25 var(--f-serif); color: var(--hf-text) }
+.creation-live dl + * { padding-top: 8px; border-top: 1px solid var(--hf-rule) }
+.creation-details { flex-grow: 1 }
+.creation-details .hf-choice-description:empty { display: none }
+.creation-forge :is(.hw-review,.hw-spell-grid,.hw-ability-grid,.hw-pilots > div) { grid-template-columns: minmax(0, 1fr) }
+.creation-forge .hw-ability-grid { margin: 0; gap: 9px }
+.creation-forge .hw-ability-card { padding: 10px 12px; gap: 6px }
+.creation-forge .hw-ability-card > header .hw-art { width: 40px; height: 40px }
+.creation-forge .hw-tab { flex: 1; padding: 5px 8px; white-space: normal }
+.creation-forge .hw-tabs { width: 100% }
+.creation-forge .hw-tabs-wide small { display: block; margin: 0 }
+.creation-forge :is(.hw-panel, .hw-prof-panel, .hw-review, .hw-review-form, .hw-choice-group, .hw-ability-card, .hw-skill-grid) { min-width: 0 }
+.creation-forge .hw-panel > header { flex-wrap: wrap; gap: 6px }
+.creation-forge .hw-main:has(> .look-editor) { grid-column: auto; overflow: auto; padding: clamp(13px, 1.45vw, 26px) }
+.creation-forge .look-editor { display: block }
+.creation-forge .look-controls { padding: 0; border: 0; overflow: visible; background: none }
+.creation-forge .look-camera { position: static }
+.creation-forge .look-camera button { flex: 1; padding: 5px }
+.creation-forge .look-heading { flex-wrap: wrap; gap: 5px }
+.creation-forge .look-heading h3 { flex-basis: 100% }
+.creation-forge .hw-race-grid { grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr)); gap: 8px }
+.creation-forge .hw-race-card { padding: 9px }
+.creation-forge .hw-card { border-radius: 0 }
+.creation-forge .hw-card:is([aria-checked=true], [aria-pressed=true]:enabled) {
+  box-shadow: inset 0 0 15px #ae682921; border-color: var(--hf-gold);
+}
+@container options (max-width: 345px) {
+  .creation-forge .hw-choice-grid, .creation-forge .hw-field-row { grid-template-columns: minmax(0, 1fr) }
+  .creation-forge .hw-ability-picks { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .creation-forge .hw-ability-body { flex-wrap: wrap }
+  .creation-forge .hw-ability-total strong { font-size: 30px }
+  .creation-forge .creation-review-scores { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+}
+@media (max-width: 1250px) {
+  .creation-forge .hw-step:not(.current) > span { display: none }
+  .creation-forge .hw-step.current > span { display: flex }
+  .creation-forge .hw-step { min-width: 34px; justify-content: center }
+}
+@media (max-width: 900px) {
+  .creation-forge .hw-main { overflow: visible }
+  .creation-forge .hw-footer-actions { max-width: 100%; flex-wrap: wrap }
+  .creation-forge .hw-header .creation-brand { display: none }
+  .creation-forge .hw-step { min-width: 30px }
+}
+@media (max-height: 800px) {
+  .creation-forge :is(.hw-header,.hw-footer) { padding-block: 7px }
+  .creation-live { gap: 6px }
+}
+
+.creation-class-heading {
+  display: grid; grid-template-columns: auto auto; justify-content: space-between;
+  align-items: baseline; gap: 8px; color: var(--hf-gold);
+}
+.creation-presets { display: contents }
+.creation-presets summary { font-size: 15px; cursor: pointer; text-align: right }
+.creation-presets .hw-pilots { grid-column: 1 / -1 }
+.creation-forge .look-ruler { gap: 6px; overflow-wrap: normal }
+.creation-forge .look-ruler span { flex: none }
+.creation-forge .look-centimeters { margin-left: 0 }
+.creation-forge .creation-browse { flex: none }
+@media (max-width: 900px) {
+  .creation-forge .creation-browse { flex: auto }
+  .creation-forge .hw-footer-note { flex-basis: auto }
+  .creation-forge .hw-footer-actions { flex: auto }
+}
+
+.creation-forge .hf-classes .hf-index {
+  flex: 1 0 auto;
+  align-content: stretch;
+  max-height: none;
+}
+.creation-forge .hf-branches .hf-index { max-height: none }
+.creation-forge .hf-classes .hf-index button { justify-content: center }
+.creation-forge .hf-classes .hf-index .hf-name { flex: 0 0 auto }

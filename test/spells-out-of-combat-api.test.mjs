@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { createCampaignState, materializeCatalogItem } from './kit/fixtures.mjs'
-import { addPlayer, createCampaign, expectStatus, setupAdmin, startTestServer } from './kit/http.mjs'
+import { addPlayer, createCampaign, expectStatus, sendCommand, setupAdmin, startTestServer } from './kit/http.mjs'
 import { readJournal } from './kit/journal.mjs'
 import { runnerTimeout } from './shared-runner-timeout.mjs'
 
@@ -34,7 +34,7 @@ async function setup(t, code, players, { rulesetId = 'dnd_5e_2014', dice } = {})
   const say = async (heroId, action, key) => expectStatus(await clients[heroId].post('/api/narrate', { campaign_id: code, actor_id: heroId, action, idempotency_key: key }))
   const room = async () => { const body = expectStatus(await admin.get(`/api/rooms/${code}`)); return body.state ?? body }
   const post = (heroId, actorId, action, key) => clients[heroId].post('/api/narrate', { campaign_id: code, actor_id: actorId, action, idempotency_key: key })
-  return { server, say, room, post }
+  return { server, say, room, post, clients }
 }
 
 const types = (body) => (body.mechanics ?? []).map((event) => event.event_type)
@@ -76,17 +76,39 @@ test('«Зажигаю заклинанием Свет» творит загов
 })
 
 test('заклинание без механики вне боя отказывает понятно: без броска и без ячейки', { timeout: runnerTimeout(120_000) }, async (t) => {
-  const { say, room } = await setup(t, 'SPELL-NO-MECHANICS', [wizard(['light', 'disguise-self'], ['disguise-self'])])
+  const { say, room } = await setup(t, 'SPELL-NO-MECHANICS', [wizard(['light', 'unseen-servant'], ['unseen-servant'])])
   const before = await room()
   assert.ok(Object.keys(slots(before, WIZARD)).length > 0, 'у волшебника 3-го уровня есть ячейки')
-  const body = await say(WIZARD, 'Накладываю на себя Маскировку, чтобы сойти за торговца', 'disguise-1')
-  assert.match(String(body.narration), /У заклинания «Маскировка» пока нет механики вне боя/u)
+  const body = await say(WIZARD, 'Творю заклинание Невидимый слуга', 'servant-1')
+  assert.match(String(body.narration), /У заклинания «Невидимый слуга» пока нет механики вне боя/u)
   assert.match(String(body.narration), /Броска нет, ячейка не потрачена/u)
   assert.deepEqual(body.mechanics, [])
   assert.equal(body.turn_consumed, false)
   const after = await room()
   assert.equal(after.state_version, before.state_version)
   assert.deepEqual(slots(after, WIZARD), slots(before, WIZARD))
+})
+
+test('Маскировка ожидает выбора облика и тратит ячейку только после него', { timeout: runnerTimeout(120_000) }, async (t) => {
+  const code = 'SPELL-DISGUISE'
+  const { say, room, clients } = await setup(t, code, [wizard(['light', 'disguise-self'], ['disguise-self'])])
+  const before = await room()
+  const body = await say(WIZARD, 'Накладываю на себя Маскировку, чтобы сойти за торговца', 'disguise-1')
+  assert.match(String(body.narration), /«Маскировка».*выберите облик для иллюзии/u)
+  assert.match(String(body.narration), /Броска нет, ячейка не потрачена/u)
+  assert.deepEqual(body.mechanics, [])
+  assert.equal(body.turn_consumed, false)
+  const waiting = await room()
+  assert.equal(waiting.state_version, before.state_version)
+  assert.deepEqual(slots(waiting, WIZARD), slots(before, WIZARD))
+  const command = { command_type: 'CastSpell', actor_id: WIZARD, spell_id: 'disguise-self', spell_option: 'guard', slot_level: 1 }
+  const cast = () => sendCommand(clients[WIZARD], code, 'disguise-guard', command)
+  const result = expectStatus(await cast())
+  assert.ok(types(result).includes('SpellCast'))
+  assert.equal(expectStatus(await cast()).idempotent_replay, true)
+  const after = await room()
+  assert.ok(conditionsOf(after, WIZARD).includes('disguise-self'))
+  assert.equal(slots(after, WIZARD).spell_slots_1, slots(before, WIZARD).spell_slots_1 - 1)
 })
 
 test('чужое заклинание и герой без магии получают прежний ответ', { timeout: runnerTimeout(120_000) }, async (t) => {

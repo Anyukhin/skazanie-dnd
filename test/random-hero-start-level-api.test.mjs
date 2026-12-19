@@ -352,6 +352,12 @@ test('случайный герой в кампании с повышенным 
           expectStatus(await player.post(`/api/campaigns/${code}/join`, { invite_token: invite.token }))
         }
         const document = levelOneDocument(catalog, classId, `Случайный ${classId}`)
+        // На втором прогоне 2014 проверяем рост с выбором вида гения.
+        if (classId === 'warlock' && target === 12) {
+          document.character.subclass = 'Гений'
+          document.character.phbCreation.classChoices.genie_kind = 'dao'
+          document.character.knownSpellIds[2] = 'sanctuary'
+        }
         expectStatus(await sendCommand(player, code, `import-${actorId}`, { command_type: 'ImportCharacter', actor_id: actorId, document }))
         const imported = await view(player, code, actorId)
         // Так было после импорта: первый уровень и поэтапная подготовка.
@@ -359,6 +365,15 @@ test('случайный герой в кампании с повышенным 
         assert.equal(imported.characterSetupStage, 'leveling', label)
         const { hero } = await advance(next, player, code, actorId, target, rulesetId, seeded(start * 31 + index + target), policy)
         assertCompleteHero(hero, { target, label })
+        if (classId === 'cleric' && rulesetId === 'dnd_5e_2014') {
+          assert.deepEqual(hero.creationBenefits.domain_spells, ['bless', 'cure-wounds'])
+          assert.ok(!hero.preparedSpellIds.some((id) => hero.creationBenefits.domain_spells.includes(id)), label)
+        }
+        if (classId === 'warlock' && target === 12) {
+          assert.equal(hero.subclass, 'Гений')
+          assert.deepEqual(hero.creationBenefits.expanded_spells, ['detect-evil-and-good', 'sanctuary'])
+          assert.ok(hero.knownSpellIds.includes('sanctuary'), label)
+        }
         if (policy) {
           const entry = catalog.classes.find((option) => option.id === classId)
           assert.ok(entry.subclasses.some((option) => option.name === hero.subclass), `${label}: подкласс доступен и в мастере`)
@@ -435,4 +450,115 @@ test('случайная подготовка идёт тем же путём п
   assertCompleteHero(hero, { target: 7, label: 'fighter после повтора' })
   const early = await sendCommand(owner, code, 'past-start', { command_type: 'LevelUp', actor_id: 'hero-slot-1', expected_level: 7 })
   assert.equal(early.body?.code, 'LEVEL_UP_PROGRESSION_REQUIRED')
+})
+
+async function magicCreationFixture(t) {
+  const { replayEvents, resolveCommand } = await import('./kit/fixtures.mjs')
+  const { client } = await setupAdmin(await startTestServer(t))
+  const state = {
+    ruleset_id: 'dnd_5e_2014', catalog_policy_id: 'phb-2014-core-v1', character_start_level: 3,
+    players: [{ id: 'hero', characterSetupRequired: true }],
+  }
+  const catalog = await roomCatalog(client, state)
+  const options = { fixed: 15, context: { allowedActorIds: ['hero'] } }
+  const submit = (document) => resolveCommand({ command_type: 'ImportCharacter', actor_id: 'hero', document }, state, options)
+  return { catalog, state, options, submit, resolveCommand, replayEvents }
+}
+
+test('2014 — после подтверждения первого уровня источник даров закреплён за героем', { timeout: runnerTimeout(120_000) }, async (t) => {
+  const { catalog, options, submit, resolveCommand } = await magicCreationFixture(t)
+  // Смена выбора до импорта разрешена. После подтверждения смена
+  // источника дара без пересборки листа должна быть отклонена.
+  for (const [key, other] of [['cleric', 'Домен света'], ['warlock', 'Исчадие'], ['sorcerer', 'Дикая магия']]) {
+    const original = levelOneDocument(catalog, key, 'Ли')
+    const created = await submit(original)
+    const saved = created.state.players[0]
+    assert.notEqual(saved.subclass, other)
+    const choices = { command_type: 'SetCharacterChoices', actor_id: 'hero', class_skill_proficiencies: saved.classSkillProficiencies, selected_feature_ids: [] }
+    for (const subclass of [other, '']) {
+      await assert.rejects(resolveCommand({ ...choices, subclass }, created.state, options), { code: 'CHARACTER_CHOICE_NOT_ALLOWED' })
+    }
+    const kept = await resolveCommand(choices, created.state, options)
+    assert.equal(kept.state.players[0].subclass, saved.subclass)
+    assert.deepEqual(kept.state.players[0].creationBenefits, saved.creationBenefits)
+    const legacy = structuredClone(created.state)
+    delete legacy.players[0].phbCreation
+    assert.equal((await resolveCommand({ ...choices, subclass: other }, legacy, options)).state.players[0].subclass, other)
+  }
+})
+
+test('2014 — дары доменов и расширенные списки покровителей на первом уровне', { timeout: runnerTimeout(120_000) }, async (t) => {
+  const { catalog, state, options, submit, resolveCommand, replayEvents } = await magicCreationFixture(t)
+  const subclasses = (key) => catalog.phb.classes.find((entry) => entry.id === key).subclass_options
+  const cardIds = new Set(catalog.phb.spells.map((spell) => spell.id))
+  const canonical = (id) => id === 'tashas_hideous_laughter' ? 'tasha-s-hideous-laughter' : id.replaceAll('_', '-')
+  assert.equal(subclasses('warlock').length, 9)
+  for (const patron of subclasses('warlock')) {
+    for (const [kind, bonus] of Object.entries(patron.genie_spells ?? { none: null })) {
+      const pair = [...patron.expanded_spell_list[1], ...(bonus ? [bonus] : [])].map(canonical)
+      assert.equal(pair.length, 2, patron.label)
+      assert.ok(pair.every((id) => cardIds.has(id)), patron.label)
+      const document = levelOneDocument(catalog, 'warlock', 'Ли')
+      const hero = document.character
+      hero.subclass = patron.label
+      if (bonus) hero.phbCreation.classChoices.genie_kind = kind
+      hero.knownSpellIds.splice(2, 2, ...pair)
+      const result = await submit(document)
+      const saved = result.state.players[0]
+      assert.deepEqual(saved.knownSpellIds, hero.knownSpellIds)
+      assert.deepEqual(saved.creationBenefits.expanded_spells, pair)
+      assert.deepEqual(await replayEvents(state, result.events), result.state)
+    }
+  }
+  const noKind = levelOneDocument(catalog, 'warlock', 'Ли')
+  noKind.character.subclass = 'Гений'
+  await assert.rejects(submit(noKind), { code: 'IMPORT_PHB_CHOICES_INVALID' })
+  noKind.character.phbCreation.classChoices.genie_kind = 'unknown'
+  await assert.rejects(submit(noKind), { code: 'IMPORT_PHB_CHOICES_INVALID' })
+  const foreign = levelOneDocument(catalog, 'warlock', 'Ли')
+  foreign.character.subclass = 'Архифея'
+  foreign.character.knownSpellIds[2] = 'command'
+  await assert.rejects(submit(foreign), /недоступн|заклинани/u)
+
+  assert.equal(subclasses('cleric').length, 14)
+  for (const domain of subclasses('cleric')) {
+    const pair = domain.domain_spells[1].map(canonical)
+    assert.equal(pair.length, 2, domain.label)
+    assert.ok(pair.every((id) => cardIds.has(id)), domain.label)
+    const document = levelOneDocument(catalog, 'cleric', 'Ли')
+    const hero = document.character
+    hero.subclass = domain.label
+    const choices = hero.phbCreation.classChoices
+    if (domain.id === 'knowledge') Object.assign(choices, { knowledge_skills: ['religion', 'nature'], knowledge_languages: ['celestial', 'orc'] })
+    if (domain.id === 'nature') Object.assign(choices, { nature_skill: 'survival', nature_cantrip: 'guidance' })
+    if (domain.id === 'nature' || domain.id === 'light') {
+      await assert.rejects(submit(document), { code: 'IMPORT_PHB_SPELL_COUNT_INVALID' })
+      hero.knownSpellIds = ['resistance', 'sacred-flame', 'thaumaturgy']
+    }
+    const prepared = ['healing-word', 'inflict-wounds', 'guiding-bolt', 'purify-food-and-drink']
+    hero.preparedSpellIds = [...pair, ...prepared]
+    const result = await submit(document)
+    const saved = result.state.players[0]
+    assert.deepEqual(saved.creationBenefits.domain_spells, pair)
+    assert.deepEqual(saved.preparedSpellIds, prepared)
+    assert.deepEqual(await replayEvents(state, result.events), result.state)
+    if (domain.id === 'light' || domain.id === 'life') {
+      // До исправления можно было сохранить повтор. Старое событие
+      // воспроизводит исходный лист независимо от новых правил команды.
+      const legacy = structuredClone(result.events)
+      const patch = legacy.find((event) => event.event_type === 'CharacterImported').payload.patch
+      if (domain.id === 'life') patch.preparedSpellIds = ['bless', 'cure-wounds']
+      else patch.knownSpellIds[0] = 'light'
+      const restored = (await replayEvents(state, legacy)).players[0]
+      assert.deepEqual(restored.preparedSpellIds, patch.preparedSpellIds)
+      assert.deepEqual(restored.knownSpellIds, patch.knownSpellIds)
+    }
+    if (domain.id === 'life') {
+      const again = await resolveCommand({
+        command_type: 'SetSpellSelections', actor_id: 'hero',
+        known_spell_ids: saved.knownSpellIds, prepared_spell_ids: hero.preparedSpellIds,
+      }, result.state, options)
+      assert.deepEqual(again.state.players[0].preparedSpellIds, prepared)
+    }
+  }
 })

@@ -154,6 +154,9 @@ pub struct AppState {
     pub config: Config,
     pub(crate) ambient_engine: Option<crate::ambient_engine::AmbientEngine>,
     pub(crate) ambient: crate::routes::ambient::Ambient,
+    pub(crate) street_replies: crate::routes::world_dialogue::Replies,
+    pub(crate) combat_rooms: crate::routes::combat_lab::Rooms,
+    pub(crate) combat_play: crate::routes::combat_lab::Play,
     /// Аккаунты, сессии, членство, настройки ИИ (`store.mjs`, SQLite).
     pub accounts: Arc<Accounts>,
     /// Игровое ядро в своём потоке.
@@ -180,6 +183,9 @@ pub type Shared = Arc<AppState>;
 impl AppState {
     /// Собрать состояние: каталоги, база, учёт расхода, клиенты, ядро.
     pub fn open(config: Config, injected: Injected) -> Result<Self, String> {
+        if config.friends_owner_hash.as_deref() == Some("") {
+            return Err("Для DND_FRIENDS_OWNER_KEY нужен случайный ключ длиной не менее 32 байт".into());
+        }
         let storage = config.storage_dir.clone();
         // С19.2, решение §4 п. 5 плана: файлы JS-сервера при пустой базе —
         // отказ старта с подсказкой `import-legacy`, а не пустой мир.
@@ -191,7 +197,10 @@ impl AppState {
         std::fs::create_dir_all(storage.join("engine")).map_err(|error| format!("Не удалось создать каталог хранилища: {error}"))?;
         let database = storage.join("skazanie.sqlite");
         let clock: Clock = injected.clock.unwrap_or_else(|| Arc::new(sk_core::clock::now_ms));
-        let accounts = Accounts::open(&database).map_err(|error| error.message.clone())?.with_clock(clock.clone());
+        let mut accounts = Accounts::open(&database).map_err(|error| error.message.clone())?.with_clock(clock.clone());
+        if let Some(hash) = &config.friends_owner_hash {
+            accounts = accounts.with_friends_mode(hash).map_err(|error| error.message)?;
+        }
         let mut ledger_options = UsageLedgerOptions::new(storage.join("engine").join("llm-usage.json"));
         ledger_options.daily_token_limit = Some(config.ai_daily_token_limit);
         let ledger = Arc::new(DurableUsageLedger::new(ledger_options).map_err(|error| error.to_string())?);
@@ -213,7 +222,9 @@ impl AppState {
         Ok(Self {
             config, accounts: Arc::new(accounts), core, ledger, architect_usage, rules, models,
             limits: Limits::new(clock), routes: crate::routes::table(injected.extra_routes), images,
-            ambient_engine, ambient: Default::default(), voices,
+            ambient_engine, ambient: Default::default(), voices, street_replies: Default::default(),
+            combat_rooms: Default::default(),
+            combat_play: Default::default(),
         })
     }
 

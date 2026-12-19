@@ -1,0 +1,6 @@
+interface:
+  display_name: "Сказание · Проверка NPC"
+  short_description: "Проверь знания NPC, диалог и последствия для мира"
+  default_prompt: "$skazanie-npc-review Проверь диалог без модели до и после улики и сохранившиеся последствия для NPC."
+policy:
+  allow_implicit_invocation: false

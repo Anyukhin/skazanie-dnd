@@ -1,8 +1,9 @@
+import { labLink, labRoomCode } from './entry-route'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { readInvitation, readRecovery } from './invite-link'
 import type { Account } from './types'
 
-type AuthResponse = { user?: Account | null; setupRequired?: boolean; error?: string }
+type AuthResponse = { user?: Account | null; setupRequired?: boolean; friendsMode?: boolean; error?: string }
 
 async function authRequest(path: string, options?: RequestInit): Promise<AuthResponse> {
   const response = await fetch(path, { ...options, headers: { 'Content-Type': 'application/json', ...options?.headers } })
@@ -11,11 +12,40 @@ async function authRequest(path: string, options?: RequestInit): Promise<AuthRes
   return body
 }
 
-export function useAuth() {
+// Запускается до React, чтобы убрать секрет до первого рендера и разделить
+// один результат между обоими монтированиями StrictMode.
+export async function initialSession(): Promise<AuthResponse> {
+  const fragment = new URLSearchParams(location.hash.slice(1))
+  const owner = fragment.has('owner')
+  if (owner) history.replaceState(null, '', location.pathname + location.search)
+
+  const enter = async () => {
+    const current = await authRequest('/api/auth/me', { cache: 'no-store' })
+    if (!('user' in current)) throw new Error()
+    if (!owner || !current.friendsMode) return current
+    const key = fragment.get('owner')
+    if (!key || fragment.size !== 1 || location.search) throw new Error()
+    if (current.user?.guest && !window.confirm('Войти как администратор? Во всех вкладках этого браузера завершится гостевой сеанс. Чтобы вернуть героя, понадобится персональная ссылка.')) return current
+    const result = await authRequest('/api/auth/owner', {
+      method: 'POST', redirect: 'error', body: JSON.stringify({ key }),
+    })
+    if (result.user?.role !== 'admin') throw new Error()
+    return { user: result.user, friendsMode: true }
+  }
+  try {
+    return await (owner && navigator.locks ? navigator.locks.request('skazanie-guest-login', enter) : enter())
+  } catch {
+    return { error: owner ? 'Не удалось войти как администратор. Откройте свежий ярлык владельца.'
+      : 'Не удалось проверить сеанс. Проверьте соединение и попробуйте ещё раз.' }
+  }
+}
+
+export function useAuth(initial: Promise<AuthResponse>) {
   const [recovery, setRecovery] = useState(() => readRecovery(new URL(location.href)))
   const [user, setUser] = useState<Account | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [friendsMode, setFriendsMode] = useState<boolean | undefined>()
   const [setupRequired, setSetupRequired] = useState(false)
 
   // Один и тот же ответ запрашивали до трёх раз подряд: монтирование,
@@ -34,8 +64,14 @@ export function useAuth() {
   }, [])
 
   useEffect(() => {
-    refresh().catch(() => setUser(null)).finally(() => setLoading(false))
-  }, [refresh])
+    void initial.then(result => {
+      setUser(result.user ?? null)
+      setSetupRequired(Boolean(result.setupRequired))
+      setFriendsMode(result.error ? undefined : Boolean(result.friendsMode))
+      setError(result.error ?? '')
+      setLoading(false)
+    })
+  }, [initial])
 
   // При повторной вставке ссылки в ту же вкладку меняется только фрагмент.
   // Браузер тогда не загружает страницу и не запускает обычную проверку входа.
@@ -45,6 +81,13 @@ export function useAuth() {
 
   useEffect(() => {
     const openInvitation = () => {
+      if (new URLSearchParams(location.hash.slice(1)).has('owner')) {
+        void initialSession().then(result => {
+          if (result.error) window.alert(result.error)
+          else if (result.user?.role === 'admin') location.reload()
+        })
+        return
+      }
       if (readRecovery(new URL(location.href))) {
         location.reload()
         return
@@ -86,28 +129,34 @@ export function useAuth() {
   }, [])
 
   const joinGuest = useCallback(async (nickname: string) => {
-    const invitation = readInvitation(new URL(location.href))
-    if (!invitation) throw new Error('Откройте полную ссылку от владельца кампании.')
-    const { room, token } = invitation
+    const url = new URL(location.href)
+    const invitation = readInvitation(url)
+    const lab = friendsMode && labRoomCode(url)
+    if (!invitation && !lab) throw new Error('Откройте полную ссылку от ведущего.')
     // Сессия общая для всех вкладок. После ожидания другая вкладка уже
     // могла занять место, в том числе под другим никнеймом.
     const join = async () => {
       const current = await authRequest('/api/auth/me', { cache: 'no-store' })
       if (current.user) {
-        if (current.user.campaignMemberships?.some(member => member.campaignId === room)) return current
+        if (invitation && current.user.campaignMemberships?.some(member => member.campaignId === invitation.room)) return current
         throw new Error('В другой вкладке уже вошли в игру. Откройте ссылку в другом браузере или профиле.')
       }
-      return authRequest(`/api/campaigns/${encodeURIComponent(room)}/join-guest`, {
+      if (lab && current.friendsMode) return authRequest(`/api/combat-lab/rooms/${lab}/join-guest`, {
+        method: 'POST', body: JSON.stringify({ nickname: nickname.trim() }),
+      })
+      if (!invitation) throw new Error('Проверьте ссылку и режим игры с друзьями.')
+      return authRequest(`/api/campaigns/${encodeURIComponent(invitation.room)}/join-guest`, {
         method: 'POST',
-        body: JSON.stringify({ invite_token: token, nickname: nickname.trim() }),
+        body: JSON.stringify({ invite_token: invitation.token, nickname: nickname.trim() }),
       })
     }
     const result = navigator.locks ? await navigator.locks.request('skazanie-guest-login', join) : await join()
     if (!result.user) throw new Error('Не удалось войти в отряд. Попробуйте ещё раз.')
-    history.replaceState(null, '', `${location.pathname}?room=${encodeURIComponent(room)}`)
+    if (lab) history.replaceState(null, '', labLink(lab))
+    else if (invitation) history.replaceState(null, '', `${location.pathname}?room=${encodeURIComponent(invitation.room)}`)
     setError('')
     setUser(result.user)
-  }, [])
+  }, [friendsMode])
 
   const register = useCallback(async (name: string, email: string, password: string) => {
     setError('')
@@ -143,6 +192,6 @@ export function useAuth() {
     }
   }, [user?.guest])
 
-  return { user, loading, error, setupRequired, login, joinGuest, register, setupAdmin, logout, refresh,
+  return { user, loading, error, friendsMode, setupRequired, login, joinGuest, register, setupAdmin, logout, refresh,
     recovery, acceptRecovery, dismissRecovery: () => setRecovery(null) }
 }

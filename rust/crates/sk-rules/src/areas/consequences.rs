@@ -82,13 +82,19 @@ fn active_effects(state: &Value) -> Vec<Value> {
 /// Вход в область либо очередные пять футов по шипам. Признак шага
 /// записывается только для новых областей, старые записи не меняются.
 pub(crate) fn entered_areas<'scene, 'state>(scene: &'scene Scene<'state>, moved_id: &'scene str, from: Option<Point>, to: Option<Point>) -> impl Iterator<Item = &'state Value> + 'scene {
+    entered_between(scene, None, moved_id, from, to)
+}
+
+fn entered_between<'scene, 'state>(scene: &'scene Scene<'state>, before_flight: Option<&'scene Scene<'state>>, moved_id: &'scene str, from: Option<Point>, to: Option<Point>) -> impl Iterator<Item = &'state Value> + 'scene {
     let actor = sk_core::game::find_actor(scene.state, moved_id);
     sk_core::game::mechanics(scene.state).get("active_effects").and_then(Value::as_array).into_iter().flatten().filter(move |effect| {
         js::is_true(effect.get("trigger_on_enter"))
+            && (before_flight.is_none() || effect.get("area_height_feet").is_some())
             && !area_effect_spares_actor(Some(effect), moved_id)
-            && (!js::is_true(effect.get("entry_during_own_turn")) || !sk_core::game::combat_active(scene.state) || crate::combat::turn::is_active_turn_actor(scene.state, moved_id))
+            && (!js::is_true(effect.get("entry_during_own_turn")) || !sk_core::game::combat_active(scene.state) || crate::combat::turn::is_own_combat_turn(scene.state, Some(&json!(moved_id))))
             && crate::areas::shape::position_in_effect_in(scene, to, effect, actor)
-            && (js::is_true(effect.get("damage_per_step")) || !crate::areas::shape::position_in_effect_in(scene, from, effect, actor))
+            && (js::is_true(effect.get("damage_per_step")) || (super::guardian::occupied(effect).is_some() && from != to)
+                || !crate::areas::shape::position_in_effect_in(before_flight.unwrap_or(scene), from, effect, actor))
     })
 }
 
@@ -181,7 +187,9 @@ impl Resolve<'_> {
             Some(roll) => js::number(roll.get("total")),
             None => flat as f64,
         };
-        let raw = if saved {
+        let raw = if effect["area_lifecycle_version"] == 1 && effect["half_on_save"] == true && effect["save_ability"] == "dex" {
+            crate::checks::saves::spell_damage_after_save(state, target_id, effect.get("save_ability"), saved, true, Some(&js::num(total))) as f64
+        } else if saved {
             if js::is_true(effect.get("half_on_save")) && !circle_negates_area_damage(state, target_id, effect) {
                 (total / 2.0).floor()
             } else {
@@ -270,6 +278,9 @@ impl Resolve<'_> {
     /// Возвращает `saved`.
     #[allow(clippy::too_many_arguments)] // повторяет общий кусок двух функций JS
     fn area_save(&mut self, events: &mut Vec<Value>, working: &mut Value, effect: &Value, actor_id: &str, actor: Option<&Value>, ability: &str, purpose: String, trigger: &str, turn: bool) -> Result<bool, Interrupt> {
+        let moon = effect["spell_id"] == "moonbeam" && sk_core::game::uses_2014(working) &&
+            (actor.is_some_and(crate::spells::polymorph::shapechanger) ||
+            crate::spells::polymorph::shapechanger(&sk_core::game::mechanics(working)["shapes"][actor_id]["original"]["stats"]));
         let automatic = area_effect_automatic_save(working, actor_id, Some(effect));
         let automatic_saved = js::is_true(automatic.get("saved"));
         let ability_value = Value::String(ability.into());
@@ -288,12 +299,13 @@ impl Resolve<'_> {
         } else {
             let base = ability_modifier(at(at(actor, "abilities"), ability));
             let mut options = Map::new();
+            if moon { options.insert("disadvantage".into(), json!(true)); }
             options.insert("ability".into(), ability_value.clone());
             options.insert("modifier".into(), Value::from(base + modifier));
             options.insert("purpose".into(), Value::String(purpose.clone()));
-            if turn {
+            if turn || effect["area_lifecycle_version"] == 1 {
                 options.insert("resistanceEligible".into(), Value::Bool(true));
-                let avoid = if effect.get("condition").and_then(Value::as_str) == Some("poisoned") { Value::String("poisoned".into()) } else { Value::Null };
+                let avoid = if sk_core::game::uses_2014(working) || effect["condition"] == "poisoned" { effect["condition"].clone() } else { Value::Null };
                 options.insert("avoid_or_end_condition".into(), avoid);
             }
             options.insert("visibility".into(), undef(self.command.get("visibility")));
@@ -314,6 +326,10 @@ impl Resolve<'_> {
             payload.insert("difficulty".into(), dc.clone());
         }
         payload.insert("saved".into(), Value::Bool(saved));
+        if effect["spell_id"] == "zone-of-truth" {
+            payload.insert("witness_version".into(), json!(1));
+            payload.insert("effect_id".into(), effect["effect_id"].clone());
+        }
         payload.insert("trigger".into(), Value::String(trigger.into()));
         if let Some(reason) = automatic.get("reason").filter(|value| js::truthy(Some(value))) {
             payload.insert("automatic_success".into(), Value::Bool(true));
@@ -321,6 +337,15 @@ impl Resolve<'_> {
         }
         let event = event_from(&command_with_rules(&self.command, &[rule_ids::SAVING_THROW]), "SpellSavingThrowResolved", Some(Value::Object(payload)), Some(&json!([actor_id])));
         push_all(events, working, vec![event])?;
+        if moon && !saved {
+            let source = command_with_rules(&self.command, &[rule_ids::CONDITIONS]);
+            if sk_core::game::mechanics(working)["shapes"][actor_id].is_object() {
+                let revert = event_from(&source, "ShapeReverted", Some(json!({"reason":"moonbeam","excess_damage":0})), Some(&json!([actor_id])));
+                push_all(events, working, vec![revert])?;
+            }
+            let lock = event_from(&source, "ConditionAdded", Some(json!({"condition":"moonbeam-lock","duration":"concentration","source_actor":effect["source_actor"],"effect_id":effect["effect_id"],"spell_id":"moonbeam"})), Some(&json!([actor_id])));
+            push_all(events, working, vec![lock])?;
+        }
         if silvery.is_some() {
             let removed = remove_silvery_fortune_event(&self.command, working, actor_id, Some(trigger));
             push_all(events, working, vec![removed])?;
@@ -359,7 +384,10 @@ impl Resolve<'_> {
         if let Some(effect_id) = effect.get("effect_id").filter(|_| effect["condition_duration"] != "until-removed") {
             payload.insert("effect_id".into(), effect_id.clone());
         }
-        if with_spell {
+        if effect["area_lifecycle_version"] == 1 && effect["condition"] == "restrained" {
+            payload.insert("escape_dc".into(), effect["save_dc"].clone());
+        }
+        if with_spell || effect["area_lifecycle_version"] == 1 {
             if let Some(spell_id) = effect.get("spell_id") {
                 payload.insert("spell_id".into(), spell_id.clone());
             }
@@ -393,16 +421,31 @@ impl Resolve<'_> {
     /// `areaEntryConsequences(state, command, movedId, from, to, { trigger = 'area-enter' })`:
     /// вход в длящуюся область шагом или принудительным перемещением.
     pub fn area_entry_consequences(&mut self, state: &Value, moved_id: &str, from: Option<&Value>, to: Option<&Value>, trigger: Option<&str>) -> Result<Vec<Value>, Interrupt> {
+        self.entry_between(state, None, moved_id, from, to, trigger)
+    }
+
+    pub(crate) fn altitude_entry(&mut self, before: &Value, state: &Value, id: &str, from: &Value, to: &Value) -> Result<Vec<Value>, Interrupt> {
+        self.entry_between(state, Some(&Scene::new(before)), id, Some(from), Some(to), None)
+    }
+
+    fn entry_between<'a>(&mut self, state: &'a Value, before_flight: Option<&Scene<'a>>, moved_id: &str, from: Option<&Value>, to: Option<&Value>, trigger: Option<&str>) -> Result<Vec<Value>, Interrupt> {
         let trigger = trigger.unwrap_or("area-enter");
         if !js::truthy(to) {
             return Ok(Vec::new());
         }
         let scene = Scene::new(state);
-        let candidates: Vec<Value> = entered_areas(&scene, moved_id, truthy_point(from), truthy_point(to))
+        let candidates: Vec<Value> = entered_between(&scene, before_flight, moved_id, truthy_point(from), truthy_point(to))
             .filter(|effect| trigger != "teleport-entry" || !js::is_true(effect.get("damage_per_step"))).cloned().collect();
         let actor = sk_core::game::find_actor(state, moved_id);
-        let mut released = Vec::new();
+        let mut released = if before_flight.is_some() { Vec::new() } else { super::overlap::moved(&scene, &self.command, moved_id, truthy_point(to)) };
         for effect in sk_core::game::mechanics(state).get("active_effects").and_then(Value::as_array).into_iter().flatten() {
+            if before_flight.is_some() && effect.get("area_height_feet").is_none() {
+                continue;
+            }
+            if effect["spell_id"] == "moonbeam" && sk_core::game::conditions(state,moved_id).iter().any(|c| c["id"]=="moonbeam-lock" && c["effect_id"]==effect["effect_id"])
+                && !crate::areas::shape::position_in_effect_in(&scene,truthy_point(to),effect,actor) {
+                released.push(event_from(&command_with_rules(&self.command, &[rule_ids::CONDITIONS]),"ConditionRemoved",Some(json!({"condition":"moonbeam-lock","effect_id":effect["effect_id"],"trigger":"area-exit"})),Some(&json!([moved_id]))));
+            }
             if !js::is_true(effect.get("release_on_exit")) || crate::areas::shape::position_in_effect_in(&scene, truthy_point(to), effect, actor) {
                 continue;
             }
@@ -419,7 +462,7 @@ impl Resolve<'_> {
         let mut working = state.clone();
         push_all(&mut events, &mut working, released)?;
         let mut stepped_on_spikes = false;
-        for effect in candidates {
+        for effect in super::overlap::strongest(state, candidates) {
             if !still_affected(&working, moved_id) {
                 break;
             }
@@ -469,17 +512,20 @@ impl Resolve<'_> {
         let Some(position) = actor_point(state, &id) else { return Ok(Vec::new()) };
         let turn_start = trigger == "turn-start";
         let field = if turn_start { "trigger_on_turn_start" } else { "trigger_on_turn_end" };
+        let group_member = turn_start && sk_core::game::uses_2014(state) && js::is_true(sk_core::game::combat(state).get("group_initiative"))
+            && !crate::combat::turn::is_active_turn_actor(state, &id);
         let candidates: Vec<Value> = active_effects(state)
             .into_iter()
             .filter(|candidate| {
-                (js::is_true(candidate.get(field)) || (turn_start && js::truthy(candidate.get("turn_start_profile"))))
+                (!group_member || candidate["area_lifecycle_version"] == 1)
+                    && (js::is_true(candidate.get(field)) || (turn_start && js::truthy(candidate.get("turn_start_profile"))))
                     && !area_effect_spares_actor(Some(candidate), &id)
                     && crate::areas::shape::area_effect_affects_actor(state, Some(position), candidate, Some(&actor))
             })
             .collect();
         let mut events = Vec::new();
         let mut working = state.clone();
-        for area_effect in candidates {
+        for area_effect in super::overlap::strongest(state, candidates) {
             let effect = match area_effect.get("turn_start_profile").filter(|profile| turn_start && js::truthy(Some(profile))) {
                 Some(profile) => {
                     let mut map = spread_value(Some(&area_effect));
@@ -550,11 +596,18 @@ impl Resolve<'_> {
                     let added = self.area_condition_events(&working, &effect, &id, trigger, true);
                     push_all(&mut events, &mut working, added)?;
                 }
-                if js::safe_int(effect.get("push_feet"), 0) > 0 && sk_core::game::find_actor(&working, &id).is_some_and(sk_core::game::is_living_actor) {
+                let pull = js::safe_int(effect.get("pull_to_center_feet"), 0);
+                if (pull > 0 || js::safe_int(effect.get("push_feet"), 0) > 0) && sk_core::game::find_actor(&working, &id).is_some_and(sk_core::game::is_living_actor) {
                     let source = js::s(effect.get("source_actor"));
-                    let origin = actor_point(&working, &source).or_else(|| truthy_point(effect.get("center")));
+                    let origin = if effect["spell_id"] == "dust-devil" && effect["area_lifecycle_version"] == 1 {
+                        crate::areas::aim::Area::effect(&effect).map(|area|area.center).or_else(||truthy_point(effect.get("center")))
+                    } else { actor_point(&working, &source).or_else(|| truthy_point(effect.get("center"))) };
                     let pushed_from = actor_point(&working, &id);
-                    let path = crate::geometry::forced::forced_push_path(&working, &id, origin, js::number(effect.get("push_feet")));
+                    let path = if pull > 0 {
+                        crate::geometry::forced::pull_to_center_path(&working, &id, truthy_point(effect.get("center")), pull as f64)
+                    } else {
+                        crate::geometry::forced::forced_push_path(&working, &id, origin, js::number(effect.get("push_feet")))
+                    };
                     if let Some(last) = path.last().copied() {
                         let mover = sk_core::game::find_actor(&working, &id).cloned().unwrap_or(Value::Null);
                         let remaining = crate::speed::effective_speed_feet(&working, &mover, &id);
@@ -573,7 +626,7 @@ impl Resolve<'_> {
                         }
                         payload.insert("phase".into(), Value::String("combat".into()));
                         payload.insert("trigger".into(), Value::String(trigger.into()));
-                        let pushed = event_from(&command_with_rules(&self.command, &[rule_ids::CONDITIONS]), "ActorMoved", Some(Value::Object(payload)), Some(&json!([id])));
+                        let pushed = event_from(&command_with_rules(&self.command, &[rule_ids::CONDITIONS]), "ActorMoved", Some(crate::geometry::walk::combat::forced(&working, &id, Value::Object(payload))), Some(&json!([id])));
                         push_all(&mut events, &mut working, vec![pushed])?;
                         let state = working.clone();
                         let entry = self.forced_area_consequences(&state, &id, pushed_from, &path)?;

@@ -6,28 +6,39 @@
  * этих преимуществ остаётся владельцам соответствующей механики.
  */
 
+import { default as creationPolicy } from '../data/character-creation-dnd-5e-2014.json' with { type: 'json' }
+
+const rangerEnemies = creationPolicy.ranger_enemies
+
+export const rangerHumanoids = rangerEnemies.humanoids
+export function rangerLanguages(type, races) {
+  return type === 'humanoids'
+    ? [...new Set(rangerHumanoids.filter((entry) => races.includes(entry.id)).flatMap((entry) => entry.languages))]
+    : Object.hasOwn(rangerEnemies.types, type) ? rangerEnemies.types[type] : []
+}
+
 // Дополнительные специализации для предпросмотра в мастере. Список
-// совпадает с additional_subclasses в sk-ruleset, без выдачи эффектов.
-const additionalSubclasses = [
-  { id: 'cleric-domen-smerti', label: 'Домен смерти' },
-  { id: 'cleric-domen-magii', label: 'Домен магии' },
-  { id: 'cleric-domen-kuzni', label: 'Домен кузни' },
-  { id: 'cleric-domen-upokoeniya', label: 'Домен упокоения' },
-  { id: 'cleric-domen-mira', label: 'Домен мира' },
-  { id: 'cleric-domen-poryadka', label: 'Домен порядка' },
-  { id: 'cleric-domen-sumerek', label: 'Домен сумерек' },
+// совпадает с additional_subclasses в sk-ruleset, включая первый круг.
+const additionalSubclasses = () => [
+  { id: 'cleric-domen-smerti', label: 'Домен смерти', domain_spells: domainSpells(['false_life', 'ray_of_sickness']) },
+  { id: 'cleric-domen-magii', label: 'Домен магии', domain_spells: domainSpells(['detect_magic', 'magic_missile']) },
+  { id: 'cleric-domen-kuzni', label: 'Домен кузни', domain_spells: domainSpells(['identify', 'searing_smite']) },
+  { id: 'cleric-domen-upokoeniya', label: 'Домен упокоения', domain_spells: domainSpells(['bane', 'false_life']) },
+  { id: 'cleric-domen-mira', label: 'Домен мира', domain_spells: domainSpells(['heroism', 'sanctuary']) },
+  { id: 'cleric-domen-poryadka', label: 'Домен порядка', domain_spells: domainSpells(['heroism', 'command']) },
+  { id: 'cleric-domen-sumerek', label: 'Домен сумерек', domain_spells: domainSpells(['faerie_fire', 'sleep']) },
   { id: 'sorcerer-bozhestvennaya-dusha', label: 'Божественная душа' },
   { id: 'sorcerer-tenevaya-magiya', label: 'Теневая магия' },
   { id: 'sorcerer-shtormovoe-koldovstvo', label: 'Штормовое колдовство' },
   { id: 'sorcerer-aberrantnyy-razum', label: 'Аберрантный разум' },
   { id: 'sorcerer-zavodnaya-dusha', label: 'Заводная душа' },
   { id: 'sorcerer-lunnoe-charodeystvo', label: 'Лунное чародейство' },
-  { id: 'warlock-bessmertnyy', label: 'Бессмертный' },
-  { id: 'warlock-vedmovskoy-klinok', label: 'Ведьмовской клинок' },
-  { id: 'warlock-nebozhitel', label: 'Небожитель' },
-  { id: 'warlock-bezdonnyy', label: 'Бездонный' },
-  { id: 'warlock-geniy', label: 'Гений' },
-  { id: 'warlock-nezhit', label: 'Нежить' },
+  { id: 'warlock-bessmertnyy', label: 'Бессмертный', expanded_spell_list: { 1: ['false_life', 'ray_of_sickness'] } },
+  { id: 'warlock-vedmovskoy-klinok', label: 'Ведьмовской клинок', expanded_spell_list: { 1: ['shield', 'wrathful_smite'] } },
+  { id: 'warlock-nebozhitel', label: 'Небожитель', expanded_spell_list: { 1: ['cure_wounds', 'guiding_bolt'] } },
+  { id: 'warlock-bezdonnyy', label: 'Бездонный', expanded_spell_list: { 1: ['thunderwave', 'create_or_destroy_water'] } },
+  { id: 'warlock-geniy', label: 'Гений', genie_spells: {'dao': 'sanctuary', 'djinni': 'thunderwave', 'efreeti': 'burning_hands', 'marid': 'fog_cloud'}, expanded_spell_list: { 1: ['detect_evil_and_good'] } },
+  { id: 'warlock-nezhit', label: 'Нежить', expanded_spell_list: { 1: ['bane', 'false_life'] } },
 ]
 
 const BASIC_RULES_SOURCE = 'https://www.dndbeyond.com/sources/dnd/basic-rules-2014/classes'
@@ -517,7 +528,7 @@ function selectedSubclass(definition, rawValue, errors) {
     return null
   }
   const token = normalizedToken(rawValue)
-  const option = [...definition.subclass_options, ...additionalSubclasses.filter(({ id }) => id.startsWith(definition.id + '-'))].find((entry) => [entry.id, entry.label, ...(entry.aliases ?? [])].some((value) => normalizedToken(value) === token))
+  const option = [...definition.subclass_options, ...additionalSubclasses().filter(({ id }) => id.startsWith(definition.id + '-'))].find((entry) => [entry.id, entry.label, ...(entry.aliases ?? [])].some((value) => normalizedToken(value) === token))
   if (!option) {
     errors.push(`${definition.subclass_label}: выбран вариант вне PHB 2014`)
     return null
@@ -539,7 +550,7 @@ function validateRangerChoices(choices, errors, context = {}) {
   const type = canonicalFrom(enemy.type ?? enemy.enemy_type, FAVORED_ENEMY_TYPES, FAVORED_ENEMY_TYPES.map((id) => [id, [id.replace(/s$/u, '')]]))
   const language = normalizeLanguage(enemy.language)
   if (!type) errors.push('Избранный враг: выберите допустимый тип врага')
-  if (type && FAVORED_ENEMY_LANGUAGE_REQUIRED_TYPES.includes(type) && !language) {
+  if (!context?.known_languages && type && FAVORED_ENEMY_LANGUAGE_REQUIRED_TYPES.includes(type) && !language) {
     errors.push('Избранный враг: для этого типа нужно указать язык, на котором говорят враги')
   }
   const languageOptions = languageFromContext(context)
@@ -552,6 +563,12 @@ function validateRangerChoices(choices, errors, context = {}) {
     if (races.length !== 2 || new Set(races.map(normalizedToken)).size !== 2) errors.push('Избранный враг: для гуманоидов нужно выбрать две разные расы')
   } else if (races.length) {
     errors.push('Избранный враг: расы можно указывать только для гуманоидов')
+  }
+  if (context?.known_languages) {
+    if (races.some((race) => !rangerHumanoids.some((entry) => entry.id === race))) errors.push('Избранный враг: выберите расы из списка гуманоидов')
+    const offered = rangerLanguages(type, races).filter((id) => !context.known_languages.includes(id))
+    if (language && !offered.includes(language.replaceAll('_', '-'))) errors.push('Избранный враг: выберите новый язык, на котором говорят враги')
+    if (!language && offered.length && FAVORED_ENEMY_LANGUAGE_REQUIRED_TYPES.includes(type)) errors.push('Избранный враг: укажите язык врага')
   }
   return { type, races, language }
 }
@@ -648,11 +665,16 @@ function validateChoices(classKey, choices, context = {}) {
 
   const subclass = selectedSubclass(definition, firstChoice(choices, ['subclass', 'domain', 'origin', 'patron']), errors)
   normalized.subclass = subclass?.id ?? null
+  if (subclass?.genie_spells && choices.genie_kind !== undefined) {
+    if (Object.hasOwn(subclass.genie_spells, choices.genie_kind)) normalized.genie_kind = choices.genie_kind
+    else errors.push('Гений: выберите вид покровителя')
+  }
 
   if (classKey === 'cleric' && subclass) {
     if (subclass.id === 'knowledge') {
       normalized.knowledge_skills = exactSelection(stringList(choices, ['knowledge_skills', 'knowledgeSkills']), { count: 2, options: subclass.choices.knowledge_skills.options, label: 'Домен знаний: навыки', canonicalizer: canonicalSkill }, errors)
       normalized.knowledge_languages = stringList(choices, ['knowledge_languages', 'knowledgeLanguages']).map(normalizeLanguage).filter(Boolean)
+      if (normalized.knowledge_languages.some((id) => context?.known_languages?.includes(id))) errors.push('Домен знаний: выберите язык, который ещё не знаете')
       if (normalized.knowledge_languages.length !== 2) errors.push('Домен знаний: нужно выбрать два языка')
       if (new Set(normalized.knowledge_languages.map(normalizedToken)).size !== normalized.knowledge_languages.length) errors.push('Домен знаний: языки нельзя повторять')
     }
@@ -731,7 +753,10 @@ function buildBenefits(classKey, choices, subclass) {
     benefits.domain_spells_always_prepared = true
     benefits.domain_spells_count_against_prepared_limit = false
   }
-  if (subclass?.expanded_spell_list) benefits.expanded_spell_list = structuredClone(subclass.expanded_spell_list)
+  if (subclass?.expanded_spell_list) {
+    benefits.expanded_spell_list = structuredClone(subclass.expanded_spell_list)
+    if (choices.genie_kind) benefits.expanded_spell_list[1].push(subclass.genie_spells[choices.genie_kind])
+  }
   return benefits
 }
 

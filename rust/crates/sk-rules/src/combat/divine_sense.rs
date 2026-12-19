@@ -38,10 +38,8 @@ pub fn perception_for(state: &Value, id: &str) -> Option<Vec<Value>> {
         // Не нужна видимость. Проверяем одну и ту же пару клеток и на
         // дальность, и на полное укрытие, в том числе у крупной цели.
         let lines = actor_trajectory_details_in(&scene, id, &target, Some(from), Some(to), true);
-        if let Some(line) = lines.iter().find(|line| {
-            !line.blocked && (line.start.x - line.end.x).abs().max((line.start.y - line.end.y).abs()) * 5.0 <= 60.0
-        }) {
-            found.push(json!({ "type": kind, "x": line.end.x as i64, "y": line.end.y as i64 }));
+        if lines.iter().any(|line| !line.blocked) && crate::targets::distance_between_actors(state, id, &target).is_some_and(|feet| feet <= 60.0) {
+            found.push(json!({ "type": kind, "x": to.x as i64, "y": to.y as i64 }));
         }
     }
     Some(found)

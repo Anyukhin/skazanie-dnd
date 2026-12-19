@@ -226,7 +226,7 @@ pub fn use_legendary_action(r: &mut Resolve<'_>) -> Flow {
                     return toward.is_some() && crate::areas::shape::actor_in_area(&state, &candidate_id, Some(at_point), toward, radius, "cone", Some(&actor_id), Some(centre));
                 }
                 // Неизвестное расстояние — цель не в области (как у `MakeAttack`).
-                sk_geometry::actor_footprint::footprint_distance_feet(Some(candidate), actor, Some(&point_json(at_point)), Some(&point_json(centre))).is_some_and(|distance| distance <= radius)
+                crate::geometry::footprint::distance_between_actor_positions(&state, &candidate_id, Some(at_point), &actor_id, Some(centre)).is_some_and(|distance| distance <= radius)
             })
             .cloned()
             .collect()

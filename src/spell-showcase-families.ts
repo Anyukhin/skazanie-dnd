@@ -51,6 +51,7 @@ import { cellAt, revealedAt } from './tactical-map-client'
 import { projectileEndpoints, projectileVolley, spellChannelTargetIds, spellIdFromEffect } from './spell-effects'
 import { familyBeat, spellFamilyOf, type ElementMotion, type SpellFamily, type SpellForm } from './spell-families'
 import { motifLayer, type MotifAnchor } from './spell-showcase-motifs'
+import { gestureTrails } from './spell-gesture-trails'
 import { sculptureFor, sculptureLayer } from './spell-sculptures'
 import { radiance } from './spell-showcase-radiance'
 import { crystalLayer } from './spell-showcase-crystal'
@@ -248,7 +249,7 @@ function moteAt(motion: ElementMotion, anchor: THREE.Vector3, age: number, seed:
 
 type Rig = ReturnType<typeof rigFor>
 
-function rigFor(cue: SpellAnimationCue, family: SpellFamily) {
+function rigFor(cue: SpellAnimationCue, family: SpellFamily, map: TacticalMap) {
   const detail = detailOf(cue)
   const { track, material, dispose } = resources()
   const group = new THREE.Group()
@@ -275,7 +276,7 @@ function rigFor(cue: SpellAnimationCue, family: SpellFamily) {
   const orientations = Array.from({ length: 64 }, (_, index) => new THREE.Quaternion().setFromEuler(new THREE.Euler(signed(index * 3.1) * 1.2, noise(index * 1.7) * TAU, signed(index * 5.3) * 1.2)))
   group.userData.family = family.key
   group.userData.form = family.form
-  return { cue, family, detail, track, material, dispose, group, lights, mats, geo, orientations, size: moteSize(family) }
+  return { map, cue, family, detail, track, material, dispose, group, lights, mats, geo, orientations, size: moteSize(family) }
 }
 
 /** Слой частиц стихии: место, размер и яркость считает `moteAt`. */
@@ -379,6 +380,23 @@ function anyDrawn(mesh: THREE.InstancedMesh) {
   return false
 }
 
+// Ускорение зависит от пластики мотива. Момент контакта (.4 в familyBeat)
+// остаётся общим для света, звука и отдачи фигуры. У летящих снарядов и
+// переноса отдельная синхронизация, их временную шкалу здесь не меняем.
+const cadence = {
+  bloom: -.34, gather: .47, orbit: -.12, rise: .21,
+  fall: .52, surge: -.56, pulse: .08, split: -.23,
+}
+function stagedBeat(family: SpellFamily, beat: number) {
+  const motif = family.motif
+  if (!motif || family.form === 'bolt' || family.form === 'ray') return beat
+  const release = beat > .4
+  const span = release ? .6 : .4
+  const u = (beat - (release ? .4 : 0)) / span
+  const curve = cadence[motif.movement] + (motif.count - 4) * .056
+  return beat + span * u * (1 - u) * curve * (release ? .74 : -1)
+}
+
 function finish(rig: Rig, anchors: readonly MotifAnchor[], update: (progress: number) => void): Effect {
   const { motif, palette } = rig.family
   const design = sculptureFor(spellIdFromEffect(rig.cue.spellId))
@@ -390,10 +408,16 @@ function finish(rig: Rig, anchors: readonly MotifAnchor[], update: (progress: nu
       ? sculptureLayer(rig, design, motif, palette.body, anchors, !quiet && rig.detail === 'full')
       : motifLayer(rig, motif, palette.body, anchors, quiet ? 'minimal' : rig.detail)
   }
+  // У одиночной скульптуры сохраняем и траекторию исходного мотива.
+  // Например, цепи падают на венец, грани призмы расходятся от маски.
+  const accents = motif && anchors.length && !quiet && (design?.layout === 'single' || design?.layout === 'crown')
+    ? motifLayer(rig, motif, palette.body, anchors, 'minimal') : undefined
   // Траектория и плечи крыльев уже есть в объёме. Второй рисунок на полу
   // удваивал залп и перекрывал ноги получателя надписью школы.
   if (rig.cue.motion !== 'reduced' && (rig.cue.kind === 'projectile' || rig.cue.kind === 'beam'
     || rig.cue.kind === 'channel')) rig.group.userData.astohanPrimary = true
+  const gesture = motif && !quiet ? gestureTrails(spellIdFromEffect(rig.cue.spellId), motif, anchors,
+    rig.map, rig.group, rig.geo.rod, rig.mats.line, rig.detail) : undefined
   const layers = rig.group.children.filter((child): child is THREE.InstancedMesh => (child as THREE.InstancedMesh).isInstancedMesh === true)
   return {
     group: rig.group,
@@ -403,9 +427,11 @@ function finish(rig: Rig, anchors: readonly MotifAnchor[], update: (progress: nu
       rig.group.visible = progress > 0 && progress < 1
       // Перенос привязан к исчезновению и возврату фигурки на .4 и .6.
       // Повторная растяжка familyBeat уводила след за вернувшегося героя.
-      const beat = rig.family.form === 'teleport' ? progress : familyBeat(progress)
+      const beat = rig.family.form === 'teleport' ? progress : stagedBeat(rig.family, familyBeat(progress))
       update(beat)
       strokes?.(quiet ? .58 : beat)
+      accents?.(beat)
+      gesture?.(beat)
       // Пустой слой не рисуется: видимость честная, отрисовка не тратится.
       for (const layer of layers) layer.visible = anyDrawn(layer)
     },
@@ -417,6 +443,21 @@ const hand = (map: TacticalMap, actor: Actor | null | undefined, point: BoardPoi
 
 // ---------------------------------------------------------------------------
 // Снаряд
+
+// Высота дуги, ускорение, длина хвоста и радиус сердцевины. У луча холода
+// почти прямой след, у брызг — навес и падение, у стрелы — узкое остриё.
+// Изменяется только положение внутри такта, пуск и прилёт остаются на месте.
+const flights: Readonly<Record<string, readonly [number, number, number, number]>> = {
+  'acid-splash': [1.06, 1.26, .23, .115],
+  'chill-touch': [-.44, .75, .48, .091],
+  'ray-of-frost': [.015, .82, .64, .057],
+  'produce-flame': [.71, 1.16, .43, .122],
+  'jims-magic-missile': [.32, 1.45, .26, .068],
+  'ray-of-sickness': [.08, .68, .54, .071],
+  'chaos-bolt': [.18, 1.12, .39, .097],
+  'chromatic-orb': [.49, 1.54, .21, .149],
+  'melf-s-acid-arrow': [.13, .94, .58, .054],
+}
 // ---------------------------------------------------------------------------
 
 function createBolt(cue: ProjectileCue, actors: readonly Actor[], map: TacticalMap, family: SpellFamily): Effect | null {
@@ -430,7 +471,7 @@ function createBolt(cue: ProjectileCue, actors: readonly Actor[], map: TacticalM
     return shot && (!shot.targetId || visible(map, shot.toActor)) && visible(map, shot.to) && visiblePath(map, origin, shot.to)
   })
   if (!reachable.length) return null
-  const rig = rigFor(cue, family)
+  const rig = rigFor(cue, family, map)
   const { detail, group, mats, geo } = rig
   const start = hand(map, source, origin)
   const shots = reachable.map(({ target, lane, lanes }, index) => {
@@ -453,12 +494,17 @@ function createBolt(cue: ProjectileCue, actors: readonly Actor[], map: TacticalM
   })
   // Траектория по стихии: навес, прямо, ломано или волной.
   const motion = family.motion
-  const arc = family.motif?.movement === 'fall' ? .92
+  const spell = spellIdFromEffect(cue.spellId)
+  const flight = cue.motion === 'reduced' ? undefined : flights[spell]
+  const arc = flight ? flight[0] : family.motif?.movement === 'fall' ? .92
     : family.motif?.movement === 'surge' ? .12
       : motion === 'rise' || motion === 'drip' || motion === 'scatter' ? .55 : motion === 'jitter' ? .12 : .2
   const wave = motion === 'pull' || motion === 'spiral' ? .22 : 0
   const pathAt = (shot: typeof shots[number], t: number, out: THREE.Vector3) => {
+    if (flight) t = t ** flight[1]
     out.lerpVectors(start, shot.end, t)
+    if (flight && spell === 'chaos-bolt') out.y += .32 * Math.sin(3 * TAU * t) * Math.sin(Math.PI * t)
+    if (flight && spell === 'ray-of-sickness') out.y += .16 * Math.sin(2 * TAU * t) * Math.sin(Math.PI * t)
     out.addScaledVector(shot.side, shot.bend * Math.sin(Math.PI * t))
     out.y += Math.sin(Math.PI * t) * arc
     if (wave) out.addScaledVector(shot.side, Math.sin(t * TAU * 1.5 + shot.seed * 6) * wave * Math.sin(Math.PI * t))
@@ -503,14 +549,14 @@ function createBolt(cue: ProjectileCue, actors: readonly Actor[], map: TacticalM
           heads.hide(index)
           pathAt(shot, Math.min(1, t + .025), pointB)
           crystal.flight(index, pointA, pointB, t, fade * (.4 + .6 * smoothstep(0, .13, t)))
-        } else heads.place(index, pointA, .085 * fade)
+        } else heads.place(index, pointA, (flight?.[3] ?? .085) * fade)
         halos.place(index, pointA, (luminous ? .78 : .22) * fade, undefined, undefined, fade)
         if (fade > lightLevel) { lightLevel = fade; lightA.copy(pointA) }
       } else { heads.hide(index); halos.hide(index) }
       // Хвост: звенья по пройденному пути, сужаются к концу.
       for (let piece = 0; piece < tailPieces; piece += 1) {
         const slot = index * tailPieces + piece
-        const span = .34 / tailPieces
+        const span = (flight?.[2] ?? .34) / tailPieces
         const head = t - piece * span
         const trail = flying ? 1 : 1 - clamp01((progress - shot.arrival) / .12)
         if (progress < shot.launch || head <= 0 || trail <= .02) { tails.hide(slot); continue }
@@ -568,9 +614,14 @@ function createRay(cue: BeamCue, actors: readonly Actor[], map: TacticalMap, fam
   if (!points[0]?.point || !visible(map, points[0].point)) return null
   const segments = lineSegments(points, map, cue.chain, cue.chain && spellIdFromEffect(cue.spellId) === 'chain-lightning')
   if (!segments.length) return null
-  const rig = rigFor(cue, family)
+  const rig = rigFor(cue, family, map)
   const { detail, group, mats, geo } = rig
+  const id = cue.motion === 'reduced' ? '' : spellIdFromEffect(cue.spellId)
   const storm = cue.motion !== 'reduced' && family.element === 'lightning'
+  const lure = id === 'lightning-lure'
+  const thread = id === 'witch-bolt'
+  const needle = id === 'disintegrate'
+  const siphon = id === 'enervation'
   const joints = storm ? byDetail(detail, 28, 17, 9)
     : family.motion === 'jitter' || family.motion === 'spiral' ? byDetail(detail, 9, 7, 5) : byDetail(detail, 5, 4, 3)
   const beads = byDetail(detail, 12, 8, 4)
@@ -612,15 +663,15 @@ function createRay(cue: BeamCue, actors: readonly Actor[], map: TacticalMap, fam
       for (let joint = 0; joint <= joints; joint += 1) {
         const t = joint / joints
         const taper = joint === 0 || joint === joints ? 0 : Math.sin(Math.PI * t) ** .5
-        const amplitude = family.motion === 'jitter' ? .14 : family.motion === 'spiral' ? .1 : .035
+        const amplitude = needle ? 0 : family.motion === 'jitter' ? .14 : family.motion === 'spiral' ? .1 : .035
         if (storm) {
           // Длинные изгибы канала держатся между вспышками, мелкие искры
           // меняются независимо. Обе конечные точки остаются на месте.
           const base = (index * (joints + 1) + joint) * 2
           const a = beam.seed * 7 + t * 11
-          const swing = Math.min(1, beam.length * .32) * taper
+          const swing = Math.min(1, beam.length * .32) * taper * (thread ? .46 : lure ? .64 : 1)
           offsets[base] = swing * (.29 * Math.sin(a) + .13 * Math.sin(2.4 * a) + .15 * signed(joint * 3.9 + next * 1.7))
-          offsets[base + 1] = swing * (.21 * Math.cos(a * 1.6) + .16 * signed(joint * 7.3 + next * 3.2))
+          offsets[base + 1] = (lure ? -.48 * taper : 0) + swing * (.21 * Math.cos(a * 1.6) + .16 * signed(joint * 7.3 + next * 3.2))
           continue
         }
         offsets[(index * (joints + 1) + joint) * 2] = signed(joint * 7.3 + next * 3.1 + beam.seed * 11) * amplitude * taper
@@ -648,7 +699,7 @@ function createRay(cue: BeamCue, actors: readonly Actor[], map: TacticalMap, fam
     let lightLevel = 0
     beams.forEach((beam, index) => {
       const reveal = clamp01((progress - beam.start) / .08)
-      const hold = 1 - smoothstep(.72, .88, progress)
+      const hold = needle ? 1 - smoothstep(.43, .6, progress) : 1 - smoothstep(.72, .88, progress)
       const pulse = .75 + .25 * Math.sin(progress * 40 + index)
       const level = reveal * hold * pulse
       for (let joint = 0; joint < joints; joint += 1) {
@@ -656,7 +707,7 @@ function createRay(cue: BeamCue, actors: readonly Actor[], map: TacticalMap, fam
         if (level <= .02 || joint / joints > reveal) { body.hide(slot); core.hide(slot); continue }
         jointAt(index, joint, pointA)
         jointAt(index, joint + 1, pointB)
-        const width = storm ? .051 + .014 * Math.sin(joint * 2 + bucket) : .075
+        const width = needle ? .033 : siphon ? .06 + .031 * Math.sin(progress * 29 + joint) : storm ? .051 + .014 * Math.sin(joint * 2 + bucket) : .075
         if (storm) pointB.lerp(pointA, -.065)
         body.stretch(slot, pointA, pointB, width * (beam.miss ? .6 : 1), level)
         core.stretch(slot, pointA, pointB, storm ? .018 : .022, level)
@@ -690,10 +741,11 @@ function createRay(cue: BeamCue, actors: readonly Actor[], map: TacticalMap, fam
       if (!storm) for (let bead = 0; bead < beads; bead += 1) {
         const slot = index * beads + bead
         const phase = ((progress - beam.start) * 1.8 + bead / beads) % 1
-        const t = pull ? 1 - phase : phase
+        const t = pull || siphon ? 1 - phase : phase
         if (level <= .05 || progress < beam.start || t > reveal) { coil.hide(slot); continue }
         const angle = t * TAU * 3 + bead
-        pointA.lerpVectors(beam.from, beam.to, t).addScaledVector(beam.side, Math.cos(angle) * .12).addScaledVector(beam.lift, Math.sin(angle) * .12)
+        const coilRadius = needle ? .045 : siphon ? .05 + .23 * t : .12
+        pointA.lerpVectors(beam.from, beam.to, t).addScaledVector(beam.side, Math.cos(angle) * coilRadius).addScaledVector(beam.lift, Math.sin(angle) * coilRadius)
         coil.place(slot, pointA, .028, undefined, undefined, level * Math.sin(Math.PI * t))
       }
       const struck = clamp01((progress - beam.start - .08) / .5)
@@ -755,7 +807,7 @@ function areaBodies(cue: BurstCue, actors: readonly Actor[], map: TacticalMap, m
 function createBlast(cue: BurstCue, actors: readonly Actor[], map: TacticalMap, family: SpellFamily): Effect | null {
   const area = areaOf(cue, actors, map)
   if (!area) return null
-  const rig = rigFor(cue, family)
+  const rig = rigFor(cue, family, map)
   const { detail, group, mats, geo, track, material } = rig
   // Облако (яд, рой) почти не вспыхивает: оно вспухает и стелется.
   const cloudy = family.motion === 'drift' || family.matter === 'swarm'
@@ -795,7 +847,8 @@ function createBlast(cue: BurstCue, actors: readonly Actor[], map: TacticalMap, 
     flash.visible = progress < .55
     const grow = easeOutCubic(clamp01((progress - .34) / .22))
     // Облако — низкое и долгое, взрыв — купол, который быстро гаснет.
-    const tall = cloudy ? .28 : .55
+    const tall = cloudy ? .28 : family.motif?.movement === 'gather' ? .34
+      : family.motif?.movement === 'rise' ? .9 : family.motif?.shape === 'rune' ? .21 : .55
     shell.scale.set(Math.max(.001, area.radius * (.25 + .75 * grow)), Math.max(.001, area.radius * tall * (.3 + .7 * grow)), Math.max(.001, area.radius * (.25 + .75 * grow)))
     mats.bodyColors.opacity = (cloudy ? .3 : .5) * bang * (1 - smoothstep(cloudy ? .7 : .55, cloudy ? .9 : .75, progress))
     shell.visible = mats.bodyColors.opacity > .01
@@ -830,7 +883,7 @@ function createBlast(cue: BurstCue, actors: readonly Actor[], map: TacticalMap, 
 function createColumn(cue: BurstCue, actors: readonly Actor[], map: TacticalMap, family: SpellFamily): Effect | null {
   const area = areaOf(cue, actors, map)
   if (!area) return null
-  const rig = rigFor(cue, family)
+  const rig = rigFor(cue, family, map)
   const { detail, group, mats, geo, track, material } = rig
   const shaftGeo = track(shaftGeometry(byDetail(detail, 24, 18, 12)))
   const outer = new THREE.Mesh(shaftGeo, mats.bodyColors)
@@ -847,7 +900,7 @@ function createColumn(cue: BurstCue, actors: readonly Actor[], map: TacticalMap,
   const cells = spread(area.floor, byDetail(detail, 30, 20, 12))
   const residue = residueLayer(rig, cells, .48)
   const radius = Math.max(.6, area.radius * .92)
-  const top = 5.5
+  const top = family.motif?.shape === 'wave' ? 3.4 : family.motif?.shape === 'star' ? 6.8 : 5.5
   group.userData.area = { cells: area.cells }
 
   return finish(rig, [{ feet: area.center, width: Math.min(2, area.radius), delay: .23 }], (progress) => {
@@ -894,7 +947,7 @@ function createColumn(cue: BurstCue, actors: readonly Actor[], map: TacticalMap,
 function createField(cue: BurstCue, actors: readonly Actor[], map: TacticalMap, family: SpellFamily): Effect | null {
   const area = areaOf(cue, actors, map)
   if (!area) return null
-  const rig = rigFor(cue, family)
+  const rig = rigFor(cue, family, map)
   const { detail, group, geo, track, material } = rig
   const bandGeo = track(bandGeometry(.16, byDetail(detail, 56, 36, 22)))
   const edgeMaterial = material(additive(glow(family.palette.body, 1.5), .75, { vertexColors: true }))
@@ -956,7 +1009,7 @@ function createCone(cue: BurstCue, actors: readonly Actor[], map: TacticalMap, f
   const caster = actorFor(actors, cue.actorId)
   const origin = cue.origin ?? caster
   if (!area || !origin || !visible(map, origin)) return null
-  const rig = rigFor(cue, family)
+  const rig = rigFor(cue, family, map)
   const { detail, group, mats, geo, track, material } = rig
   const apex = visualPoint(map, origin, caster, .02)
   const palm = hand(map, caster, origin)
@@ -976,7 +1029,10 @@ function createCone(cue: BurstCue, actors: readonly Actor[], map: TacticalMap, f
   fan.position.copy(apex).setY(apex.y + .025)
   fan.rotation.y = -heading
   group.add(fan)
-  const arcPieces = byDetail(detail, 14, 10, 6)
+  const cards = sculptureFor(spellIdFromEffect(cue.spellId))?.shape === 'card'
+  const teeth = family.motif?.count ?? 4
+  const jagged = family.motif?.shape === 'shard' || family.motif?.shape === 'fang'
+  const arcPieces = jagged ? teeth * 2 : byDetail(detail, 14, 10, 6)
   const front = batch(group, geo.rod, mats.line, arcPieces * 2)
   const sprayCount = byDetail(detail, 30, 18, 9)
   const motes = motesLayer(rig, sprayCount)
@@ -996,7 +1052,12 @@ function createCone(cue: BurstCue, actors: readonly Actor[], map: TacticalMap, f
     const charge = smoothstep(0, .12, progress) * (1 - smoothstep(.2, .32, progress))
     palmFlash.scale.setScalar(Math.max(.001, .05 + .12 * charge))
     palmFlash.visible = charge > .02
-    const run = easeOutCubic(clamp01((progress - .16) / .42))
+    const advance = clamp01((progress - .16) / .42)
+    // Карты вылетают веером с постоянной скоростью, пламя вырывается
+    // быстро, призматический свет раскрывается, как затвор.
+    const run = cards ? advance
+      : family.motif?.shape === 'prism' ? smoothstep(0, 1, advance)
+      : family.motif?.shape === 'ember' ? 1 - (1 - advance) ** 5 : easeOutCubic(advance)
     const fade = 1 - smoothstep(.62, .82, progress)
     fan.scale.set(Math.max(.001, reach * run), 1, Math.max(.001, reach * run))
     fanMaterial.opacity = .5 * smoothstep(.16, .22, progress) * fade
@@ -1005,10 +1066,14 @@ function createCone(cue: BurstCue, actors: readonly Actor[], map: TacticalMap, f
     for (let layer = 0; layer < 2; layer += 1) for (let piece = 0; piece < arcPieces; piece += 1) {
       const slot = layer * arcPieces + piece
       if (run <= 0 || fade <= .02) { front.hide(slot); continue }
-      const radius = reach * Math.max(.05, run - layer * .08)
-      const height = layer ? .5 * (1 - run * .6) : .08
-      arcPoint(radius, piece / arcPieces * 2 - 1, height, pointA)
-      arcPoint(radius, (piece + 1) / arcPieces * 2 - 1, height, pointB)
+      // Верхняя кромка поднимается зубцами льда или мягкими языками огня.
+      for (let end = 0; end < 2; end++) {
+        const u = (piece + end) / arcPieces
+        const wave = jagged ? (piece + end) % 2 : .5 + .5 * Math.sin(u * TAU * teeth - progress * 18)
+        const height = layer ? .26 + wave * (jagged ? .91 : .51) : .08
+        const radius = reach * Math.max(.05, run - layer * (.2 - wave * .16))
+        arcPoint(radius, u * 2 - 1, height * run, end ? pointB : pointA)
+      }
       front.stretch(slot, pointA, pointB, .035 * (layer ? .7 : 1), fade * (1 - .3 * layer) * (1 - run * .4))
     }
     for (let index = 0; index < sprayCount; index += 1) {
@@ -1033,7 +1098,7 @@ function createLine(cue: BurstCue, actors: readonly Actor[], map: TacticalMap, f
   const caster = actorFor(actors, cue.actorId)
   const origin = cue.origin ?? caster
   if (!area || !origin || !visible(map, origin)) return null
-  const rig = rigFor(cue, family)
+  const rig = rigFor(cue, family, map)
   const { detail, group, mats, geo } = rig
   const start = hand(map, caster, origin)
   const reach = (point: THREE.Vector3) => Math.hypot(point.x - start.x, point.z - start.z)
@@ -1054,11 +1119,24 @@ function createLine(cue: BurstCue, actors: readonly Actor[], map: TacticalMap, f
   const motes = motesLayer(rig, cells.length * motesPer)
   const residue = residueLayer(rig, cells, .42)
   const side = new THREE.Vector3(end.z - start.z, 0, -(end.x - start.x)).normalize()
-  const at = (t: number, out: THREE.Vector3) => out.lerpVectors(start, end, t)
+  const sculpture = sculptureFor(spellIdFromEffect(cue.spellId))
+  // Лёд стелется к земле, свечение вспыхивает сверху, порыв ветра
+  // закручивается волной. Визуальный путь по горизонтали не меняется.
+  const at = (t: number, out: THREE.Vector3) => {
+    out.lerpVectors(start, end, t)
+    const arc = Math.sin(Math.PI * t)
+    switch (sculpture?.shape) {
+      case 'glacier': out.y -= .61 * arc; break
+      case 'rays': out.y += 1.53 * arc; break
+      case 'current': out.y += .68 * arc * Math.sin(t * TAU * 2); break
+      case 'briar': out.y += .39 * arc * Math.abs(Math.sin(t * TAU * 3)); break
+    }
+    return out
+  }
   group.userData.area = { cells: area.cells }
   group.userData.reach = [last.x, last.z]
 
-  const wall = sculptureFor(spellIdFromEffect(cue.spellId))?.layout === 'wall'
+  const wall = sculpture?.layout === 'wall'
   // Стена может тянуться поперёк взгляда заклинателя. Направление задаёт
   // ряд клеток, а не луч от руки к дальней точке.
   const first = wall ? line.reduce((far, point) => point.distanceToSquared(last) > far.distanceToSquared(last) ? point : far) : start
@@ -1122,7 +1200,7 @@ function createAura(cue: AuraCue, actors: readonly Actor[], map: TacticalMap, fa
   const carrier = actorFor(actors, cue.actorId)
   const anchor = cue.center ?? carrier
   if (!anchor || !visible(map, anchor)) return null
-  const rig = rigFor(cue, family)
+  const rig = rigFor(cue, family, map)
   const { detail, group, mats, geo, track, material } = rig
   const size = carrier ? actorPresentationSize(map, carrier, anchor) : 1
   const middle = carrier ? actorPresentationCenter(map, carrier, anchor) : { x: anchor.x + .5, y: anchor.y + .5 }
@@ -1150,7 +1228,10 @@ function createAura(cue: AuraCue, actors: readonly Actor[], map: TacticalMap, fa
     band.scale.setScalar(Math.max(.001, half * (.15 + .85 * open)))
     ;(band.material as THREE.MeshBasicMaterial).opacity = .75 * fade * smoothstep(.1, .16, progress)
     band.visible = progress > .1 && fade > .01
-    wall.scale.set(Math.max(.001, half * open), .75 * Math.sin(Math.PI * clamp01((progress - .2) / .7)), Math.max(.001, half * open))
+    const crest = family.motif?.shape === 'star' ? 1.5 : .72
+    const lift = family.motif?.movement === 'rise' ? smoothstep(.2, .75, progress) : 0
+    wall.position.y = feet.y + lift
+    wall.scale.set(Math.max(.001, half * open), crest * Math.sin(Math.PI * clamp01((progress - .2) / .7)), Math.max(.001, half * open))
     wallMaterial.opacity = .4 * fade
     wall.visible = progress > .2 && fade > .01
     for (let index = 0; index < orbitCount; index += 1) {
@@ -1176,7 +1257,7 @@ function createTouch(cue: ChannelCue, actors: readonly Actor[], map: TacticalMap
   const bodies = channelBodies(cue, actors, map, 1, true)
   const target = bodies[0] ?? null
   if (!target && cue.targetId && cue.targetId !== cue.actorId) return null
-  const rig = rigFor(cue, family)
+  const rig = rigFor(cue, family, map)
   const { detail, group, mats, geo } = rig
   const palm = hand(map, caster, caster)
   const goal = target ?? bodyOf(map, caster, caster, 0)
@@ -1236,7 +1317,7 @@ function createTouch(cue: ChannelCue, actors: readonly Actor[], map: TacticalMap
 function createStrike(cue: ChannelCue, actors: readonly Actor[], map: TacticalMap, family: SpellFamily): Effect | null {
   const bodies = channelBodies(cue, actors, map, 4, true)
   if (!bodies.length) return null
-  const rig = rigFor(cue, family)
+  const rig = rigFor(cue, family, map)
   const { detail, group, mats, geo, track, material } = rig
   const streaks = byDetail(detail, 6, 4, 3)
   const rods = batch(group, geo.rod, mats.line, bodies.length * streaks)
@@ -1257,18 +1338,19 @@ function createStrike(cue: ChannelCue, actors: readonly Actor[], map: TacticalMa
     let lightLevel = 0
     states.forEach((state, target) => {
       const { body, point } = state
-      const t = clamp01((progress - .1 - state.delay) / .28)
+      const t = clamp01((progress - .068 - state.delay) / .312)
       for (let streak = 0; streak < streaks; streak += 1) {
         const slot = target * streaks + streak
         if (t <= 0 || t >= 1) { rods.hide(slot); tips.hide(slot); continue }
-        // Росчерки сходятся сверху по воронке к груди цели.
+        // Росчерки разгоняются к удару. При раннем торможении они сливались
+        // за фигурой задолго до вспышки.
         const angle = streak / streaks * TAU + body.seed * 3 + t * 1.4
-        const radius = 1.25 * (1 - easeOutCubic(t))
-        pointA.set(point.x + Math.cos(angle) * radius, point.y + 2.2 * (1 - easeOutCubic(t)) + .05, point.z + Math.sin(angle) * radius)
+        const radius = 1.25 * (1 - t * t)
+        pointA.set(point.x + Math.cos(angle) * radius, point.y + 2.2 * (1 - t * t) + .05, point.z + Math.sin(angle) * radius)
         const lag = Math.max(0, t - .18)
-        const radiusB = 1.25 * (1 - easeOutCubic(lag))
-        pointB.set(point.x + Math.cos(angle - .25) * radiusB, point.y + 2.2 * (1 - easeOutCubic(lag)) + .05, point.z + Math.sin(angle - .25) * radiusB)
-        rods.stretch(slot, pointB, pointA, .028, .9)
+        const radiusB = 1.25 * (1 - lag * lag)
+        pointB.set(point.x + Math.cos(angle - .25) * radiusB, point.y + 2.2 * (1 - lag * lag) + .05, point.z + Math.sin(angle - .25) * radiusB)
+        rods.stretch(slot, pointB, pointA, .041, .9)
         tips.place(slot, pointA, .045, undefined, undefined, 1)
       }
       const bang = clamp01((progress - .38 - state.delay) / .3)
@@ -1299,7 +1381,7 @@ function createStrike(cue: ChannelCue, actors: readonly Actor[], map: TacticalMa
 function createHeal(cue: ChannelCue, actors: readonly Actor[], map: TacticalMap, family: SpellFamily): Effect | null {
   const bodies = channelBodies(cue, actors, map, 6)
   if (!bodies.length) return null
-  const rig = rigFor(cue, family)
+  const rig = rigFor(cue, family, map)
   const { detail, group, mats, geo, track, material } = rig
   const rings = batch(group, geo.torus, mats.line, bodies.length * 2)
   const columns = batch(group, track(columnGeometry(.48, .3, 1.9, byDetail(detail, 20, 14, 10))), material(additive(glow(family.palette.body, 1.1), .45, { vertexColors: true, side: THREE.DoubleSide })), bodies.length)
@@ -1350,7 +1432,7 @@ function createHeal(cue: ChannelCue, actors: readonly Actor[], map: TacticalMap,
 function createWard(cue: ChannelCue, actors: readonly Actor[], map: TacticalMap, family: SpellFamily): Effect | null {
   const bodies = channelBodies(cue, actors, map, 6)
   if (!bodies.length) return null
-  const rig = rigFor(cue, family)
+  const rig = rigFor(cue, family, map)
   const { detail, group, mats, geo, track, material } = rig
   // Иллюзия растворяет фигуру высокими полупрозрачными бликами.
   const illusion = family.school === 'illusion' || family.motif?.shape === 'veil'
@@ -1401,7 +1483,7 @@ function createWard(cue: ChannelCue, actors: readonly Actor[], map: TacticalMap,
 function createEmpower(cue: ChannelCue, actors: readonly Actor[], map: TacticalMap, family: SpellFamily): Effect | null {
   const bodies = channelBodies(cue, actors, map, 6)
   if (!bodies.length) return null
-  const rig = rigFor(cue, family)
+  const rig = rigFor(cue, family, map)
   const { detail, group, mats, geo, track, material } = rig
   const movement = family.motif?.movement
   const wings = family.motif?.shape === 'wing' && cue.motion !== 'reduced'
@@ -1473,7 +1555,7 @@ function shade(color: THREE.ColorRepresentation, opacity: number) {
 function createHex(cue: ChannelCue, actors: readonly Actor[], map: TacticalMap, family: SpellFamily): Effect | null {
   const bodies = channelBodies(cue, actors, map, 6)
   if (!bodies.length) return null
-  const rig = rigFor(cue, family)
+  const rig = rigFor(cue, family, map)
   const { detail, group, mats, geo, material } = rig
   const ringsPer = 3
   const rings = batch(group, geo.torus, mats.line, bodies.length * ringsPer)
@@ -1530,12 +1612,28 @@ function createCharm(cue: ChannelCue, actors: readonly Actor[], map: TacticalMap
   const bodies = channelBodies(cue, actors, map, 6)
   if (!bodies.length) return null
   const caster = actorFor(actors, cue.actorId)
-  const rig = rigFor(cue, family)
+  const rig = rigFor(cue, family, map)
   const { detail, group, mats, geo } = rig
   const source = caster && visible(map, caster) ? hand(map, caster, caster) : null
   const threads = bodies.map((body) => source && caster && caster.id !== body.targetId && visiblePath(map, caster, { x: Math.floor(body.feet.x), y: Math.floor(body.feet.z) }) ? source : null)
   const threadBeads = byDetail(detail, 12, 8, 5)
   const beads = batch(group, geo.sphere, mats.line, bodies.length * threadBeads)
+  const memory = spellIdFromEffect(cue.spellId) === 'modify-memory'
+  const control = spellIdFromEffect(cue.spellId) === 'dominate-person'
+  const strands = memory ? 2 : 1
+  const threadsMesh = batch(group, geo.rod, mats.line, bodies.length * threadBeads * strands)
+  // Две нити воспоминания расплетаются и вновь смыкаются. При подчинении
+  // звенья натягиваются по прямой, а у остальных чар нить идёт волной.
+  const trace = (from: THREE.Vector3, to: THREE.Vector3, u: number, time: number, strand: number, out: THREE.Vector3) => {
+    out.lerpVectors(from, to, u)
+    const phase = u * TAU * (memory ? 1.5 : 1) - time * 14 + strand * Math.PI
+    const radius = (memory ? .32 : control ? .035 : .16) * Math.sin(Math.PI * u)
+    const dx = to.x - from.x, dz = to.z - from.z
+    const across = radius * Math.cos(phase) / (Math.hypot(dx, dz) || 1)
+    out.x += dz * across
+    out.z -= dx * across
+    out.y += radius * Math.sin(phase)
+  }
   const halos = batch(group, geo.torus, mats.line, bodies.length * 2)
   const loopPer = byDetail(detail, 14, 10, 6)
   const loops = batch(group, geo.sphere, mats.mote, bodies.length * loopPer)
@@ -1551,13 +1649,20 @@ function createCharm(cue: ChannelCue, actors: readonly Actor[], map: TacticalMap
         const t = bead / threadBeads
         const run = clamp01((progress - .06) / .26)
         const gone = smoothstep(.38, .5, progress)
-        if (!from || t > run || gone >= 1) { beads.hide(slot); continue }
-        pointA.lerpVectors(from, body.head, t)
-        pointA.y += Math.sin(t * TAU * 2 - progress * 20) * .12 * Math.sin(Math.PI * t)
-        beads.place(slot, pointA, .026, undefined, undefined, (1 - gone) * (.5 + .5 * t))
+        if (!from || t > run || gone >= 1) {
+          beads.hide(slot)
+          for (let i = 0; i < strands; i++) threadsMesh.hide(slot * strands + i)
+          continue
+        }
+        for (let i = 0; i < strands; i++) {
+          trace(from, body.head, t, progress, i, pointA)
+          trace(from, body.head, Math.min(run, t + 1 / threadBeads), progress, i, pointB)
+          threadsMesh.stretch(slot * strands + i, pointA, pointB, control ? .034 : .022, (1 - gone) * (.46 + .4 * t))
+        }
+        beads.place(slot, pointA, control ? .078 : .049, undefined, undefined, (1 - gone) * (.5 + .5 * t))
       }
       // Наклонный венец кружит у головы, второй — встречно.
-      const crown = smoothstep(.28, .42, progress) * fade
+      const crown = smoothstep(caster?.id === body.targetId ? .035 : .28, .42, progress) * fade
       for (let ring = 0; ring < 2; ring += 1) {
         const slot = target * 2 + ring
         if (crown <= .01) { halos.hide(slot); continue }
@@ -1582,7 +1687,7 @@ function createCharm(cue: ChannelCue, actors: readonly Actor[], map: TacticalMap
       if (pulse > .02) glows.place(target, body.head, .1 + .22 * pulse, undefined, undefined, pulse * .8)
       else glows.hide(target)
     })
-    beads.commit(); halos.commit(); loops.commit(); glows.commit()
+    threadsMesh.commit(); beads.commit(); halos.commit(); loops.commit(); glows.commit()
     rig.lights.add(bodies[0].head, family.palette.body, 2.2 * smoothstep(.25, .45, progress) * fade, 3)
     if (source && progress < .4) rig.lights.add(source, family.palette.core, 1.2 * smoothstep(0, .1, progress), 3)
   })
@@ -1591,7 +1696,7 @@ function createCharm(cue: ChannelCue, actors: readonly Actor[], map: TacticalMap
 function createFear(cue: ChannelCue, actors: readonly Actor[], map: TacticalMap, family: SpellFamily): Effect | null {
   const bodies = channelBodies(cue, actors, map, 6)
   if (!bodies.length) return null
-  const rig = rigFor(cue, family)
+  const rig = rigFor(cue, family, map)
   const { detail, group, mats, geo, track, material } = rig
   const spikesPer = byDetail(detail, 9, 7, 5)
   const spikeGeo = track(new THREE.ConeGeometry(1, 1, 5, 1, true).translate(0, .5, 0))
@@ -1658,7 +1763,7 @@ function createSummon(cue: ChannelCue, actors: readonly Actor[], map: TacticalMa
   if (!cue.position && targetId && (!targetActor || missed(cue, targetId))) return null
   const point = cue.position ?? targetActor ?? caster
   if (!point || !visible(map, point)) return null
-  const rig = rigFor(cue, family)
+  const rig = rigFor(cue, family, map)
   const { detail, group, mats, geo, track, material } = rig
   const body = bodyOf(map, point, cue.position ? null : targetActor ?? caster, 0)
   const scale = Math.max(1, body.width * .8)
@@ -1722,7 +1827,7 @@ function createTeleport(cue: ChannelCue, actors: readonly Actor[], map: Tactical
   const arrival = cue.position ?? caster
   if (!arrival || !visible(map, arrival)) return null
   if (cue.from && !visible(map, cue.from)) return null
-  const rig = rigFor(cue, family)
+  const rig = rigFor(cue, family, map)
   const { detail, group, mats, geo } = rig
   const there = bodyOf(map, arrival, cue.position ? null : caster, 0)
   const here = cue.from && (cue.from.x !== arrival.x || cue.from.y !== arrival.y) ? bodyOf(map, cue.from, null, 1) : null
@@ -1806,7 +1911,7 @@ function createTeleport(cue: ChannelCue, actors: readonly Actor[], map: Tactical
 function createGlyph(cue: ChannelCue, actors: readonly Actor[], map: TacticalMap, family: SpellFamily): Effect | null {
   const bodies = channelBodies(cue, actors, map, 3)
   if (!bodies.length) return null
-  const rig = rigFor(cue, family)
+  const rig = rigFor(cue, family, map)
   const { detail, group, mats, geo } = rig
   const ticksPer = family.motif ? 2 * family.motif.count : byDetail(detail, 12, 8, 6)
   const watch = family.motif?.shape === 'eye'

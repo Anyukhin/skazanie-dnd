@@ -114,7 +114,18 @@ CREATE TABLE IF NOT EXISTS campaign_settings (
 pub struct Accounts {
     conn: Mutex<Connection>,
     clock: Arc<dyn Fn() -> i64 + Send + Sync>,
+    sessions: SessionMode,
 }
+
+enum SessionMode {
+    Normal,
+    Friends { owner_hash: String },
+    OwnerConflict,
+}
+
+// Точка не входит в алфавит обычного токена. Префикс сам по себе не даёт прав:
+// в SQLite сверяется хеш всей cookie, для владельца он зависит и от ключа запуска.
+const OWNER_PREFIX: &str = "owner.";
 
 fn token_hash(token: &str) -> String {
     sk_core::hash::sha256_hex(token)
@@ -187,7 +198,7 @@ fn strings(value: Option<&Value>) -> Vec<String> {
     value.and_then(Value::as_array).map(|list| list.iter().map(|item| sk_core::js::s(Some(item))).collect()).unwrap_or_default()
 }
 
-fn nickname_key(name: &str) -> String {
+pub fn nickname_key(name: &str) -> String {
     name.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
 }
 
@@ -207,13 +218,25 @@ impl Accounts {
         conn.busy_timeout(std::time::Duration::from_secs(30))?;
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.execute_batch(SCHEMA)?;
-        Ok(Self { conn: Mutex::new(conn), clock: Arc::new(sk_core::clock::now_ms) })
+        Ok(Self { conn: Mutex::new(conn), clock: Arc::new(sk_core::clock::now_ms), sessions: SessionMode::Normal })
     }
 
     /// Часы для тестов сроков.
     pub fn with_clock(mut self, clock: Arc<dyn Fn() -> i64 + Send + Sync>) -> Self {
         self.clock = clock;
         self
+    }
+
+    /// Проверка при открытии нужна и для прежних cookie владельца: в обычном
+    /// режиме с прошлого запуска могли появиться другие администраторы.
+    pub fn with_friends_mode(mut self, owner_hash: &str) -> AccountResult<Self> {
+        let owner = Self::friends_owner(&self.lock());
+        self.sessions = match owner {
+            Ok(_) => SessionMode::Friends { owner_hash: owner_hash.to_owned() },
+            Err(error) if error.code == Some("OWNER_CONFLICT") => SessionMode::OwnerConflict,
+            Err(error) => return Err(error),
+        };
+        Ok(self)
     }
 
     fn now(&self) -> i64 {
@@ -291,8 +314,10 @@ impl Accounts {
                 result.insert(key.into(), value.clone());
             }
         }
-        if user["guest"] == true {
+        if user["guest"] == true || user["friendsOwner"] == true {
             result.insert("email".into(), json!(""));
+        }
+        if user["guest"] == true {
             result.insert("guest".into(), Value::Bool(true));
         }
         result.insert("heroIds".into(), user.get("heroIds").filter(|v| !v.is_null()).cloned().unwrap_or_else(|| json!([])));
@@ -355,6 +380,50 @@ impl Accounts {
         Ok(Self::users(&conn)?.iter().any(|user| user.get("role").and_then(Value::as_str) == Some("admin")))
     }
 
+    fn friends_owner(conn: &Connection) -> AccountResult<Option<Value>> {
+        let mut admins = Self::users(conn)?.into_iter().filter(|user| user["role"] == "admin");
+        let owner = admins.next();
+        if admins.next().is_some() || owner.as_ref().is_some_and(|user| {
+            user["guest"] == true || user["disabled"] == true || (!user["status"].is_null() && user["status"] != "active")
+                || !user["id"].as_str().is_some_and(|id| !id.is_empty())
+        }) {
+            return Err(AccountError { message: "Нужен единственный действующий администратор".into(), code: Some("OWNER_CONFLICT") });
+        }
+        Ok(owner)
+    }
+
+    /// Вызывается после проверки ключа владельца. Проверка роли, создание
+    /// беспарольной записи и выдача сессии происходят в одной транзакции.
+    pub fn friends_owner_session(&self, nickname: &str) -> AccountResult<(Value, String)> {
+        let mut conn = self.lock();
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let existing = Self::friends_owner(&tx)?;
+        if !matches!(self.sessions, SessionMode::Friends { .. }) {
+            return Err(AccountError::new("Вход владельца недоступен"));
+        }
+        let user = if let Some(user) = existing {
+            user
+        } else {
+            let name = sk_core::text::trim(nickname);
+            let name = if name.is_empty() { "Администратор" } else { name };
+            if name.encode_utf16().count() > 60 || name.chars().any(char::is_control) {
+                return Err(AccountError { message: "Введите никнейм от 1 до 60 символов".into(), code: Some("INVALID_NICKNAME") });
+            }
+            let id = sk_core::hash::uuid_v4();
+            let user = json!({
+                "id": id, "email": format!("owner:{id}"), "friendsOwner": true, "name": name,
+                "role": "admin", "heroIds": [], "createdAt": self.now(),
+            });
+            Self::save_user(&tx, &user)?;
+            user
+        };
+        let token = format!("{OWNER_PREFIX}{}", random_token());
+        self.save_session(&tx, &sk_core::js::s(user.get("id")), &token)?;
+        let public = self.public(&tx, &user)?;
+        tx.commit()?;
+        Ok((public, token))
+    }
+
     /// `createAdmin(input, setupToken)`; `expected` — `ADMIN_SETUP_TOKEN`.
     pub fn create_admin(&self, email: &str, password: &str, name: &str, setup_token: &str, expected: &str) -> AccountResult<Value> {
         if expected.is_empty() || setup_token != expected {
@@ -372,7 +441,7 @@ impl Accounts {
     pub fn verify_user(&self, email: &str, password: &str) -> AccountResult<Option<Value>> {
         let normalized = sk_core::text::lower(sk_core::text::trim(email));
         let Some(user) = Self::user_by(&self.lock(), "email", &normalized)? else { return Ok(None) };
-        if user["guest"] == true {
+        if user["guest"] == true || user["friendsOwner"] == true {
             return Ok(None);
         }
         let salt = sk_core::js::s(user.get("passwordSalt"));
@@ -393,8 +462,23 @@ impl Accounts {
 
     fn insert_session(&self, conn: &Connection, user_id: &str) -> AccountResult<String> {
         let token = random_token();
-        conn.execute("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?1, ?2, ?3)", params![token_hash(&token), user_id, self.now() + SESSION_TTL_MS])?;
+        self.save_session(conn, user_id, &token)?;
         Ok(token)
+    }
+
+    fn save_session(&self, conn: &Connection, user_id: &str, token: &str) -> AccountResult<()> {
+        conn.execute("INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?1, ?2, ?3)", params![self.session_key(token), user_id, self.now() + SESSION_TTL_MS])?;
+        Ok(())
+    }
+
+    /// Для гостя хеш сохраняется при смене режима и перезапуске.
+    pub fn session_key(&self, token: &str) -> String {
+        if let SessionMode::Friends { owner_hash } = &self.sessions {
+            if token.starts_with(OWNER_PREFIX) {
+                return format!("owner:{}", token_hash(&format!("{owner_hash}:{token}")));
+            }
+        }
+        Self::session_key_for_token(token)
     }
 
     /// `userForToken(token)`.
@@ -409,10 +493,15 @@ impl Accounts {
             return Ok(None);
         }
         let user_id: Option<String> = conn
-            .query_row("SELECT user_id FROM sessions WHERE token_hash = ?1 AND expires_at > ?2", params![token_hash(token), self.now()], |row| row.get(0))
+            .query_row("SELECT user_id FROM sessions WHERE token_hash = ?1 AND expires_at > ?2", params![self.session_key(token), self.now()], |row| row.get(0))
             .optional()?;
         let Some(user_id) = user_id else { return Ok(None) };
-        Self::user_by(conn, "id", &user_id)
+        let user = Self::user_by(conn, "id", &user_id)?;
+        Ok(user.filter(|user| match self.sessions {
+            SessionMode::Normal => true,
+            SessionMode::Friends { .. } if token.starts_with(OWNER_PREFIX) => user["role"] == "admin" && user["guest"] != true,
+            _ => user["guest"] == true && user["role"] == "player",
+        }))
     }
 
     /// `deleteSession(token)`.
@@ -420,7 +509,7 @@ impl Accounts {
         if token.is_empty() {
             return Ok(());
         }
-        self.lock().execute("DELETE FROM sessions WHERE token_hash = ?1", params![token_hash(token)])?;
+        self.lock().execute("DELETE FROM sessions WHERE token_hash = ?1", params![self.session_key(token)])?;
         Ok(())
     }
 
@@ -501,12 +590,21 @@ impl Accounts {
 
     /// `listCampaignMemberships(campaignId)`.
     pub fn list_campaign_memberships(&self, campaign_id: &str) -> AccountResult<Vec<Value>> {
+        Self::campaign_memberships_on(&self.lock(), campaign_id)
+    }
+
+    pub(crate) fn campaign_memberships_on(conn: &Connection, campaign_id: &str) -> AccountResult<Vec<Value>> {
         let normalized = normalize_campaign_id(campaign_id)?;
-        let conn = self.lock();
-        Ok(Self::memberships(&conn)?
-            .into_iter()
-            .filter(|membership| sk_core::js::s(membership.get("campaignId")) == normalized && membership.get("status").and_then(Value::as_str) != Some("revoked"))
-            .collect())
+        let mut statement = conn.prepare_cached("SELECT body FROM memberships WHERE campaign_id = ?1 ORDER BY seq")?;
+        let rows = statement.query_map([&normalized], |row| row.get::<_, String>(0))?;
+        let mut active = Vec::new();
+        for row in rows {
+            let membership: Value = serde_json::from_str(&row?)?;
+            if membership["campaignId"] == normalized && membership["status"] != "revoked" {
+                active.push(membership);
+            }
+        }
+        Ok(active)
     }
 
     /// `upsertCampaignMembership({ campaignId, userId, role, heroIds })`.
@@ -623,6 +721,34 @@ impl Accounts {
         Ok(invite)
     }
 
+    /// Гость стенда получает только сессию, без членства в кампаниях.
+    pub fn lab_guest_session(&self, nickname: &str) -> AccountResult<(Value, String)> {
+        if !matches!(self.sessions, SessionMode::Friends { .. }) {
+            return Err(AccountError::new("Гостевой вход на стенд закрыт"));
+        }
+        let user = self.new_guest(nickname)?;
+        let mut conn = self.lock();
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        Self::save_user(&tx, &user)?;
+        let cookie = self.insert_session(&tx, &sk_core::js::s(user.get("id")))?;
+        let public = self.public(&tx, &user)?;
+        tx.commit()?;
+        Ok((public, cookie))
+    }
+
+    fn new_guest(&self, nickname: &str) -> AccountResult<Value> {
+        let name = sk_core::text::trim(nickname);
+        if name.is_empty() || name.encode_utf16().count() > 60 || name.chars().any(char::is_control) {
+            return Err(AccountError::new("Введите никнейм от 1 до 60 символов"));
+        }
+        let id = sk_core::hash::uuid_v4();
+        // Уникальное значение для NOT NULL UNIQUE, заведомо непригодное для регистрации.
+        Ok(json!({
+            "id": id, "email": format!("guest:{id}"), "guest": true, "name": name,
+            "role": "player", "heroIds": [], "createdAt": self.now(),
+        }))
+    }
+
     /// Ник служит только для показа. Личность подтверждает действующая сессия.
     /// Новую сессию, гостя и выдачу места фиксируем одной транзакцией.
     pub fn join_guest(
@@ -641,16 +767,7 @@ impl Accounts {
         let user = if let Some(user) = existing {
             user
         } else {
-            let name = sk_core::text::trim(nickname);
-            if name.is_empty() || name.encode_utf16().count() > 60 || name.chars().any(char::is_control) {
-                return Err(AccountError::new("Введите никнейм от 1 до 60 символов"));
-            }
-            let id = sk_core::hash::uuid_v4();
-            // Уникальное значение для NOT NULL UNIQUE, заведомо непригодное для регистрации.
-            json!({
-                "id": id, "email": format!("guest:{id}"), "guest": true, "name": name,
-                "role": "player", "heroIds": [], "createdAt": self.now(),
-            })
+            self.new_guest(nickname)?
         };
         self.redeem_invite(&tx, campaign_id, token, &user, unavailable_hero_ids, Some(party_hero_ids))?;
         let cookie = if new_guest {

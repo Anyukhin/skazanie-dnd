@@ -163,7 +163,8 @@ impl Resolve<'_> {
     pub(super) fn nested_consequences_since(&mut self, mut triggered: Value, first: usize) -> Result<(), Interrupt> {
         let snapshot = self.events[first..].to_vec();
         let command = self.command.clone();
-        for resolved in &snapshot {
+        let mut transfers = Vec::new();
+        for (index, resolved) in snapshot.iter().enumerate() {
             triggered = apply_game_event(&triggered, resolved)?;
             let kind = event_type(resolved);
             if kind == "AttackResolved" || kind == "SpellCast" {
@@ -174,6 +175,21 @@ impl Resolve<'_> {
                     .cloned()
                     .collect();
                 for condition in invisible {
+                    // При усиленном наложении сохраняем остальных получателей.
+                    // Освобождаем концентрацию только после последней цели.
+                    let owner = js::s(condition.get("source_actor"));
+                    let effect = js::s(condition.get("effect_id"));
+                    if sk_core::game::uses_2014(&triggered) && !effect.is_empty()
+                        && sk_core::game::mechanics(&triggered)["concentration"][&owner]["effect_id"] == effect
+                        && !sk_core::game::mechanics(&triggered)["conditions"].as_object().is_some_and(|all|
+                            all.iter().any(|(id, list)| id != &acting && list.as_array().is_some_and(|entries|
+                                entries.iter().any(|entry| entry["id"] == "invisible" && entry["effect_id"] == effect))))
+                    {
+                        let ended = self.concentration_or_removal(&triggered, &condition, &owner, &acting, "invisibility-ended", "attack-or-cast");
+                        triggered = apply_game_event(&triggered, &ended)?;
+                        self.events.push(ended);
+                        continue;
+                    }
                     let mut payload = Map::new();
                     payload.insert("condition".into(), Value::String("invisible".into()));
                     if let Some(effect_id) = condition.get("effect_id").filter(|value| js::truthy(Some(value))) {
@@ -190,6 +206,16 @@ impl Resolve<'_> {
                     _ => Vec::new(),
                 };
                 for (duel_target, conditions) in duels {
+                    if sk_core::game::uses_2014(&triggered) {
+                        for duel in conditions.as_array().into_iter().flatten().filter(|entry| entry["id"] == super::spell::duel::SPELL) {
+                            let owner = js::s(duel.get("source_actor"));
+                            if super::spell::duel::allied_harm(&triggered, resolved, &duel_target, &owner) {
+                                let ended = self.concentration_or_removal(&triggered, duel, &owner, &duel_target, "duel-violated", "harmful-spell");
+                                triggered = apply_game_event(&triggered, &ended)?;
+                                self.events.push(ended);
+                            }
+                        }
+                    }
                     let duel = conditions.as_array().and_then(|items| {
                         items.iter().find(|condition| condition.get("id").and_then(Value::as_str) == Some("compelled-duel") && js::s(condition.get("source_actor")) == acting).cloned()
                     });
@@ -198,7 +224,8 @@ impl Resolve<'_> {
                     let hostile = resolved.get("target_ids").and_then(Value::as_array).is_some_and(|ids| {
                         ids.iter().any(|id| {
                             let id = js::string(Some(id));
-                            id != duel_target && sk_core::game::is_enemy_actor(&triggered, &id) != acting_enemy
+                            id != duel_target && (sk_core::game::is_enemy_actor(&triggered, &id) != acting_enemy
+                                || (kind == "AttackResolved" && sk_core::game::uses_2014(&triggered)))
                         })
                     });
                     if !hostile {
@@ -214,6 +241,38 @@ impl Resolve<'_> {
                     self.events.push(ended);
                 }
             }
+            // У мирного NPC урон записывается отдельным событием. Пробуждение
+            // снимает только связанные эффекты сна и узора.
+            if kind == "NpcHarmed" && sk_core::game::uses_2014(&triggered) {
+                let payload = resolved.get("payload");
+                let npc = js::s(at(payload, "npc_id"));
+                if js::safe_int(at(payload, "applied_amount"), 0) > 0 || js::safe_int(at(payload, "temporary_hp_absorbed"), 0) > 0 {
+                    let source = command_with_rules(&command, &[rule_ids::CONDITIONS]);
+                    let wakes: Vec<_> = sk_core::game::conditions(&triggered, &npc).iter()
+                        .filter(|entry| (entry["spell_id"] == "sleep" && matches!(entry["id"].as_str(), Some("magical-sleep" | "unconscious")))
+                            || (entry["spell_id"] == "hypnotic-pattern" && entry["break_on_any_damage"] == true))
+                        .map(|entry| event_from(&source, "ConditionRemoved", Some(removal_payload(entry, "damage")), Some(&json!([npc]))))
+                        .collect();
+                    for event in wakes {
+                        triggered = apply_game_event(&triggered, &event)?;
+                        self.events.push(event);
+                    }
+                }
+            }
+            if matches!(kind, "ConditionAdded" | "NpcHarmed") && sk_core::game::uses_2014(&triggered) {
+                let target = if kind == "NpcHarmed" { js::s(resolved["payload"].get("npc_id")) } else {
+                    js::s(resolved["target_ids"].get(0))
+                };
+                let source = command_with_rules(&command, &[rule_ids::CONDITIONS]);
+                let removed: Vec<_> = sk_core::game::conditions(&triggered, &target).iter()
+                    .filter(|entry| crate::spells::charm::allied_harm(entry, &triggered, resolved, &target))
+                    .map(|entry| event_from(&source, "ConditionRemoved", Some(removal_payload(entry, "harm")), Some(&json!([target]))))
+                    .collect();
+                for event in removed {
+                    triggered = apply_game_event(&triggered, &event)?;
+                    self.events.push(event);
+                }
+            }
             if kind != "DamageApplied" {
                 continue;
             }
@@ -226,8 +285,45 @@ impl Resolve<'_> {
             if damaged.is_empty() {
                 continue;
             }
+            if resolved["payload"]["hp_after"] == 0 && js::safe_int(resolved["payload"].get("hp_before"), 0) > 0 {
+                for event in crate::spells::strikes::fallen_target(&triggered, &command, &damaged) {
+                    triggered = apply_game_event(&triggered, &event)?;
+                    self.events.push(event);
+                }
+            }
+            if resolved["payload"].get("warding_bond_version").is_none() {
+                if let Some(owner) = crate::spells::warding_bond::owner(&triggered, &damaged) {
+                    self.events[first + index]["payload"]["warding_bond_version"] = json!(1);
+                    transfers.push((owner.to_owned(), damaged.clone(), damage_taken, resolved["payload"]["damage_type"].clone()));
+                }
+            }
             triggered = self.damage_concentration(triggered, resolved, &damaged, damage_taken)?;
             triggered = self.damage_conditions(triggered, resolved, &damaged)?;
+        }
+        // Сначала учитываем прямой урон по всей области, иначе готовое
+        // hp_after от второго попадания затрёт урон связи по заклинателю.
+        for (owner, target, amount, damage_type) in transfers {
+            if crate::spells::warding_bond::owner(&triggered, &target) != Some(owner.as_str()) {
+                continue;
+            }
+            let mut payload = crate::damage::damage_payload(&triggered, &owner, Some(&json!(amount)), Some(&damage_type), None, None)?;
+            payload["warding_bond_version"] = json!(1);
+            payload["warding_bond_target"] = json!(target);
+            payload["spell_id"] = json!(crate::spells::warding_bond::SPELL);
+            let damage = js::safe_int(payload.get("applied_amount"), 0) + js::safe_int(payload.get("temporary_hp_absorbed"), 0);
+            let source = as_actor(&command, &owner, &[rule_ids::DAMAGE, rule_ids::RESISTANCE]);
+            let transfer = event_from(&source, "DamageApplied", Some(payload.clone()), Some(&json!([owner])));
+            let zero = crate::death::zero_hit_point_damage_consequences(&triggered, &source, &owner, &payload, false);
+            triggered = apply_game_event(&triggered, &transfer)?;
+            self.events.push(transfer.clone());
+            for event in zero {
+                triggered = apply_game_event(&triggered, &event)?;
+                self.events.push(event);
+            }
+            if damage > 0 {
+                triggered = self.damage_concentration(triggered, &transfer, &owner, damage)?;
+                triggered = self.damage_conditions(triggered, &transfer, &owner)?;
+            }
         }
         Ok(())
     }
@@ -268,6 +364,12 @@ impl Resolve<'_> {
         let mut modifier = ability_modifier(at(at(actor.as_ref(), "abilities"), "con"));
         let saving_conditions = condition_ids_for(&triggered, damaged);
         let visibility = crate::core::coalesce(&[concentration_command.get("visibility")]).cloned().unwrap_or_else(|| Value::String("public".into()));
+        if saving_conditions.contains("synaptic-static") && sk_core::game::uses_2014(&triggered) {
+            let penalty = self.dice.roll(&[json!("1d6"), json!("spell:synaptic-static:concentration-save"), json!(damaged), visibility.clone()])?;
+            modifier -= js::safe_int(penalty.get("total"), 0);
+            self.rolls.push(penalty.clone());
+            self.events.push(event_from(&concentration_command, "DieRolled", Some(penalty), Some(&json!([]))));
+        }
         for (condition, purpose, sign) in [("bless-d4", "spell:bless:concentration-save", 1), ("bane-d4", "spell:bane:concentration-save", -1), ("next-save-minus-d4", "spell:mind-sliver:concentration-save", -1)] {
             if !saving_conditions.contains(condition) || (condition == "bless-d4" && !crate::conditions::bless_bonus_enabled(&triggered, damaged)) {
                 continue;
@@ -383,7 +485,7 @@ impl Resolve<'_> {
             let ward = crate::spells::protection::repeat_advantage(&triggered, damaged, &condition);
             options.insert("advantage".into(), Value::Bool(js::is_true(condition.get("damage_save_advantage")) || silvery.is_some() || ward));
             options.insert("resistanceEligible".into(), Value::Bool(auto_failed.is_none()));
-            let avoid = if condition.get("id").and_then(Value::as_str) == Some("poisoned") { Value::String("poisoned".into()) } else { Value::Null };
+            let avoid = if sk_core::game::uses_2014(&triggered) || condition["id"] == "poisoned" { condition["id"].clone() } else { Value::Null };
             options.insert("avoid_or_end_condition".into(), avoid);
             options.insert("visibility".into(), undef(command.get("visibility")));
             let state = triggered.clone();
@@ -521,7 +623,9 @@ pub(super) fn finish_step(mut r: Resolve<'_>, projection: Option<&mut super::api
     if let Some(window) = r.indomitable_window()? {
         return Ok(Resolved { command: r.command, events: vec![window], rolls: Vec::new() });
     }
+    super::spell::flight::settle(&mut r)?;
     r.party_defeat()?;
+    super::combat_lifecycle::retreat::after_movement(&mut r)?;
     let state = r.state;
     let command = r.command;
     let mut resolved = crate::damage::without_immune_conditions(&state, &command, &r.events);
@@ -536,8 +640,27 @@ pub(super) fn finish_step(mut r: Resolve<'_>, projection: Option<&mut super::api
     }
     let top = r.depth == 0;
     if top {
+        super::guard_inquiry::append_departure(&state, &command, &mut resolved);
+        resolved.extend(crate::world_impact::initiative_assaults(&state, &command, &resolved));
+        super::justice::attribute_crimes(&state, &mut resolved);
         let extra = concentration_reconciliation_events(&state, &command, &resolved)?;
         resolved.extend(extra);
+        if state["memoryInProgress"].as_array().is_some_and(|rows| !rows.is_empty()) {
+            let after = r.projector.project(&resolved)?;
+            resolved.extend(crate::spells::modify_memory::interruptions(&state, &after, &command, &resolved));
+        }
+        if crate::spells::defense::mage_armor_active(&state) {
+            let after = r.projector.project(&resolved)?;
+            resolved.extend(crate::spells::defense::end_on_armor(&after, &command));
+        }
+        if super::spell::contingency::present(&state) {
+            let after = r.projector.project(&resolved)?;
+            resolved.extend(super::spell::contingency::consequences(&state, &after, &command, &resolved));
+        }
+        if crate::spells::warding_bond::present(&state) {
+            let after = r.projector.project(&resolved)?;
+            resolved.extend(crate::spells::warding_bond::removals(&after, &command, "bond-broken", &[]));
+        }
         if sk_core::game::uses_2014(&state) && (crate::combat::monster_grapple::has_linked_conditions(&state)
             || resolved.iter().any(|e| e["event_type"] == "ConditionAdded" && e["payload"]["condition"] == "grappled")) {
             let after = r.projector.project(&resolved)?;
@@ -554,9 +677,12 @@ pub(super) fn finish_step(mut r: Resolve<'_>, projection: Option<&mut super::api
             command.get("command_id").unwrap_or(&Value::Null),
             command.get("actor_id").unwrap_or(&Value::Null),
         );
-        if drafts.is_empty() {
+        let dismissals = super::spell::summon::distant_hound_dismissals(&after, &command);
+        let dismissals: Vec<_> = dismissals.into_iter().chain(super::spell::scout::collapsed(&after,&command)).collect();
+        if drafts.is_empty() && dismissals.is_empty() {
             after_movement = Some(after);
         } else {
+            resolved.extend(dismissals);
             resolved.extend(crate::core::npc_world_events_from(&command, &Value::Array(drafts)));
         }
     }

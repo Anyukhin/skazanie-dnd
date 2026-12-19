@@ -10,7 +10,7 @@
 
 use serde_json::{json, Map, Value};
 use sk_core::{hash, js, re, text, RuleError};
-use sk_society::reputation_policy::reputation_standing_for;
+use sk_society::reputation_policy::reputation_standing_for_actor;
 use sk_society::underworld::{bribe_outcome_for, bribe_tier_by_id, npc_is_incorruptible};
 
 use crate::common::{array, clean, coalesce, element, empty, get, is_str, one_of, or_empty, tpl};
@@ -210,11 +210,19 @@ pub(crate) fn policy_for_skill(params: &Value, skill: &'static str, named_bribe_
     }
     let normalized_npc_id = tpl(profile.get("id"));
     let normalized_hero_id = string_param(params, "heroId");
-    let attitude = attitude_for(&social, &normalized_npc_id, &normalized_hero_id);
+    let mut attitude = attitude_for(&social, &normalized_npc_id, &normalized_hero_id);
+    // Временное знакомство не переписывает отношения и не влияет на других героев.
+    if sk_core::game::uses_2014(state) && sk_core::game::conditions(state, &normalized_npc_id).iter().any(|entry| {
+        entry["id"] == "charmed" && entry["charm_version"] == 1 && entry["source_actor"] == normalized_hero_id
+            && matches!(entry["spell_id"].as_str(), Some("charm-person" | "charm-monster"))
+    }) {
+        attitude.stance = "friendly".into();
+        attitude.relationship = attitude.relationship.max(0.0);
+    }
     let npc_value = Value::String(normalized_npc_id.clone());
     let hero_value = Value::String(normalized_hero_id.clone());
     let skill_value = Value::String(skill.to_string());
-    let standing = reputation_standing_for(state, &npc_value);
+    let standing = reputation_standing_for_actor(state, &npc_value, &normalized_hero_id);
     let fingerprint = stable_hash(&[Some(&npc_value), Some(&hero_value), Some(&skill_value), Some(message)]);
     let tier = if BRIBEABLE_SOCIAL_SKILLS.contains(&skill) {
         let requested = get(source, "bribeTierId");

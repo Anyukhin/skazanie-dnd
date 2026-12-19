@@ -301,8 +301,8 @@ fn catch_reply(core: &Rc<GameCore>, campaign_id: &str, user: &Value, pending: Pe
     let fresh_loot = match &stale_room_state {
         Some(room_state) => {
             let viewer = Value::String(pending.loot_actor_id.clone());
-            let admin = Value::Bool(is_admin(user));
-            Some(sk_director::loot_containers::loot_containers_for_viewer(room_state, Some(&viewer), Some(&admin)).map_err(|error| ApiError::internal(error.to_string()))?)
+            let admin = Value::Bool(is_admin(user) && room_state["table_mode"] != true);
+            Some(sk_director::loot_containers::loot_with_drop_visibility(room_state, Some(&viewer), Some(&admin), sk_rules::validate::visible_drop_distance).map_err(|error| ApiError::internal(error.to_string()))?)
         }
         None => None,
     };
@@ -316,7 +316,8 @@ fn catch_reply(core: &Rc<GameCore>, campaign_id: &str, user: &Value, pending: Pe
     if let (Some(fresh), Some(room_state)) = (fresh_loot, &stale_room_state) {
         body.insert("loot_containers".into(), fresh);
         let container = Value::String(pending.loot_container_id.clone());
-        if let Some(record) = loot_taken_record_for(room_state, Some(&container)) {
+        let visible = !sk_projection::viewer_projection::hidden_drop(room_state, &Value::String(pending.loot_actor_id.clone()), &container);
+        if let Some(record) = loot_taken_record_for(room_state, Some(&container)).filter(|_| visible) {
             body.insert("loot_taken".into(), record);
         }
         let version = nullish(room_state.get("state_version"), None).cloned().unwrap_or(Value::from(0));
@@ -369,11 +370,21 @@ async fn execute(core: &Rc<GameCore>, state: &Arc<AppState>, admitted: &Admitted
         }
     }
     if let Some(loot) = commands.iter().find(|command| has(PLAYER_LOOT_COMMANDS, &command_type(command))) {
-        pending.loot_actor_id = actor_of(loot);
+        let actor = actor_of(loot);
+        if !admitted.hero_ids.contains(&Value::String(actor.clone())) && (!admin || room_state["table_mode"] == true) {
+            return Err(policy_error("Обыскивать можно только своим героем", "ACTOR_FORBIDDEN").into());
+        }
+        pending.loot_actor_id = actor;
         let container = js::s(nullish(get(Some(loot), "container_id"), get(Some(loot), "containerId")));
         pending.loot_container_id = sk_core::text::slice(&container, 0, Some(120));
     }
     let before = latest_normalized_state(core, campaign_id, room.state.as_ref())?;
+
+    if admin && commands.iter().any(|c| matches!(command_type(c).as_str(), "MakeAttack" | "CastSpell" | "UseCombatAction")) {
+        if let Some(previous) = core.events.get_by_idempotency_key(campaign_id, idempotency_key)? {
+            crate::access::check_street_replay(state, user, campaign_id, &before, &previous.events).await?;
+        }
+    }
 
     if sk_rules::resolve::crown_trial::held(&before)
         && commands.iter().any(|command| !matches!(command_type(command).as_str(), sk_rules::resolve::crown_trial::PROPOSE | sk_rules::resolve::crown_trial::DECIDE))
@@ -445,6 +456,32 @@ async fn execute(core: &Rc<GameCore>, state: &Arc<AppState>, admitted: &Admitted
     for command in &commands {
         let kind = command_type(command);
         let kind = kind.as_str();
+        let world_turn = matches!(kind, sk_rules::resolve::world_turns::START | sk_rules::resolve::world_turns::END | sk_rules::resolve::world_turns::STOP);
+        let action = command.get("action_id").filter(|v| !v.is_null()).unwrap_or(&command["actionId"]);
+        let throw_action = kind == "UseCombatAction" && (matches!(action.as_str(), Some("throw-item" | "throw-creature" | "accept-throw" | "withdraw-throw"))
+            || action == "decline-reaction" && (command["reaction_window_id"].as_str().is_some_and(|id| id.starts_with("throw:"))
+                || before["mechanics"]["combat"]["reaction_window"]["trigger"] == "throw-consent"));
+        if throw_action && (commands.len() != 1 || !admitted.hero_ids.contains(&Value::String(actor_of(command)))
+            || admitted.memberships.campaign_has_memberships(campaign_id)? && crate::access::campaign_membership(user, campaign_id).is_none()) {
+            return Err(policy_error("Бросок и ответ на запрос выполняются отдельной командой своего героя", "ACTOR_FORBIDDEN").into());
+        }
+        let street_action = (kind == "MakeAttack" && command.get("resident_id").is_some())
+            || (kind == "CastSpell" && command.get("world_to").is_some());
+        if street_action && !admitted.hero_ids.contains(&command["actor_id"]) {
+            return Err(policy_error("Действовать на улице можно только своим героем", "ACTOR_FORBIDDEN").into());
+        }
+        if street_action && commands.len() != 1 {
+            return Err(policy_error("Действие на улице выполняется отдельно", "PLAYER_COMMAND_FORBIDDEN").into());
+        }
+        if world_turn && (commands.len() != 1 || !admitted.hero_ids.contains(&command["actor_id"])) {
+            return Err(policy_error("Порядок прогулки меняют отдельной командой своего героя.", "ACTOR_FORBIDDEN").into());
+        }
+        if kind == sk_rules::resolve::fountain::COMMAND && (commands.len() != 1 || !admitted.hero_ids.contains(&command["actor_id"])) {
+            return Err(policy_error("Набрать воду можно отдельной командой своего героя.", "ACTOR_FORBIDDEN").into());
+        }
+        if matches!(kind, sk_rules::resolve::road_events::COMMAND | sk_rules::resolve::city_jobs::COMMAND | sk_rules::resolve::errands::COMMAND | sk_rules::resolve::errands::ENTRY | sk_rules::resolve::spell::minds::COMMAND) && (commands.len() != 1 || !admitted.hero_ids.contains(&command["actor_id"])) {
+            return Err(policy_error("Ответить жителю можно отдельной командой своего героя.", "ACTOR_FORBIDDEN").into());
+        }
         if kind == sk_rules::resolve::crown_trial::DECIDE || (kind == sk_rules::resolve::crown_trial::PROPOSE && commands.len() != 1) {
             return Err(policy_error("Порядок защиты или побега отряд выбирает отдельным голосованием", "PLAYER_COMMAND_FORBIDDEN").into());
         }
@@ -496,7 +533,7 @@ async fn execute(core: &Rc<GameCore>, state: &Arc<AppState>, admitted: &Admitted
             } else {
                 sanitize_player_combat_command(&caller, &before, command, is_attack_replay)?
             }
-        } else if !admin || kind == sk_rules::resolve::crown_trial::PROPOSE {
+        } else if !admin || throw_action || (kind == "MoveActor" && command.get("jump").is_some()) || world_turn || street_action || matches!(kind, sk_rules::resolve::crown_trial::PROPOSE | sk_rules::resolve::fountain::COMMAND | sk_rules::resolve::road_events::COMMAND | sk_rules::resolve::city_jobs::COMMAND | sk_rules::resolve::errands::COMMAND | sk_rules::resolve::errands::ENTRY | sk_rules::resolve::spell::minds::COMMAND) {
             sanitize_player_combat_command(&caller, &before, command, false)?
         } else if has(PLAYER_COMBAT_COMMANDS, kind) {
             spread_with(command, "server_authoritative", Value::Bool(true))
@@ -507,7 +544,7 @@ async fn execute(core: &Rc<GameCore>, state: &Arc<AppState>, admitted: &Admitted
     commands = sanitized;
     // Уже принятый ключ проверяется по прежнему намерению, даже если
     // теперь цель скрыта. Новый запрос отклоняем до резервирования броска.
-    if !admin && !is_attack_replay {
+    if (!admin || commands.iter().any(|c| matches!(c["action_id"].as_str(), Some("throw-creature" | "throw-item")))) && !is_attack_replay {
         if let Some(error) = commands.iter().find_map(|command| crate::command_guard::player_target_error(&before, command)) {
             if core.events.get_by_idempotency_key(campaign_id, idempotency_key)?.is_none() {
                 return Err(error.into());
@@ -659,7 +696,22 @@ async fn execute(core: &Rc<GameCore>, state: &Arc<AppState>, admitted: &Admitted
     if js::truthy(roll_id) {
         let roll_id = roll_id.cloned().unwrap_or(Value::Null);
         let options = json!({ "campaignId": campaign_id, "actorId": actor, "idempotencyKey": idempotency_key });
-        let consumed = core.rolls.borrow_mut().consume(&roll_id, &options, None);
+        // Проверка до резерва. Ошибочный ключ дела не должен погасить
+        // единственный бросок узника и не может стать броском другого действия.
+        let mut validate = |context: &Value| -> Result<(), sk_core::RuleError> {
+            let escape = commands.iter().find(|c| c["command_type"] == "ResolveGuardEncounter" && c["resolution"] == "escape");
+            if context["kind"] == "custody-escape" || escape.is_some() {
+                if !escape.is_some_and(|c| context["kind"] == "custody-escape"
+                    && context["policy"] == sk_society::law_and_order::JUSTICE_POLICY_ID
+                    && context["actor_id"] == c["actor_id"] && context["case_key"] == c["case_key"]
+                    && context["case_key"].is_string())
+                {
+                    return Err(sk_core::RuleError::new("ROLL_CONTEXT_MISMATCH", "Кость относится к другому делу или действию"));
+                }
+            }
+            Ok(())
+        };
+        let consumed = core.rolls.borrow_mut().consume(&roll_id, &options, Some(&mut validate));
         verified_roll = consumed.map_err(Failure::from)?;
         pending.reservation = Some(RollReservation { roll_id: js::string(Some(&roll_id)), campaign_id: campaign_id.to_string(), idempotency_key: idempotency_key.to_string() });
     } else if js::truthy(body.get("roll")) {
@@ -699,6 +751,19 @@ async fn execute(core: &Rc<GameCore>, state: &Arc<AppState>, admitted: &Admitted
         "manualRoll": manual_roll,
         "verifiedRoll": verified_roll,
     });
+    if commands.iter().any(|c| c["action_id"] == "throw-creature") {
+        // В старой партии без членства запрашивать ответ можно только у
+        // героя с привязкой к профилю. Пустое место ответить не сможет.
+        let accounts = state.accounts.clone();
+        let code = campaign_id.to_string();
+        let owners = blocking(move || -> Result<Vec<Value>, Failure> {
+            let members = accounts.list_campaign_memberships(&code)?;
+            Ok(if members.is_empty() { accounts.list_users()? } else { members })
+        }).await??;
+        input["spellConsentActors"] = json!(crate::access::claimed_party_heroes(&owners, &crate::access::party_hero_ids(&before)));
+    } else if types_any(&["CastSpell", "UseCombatAction", "ActivateItem"]) {
+        input["spellConsentActors"] = crate::access::spell_consent_actors(state, campaign_id, &before, &admitted.hero_ids).await?;
+    }
     // Голосующие о развилке — только у предложения отряду: прочим командам
     // вход оркестратора прежний.
     if !line_voters.is_null() {
@@ -719,11 +784,25 @@ async fn execute(core: &Rc<GameCore>, state: &Arc<AppState>, admitted: &Admitted
         }
         input["crownTrialVoters"] = voters;
     }
+    if commands.iter().any(|command| command["world_walk"].is_object()) && crate::access::party_hero_ids(&before).len() > 1 {
+        input["worldTravelVoters"] = crate::access::unanimous_voter_snapshot(state, campaign_id, &before).await?;
+    }
     if types_any(&["UseLevelTransition"]) {
         input["levelTransitionVoters"] = crate::access::unanimous_voter_snapshot(state, campaign_id, &before).await?;
     }
-    if (opening_attack || captive_fate) && sk_scenario::protected_npcs::astohan_adventure(&before) {
-        input["scenarioHostilityVoters"] = crate::access::unanimous_voter_snapshot(state, campaign_id, &before).await?;
+    let street_attack = commands.iter().any(|command| {
+        (command["command_type"] == "MakeAttack" && command["resident_id"].is_string())
+            || (command["command_type"] == "CastSpell" && command["world_to"].is_object())
+    });
+    // В бою новая область может задеть мирного жителя и при реакции,
+    // подготовленном действии или продолжении заклинания.
+    let street_combat = before["world_assault"].is_object() || before["road_fight"].is_object();
+    if street_attack || street_combat || ((opening_attack || captive_fate) && sk_scenario::protected_npcs::astohan_adventure(&before)) {
+        let voters = crate::access::hostility_voter_snapshot(state, user, campaign_id, &before).await?;
+        if street_attack && !array(voters.get("initiatorHeroIds")).contains(&Value::String(actor.clone())) {
+            return Err(policy_error("Напасть может только владелец героя", "ACTOR_FORBIDDEN").into());
+        }
+        input["scenarioHostilityVoters"] = voters;
     }
     let mut result = {
         let _span = sk_store::perf::span("cmd.orchestrator");
@@ -778,7 +857,7 @@ async fn settle_after_commit(core: &Rc<GameCore>, campaign_id: &str, result: &mu
     let original_version = js::number(Some(&original));
     let has_type = |kind: &str| types.contains(kind);
     let combat_active = js::truthy(get(get(get(Some(authoritative), "mechanics"), "combat"), "active"));
-    let should_settle = types.iter().any(|kind| has(PLAYER_COMBAT_COMMANDS, kind)) || ((has_type("UseItem") || has_type("LootContainer")) && combat_active);
+    let should_settle = types.iter().any(|kind| has(PLAYER_COMBAT_COMMANDS, kind)) || ((has_type("UseItem") || has_type("ActivateItem") || has_type("LootContainer")) && combat_active);
     let mechanics = array(result.get("mechanics")).to_vec();
     let turns = if should_settle {
         // Удар из исследования открывает бой сам: если первым ходит враг, его
@@ -826,7 +905,7 @@ async fn settle_after_commit(core: &Rc<GameCore>, campaign_id: &str, result: &mu
         _ => format!("{}:{}", js::string(get(Some(event), "state_version_after")), js::string(get(Some(event), "event_type"))),
     };
     let mut seen = HashSet::new();
-    let merged: Vec<Value> = mechanics.into_iter().chain(subsequent).filter(|event| !sk_rules::bestiary::is_private(event) && seen.insert(identity(event))).collect();
+    let merged: Vec<Value> = mechanics.into_iter().chain(subsequent).filter(|event| !sk_rules::bestiary::is_private(event) && !sk_rules::spells::modify_memory::private_event(event) && seen.insert(identity(event))).collect();
     if let Some(map) = result.as_object_mut() {
         map.insert("state_version".into(), Value::from(latest.state_version));
         map.insert("authoritative_state".into(), std::sync::Arc::unwrap_or_clone(latest.state));
@@ -869,11 +948,31 @@ async fn respond(
     // Ход, который зовёт рассказчика, узнаётся по тем же событиям, что и
     // реплика; слова игрока к ходу в бою — тоже (5808–5817).
     let player_note = if committed_state.is_some() { player_note_from(&admitted.body) } else { String::new() };
-    let critical_trigger = committed_state.and_then(|state| {
+    // В общей летописи нельзя называть скрытых пострадавших и свидетелей.
+    // Для уличной атаки используем только исходы, доступные нападавшему.
+    let street = mechanics.iter().any(|e| e["event_type"] == "WorldAssaultStarted"
+        || (e["event_type"] == "NpcAssaulted" && e["payload"]["schema_version"] == 2));
+    let street_vote = mechanics.iter().any(|e| e["event_type"] == "PartyDecisionOpened"
+        && e["payload"]["interaction"]["scenarioHostility"]["npcId"] == "world-assault");
+    let critical_trigger = committed_state.filter(|_| !street && !street_vote).and_then(|state| {
         sk_agents::creative_director::critical_moment_for(&mechanics, state)
             .or_else(|| sk_agents::creative_director::hero_flourish_for(&mechanics, state, Some(&Value::String(player_note.clone())), Some(&actor_value)))
     });
     let tactical = match committed_state.filter(|_| !quiet_walk) {
+        Some(_) if street_vote => sk_narration::combat_narration::NarrationParts {
+            main: "Нападение на мирных жителей вынесли на голосование.".to_owned(),
+            sky: String::new(),
+        },
+        Some(state) if street => {
+            let visible = sk_projection::viewer_projection::mechanics_for_viewer(
+                result.get("mechanics"), None, Some(&actor_value), Some(state),
+            ).map_err(Failure::from)?;
+            let mut main = crate::journal::street_summary(array(visible.as_ref()), false);
+            if main.is_empty() {
+                main = "Действие выполнено.".to_owned();
+            }
+            sk_narration::combat_narration::NarrationParts { main, sky: String::new() }
+        }
         Some(state) => {
             let options = json!({ "npcTurns": result.get("npc_turns").cloned().unwrap_or(Value::Null) });
             let options = if result.get("npc_turns").is_some() { options } else { json!({}) };
@@ -914,12 +1013,20 @@ async fn respond(
         entry.insert("author".into(), Value::String(voice.author.into()));
         Value::Object(entry)
     };
+    // Слова о содержимом кармана принадлежат только действовавшему герою.
+    // Повтор после изменения обстановки читает первую реплику из журнала.
+    let pocket = mechanics.iter().any(|e| matches!(e["event_type"].as_str(), Some("NpcPocketPicked" | "NpcPickpocketNoticed")));
+    let private_turn = street || street_vote || pocket || mechanics.iter().any(|e| e["event_type"] == "PersonalJusticeResolved")
+        || merchant_commands.iter().any(|c| c.get("expected_payout_cp").is_some());
     let turn_entry = if critical_trigger.is_some() {
         (!tactical.main.is_empty()).then(|| entry(combat_message_id(&format!("{idempotency_key}:log")), tactical.main.clone(), additive_moment && end_turn))
     } else if !tactical_text.is_empty() {
         Some(entry(narration_key_id.clone(), tactical_text.clone(), end_turn))
     } else if !merchant_text.is_empty() {
         Some(entry(merchant_message_id(idempotency_key), merchant_text.clone(), end_turn))
+    } else if pocket {
+        result["narration"].as_str().filter(|s| !s.trim().is_empty())
+            .map(|s| entry(narration_key_id.clone(), s.to_owned(), end_turn))
     } else {
         None
     };
@@ -952,7 +1059,12 @@ async fn respond(
         "text": text, "speaker": "system", "author": title, "turnConsumed": false,
         "knowledge_gate": { "visibility": "specific_player", "player_ids": [actor], "fact_ids": [], "source_event_ids": [] }
     }));
-    let first_entries: Vec<Value> = note_entry.into_iter().chain(dialogue_entries).chain(turn_entry.clone()).chain(divination).collect();
+    let mut first_entries: Vec<Value> = note_entry.into_iter().chain(dialogue_entries).chain(turn_entry.clone()).chain(divination).collect();
+    if private_turn {
+        for entry in &mut first_entries {
+            entry["knowledge_gate"] = json!({"visibility":"specific_player","player_ids":[actor],"fact_ids":[],"source_event_ids":[]});
+        }
+    }
     // Строка хода ложится в летопись сразу после commit, до ожидания
     // рассказчика (5863–5867).
     let projected = match committed_state {
@@ -1016,7 +1128,16 @@ async fn respond(
     // Реплика уже в летописи: координатор может играть следующий ход.
     drop(combat_hold);
     let narrator_spoke = critical_trigger.is_some() && !narrator_text.is_empty();
-    let narration = if narrator_spoke { narrator_text.clone() } else { js::s(get(turn_entry.as_ref(), "text")) };
+    let mut narration = if narrator_spoke { narrator_text.clone() } else { js::s(get(turn_entry.as_ref(), "text")) };
+    if private_turn && result["idempotent_replay"] == true {
+        let latest = get_room(core, campaign_id)?;
+        if let Some(saved) = array(get(latest.state.as_ref(), "messages")).iter().find(|line| {
+            line["id"] == narration_key_id && line["knowledge_gate"]["visibility"] == "specific_player"
+                && array(line["knowledge_gate"].get("player_ids")).iter().any(|id| id == actor)
+        }).and_then(|line| line["text"].as_str()) {
+            narration = saved.to_owned();
+        }
+    }
     if !narration.is_empty() {
         if let Some(map) = result.as_object_mut() {
             map.insert("narration".into(), Value::String(narration));

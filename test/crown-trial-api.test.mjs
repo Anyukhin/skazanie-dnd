@@ -13,7 +13,7 @@ const players = ['boren', 'rina'].map((id, index) => ({
   abilities: { str: 16, dex: 16, con: 14, int: 9, wis: 10, cha: 10 },
 }))
 
-async function court(t, { death = false, staged = false } = {}) {
+async function court(t, { death = false, staged = false, city = false } = {}) {
   const server = await startTestServer(t, {
     storagePrefix: 'skazanie-trial-',
     dice: { format: 'skazanie.test-dice/1', rules: [
@@ -28,6 +28,7 @@ async function court(t, { death = false, staged = false } = {}) {
   const state = await normalizeCampaignState(await createCampaignState({
     code, worldTemplateId: 'astohan-plains', rulesetId: 'dnd_5e_2014', players, campaignMode: 'adventure',
   }))
+  if (city) state.ares_departure_required = true
   if (staged) {
     Object.assign(state.players[0], { characterSetupRequired: true, characterSetupStage: 'leveling' })
     Object.assign(state.players[1], { hp: 0, alive: false })
@@ -45,15 +46,23 @@ async function court(t, { death = false, staged = false } = {}) {
   const room = async index => expectStatus(await clients[index].get('/api/rooms/' + code)).state
   const journal = () => readJournal(server, code)
   if (staged) return { command, vote, room, journal }
+  if (city) {
+    for (const i of [0, 1]) for (const option_id of ['task', 'depart']) {
+      expectStatus(await command(i, option_id+'-'+i, { command_type: 'ChooseDialogueOption', npc_id: king, option_id }))
+    }
+  }
   const attack = expectStatus(await command(0, 'attack', { command_type: 'AttackNpc', npc_id: king })).authoritative_state.agentInteraction
   expectStatus(await vote(0, attack.id, 'attack-boren'))
   let current = expectStatus(await vote(1, attack.id, 'attack-rina')).state
   for (let turn = 0; turn < 30 && current.mechanics.combat.active; turn++) {
     const combat = current.mechanics.combat
-    const actor = combat.initiative[combat.active_index].actor_id
+    const actor = combat.reaction_window?.actor_id ?? combat.initiative[combat.active_index].actor_id
     const index = players.findIndex(hero => hero.id === actor)
     assert.ok(index >= 0, 'После хода короля сервер должен вернуть ход игроку')
-    current = expectStatus(await command(index, 'pass-' + turn, { command_type: 'EndTurn' })).authoritative_state
+    const pass = combat.reaction_window
+      ? { command_type: 'UseCombatAction', action_id: 'decline-reaction' }
+      : { command_type: 'EndTurn' }
+    current = expectStatus(await command(index, 'pass-' + turn, pass)).authoritative_state
   }
   assert.equal(current.mechanics.combat.active, false)
   return { server, admin, clients, command, vote, room, journal }
@@ -64,6 +73,8 @@ test('Арес берёт выживших под стражу, побег и з
   for (const index of [0, 1]) {
     const view = await room(index)
     assert.equal(view.mechanics.crown_trial?.status, 'held')
+    assert.equal(view.mechanics.crown_trial.venue, undefined)
+    assert.equal(view.mechanics.positions.boren.world, undefined, 'столичная караульная не перемещает героев на равнины')
     assert.deepEqual(view.mechanics.crown_trial.survivors.sort(), ['boren', 'rina'])
     assert.doesNotMatch(JSON.stringify(view), /astohan:ares-v1|action_profiles|server-owned-authored-npc-profile/u)
   }
@@ -118,6 +129,8 @@ test('Арес берёт выживших под стражу, побег и з
   assert.deepEqual(after.mechanics.crown_trial, outcome)
   assert.equal(after.messages.filter(message => message.text?.includes(statement)).length, 1)
   const result = await journal()
+  assert.ok(result.events.some(event => event.event_type === 'ActorMoved' && event.actor_id === king),
+    'Арес должен сойти с поста и сам подойти к отряду')
   assert.equal(result.events.filter(event => event.event_type === 'CrownCustodyChanged').length, 3)
   assert.equal(result.state.worldMemory.facts.filter(fact => fact.id.startsWith('fact:crown-trial-')).length, 2)
   assert.ok(result.state.worldMemory.facts.some(fact => fact.id === 'fact:astohan-crown-conflict'))
@@ -159,4 +172,36 @@ test('Единственный выживший с незавершённым п
   assert.equal(done.mechanics.crown_trial.status, 'released')
   assert.equal(done.players[0].characterSetupStage, 'leveling')
   assert.equal((await journal()).state.mechanics.death.heroes.rina.status, 'dead')
+})
+
+test('После личного отъезда выживших ведут в тюрьму, затем на слушание и к выходу из суда', { timeout: runnerTimeout(150_000) }, async t => {
+  const { server, command, vote, room, journal } = await court(t, { city:true })
+  const held = await room(0)
+  assert.equal(held.mechanics.crown_trial.venue,'prison')
+  const locations = state => players.map(p => state.mechanics.positions[p.id].world)
+  const custody = (await journal()).state
+  assert.deepEqual(locations(held), locations(custody))
+  assert.ok(locations(held).every(p => p.location_id === custody.scene.location_id))
+  assert.deepEqual(locations(held).map(p=>p.z),[192.65,192.65])
+  assert.notEqual(locations(held)[0].x,locations(held)[1].x)
+  const decide = async (choice,statement='') => {
+    const proposal = expectStatus(await command(0,'request-'+choice,{ command_type:'ProposeCrownTrial', choice, statement })).authoritative_state.agentInteraction
+    expectStatus(await vote(0,proposal.id,'first-'+choice))
+    assert.deepEqual(locations(await room(1)), locations(held), 'первый голос не переводит группу')
+    return expectStatus(await vote(1,proposal.id,'second-'+choice)).state
+  }
+  const returned = await decide('escape')
+  assert.equal(returned.mechanics.crown_trial.status,'caught')
+  assert.equal(returned.mechanics.crown_trial.venue,'prison')
+  assert.deepEqual(locations(returned),locations(held))
+  const free = await decide('defend','Прошу выслушать моих товарищей.')
+  assert.equal(free.mechanics.crown_trial.status,'released')
+  assert.deepEqual(locations(free).map(p=>p.z),[201.65,201.65])
+  assert.equal(locations(free)[0].x,1084)
+  const events=(await journal()).events.filter(e=>e.event_type==='CrownCustodyChanged')
+  assert.deepEqual(events.map(e=>e.payload.venue),['prison','prison','court',undefined])
+  assert.deepEqual(events[2].payload.city_transfer.party.map(row=>row.world.z),[194,194])
+  await server.restart()
+  assert.deepEqual(locations(await room(0)),locations(free))
+  assert.deepEqual(locations((await readJournal(server,code,{useSnapshots:false})).state),locations(free))
 })

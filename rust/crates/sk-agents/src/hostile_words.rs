@@ -504,11 +504,19 @@ pub fn assault_narration(hero_name: &str, before: &Value, after: &Value, events:
         let region = clean(&js::s(crime.get("region_name")), 120);
         let witnesses = js::safe_int(crime.get("witnesses"), 0);
         let seen = if witnesses > 0 { "Свидетели запомнили побои" } else { "Побои не остались незамеченными" };
-        parts.push(if region.is_empty() { format!("{seen}: за отрядом числится насилие.") } else { format!("{seen}: в крае «{region}» за отрядом теперь числится насилие, и стража об этом узнает.") });
+        let actor = crime["actor_id"].as_str().unwrap_or_default();
+        if actor.is_empty() {
+            parts.push(if region.is_empty() { format!("{seen}: за отрядом числится насилие.") } else { format!("{seen}: в крае «{region}» за отрядом теперь числится насилие, и стража об этом узнает.") });
+        } else {
+            parts.push(if region.is_empty() { format!("{seen}.") } else { format!("{seen}. Об этом узнает стража края «{region}».") });
+        }
         // Решение владельца Р12: розыск объявлен сразу — по состоянию после
         // события, а не по словам.
-        let level = sk_society::law_and_order::wanted_level_here;
-        if level(after) >= 1 && level(before) < 1 {
+
+        let level = |state: &Value| sk_society::law_and_order::wanted_level_for_actor(state, actor);
+        if level(after) >= 1 && level(before) < 1 && !actor.is_empty() {
+            parts.push(format!("{hero} теперь в розыске. Стража запомнила, кто напал."));
+        } else if level(after) >= 1 && level(before) < 1 {
             parts.push("Отряд в розыске: стража его приметила, торговцы поднимут цену, а патруль остановит при следующей встрече.".to_string());
         }
     } else {

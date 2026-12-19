@@ -68,7 +68,7 @@ pub fn apply_free_action_outcome(r: &mut Resolve<'_>) -> Flow {
                 "origin": "stolen",
             });
             let source = command_with(&r.command, "visibility", json!("party"));
-            r.events.push(item_granted_event_from(&source, Some(json!({ "item": item })), Some(&targets)));
+            r.events.push(item_granted_event_from(&source, Some(json!({ "item": item, "theft_receipt_version": 1 })), Some(&targets)));
             // Р19: вещь уходит с карты у всех. Кто её унёс, событие не
             // называет: краденое чужим не видно.
             let payload = json!({

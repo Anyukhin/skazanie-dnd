@@ -385,7 +385,12 @@ test('удар и провал морали, поражение отряда з�
     } else {
       boss.hp = ending === 'slain' ? 1 : Math.floor(boss.maxHp * 0.3)
     }
-    state.mechanics.positions = { [HERO_ID]: { x: 2, y: 3 }, [SARGAT]: { x: 3, y: 3 } }
+    // У Саргата площадь 2×2. От центра прежней клетки до края цели 5,4 фута.
+    // Подводим героя на 30 см ближе, не меняя досягаемость оружия.
+    state.mechanics.positions = {
+      [HERO_ID]: { x: 2, y: 3, combat_point: { x: 2 * 1.524 + 0.3, z: 3 * 1.524 } },
+      [SARGAT]: { x: 3, y: 3 },
+    }
     Object.assign(hero, state.mechanics.positions[HERO_ID])
     Object.assign(boss, state.mechanics.positions[SARGAT])
     state.mechanics.combat.action_economy[HERO_ID].action = true

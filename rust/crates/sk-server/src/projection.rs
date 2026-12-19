@@ -122,7 +122,8 @@ fn spread_object(value: &Value) -> Map<String, Value> {
 /// Состояние комнаты после полной проекции (`next`, 3418–3470).
 fn projected_room_state(room_state: &Value, engine_state: &Value, events: &[Value], journal_message: Option<&Value>, options: PersistOptions) -> Result<Value, Failure> {
     let mut messages = room_messages(room_state)?;
-    for candidate in journal_candidates_for(events, journal_message) {
+    let outcomes = crate::journal::street_outcomes(engine_state, events)?;
+    for candidate in journal_candidates_for(events, journal_message).into_iter().chain(outcomes) {
         let id = js::string(candidate.get("id"));
         if messages.iter().any(|message| js::string(message.get("id")) == id) {
             continue;
@@ -225,7 +226,9 @@ pub fn persist_authoritative_projection(
         if proposed < current {
             // Комнату обогнала более свежая проекция: состояние отсюда не
             // пишется, но летопись этого хода — не состояние (плейтест 2026-10-10).
-            let appended = crate::journal::append_room_journal(core, campaign_id, &journal_candidates_for(events, journal_message))?;
+            let mut candidates = journal_candidates_for(events, journal_message);
+            candidates.extend(crate::journal::street_outcomes(engine_state, events)?);
+            let appended = crate::journal::append_room_journal(core, campaign_id, &candidates)?;
             return match appended {
                 Some(room) => Ok(Some(room)),
                 None => get_room(core, campaign_id).map(Some),
@@ -354,8 +357,14 @@ fn finish_resolved_decision(core: &GameCore, campaign_id: &str, state: &Value) -
     }
     let commands = [json!({ "command_type": command_type, "interaction_id": interaction_id })];
     let journal = HookedJournal(&core.events);
+    let mut context = json!({ "isDirector": true });
+    if command_type == sk_scenario::protected_npcs::HOSTILITY_DECISION_COMMAND && state["world_assault_request"].is_object() {
+        let memberships = core.events.decision_memberships(campaign_id)?;
+        context["scenarioHostilityVoters"] = crate::access::unanimous_voter_snapshot_with(&memberships, campaign_id, state);
+        context["scenarioTreatyNow"] = json!(sk_core::clock::now_ms());
+    }
     let resolved = with_rules_plan(core, |resolve| AuthoritativeExecutor::new(&journal)
-        .execute_commands(campaign_id, &key, &commands, &json!({ "isDirector": true }), resolve))
+        .execute_commands(campaign_id, &key, &commands, &context, resolve))
         .map_err(executor_failure)?;
     if !resolved.commit.events.iter().any(consumed) {
         return Err(Failure::new("Ключ исполнения уже занят", Some("IDEMPOTENCY_CONFLICT")));

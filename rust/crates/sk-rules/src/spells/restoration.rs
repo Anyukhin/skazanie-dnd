@@ -30,24 +30,39 @@ pub(crate) fn selected<'a>(state: &'a Value, target: &str, spell: &str, option: 
     let all = game::conditions(state, target);
     let remove_curse = spell == "remove-curse";
     let option = if remove_curse { "curse" } else { option };
+    // Проекция убирает идентификаторы источников у противников. Прямой
+    // выбор источника возможен лишь у героя с открытым списком состояний.
+    let (option, effect) = match option.split_once('@') {
+        Some((kind, key)) if game::player_actor(state, target).is_some() && !key.is_empty() => (kind, Some(key)),
+        Some(_) => return Err(absent()),
+        None => (option, None),
+    };
     if option == "exhaustion" {
         return if exhaustion_level_of(state, target) > 0 { Ok(Vec::new()) } else { Err(absent()) };
     }
     let mut selected: Vec<_> = all.iter().filter(|condition| match option {
         "curse" => curse(condition),
         "hit-point-maximum" => {
-            game::condition_id(condition) == MAXIMUM_REDUCTION
-                && condition.get("reduction_version").and_then(Value::as_i64) == Some(1)
-                && js::safe_int(condition.get("reduction_amount"), 0) > 0
+            super::local_magic::amount(condition, "harm") > 0
+                || (game::condition_id(condition) == MAXIMUM_REDUCTION
+                    && condition.get("reduction_version").and_then(Value::as_i64) == Some(1)
+                    && js::safe_int(condition.get("reduction_amount"), 0) > 0)
         }
         name => game::condition_id(condition) == name,
     }).collect();
+    if let Some(key) = effect {
+        selected.retain(|entry| entry["effect_id"].as_str() == Some(key));
+    }
+    if selected.is_empty() && effect.is_none() && (remove_curse || spell == "greater-restoration" && option == "charmed")
+        && super::modify_memory::changed(state, target) {
+        return Ok(Vec::new());
+    }
     let Some(&first) = selected.first() else { return Err(absent()) };
     if remove_curse {
         return Ok(selected);
     }
     if selected.len() > 1 {
-        return Err(rule("Подходят несколько источников. Выбор конкретного источника пока недоступен", "RESTORATION_EFFECT_AMBIGUOUS"));
+        return Err(rule("Подходят несколько источников. Выберите доступный источник для этого героя", "RESTORATION_EFFECT_AMBIGUOUS"));
     }
     if spell == "greater-restoration" && option == "charmed" {
         if let Some(effect) = first.get("effect_id").and_then(Value::as_str).filter(|effect| !effect.is_empty()) {
@@ -61,12 +76,15 @@ pub(crate) fn selected<'a>(state: &'a Value, target: &str, spell: &str, option: 
 
 pub(crate) fn events(state: &Value, command: &Value, target: &str, spell: &str, option: &str) -> Result<Vec<Value>, Halt> {
     let selected = selected(state, target, spell, option)?;
-    if selected.is_empty() {
-        return Ok(exhaustion_step_down_events(state, command, target, command.get("spell_id")));
+    let mut events = Vec::new();
+    if selected.is_empty() && option == "exhaustion" && spell == "greater-restoration" {
+        events.extend(exhaustion_step_down_events(state, command, target, command.get("spell_id")));
+    }
+    if matches!(spell, "remove-curse" | "greater-restoration") && super::modify_memory::changed(state, target) {
+        events.push(super::modify_memory::restored(command, target));
     }
     let source = command_with_rules(command, &[rule_ids::CONDITIONS]);
     let targets = json!([target]);
-    let mut events = Vec::new();
     for condition in selected {
         let name = game::condition_id(condition);
         if name == MAXIMUM_REDUCTION {

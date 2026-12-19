@@ -27,17 +27,20 @@ struct Request {
     npc_ids: Vec<String>,
     #[serde(default)]
     pair: bool,
+    #[serde(default)]
+    social_scene: bool,
 }
 
 impl Request {
     fn parse(body: Value) -> ApiResult<Self> {
-        let invalid = || ApiError::coded(StatusCode::BAD_REQUEST, "Нужны герой и от одного до четырёх собеседников", "INVALID_AMBIENT_REQUEST");
+        let invalid = || ApiError::coded(StatusCode::BAD_REQUEST, "Проверьте героя, режим и список собеседников", "INVALID_AMBIENT_REQUEST");
         if !body.is_object() {
             return Err(invalid());
         }
         let mut req: Self = serde_json::from_value(body).map_err(|_| invalid())?;
         let valid = |id: &String| !id.trim().is_empty() && id.chars().count() <= 120;
-        if !(1..=4).contains(&req.npc_ids.len()) || !valid(&req.actor_id) || !req.npc_ids.iter().all(valid) {
+        let count = if req.social_scene { 2..=12 } else { 1..=4 };
+        if (req.pair && req.social_scene) || !count.contains(&req.npc_ids.len()) || !valid(&req.actor_id) || !req.npc_ids.iter().all(valid) {
             return Err(invalid());
         }
         if req.pair {
@@ -70,7 +73,8 @@ fn array(value: &Value) -> &[Value] {
 struct Speaker {
     id: String,
     role: String,
-    voice: String,
+    manner: String,
+    tone: pair::Tone,
     activity: String,
     kind: String,
 }
@@ -133,7 +137,7 @@ fn in_sight(scene: &Scene<'_>, from: Point, to: Point) -> bool {
     false
 }
 
-fn batch_for(state: &Value, room: &str, user: &Value, req: &Request) -> Result<Option<Batch>, Failure> {
+fn visible_speakers(state: &Value, room: &str, user: &Value, req: &Request) -> Result<Option<Vec<(Point, Speaker)>>, Failure> {
     let combat = &state["mechanics"]["combat"];
     if state["sessionCode"] != room || combat["active"] == true || !combat["reaction_window"].is_null()
         || !state["agentInteraction"].is_null() || state["isNarrating"] == true
@@ -161,22 +165,72 @@ fn batch_for(state: &Value, room: &str, user: &Value, req: &Request) -> Result<O
         Some((at, Speaker {
             id: id.clone(),
             role: sk_core::text::head(npc["role"].as_str()?, 80),
-            voice: sk_core::text::head(profile["voice"].as_str().unwrap_or_default(), 160),
+            manner: sk_agents::npc_social_controller::ambient_voice(profile, state),
+            tone: pair::Tone::Neutral,
             activity: npc["activity"]["text"].as_str()?.to_owned(),
             kind: npc["activity"]["kind"].as_str()?.to_owned(),
         }))
     }).collect();
+    Ok(Some(visible))
+}
+
+fn batch_for(state: &Value, room: &str, user: &Value, req: &Request) -> Result<Option<Batch>, Failure> {
+    let Some(visible) = visible_speakers(state, room, user, req)? else { return Ok(None) };
+    let Some(location) = state["scene"]["location_id"].as_str() else { return Ok(None) };
+    let scene = Scene::new(state);
     if req.pair {
         let [(a, _), (b, _)] = visible.as_slice() else { return Ok(None) };
         if a == b || (a.x - b.x).hypot(a.y - b.y) > 3.0 || !in_sight(&scene, *a, *b) {
             return Ok(None);
         }
     }
-    let speakers: Vec<_> = visible.into_iter().map(|(_, speaker)| speaker).collect();
+    let mut speakers: Vec<_> = visible.into_iter().map(|(_, speaker)| speaker).collect();
+    if req.pair {
+        let [first, second] = speakers.as_mut_slice() else { return Ok(None) };
+        first.tone = pair::tone(state, &first.id, &second.id);
+        second.tone = pair::tone(state, &second.id, &first.id);
+    }
     let Some(map) = scene.map() else { return Ok(None) };
     Ok((!speakers.is_empty()).then(|| Batch {
         room: room.to_owned(), location: location.to_owned(), seed: map.seed.clone(), level: map.level_index, speakers, pair: req.pair
     }))
+}
+
+/// Одна проекция на всех кандидатов. При равном расстоянии порядок
+/// определяется отсортированными id, независимо от порядка в запросе.
+fn meeting(state: &Value, room: &str, user: &Value, req: &Request) -> Result<Option<Value>, Failure> {
+    let Some(visible) = visible_speakers(state, room, user, req)? else { return Ok(None) };
+    let scene = Scene::new(state);
+    let mut pairs = Vec::new();
+    for (index, (a, first)) in visible.iter().enumerate() {
+        for (b, second) in &visible[index + 1..] {
+            let distance = (a.x - b.x).hypot(a.y - b.y);
+            if distance > 0.0 && distance <= 4.0 && in_sight(&scene, *a, *b) && in_sight(&scene, *b, *a) {
+                pairs.push((distance, [first.id.as_str(), second.id.as_str()]));
+            }
+        }
+    }
+    pairs.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut greeting = None;
+    for (_, ids) in pairs {
+        let Some(event) = sk_agents::npc_social_controller::social_scene(state, &ids) else { continue };
+        let (Some(from), Some(to)) = (event["from"].as_str(), event["to"].as_str()) else { continue };
+        if [from, to] != ids && [to, from] != ids {
+            continue;
+        }
+        let [first, second] = array(&event["lines"]) else { continue };
+        if !first.is_string() || !second.is_string() || !event["key"].is_string() {
+            continue;
+        }
+        // Передаём только публичные поля сцены, без источников и состояния.
+        let public = json!({"key":event["key"],"from":from,"to":to,"kind":event["kind"],"lines":[first, second]});
+        match event["kind"].as_str() {
+            Some("support" | "respect" | "dispute") => return Ok(Some(public)),
+            Some("greeting") if greeting.is_none() => greeting = Some(public),
+            _ => {}
+        }
+    }
+    Ok(greeting)
 }
 
 // Ядро отдаёт неизменяемую голову журнала. Построение проекции, кэш и
@@ -190,7 +244,11 @@ async fn head(ctx: &RouteCtx, room: &str) -> ApiResult<(i64, NormalizedState)> {
 }
 
 fn response(lines: &[speech::Line], retry_ms: u64) -> ApiResult {
-    let mut result = json(StatusCode::OK, &json!({"lines":lines,"retry_after_ms":retry_ms}));
+    private_response(json!({"lines":lines,"retry_after_ms":retry_ms}))
+}
+
+fn private_response(body: Value) -> ApiResult {
+    let mut result = json(StatusCode::OK, &body);
     result.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
     Ok(result)
 }
@@ -201,11 +259,19 @@ pub(super) fn handle(ctx: &mut RouteCtx) -> RouteFuture<'_> {
         let user = require_user(ctx).await?;
         let room = ctx.param(0).to_ascii_uppercase();
         req.authorize(&user, &room)?;
+        let viewer = user["id"].as_str().unwrap_or_default();
+        if req.social_scene {
+            if ctx.state.limits.exceeds_rate(&format!("ambient-meeting:{viewer}"), 24, Some(60_000)) {
+                return private_response(json!({"scene":null,"retry_after_ms":60_000}));
+            }
+            let (_, state) = head(ctx, &room).await?;
+            let selected = meeting(&state, &room, &user, &req)?;
+            return private_response(json!({"scene":selected,"retry_after_ms":5_000}));
+        }
         let engine = ctx.state.ambient_engine.as_ref();
         if !req.pair && engine.is_none() {
             return response(&[], 300_000);
         }
-        let viewer = user["id"].as_str().unwrap_or_default();
         if ctx.state.limits.exceeds_rate(&format!("ambient:{viewer}"), 24, Some(60_000)) {
             return response(&[], 60_000);
         }

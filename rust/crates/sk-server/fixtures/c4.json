@@ -1957,7 +1957,7 @@
             "background_features_supported": false
           },
           "starter_equipment": null,
-          "classes": "<sha256:d5d1881448463d094aeac55d09939fdf66a891c004df27e64e282fe2ceccae30:127568>",
+          "classes": "<sha256:3e9a8b828ad39583e25662a4c3e1bed48d86805b5b18300c177033531ccc1415:127568>",
           "appearanceVersion": 1
         },
         "tools": []
@@ -3919,7 +3919,7 @@
             "background_features_supported": false
           },
           "starter_equipment": null,
-          "classes": "<sha256:d5d1881448463d094aeac55d09939fdf66a891c004df27e64e282fe2ceccae30:127568>",
+          "classes": "<sha256:3e9a8b828ad39583e25662a4c3e1bed48d86805b5b18300c177033531ccc1415:127568>",
           "appearanceVersion": 1
         },
         "tools": []
@@ -3944,7 +3944,7 @@
       "headers": {},
       "body": null,
       "status": 200,
-      "body_norm": "<sha256:3979a47840f7c0a29571157dbd9e82ff83cc495e7a3bea50cb79d01a16b7d756:892795>"
+      "body_norm": "<sha256:4cbd831bc867592871b07738c74c17c1a34cf1104f9905fa9b4e52d05fb5010e:908617>"
     },
     {
       "as": "anon",
@@ -5858,7 +5858,7 @@
           "background_features_supported": false
         },
         "starter_equipment": null,
-        "classes": "<sha256:d5d1881448463d094aeac55d09939fdf66a891c004df27e64e282fe2ceccae30:127568>",
+        "classes": "<sha256:3e9a8b828ad39583e25662a4c3e1bed48d86805b5b18300c177033531ccc1415:127568>",
         "appearanceVersion": 1
       }
     },

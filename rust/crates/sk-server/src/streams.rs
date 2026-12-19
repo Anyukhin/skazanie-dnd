@@ -54,6 +54,9 @@ use sk_store::accounts::Accounts;
 
 use crate::core::{CoreError, GameCore};
 use crate::error::{ApiError, Failure};
+
+pub(crate) mod ping;
+pub(crate) mod coordination;
 use crate::room::Room;
 use crate::state::{AppState, Clock};
 
@@ -383,6 +386,7 @@ pub struct LiveStreams {
     core: RefCell<Weak<GameCore>>,
     campaigns: RefCell<IndexMap<String, IndexMap<String, Rc<Connection>>>>,
     checked_at: RefCell<HashMap<String, i64>>,
+    coordination: RefCell<coordination::Registry>,
     typing: RefCell<HashMap<String, IndexMap<String, Typing>>>,
     turn_clock: RefCell<Option<TurnClockSource>>,
 }
@@ -400,6 +404,7 @@ impl LiveStreams {
             core: RefCell::new(Weak::new()),
             campaigns: RefCell::default(),
             checked_at: RefCell::default(),
+            coordination: RefCell::default(),
             typing: RefCell::default(),
             turn_clock: RefCell::new(None),
         })
@@ -783,6 +788,7 @@ impl StreamRegistry for LiveStreams {
         if session_key.is_empty() {
             return;
         }
+        self.coordination.borrow_mut().logout(session_key);
         let all: Vec<Rc<Connection>> = self.campaigns.borrow().values().flat_map(|connections| connections.values().cloned()).collect();
         for connection in all {
             if connection.session_key == session_key {
@@ -834,8 +840,8 @@ pub fn state_with_live_presence(core: &GameCore, state: &Value, campaign_id: &st
 
 /// [`state_with_live_presence`] для уже нормализованного состояния (Ск3):
 /// часы хода сверяются с ним без повторной нормализации (она идемпотентна).
-pub fn normalized_state_with_live_presence(core: &GameCore, state: &Value, campaign_id: &str) -> Result<Value, Failure> {
-    live_presence(core, state.clone(), campaign_id, true)
+pub fn normalized_state_with_live_presence(core: &GameCore, state: Value, campaign_id: &str) -> Result<Value, Failure> {
+    live_presence(core, state, campaign_id, true)
 }
 
 fn live_presence(core: &GameCore, mut state: Value, campaign_id: &str, normalized: bool) -> Result<Value, Failure> {
@@ -855,27 +861,27 @@ fn live_presence(core: &GameCore, mut state: Value, campaign_id: &str, normalize
     } else {
         sk_turns::combat_turn_coordinator::combat_turn_clock_for_state(&state, clock.as_ref())?
     };
-    let players = state.get("players").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
-    if connections.iter().any(|connection| connection.view().controls_party) {
+    if let Some(players) = state.get_mut("players").and_then(Value::as_array_mut) {
+        let controls_party = connections.iter().any(|connection| connection.view().controls_party);
         for player in players {
-            online.insert(js::string(player.get("id")));
+            let id = js::string(player.get("id"));
+            if controls_party {
+                online.insert(id.clone());
+            }
+            if !player.is_object() {
+                *player = Value::Object(Default::default());
+            }
+            player["online"] = Value::Bool(online.contains(&id));
         }
+    } else {
+        state["players"] = Value::Array(Vec::new());
     }
-    let players: Vec<Value> = players
-        .iter()
-        .map(|player| {
-            let mut map = player.as_object().cloned().unwrap_or_default();
-            map.insert("online".into(), Value::Bool(online.contains(&js::string(player.get("id")))));
-            Value::Object(map)
-        })
-        .collect();
     let mut users: IndexSet<String> = IndexSet::new();
     for connection in &connections {
         users.insert(connection.view().user_id.clone());
     }
     let mut online_ids: Vec<Value> = online.iter().cloned().map(Value::String).collect();
     js::default_sort(&mut online_ids);
-    state["players"] = Value::Array(players);
     state["presence"] = json!({
         "transport": "sse",
         "connected_users": users.len(),
@@ -970,6 +976,9 @@ pub fn broadcast_campaign_room(core: &Rc<GameCore>, campaign_id: &str, supplied:
 /// Толчки координатора боя и часов мира из того же хука — у С17.
 fn broadcast_hook(core: Rc<GameCore>, campaign_id: String, room: Rc<Room>) -> crate::core::LocalFuture<()> {
     Box::pin(async move {
+        if let Some(live) = core.streams.live() {
+            live.coordination.borrow_mut().update_scene(&campaign_id, room.state.as_ref());
+        }
         if let Err(error) = broadcast_campaign_room(&core, &campaign_id, Some(room)) {
             eprintln!("[Сказание] Не удалось разослать комнату {campaign_id}: {}", error.message);
         }

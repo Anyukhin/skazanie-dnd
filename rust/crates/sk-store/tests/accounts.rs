@@ -12,6 +12,63 @@ fn accounts_at(now: Arc<AtomicI64>) -> Accounts {
 }
 
 #[test]
+fn friends_owner_creation_is_atomic_and_passwordless() {
+    let dir = tempfile::tempdir().expect("каталог");
+    let path = dir.path().join("test.sqlite");
+    let open = || Accounts::open(&path).expect("база").with_friends_mode("hash").expect("режим друзей");
+    let first = open();
+    let second = open();
+    assert_eq!(first.friends_owner_session(&"а".repeat(61)).expect_err("длинное имя").code, Some("INVALID_NICKNAME"));
+    assert!(!first.has_admin().expect("создания не было"));
+    let (a, b) = std::thread::scope(|scope| {
+        let a = scope.spawn(|| first.friends_owner_session("Антон").expect("первый вход"));
+        let b = scope.spawn(|| second.friends_owner_session("Катя").expect("второй вход"));
+        (a.join().expect("первый"), b.join().expect("второй"))
+    });
+    assert_eq!(a.0, b.0);
+    assert_eq!(a.0["role"], "admin");
+    assert_eq!(a.0["email"], "");
+    assert_ne!(a.1, b.1);
+    assert_eq!(first.list_users().expect("аккаунты").len(), 1);
+    let db = rusqlite::Connection::open(&path).expect("проверка записи");
+    let body: String = db.query_row("SELECT body FROM users", [], |row| row.get(0)).expect("запись");
+    let stored: Value = serde_json::from_str(&body).expect("данные");
+    assert!(stored.get("passwordHash").is_none() && stored.get("passwordSalt").is_none());
+    assert_eq!(open().user_for_token(&a.1).expect("после перезапуска"), Some(a.0));
+    let keys = [first.session_key(&a.1), first.session_key(&b.1)];
+    first.delete_session(&a.1).expect("выход");
+    assert_eq!(second.users_for_session_keys(&keys).expect("потоки"), vec![(keys[1].clone(), b.0)]);
+    let rotated = Accounts::open(&path).expect("база").with_friends_mode("new-hash").expect("смена ключа");
+    assert!(rotated.user_for_token(&b.1).expect("прежняя сессия").is_none());
+    assert!(Accounts::open(&path).expect("обычный режим").user_for_token(&b.1).expect("сессия").is_none());
+}
+
+#[test]
+fn friends_mode_keeps_guest_but_rejects_password_sessions_and_ambiguous_admins() {
+    let dir = tempfile::tempdir().expect("каталог");
+    let path = dir.path().join("test.sqlite");
+    let ordinary = Accounts::open(&path).expect("обычный режим");
+    let admin = ordinary.create_admin("host@example.org", "пароль-хозяина", "Хозяин", "код", "код").expect("администратор");
+    let password_cookie = ordinary.create_session(admin["id"].as_str().expect("id")).expect("обычный вход");
+    let heroes = ["hero-b".into()];
+    let invite = guest_invite(&ordinary, &heroes, true);
+    let (guest, cookie) = ordinary.join_guest("RUN-1", &invite, "Гость", "", &[], &heroes).expect("гость по приглашению");
+    let open = || Accounts::open(&path).expect("база").with_friends_mode("hash").expect("режим друзей");
+    let friends = open();
+    assert!(friends.user_for_token(&password_cookie).expect("обычный вход").is_none());
+    assert_eq!(friends.user_for_token(&cookie.expect("гостевая cookie")).expect("гостевой вход"), Some(guest));
+    let (owner, owner_cookie) = friends.friends_owner_session("Чужое имя").expect("владелец");
+    assert_eq!(owner, admin);
+    drop(friends);
+    let other = ordinary.register_user("other@example.org", "другой-пароль", "Другой").expect("регистрация");
+    ordinary.update_user_access(other["id"].as_str().expect("id"), AccessPatch { role: Some("admin".into()), ..Default::default() }).expect("второй админ");
+    let conflict = open();
+    assert_eq!(conflict.friends_owner_session("").expect_err("неоднозначный владелец").code, Some("OWNER_CONFLICT"));
+    assert!(conflict.user_for_token(&owner_cookie).expect("старая сессия владельца").is_none());
+    assert_eq!(ordinary.user_for_token(&password_cookie).expect("парольная сессия сохранена"), Some(admin));
+}
+
+#[test]
 fn legacy_user_logs_in_with_the_node_scrypt_password() {
     let dir = tempfile::tempdir().expect("каталог");
     // Хеш снят `crypto.scryptSync('пароль-героя-42', salt, 64)` в Node.
@@ -194,6 +251,25 @@ fn matching_account_name_cannot_block_a_guest_with_a_valid_session() {
     assert_eq!(membership["heroIds"], json!(["hero-c"]));
     let repeated = accounts.join_guest("RUN-1", &token, "Лис", &cookie.unwrap(), &[], &heroes).expect("возврат по сессии");
     assert_eq!(repeated, (guest, None));
+}
+
+#[test]
+fn decision_reads_current_memberships_from_the_journal_connection() {
+    use sk_store::{EventStore, StoreOptions, VersionOnlyReducer};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test.sqlite");
+    let store = EventStore::open(&path, Arc::new(VersionOnlyReducer), StoreOptions::default()).unwrap();
+    let accounts = Accounts::open(&path).unwrap();
+    let heroes = ["hero-b".into()];
+    let token = guest_invite(&accounts, &heroes, false);
+    accounts.join_guest("RUN-1", &token, "Клим", "", &[], &heroes).unwrap();
+    assert_eq!(store.decision_memberships("run-1").unwrap().len(), 2);
+    assert!(store.decision_memberships("RUN-2").unwrap().is_empty());
+    let db = rusqlite::Connection::open(path).unwrap();
+    db.execute("UPDATE memberships SET body = json_set(body, '$.status', 'revoked') WHERE json_extract(body, '$.role') = 'player'", []).unwrap();
+    let remaining = store.decision_memberships("RUN-1").unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0]["role"], "owner");
 }
 
 #[test]

@@ -6,10 +6,12 @@ import {
   type TableTextScale, type TableTextZone,
 } from './table-text-scale'
 
-export function TableTextControls({ scale, onChange, narration }: {
+export function TableTextControls({ scale, onChange, narration, location, illustration }: {
   scale: TableTextScale
   onChange: (zone: TableTextZone, percent: number) => void
   narration?: string
+  location?: string
+  illustration?: string
 }) {
   const id = useId()
   const control = (zone: TableTextZone, label: string) => {
@@ -23,16 +25,23 @@ export function TableTextControls({ scale, onChange, narration }: {
         value={scale[zone]} aria-valuetext={`${scale[zone]}%`} onChange={(event) => onChange(zone, event.currentTarget.valueAsNumber)} />
     </div>
   }
-  return <section className="table-text-options" aria-label="Размер текста за столом">
-    <p>100% — обычный размер при текущем масштабе интерфейса. Значки и панели сохраняют размер.</p>
-    {control('chronicle', 'Текст хроники')}
-    <div className="text-sample" aria-label="Пример текста хроники">
-      <strong>Рассказчик</strong>
-      <p className="text-sample-story">{chronicleMessageText(narration ?? '').trim() || 'Впереди показался мост. На другом берегу зажглись огни.'}</p>
-    </div>
-    {control('hud', 'Подписи нижней панели')}
-    <div className="text-sample-tabs" aria-label="Пример подписей нижней панели">
-      {['Общие', 'Атаки', 'Заклинания'].map((name) => <span className="text-sample-tab" key={name}>{name}</span>)}
-    </div>
-  </section>
+  const story = chronicleMessageText(narration ?? '').trim()
+  return <>
+    <section className="preferences-scene" aria-label="Предпросмотр игрового стола">
+      {illustration && <img alt="" src={illustration} />}
+      <div className="text-sample">
+        {location && <h3>{location}</h3>}
+        <strong>{story ? 'Рассказчик' : 'Пример текста'}</strong>
+        <p className="text-sample-story" tabIndex={0}>{story || 'Впереди показался мост. На другом берегу зажглись огни.'}</p>
+        <div className="text-sample-tabs" aria-label="Пример подписей нижней панели">
+          {['Общие', 'Атаки', 'Заклинания'].map((name) => <span className="text-sample-tab" key={name}>{name}</span>)}
+        </div>
+      </div>
+    </section>
+    <section className="table-text-options" aria-label="Размер текста за столом">
+      <h3>Размер текста</h3>
+      {control('chronicle', 'Текст хроники')}
+      {control('hud', 'Подписи нижней панели')}
+    </section>
+  </>
 }

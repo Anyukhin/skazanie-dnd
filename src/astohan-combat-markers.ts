@@ -19,7 +19,6 @@ const COLORS: Readonly<Record<string, string>> = {
 const SHORT_LABELS: Readonly<Record<string, string>> = {
   dead: '×',
   unconscious: 'Без сознания',
-  prone: 'Сбит с ног',
   deafened: 'ГЛ',
   exhaustion: 'ИС',
   hasted: 'СК',
@@ -46,6 +45,7 @@ function projectedMarkerIds(conditions: readonly ProjectedCondition[], concentra
 function badgeText(id: string) {
   const exhaustion = /^exhaustion:([1-6])$/u.exec(id)
   if (exhaustion) return 'И' + exhaustion[1]
+  if (id === 'prone') return conditionPresentation(id).label
   if (Object.hasOwn(SHORT_LABELS, id)) return SHORT_LABELS[id]
   const word = /\p{Script=Cyrillic}+/u.exec(conditionPresentation(id).label)?.[0]
   return word?.slice(0, 2).toUpperCase() ?? '◆'

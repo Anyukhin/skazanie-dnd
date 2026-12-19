@@ -65,7 +65,7 @@ pub fn effective_armor_class(state: &Value, actor: Option<&Value>, id: &str) -> 
     let item_stamped_in_sheet = item_bonus > 0.0 && sheet_item_bonus == item_bonus;
     let listed_base = listed_armor - if item_stamped_in_sheet && listed_armor == sheet_value { item_bonus } else { 0.0 };
     let sheet_base = sheet_value - if item_stamped_in_sheet { item_bonus } else { 0.0 };
-    let mage_armor = if conditions.contains("mage-armor") {
+    let mage_armor = if conditions.contains("mage-armor") && !(sk_core::game::uses_2014(state) && actor.is_some_and(|actor| crate::spells::defense::armored(state, actor))) {
         let shield = js::number(Some(&item_lifecycle::equipped_shield_bonus(actor).map_err(item_fault)?));
         13.0 + crate::core::ability_modifier(at_path(actor, &["abilities", "dex"])) as f64 + shield
     } else {
@@ -76,6 +76,11 @@ pub fn effective_armor_class(state: &Value, actor: Option<&Value>, id: &str) -> 
     let mut floor = 0.0_f64;
     for condition in &conditions {
         floor = crate::tactical_geometry::js_max(floor, js::safe_int(condition_effect(condition).and_then(|effect| effect.get("armorClassFloor")), 0) as f64);
+    }
+    // «Дубовая кора» устанавливает минимум итогового КД, а не новую основу.
+    if sk_core::game::uses_2014(state) && conditions.contains("barkskin") {
+        let base = js::max_of([listed_base, sheet_base, mage_armor, equipment_armor]);
+        return Ok((base + item_bonus + condition_armor_class_bonus(state, id) as f64).max(floor));
     }
     let best = js::max_of([listed_base, sheet_base, mage_armor, equipment_armor, floor]);
     Ok(best + item_bonus + condition_armor_class_bonus(state, id) as f64)
@@ -247,7 +252,8 @@ pub fn damage_payload(state: &Value, target_id: &str, raw_amount: Option<&Value>
     let knight_ward = sk_world_story::scenario_knight::scenario_knight_ward(state, Some(&Value::String(target_id.to_string())));
     let ward_kind = knight_ward.as_ref().and_then(|ward| ward.get("kind")).and_then(Value::as_str);
     let silence = typed == Some("thunder") && sk_core::game::uses_2014(state) && crate::spells::senses::wholly_in_silence(state, target_id);
-    let immune = silence || has(&defenses.immunities) || conditional_immune || condition_immunity || sk_combat_content::combat_spells::is_untargetable_summon(Some(actor)) || ward_kind == Some("immune");
+    let irreducible = sk_core::game::uses_2014(state) && at(source, "kind").and_then(Value::as_str) == Some("life-transference");
+    let immune = !irreducible && (silence || has(&defenses.immunities) || conditional_immune || condition_immunity || sk_combat_content::combat_spells::is_untargetable_summon(Some(actor)) || ward_kind == Some("immune"));
     let physical = typed.is_some_and(|kind| ["bludgeoning", "piercing", "slashing"].contains(&kind));
     let raging_resistance = conditions.contains("raging") && physical;
     let uncanny_resistance = conditions.contains("uncanny-dodge");
@@ -256,14 +262,14 @@ pub fn damage_payload(state: &Value, target_id: &str, raw_amount: Option<&Value>
     // Для источника без признака магии не приписываем сопротивление:
     // в частности, физический урон от заклинания сюда не подходит.
     let stoneskin = physical && conditions.contains("stoneskin") && sk_core::game::uses_2014(state)
-        && at(source, "kind").and_then(Value::as_str) == Some("weapon") && js::is_false(at(source, "magical"));
+        && js::is_false(at(source, "magical"));
     let aura_of_life = if typed == Some("necrotic") { crate::checks::saves::active_aura_of_life_source(state, target_id) } else { None };
     let condition_resistance = conditions.iter().any(|condition| {
         let effect = condition_effect(condition);
         js::is_true(effect.and_then(|effect| effect.get("resistsAllDamage"))) || typed.is_some_and(|kind| crate::conditions::includes_str(effect.and_then(|effect| effect.get("resistsDamageTypes")), kind))
     });
     let knight_resistance = ward_kind == Some("resist") && !typed.is_some_and(|kind| crate::conditions::includes_str(knight_ward.as_ref().and_then(|ward| ward.get("except")), kind));
-    let resistant = !js::is_true(at(source, "ignore_resistance"))
+    let resistant = !irreducible && !js::is_true(at(source, "ignore_resistance"))
         && (has(&defenses.resistances)
             || conditional_resistant
             || !item_resistance_sources.is_empty()
@@ -273,12 +279,13 @@ pub fn damage_payload(state: &Value, target_id: &str, raw_amount: Option<&Value>
             || blade_ward_resistance
             || stoneskin
             || condition_resistance
+            || crate::spells::warding_bond::owner(state, target_id).is_some()
             || aura_of_life.is_some()
             || (typed == Some("poison") && crate::checks::saves::within_aura_of_purity(state, target_id))
             || knight_resistance);
     let vulnerable = has(&defenses.vulnerabilities);
     let mut after_defense = if immune { 0.0 } else { raw };
-    let reduction = crate::tactical_geometry::js_min(after_defense, js::safe_int(at(resistance_cantrip, "reduction"), 0).max(0) as f64);
+    let reduction = if irreducible { 0.0 } else { crate::tactical_geometry::js_min(after_defense, js::safe_int(at(resistance_cantrip, "reduction"), 0).max(0) as f64) };
     after_defense -= reduction;
     if sk_core::game::uses_2014(state) {
         if !immune && resistant {
@@ -371,7 +378,7 @@ pub fn damage_payload_with_hp_floor(payload: &Value, minimum_hp: Option<&Value>)
 
 /// `conditionArmorClassBonus(state, id)`: сумма надбавок КД от состояний.
 pub fn condition_armor_class_bonus(state: &Value, id: &str) -> i64 {
-    crate::conditions::condition_numeric_bonus(state, id, "armorClassBonus")
+    crate::conditions::condition_numeric_bonus(state, id, "armorClassBonus") + i64::from(crate::spells::warding_bond::owner(state, id).is_some())
 }
 
 /// `withoutImmuneConditions(state, command, events)`: состояние не ложится на
@@ -390,6 +397,8 @@ pub fn without_immune_conditions(state: &Value, command: &Value, events: &[Value
         let source = js::s(nullish_chain(&[at(payload, "source_actor"), event.get("actor_id")]));
         let immune: Vec<String> = targets.iter()
             .filter(|id| stat_block_condition_immunities(state, id).contains(&lowered)
+                || (lowered == "invisible" && sk_core::game::uses_2014(state) && sk_core::game::has_condition(state, id, "branded"))
+                || (lowered == "frightened" && sk_core::game::uses_2014(state) && sk_core::game::has_condition(state, id, "heroism"))
                 || crate::spells::protection::blocks_condition(state, id, &source, &lowered))
             .cloned()
             .collect();

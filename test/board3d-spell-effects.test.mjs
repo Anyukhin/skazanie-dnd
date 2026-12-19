@@ -444,6 +444,10 @@ test('области сохраняют shape и не отказывают на 
     const positions = contour.geometry.getAttribute('position')
     const xs = Array.from({ length: positions.count }, (_, index) => positions.getX(index))
     assert.ok(Math.min(...xs) >= -0.001 && Math.max(...xs) <= 10.001, `контур не должен уехать за world bounds на фазе ${phase}`)
+    for (let i = 0; i < positions.count; i++) {
+      const radius = Math.hypot(positions.getX(i) - 8.5, positions.getZ(i) - 2.5)
+      assert.ok(Math.abs(radius - 4) < 1e-5, 'контур идёт по радиусу заклинания без ступенек')
+    }
     contourFrames.push([positions.getX(0), positions.getZ(0)])
   }
   assert.deepEqual(contourFrames[0], contourFrames[1], 'контур должен расти drawRange-ом, а не сдвигаться world transform')
@@ -795,7 +799,7 @@ function decodedMap(edit = () => {}) {
   return JSON.parse(JSON.stringify(serializeTacticalMap(value)))
 }
 
-test('контур Огненного шара строится по всем видимым клеткам и остаётся замкнутым на любой детализации', async () => {
+test('контур Огненного шара сохраняет радиус и остаётся замкнутым на любой детализации', async () => {
   const { decodeTacticalMap } = await import(pathToFileURL(join(buildDir, 'src/tactical-map-client.mjs')).href)
   const { spellBurstCells } = await import(pathToFileURL(join(buildDir, 'src/spell-effects.mjs')).href)
   const board = decodeTacticalMap(map())
@@ -810,10 +814,11 @@ test('контур Огненного шара строится по всем в
     assert.ok(fireball)
     const contour = fireball.group.children.find((child) => child.type === 'LineSegments')
     const positions = contour.geometry.getAttribute('position')
-    const keys = new Set(cells.map(({ x, y }) => `${x},${y}`))
-    const boundaryEdges = cells.reduce((sum, { x, y }) => sum
-      + [[0, -1], [1, 0], [0, 1], [-1, 0]].filter(([dx, dy]) => !keys.has(`${x + dx},${y + dy}`)).length, 0)
-    assert.equal(positions.count / 2, boundaryEdges, `${detail}: каждая граничная грань footprint попадает в контур`)
+    assert.ok(positions.count >= 96, 'даже на низком качестве контур остаётся плавным')
+    for (let i = 0; i < positions.count; i++) {
+      const radius = Math.hypot(positions.getX(i) - cue.gridOrigin.x, positions.getZ(i) - cue.gridOrigin.y)
+      assert.ok(Math.abs(radius - cue.sizeFeet / 5) < 1e-5, detail)
+    }
     const degree = new Map()
     for (let index = 0; index < positions.count; index += 1) {
       const key = `${positions.getX(index)},${positions.getZ(index)}`

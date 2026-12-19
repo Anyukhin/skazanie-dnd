@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { pilotImportDocument } from './kit/astohan-pilot.mjs'
 import { importHero } from './kit/guest-hero.mjs'
-import { createClient, expectStatus, registerUser, sendCommand, setupAdmin, startTestServer } from './kit/http.mjs'
+import { createClient, expectStatus, login, registerUser, sendCommand, setupAdmin, startTestServer } from './kit/http.mjs'
 import { runnerTimeout } from './shared-runner-timeout.mjs'
 
 const code = 'TABLE-CHECK'
@@ -11,6 +11,10 @@ const campaign = '/api/campaigns/' + code
 const room = async client => expectStatus(await client.get('/api/rooms/' + code)).state
 const act = async (client, action, fields = {}, status = 200) =>
   expectStatus(await client.post(campaign + '/table', { action, ...fields }), status)
+
+const purse = (from, peer, revision) => ({
+  peer, from: 'hero-slot-' + (from + 1), to: 'hero-slot-' + (peer + 1), revision,
+})
 
 async function subscribe(client) {
   const controller = new AbortController()
@@ -86,6 +90,7 @@ test('Стол Асстохана скрывает героев до общей 
   await act(guest, 'arrive')
   assert.equal((await room(host)).players.length, 1)
   await act(host, 'request', { peer: 1 }, 403)
+  await act(host, 'requestPurse', purse(0, 1, 0), 403)
   await act(third, 'arrive')
   const after = await stream.until(s => s.partyTable.met)
   assert.equal(after.players.length, 3)
@@ -130,6 +135,42 @@ test('Стол Асстохана скрывает героев до общей 
   assert.ok(inventory.length > 0)
   assert.equal(inventory[0].name, (await room(guest)).players.find(hero => hero.id === ally.id).inventory[0].name)
   assert.equal(inventory[0].id, undefined)
+  // Разрешение на вещи не относится к монетам, даже для хозяина кампании.
+  await act(host, 'inspectPurse', purse(0, 1, 0), 403)
+  await act(host, 'requestPurse', purse(0, 1, 0))
+  await act(host, 'grantPurse', purse(1, 0, 1), 403)
+  await act(guest, 'grantPurse', purse(1, 0, 1))
+  const shared = await stream.until(s => s.partyTable.purses?.[0]?.status === 'granted')
+  assert.deepEqual(shared.partyTable.purses, [{ viewer: 0, holder: 1, revision: 2, status: 'granted' }])
+  assert.equal(shared.players.find(h => h.id === ally.id).currency, undefined)
+  assert.equal((await room(third)).partyTable.purses, undefined)
+  await act(third, 'inspectPurse', purse(0, 1, 2), 403)
+  const { gold, silver, copper } = (await room(guest)).players.find(h => h.id === ally.id).currency
+  assert.deepEqual(await act(host, 'inspectPurse', purse(0, 1, 2)), { purse: { gold, silver, copper } })
+  await act(guest, 'closePurse', purse(1, 0, 2))
+  const closed = await stream.until(s => s.partyTable.purses?.[0]?.status === 'closed')
+  assert.equal(closed.players.find(h => h.id === ally.id).currency, undefined)
+  await act(host, 'inspectPurse', purse(0, 1, 2), 409)
+  await act(guest, 'grantPurse', purse(1, 0, 1), 409)
+  await act(host, 'inspectPurse', purse(0, 1, 3), 403)
+  // Продажа арбалета переводит часть остатка в платину. Видны только четыре номинала.
+  const actor_id = 'hero-slot-1'
+  const item_id = 'hero-slot-1-starter-class-4'
+  const trade = async (command_type, expected_state_version) => expectStatus(await host.post(campaign + '/merchants/starter-provisioner/commands', {
+    idempotency_key: 'purse-' + command_type,
+    command: { command_type, actor_id, item_id, expected_state_version, quantity: 1 },
+  }))
+  const appraisal = await trade('AppraiseItem', shop.state_version)
+  const sold = await trade('SellItem', appraisal.state_version)
+  const balance = sold.authoritative_state.players.find(p => p.id === actor_id).currency
+  assert.deepEqual(Object.keys(balance).sort(), ['copper', 'gold', 'platinum', 'silver'])
+  assert.ok(balance.platinum > 0)
+  await act(guest, 'requestPurse', purse(1, 0, 0))
+  await act(guest, 'inspectPurse', purse(1, 0, 1), 403)
+  await act(host, 'grantPurse', purse(0, 1, 1))
+  assert.deepEqual(await act(guest, 'inspectPurse', purse(1, 0, 2)), { purse: balance })
+  await act(host, 'closePurse', purse(0, 1, 2))
+  await act(guest, 'inspectPurse', purse(1, 0, 3), 403)
   const step = { command_type: 'MoveActor', actor_id: 'hero-slot-1', to: { x: 10, y: 9 } }
   const moved = expectStatus(await sendCommand(host, code, 'after-audience', step)).authoritative_state
   assert.equal(moved.partyTable.met, true)
@@ -146,6 +187,7 @@ test('Стол Асстохана скрывает героев до общей 
   await server.restart()
   const restored = await room(guest)
   assert.equal(restored.partyTable.met, true)
+  await act(host, 'inspectPurse', purse(0, 1, 3), 403)
   assert.equal(restored.partyTable.links[0].status, 'revoked')
   assert.equal(restored.players.find(h => h.id === step.actor_id).x, step.to.x)
   assert.deepEqual(restored.partyTable.messages, witness.partyTable.messages)
@@ -168,7 +210,8 @@ test('Обычный мир собирает участников в перво�
   const server = await startTestServer(t)
   await setupAdmin(server)
   const { client: host } = await registerUser(server, { name: 'Участник' })
-  const { client: friend } = await registerUser(server, { name: 'Друг' })
+  const account = await registerUser(server, { name: 'Друг' })
+  const friend = account.client
   const bootstrap = { slotCount: 2, partyName: 'Следопыты', rulesetId: 'srd_5_2_1' }
   for (const body of [{ code: 'OLD-TABLE', bootstrap }, { code: 'SOLO', bootstrap: { ...bootstrap, slotCount: 1 }, lobby: true }]) {
     const result = expectStatus(await host.post('/api/campaigns', body), 201)
@@ -203,4 +246,11 @@ test('Обычный мир собирает участников в перво�
   assert.equal((await room(host)).players.length, 1)
   await act(host, 'arrive')
   assert.equal((await room(friend)).players.length, 2)
+  await act(friend, 'requestPurse', purse(1, 0, 0))
+  await act(host, 'grantPurse', purse(0, 1, 1))
+  await act(friend, 'inspectPurse', purse(1, 0, 2))
+  const otherSession = await login(server, account)
+  await act(otherSession, 'inspectPurse', purse(1, 0, 2), 403)
+  expectStatus(await host.post('/api/auth/logout', {}))
+  await act(friend, 'inspectPurse', purse(1, 0, 2), 403)
 })

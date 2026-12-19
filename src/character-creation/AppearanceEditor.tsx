@@ -2,7 +2,7 @@ import { useState, type ComponentProps } from 'react'
 import { Check, Dices, RotateCcw, ScanFace, PersonStanding } from 'lucide-react'
 import catalog from '../../data/hero-appearance-v1.json'
 import type { HeroAppearanceV1 as Look } from '../types'
-import { HeroPreview } from './HeroPreview'
+import type { HeroPreview } from './HeroPreview'
 import { AppearanceMiniature } from './AppearanceMiniature'
 import { StyleOptions } from './StyleOptions'
 import { hasSpeciesHead, randomAppearance, type AppearanceChoices } from './appearance'
@@ -24,7 +24,8 @@ type Props = {
   choices: AppearanceChoices
   value: Look
   onChange: (look: Look) => void
-  speciesName: string
+  portrait: boolean
+  setPortrait: (active: boolean) => void
   preview: ComponentProps<typeof HeroPreview>
 }
 
@@ -58,8 +59,7 @@ function Height({ range: { min, max }, value, onChange }: {
   </div>
 }
 
-export function AppearanceEditor({ choices, value, onChange, speciesName, preview }: Props) {
-  const [portrait, setPortrait] = useState(false)
+export function AppearanceEditor({ choices, value, onChange, portrait, setPortrait, preview }: Props) {
   const animal = hasSpeciesHead(preview.speciesId)
   const { range, presets } = choices
   const active = presets.find(({ look }) => (Object.keys(look) as Array<keyof Look>).every((key) => look[key] === value[key]))
@@ -93,15 +93,11 @@ export function AppearanceEditor({ choices, value, onChange, speciesName, previe
   }
 
   return <div className="look-editor">
-    <section className="look-stage" aria-label="Модель героя">
+    <section className="look-controls" aria-labelledby="look-title">
       <div className="look-camera" role="group" aria-label="Масштаб">
         <button type="button" aria-pressed={!portrait} onClick={() => setPortrait(false)}><PersonStanding size={19} />Во весь рост</button>
         <button type="button" aria-pressed={portrait} onClick={() => setPortrait(true)}><ScanFace size={18} />Портрет</button>
       </div>
-      <HeroPreview {...preview} customization={value} portrait={portrait} />
-      <div className="look-caption"><strong>{speciesName}</strong><span>{value.heightCm} см</span></div>
-    </section>
-    <section className="look-controls" aria-labelledby="look-title">
       <div className="look-heading">
         <h3 id="look-title">Внешность</h3>
         <button type="button" className="game-action" onClick={() => onChange(randomAppearance(choices))}>

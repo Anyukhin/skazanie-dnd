@@ -21,6 +21,9 @@ pub(super) fn resolve_hostility(r: &mut Resolve<'_>) -> Flow {
     let decision = &r.state["agentInteraction"];
     let marker = &decision["scenarioHostility"];
     let npc_id = js::s(marker.get("npcId"));
+    if npc_id == super::world_vote::MARKER {
+        return super::world_vote::finish(r);
+    }
     let disposition = sk_memory::party_decision::scenario_captive_command(marker);
     let mut consumed = json!({ "interaction_id": decision["id"], "resolved_option_id": decision["resolvedOptionId"] });
     let mut result = None;

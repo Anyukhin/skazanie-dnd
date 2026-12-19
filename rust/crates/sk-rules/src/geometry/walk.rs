@@ -1,4 +1,4 @@
-//! Свободная ходьба героя вне боя. Сервер восстанавливает путь центра
+//! Свободная ходьба героя. Сервер восстанавливает путь центра
 //! и проверяет весь след фигуры, включая углы между соседними клетками.
 
 use serde::Deserialize;
@@ -197,6 +197,18 @@ pub(crate) fn trace(
     if cell(end) != to {
         return Err(rule("Координата не соответствует клетке назначения", "INVALID_WALK"));
     }
+    trace_path(state, id, start, end, walk.via.iter().map(Position::point), cells, map, None)
+}
+
+pub mod combat;
+
+#[allow(clippy::too_many_arguments)]
+fn trace_path(
+    state: &Value, id: &str, start: Point, end: Point,
+    via: impl Iterator<Item = Point>, cells: &CellMap<'_>, map: Option<&TacticalMap>,
+    mut metric: Option<&mut combat::Lengths>,
+) -> Result<Route, Interrupt> {
+    let (max_distance, max_crossings) = if metric.is_some() { (120.0, 256) } else { (MAX_DISTANCE, MAX_CROSSINGS) };
     if map.is_none() && !state["scene"]["map"].is_null() {
         return Err(blocked());
     }
@@ -207,8 +219,13 @@ pub(crate) fn trace(
     } else {
         map
     };
-    let occupied = occupied_positions(state, Some(id), true);
+    let (occupied, obstacles) = if metric.is_some() {
+        (crate::tactical_geometry::occupied_without_actors(state), combat::obstacles(state,id))
+    } else {
+        (occupied_positions(state, Some(id), true), Vec::new())
+    };
     let actor = game::find_actor(state, id);
+    let size = sk_geometry::actor_footprint::footprint_size_for(actor);
     let council = sk_geometry::actor_footprint::footprint_size_for(actor) == 1 && map.is_some_and(council_layout);
     let props = if let Some(gallery) = map.filter(|_| council) {
         let mut without_table = gallery.clone();
@@ -219,18 +236,37 @@ pub(crate) fn trace(
     };
     let options = FitOptions { map: Some(map), cells: Some(cells), occupied: Some(&occupied), prop_occupied: Some(&props), allow_occupied: false };
     let mut path = Vec::new();
-    let mut previous = from;
+    // В проёме центр соседней клетки может попасть в простенок. Для
+    // одиночной фигуры стены проверяем по атласу вдоль всего пути ниже.
+    // Рёбра магических стен и занятые места остаются тактическими.
+    let jump = metric.as_ref().is_some_and(|parts| parts.jump);
+    let street = metric.is_some() && size == 1 && state["world_assault"]["site"].is_object();
+    let mut previous = cell(start);
     let mut check = |point: Point| -> Result<(), Interrupt> {
         if !footprint_fits(point, map, actor, |at| {
-            cells.get(&key_of(at)).is_some_and(|c| c["revealed"] == true)
-                && map.is_none_or(|m| cell_at(m, at.x as i64, at.y as i64).is_some_and(|c| c.passable && c.revealed))
+            if jump && !street {
+                let elevation = |p| cells.get(&key_of(p)).and_then(|c| c["elevation"].as_f64()).unwrap_or_default();
+                if (0..size).any(|x| (0..size).any(|y| elevation(Point::new(at.x+x as f64, at.y+y as f64)) != elevation(cell(start)))) {
+                    return false;
+                }
+            }
+            if street {
+                let key = key_of(at);
+                return cells.get(&key).is_some_and(|c| c["revealed"] == true)
+                    && !occupied.contains(&key) && !props.contains(&key);
+            }
+            (0..size).all(|dx| (0..size).all(|dy| {
+                let tile = Point::new(at.x + dx as f64, at.y + dy as f64);
+                cells.get(&key_of(tile)).is_some_and(|c| c["revealed"] == true)
+                    && map.is_none_or(|m| cell_at(m, tile.x as i64, tile.y as i64).is_some_and(|c| c.passable && c.revealed))
+            }))
                 && actor_footprint_fits(state, id, at, options)
         }) {
             return Err(blocked());
         }
         let current = cell(point);
         if current != previous {
-            if path.len() >= MAX_CROSSINGS {
+            if path.len() >= max_crossings {
                 return Err(rule("Слишком много переходов за один шаг", "WALK_TOO_LONG"));
             }
             path.push(current);
@@ -241,14 +277,14 @@ pub(crate) fn trace(
     check(start)?;
     let mut length = 0.0;
     let mut a = start;
-    for b in walk.via.iter().map(Position::point).chain(std::iter::once(end)) {
+    for b in via.chain(std::iter::once(end)) {
         let dx = b.x - a.x;
         let dy = b.y - a.y;
         length += dx.hypot(dy);
-        if length > MAX_DISTANCE + 1e-9 {
+        if length > max_distance + 1e-9 {
             return Err(rule("Слишком длинный отрезок ходьбы", "WALK_TOO_LONG"));
         }
-        if council && crosses_council(a, b) { return Err(blocked()); }
+        if (council && crosses_council(a, b)) || combat::blocked(a, b, size, &obstacles) { return Err(blocked()); }
         let mut cuts = vec![0.0, 1.0];
         grid_cuts(&mut cuts, a.x, b.x);
         grid_cuts(&mut cuts, a.y, b.y);
@@ -258,12 +294,33 @@ pub(crate) fn trace(
                 continue;
             }
             let t = (pair[0] + pair[1]) / 2.0;
-            check(Point::new(a.x + dx * t, a.y + dy * t))?;
+            let mid = Point::new(a.x + dx * t, a.y + dy * t);
+            check(mid)?;
+            if let Some(lengths) = metric.as_deref_mut() {
+                // При остановке сохраняем конец оплаченного отрезка внутри
+                // последней пройденной области, а не середину шага.
+                let t = pair[1] - (pair[1] - pair[0]) * 1e-8;
+                let tip = Point::new(a.x + dx * t, a.y + dy * t);
+                lengths.add(if cell(tip) == cell(mid) { tip } else { mid }, dx.hypot(dy) * (pair[1] - pair[0]));
+            }
         }
         check(b)?;
+        if let Some(lengths) = metric.as_deref_mut() {
+            lengths.add(b, 0.0);
+            lengths.vertex(b);
+        }
         a = b;
     }
-    if length <= 1e-8 {
+    if let Some(lengths) = metric.as_ref().filter(|_| state["world_assault"].is_object()) {
+        if jump {
+            if !super::stormberg::road::assault_route(state, id, &state["world_assault"]["site"], &lengths.movement_points(), true) {
+                return Err(rule("Прыжку мешает препятствие или перепад высоты", "WORLD_WALK_BLOCKED"));
+            }
+        } else {
+            combat::check_assault(state, id, &lengths.movement_points())?;
+        }
+    }
+    if length <= 1e-8 && metric.is_none() {
         return Err(rule("Укажите другую точку", "INVALID_WALK"));
     }
     Ok(Route { cells: path, end })

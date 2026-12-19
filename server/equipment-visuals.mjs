@@ -19,6 +19,7 @@ export const EQUIPMENT_VISUAL_SLOTS = Object.freeze([
   'brooch',
   'ring-protection',
   'ring-fire-resistance',
+  'ring-platinum',
 ])
 
 export const EQUIPMENT_VISUAL_VARIANTS = Object.freeze([
@@ -76,6 +77,7 @@ const SLOT_MODEL_KEYS = Object.freeze({
   focus: new Set(['holy-amulet']),
   cloak: new Set(['cloak']),
   brooch: new Set(['brooch']),
+  'ring-platinum': new Set(['ring']),
   'ring-protection': new Set(['ring']),
   'ring-fire-resistance': new Set(['ring']),
 })
@@ -137,6 +139,28 @@ if (Object.keys(ITEM_VISUALS).length !== 83) {
 }
 
 export const EQUIPMENT_ITEM_VISUALS = ITEM_VISUALS
+
+// Старый генератор выпуска работает со своими 83 карточками. Материал
+// заклинания использует ту же геометрию, но в отдельном незачарованном слоте.
+const PLATINUM_RING = 'srd_5_2_1:material-platinum-ring-50gp'
+const RING_SHA256 = '4087faec75d33d993cfd76e76c1630824a7558c25dcec25d9da5bf4bccc51dbb'
+
+export function effectiveEquipmentModels(manifest) {
+  const models = manifest.models
+  const release = manifest.release
+  if (!/^equipment-[0-9a-f]{24}$/u.test(release?.id) || !Array.isArray(release.files)
+    || models.some(model => model?.slot === 'ring-platinum' || (Array.isArray(model?.catalogIds) && model.catalogIds.includes(PLATINUM_RING)))) return models
+  const ring = models.find(model => model?.key === 'ring' && model.slot === 'ring-protection'
+    && model.variant === 'enchanted' && model.sha256 === RING_SHA256
+    && model.url === `/assets/models/equipment/${release.id}/ring.glb`)
+  if (!ring || !release.files.some(file => file?.path === 'ring.glb'
+    && file.sha256 === RING_SHA256 && file.bytes === ring.bytes && ring.bytes > 0)) return models
+  return [...models, {
+    key: 'ring', slot: 'ring-platinum', variant: 'default', catalogIds: [PLATINUM_RING],
+    url: ring.url, sha256: ring.sha256, bytes: ring.bytes, parts: ring.parts,
+  }]
+}
+
 export const EQUIPMENT_VISUAL_MODEL_KEYS = Object.freeze([...MODEL_KEYS].sort())
 
 const LEGACY_NAME_MODELS = Object.freeze({
@@ -232,6 +256,7 @@ function descriptorForSlot(slot, value) {
   if (!objectLike(value)) return null
   const modelKey = normalizeEquipmentModelKey(value.model_key ?? value.modelKey)
   const variant = normalizeEquipmentVisualVariant(value.variant)
+  if (slot === 'ring-platinum' && variant !== 'default') return null
   if (!modelKey || !variant || !SLOT_MODEL_KEYS[slot]?.has(modelKey)) return null
   return variant === 'default' ? { model_key: modelKey } : { model_key: modelKey, variant }
 }
@@ -260,7 +285,8 @@ export function normalizeEquipmentModelKey(value) {
  * известен этому выпуску визуального каталога.
  */
 export function itemVisualForCatalogId(catalogId) {
-  const value = ownEntry(ITEM_VISUALS, clean(catalogId, 120))
+  const id = clean(catalogId, 120)
+  const value = id === PLATINUM_RING ? descriptor('ring-platinum', 'ring') : ownEntry(ITEM_VISUALS, id)
   if (!value) return null
   return value.variant === 'default'
     ? { slot: value.slot, model_key: value.model_key }

@@ -50,6 +50,7 @@ export function packHasRoofLooks(pack: GraphicsStylePack | null | undefined): pa
 }
 
 export type Board3DRoofController = {
+  readonly structuralRoles: readonly StructuralRole[]
   group: THREE.Group
   setMode: (mode: Board3DRoofMode) => void
   getMode: () => Board3DRoofMode
@@ -786,14 +787,18 @@ function addVaultRoof(
   return true
 }
 
-function buildRoofRects(map: TacticalMap) {
+function buildVaultRects(map: TacticalMap) {
   const result: RoofRect[] = []
-  for (const zone of map.zones.filter((entry) => entry.kind === 'interior')) {
-    const cells: TacticalCell[] = []
-    for (let y = 0; y < map.height; y += 1) for (let x = 0; x < map.width; x += 1) {
-      const cell = cellAt(map, x, y)
-      if (cell?.revealed && cell.passable && cell.zone === zone.id) cells.push(cell)
-    }
+  const zones = map.zones.filter(zone => zone.kind === 'interior' && roofStyle(map, zone) === 'vault')
+  if (!zones.length) return result
+  // Один проход по полю для всех сводов. Порядок комнат и клеток остаётся прежним.
+  const cellsByZone = new Map(zones.map(zone => [zone.id, [] as TacticalCell[]]))
+  for (let y = 0; y < map.height; y += 1) for (let x = 0; x < map.width; x += 1) {
+    const cell = cellAt(map, x, y)
+    if (cell?.revealed && cell.passable) cellsByZone.get(cell.zone)?.push(cell)
+  }
+  for (const zone of zones) {
+    const cells = cellsByZone.get(zone.id)!
     for (const rect of mergeRuns(cells)) {
       const candidate: RoofRect = {
         zone,
@@ -1059,7 +1064,7 @@ function buildRoofBuildings(map: TacticalMap, hiddenRooms = closedUnrevealedRegi
 }
 
 /**
- * Периметр уже выбранного дома. В отличие от `buildRoofRects` он использует
+ * Периметр уже выбранного дома. В отличие от `buildVaultRects` он использует
  * полный корпус здания, включая inferred-клетки, поэтому фасад не обрывается
  * на последней раскрытой комнате. Видимые внутренние стены и дверные линии
  * тоже получают верхнюю панель: это не раскрывает туман, потому что ребро уже
@@ -1114,8 +1119,8 @@ function roofRectForBuilding(building: RoofBuilding): RoofRect {
 }
 
 /** Крышные роли загружаются только для домов с уже валидным контуром крыши. */
-export function structuralRoofRolesForMap(map: TacticalMap): StructuralRole[] {
-  const buildings = buildRoofBuildings(map).filter((building) => building.cells.length >= 3)
+function structuralRoofRoles(candidates: RoofBuilding[]): StructuralRole[] {
+  const buildings = candidates.filter((building) => building.cells.length >= 3)
   if (!buildings.length) return []
   const wanted = new Set<StructuralRole>(['chimney_brick'])
   if (buildings.some((building) => Boolean(building.rect))) wanted.add('roof_dormer_roundtile')
@@ -1287,16 +1292,13 @@ export function createBoard3DRoofs(map: TacticalMap, palette: BoardPalette, opti
   group.userData.roofStyle = painted ? 'painted' : 'plain'
   // Своды остаются по комнатам. Скатные дома получают верх стен ниже вместе
   // с полной оболочкой: там доступен тот же inferred-корпус, что и у крыши.
-  for (const rect of buildRoofRects(map)) {
-    const style = roofStyle(map, rect.zone)
-    if (!style) continue
-    if (style === 'vault') {
-      addUpperWallPanels(resources, upperWalls, map, rect, palette, cutWallHeight, fullWallHeight, seenUpperWallEdges, painted)
-      addVaultRoof(resources, shells, structures, rect, palette, fullWallHeight, painted)
-      addCeiling(rect.cells)
-    }
+  for (const rect of buildVaultRects(map)) {
+    addUpperWallPanels(resources, upperWalls, map, rect, palette, cutWallHeight, fullWallHeight, seenUpperWallEdges, painted)
+    addVaultRoof(resources, shells, structures, rect, palette, fullWallHeight, painted)
+    addCeiling(rect.cells)
   }
-  for (const building of buildRoofBuildings(map, hiddenRooms)) {
+  const buildings = buildRoofBuildings(map, hiddenRooms)
+  for (const building of buildings) {
     const house = painted && building.rect && !building.inferred && houseStyle(map, building.zone)
     const height = house ? Math.max(fullWallHeight, house.height) : fullWallHeight
     const built = building.rect
@@ -1365,6 +1367,7 @@ export function createBoard3DRoofs(map: TacticalMap, palette: BoardPalette, opti
 
   return {
     group,
+    structuralRoles: structuralRoofRoles(buildings),
     setMode(next) {
       if (disposed) return
       const normalized = next === 'full' || next === 'hidden' ? next : 'cutaway'

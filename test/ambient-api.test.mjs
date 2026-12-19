@@ -11,13 +11,16 @@ import { runnerTimeout } from './shared-runner-timeout.mjs'
 const code = 'AMBIENT'
 const endpoint = '/api/rooms/' + code + '/ambient'
 const line = 'Перебираю травы, а руки пахнут мятой.'
+const herbRows = ['n1', 'n2'].map(id => ({
+  id, занятие: 'Перебирает травы', манера: 'Мягко выделяет одну важную деталь, обходится без наставлений.',
+}))
 const reply = lines => {
   const result = chatCompletion(lines)
   result.choices[0].finish_reason = 'stop'
   return result
 }
 
-async function setup(t, answer, enemies = []) {
+async function setup(t, answer, enemies = [], deeds = []) {
   const provider = await startFakeProvider(t, answer)
   const server = await startTestServer(t, {
     storagePrefix: 'skazanie-ambient-',
@@ -37,9 +40,10 @@ async function setup(t, answer, enemies = []) {
   await createCampaign(gm, { code, state: {
     sessionCode: code, campaign: 'Окраина', partyMemberIds: ['lada', 'gleb'], activePlayerId: 'lada', enemies,
     players: [hero('lada', 1), hero('gleb', 2)],
+    world_deeds: { deeds },
     scene: { ...scene, location: 'Двор', location_id: 'yard', turn: 1 },
     social: { npcs: people.map(([id]) => ({
-      id, name: 'Житель ' + id, role: 'Травница', voice: 'Говорит тихо', available: true, visibility: 'party',
+      id, name: 'Житель ' + id, role: 'Травница', voice: 'Говорит тихо. Скрытый пароль ' + id, available: true, visibility: 'party',
       location: 'Двор', location_id: 'yard', tags: ['activity:tend'], beliefs: ['Личная тайна'], goals: ['Скрытая цель'],
     })) },
     npc_world: {
@@ -100,10 +104,11 @@ test('двое видимых жителей, два игрока и один л
   assert.equal(path, '/v1/chat/completions')
   assert.equal(headers.authorization, undefined)
   assert.equal(body.temperature, 0.35)
-  assert.match(body.messages[0].content, /npc_controller\/ambient-v2/u)
+  assert.match(body.messages[0].content, /npc_controller\/ambient-v3/u)
+  assert.doesNotMatch(JSON.stringify(body.messages), /Скрытый пароль|Личная тайна|Скрытая цель|Житель |Травница/u)
   assert.deepEqual(JSON.parse(body.messages[1].content), {
     тема: 'Какое ощущение замечаю за работой',
-    lines: ['n1', 'n2'].map(id => ({ id, занятие: 'Перебирает травы' })),
+    lines: herbRows,
   })
   assert.deepEqual((await readJournal(server, code)).events, before.events)
   const ledger = JSON.parse(await readFile(join(server.storageDir, 'engine', 'ambient-usage.json'), 'utf8'))
@@ -156,11 +161,13 @@ async function changeLifecycle(gm, action) {
 }
 
 test('в приостановленной и архивной кампании фоновые реплики не запускают модель', { timeout: runnerTimeout(90_000) }, async t => {
-  const { provider, gm, lada, fetchLines } = await setup(t, () => reply({ n1: line }))
+  const { provider, gm, lada, fetchLines } = await setup(t, () => reply({ n1: line }), [], [witnessedTheft])
+  assert.equal(expectStatus(await meeting(lada, 'lada')).scene?.kind, 'support')
   for (const [action, status] of [['pause', 'paused'], ['archive', 'archived']]) {
     assert.equal(await changeLifecycle(gm, action), status)
     assert.deepEqual(expectStatus(await fetchLines(lada, ['mira'])).lines, [])
     assert.deepEqual(expectStatus(await pair(lada, 'lada')).lines, [])
+    assert.equal(expectStatus(await meeting(lada, 'lada')).scene, null)
     assert.equal(provider.requests.length, 0)
   }
 })
@@ -178,6 +185,7 @@ test('пауза во время генерации закрывает ожид�
   assert.deepEqual(expectStatus(await pending).lines, [])
   assert.deepEqual(expectStatus(await fetchLines(gleb, ['mira'])).lines, [])
   assert.deepEqual(expectStatus(await pair(gleb, 'gleb')).lines, [])
+  assert.equal(expectStatus(await meeting(gleb, 'gleb')).scene, null)
   assert.equal(provider.requests.length, 1)
 })
 
@@ -185,7 +193,8 @@ test('с началом боя отложенные реплики отменя�
   const delay = delayed()
   const { provider, lada, gleb, fetchLines } = await setup(t, delay.answer, [
     { id: 'enemy', name: 'Гоблин', hp: 9, maxHp: 9, armor: 12, x: 8, y: 7, alive: true },
-  ])
+  ], [witnessedTheft])
+  assert.equal(expectStatus(await meeting(gleb, 'gleb')).scene?.kind, 'support')
   const pending = fetchLines(lada, ['mira'])
   await delay.wait(pending)
   try {
@@ -197,6 +206,7 @@ test('с началом боя отложенные реплики отменя�
   assert.deepEqual(expectStatus(await pending).lines, [])
   assert.deepEqual(expectStatus(await fetchLines(gleb, ['mira'])).lines, [])
   assert.deepEqual(expectStatus(await pair(gleb, 'gleb')).lines, [])
+  assert.equal(expectStatus(await meeting(gleb, 'gleb')).scene, null)
   assert.equal(provider.requests.length, 1)
 })
 
@@ -227,6 +237,81 @@ test('после перехода отряда в другую сцену гот
 const question = 'Почему эти травы так пахнут?'
 const answer = 'Эти травы ещё пахнут летом.'
 const pair = (client, actor_id, npc_ids = ['mira', 'anya']) => client.post(endpoint, { actor_id, npc_ids, pair: true })
+const meeting = (client, actor_id, npc_ids = ['mira', 'anya']) => client.post(endpoint, { actor_id, npc_ids, social_scene: true })
+const witnessedTheft = {
+  id: 'deed:private-theft', kind: 'theft', actor_ids: ['lada'], actor_names: ['Лада'],
+  subject: 'Житель anya', summary: 'Лада украла брошь', witness_ids: ['mira', 'anya'], at_minutes: 0,
+}
+
+test('фоновая встреча требует владельца и общей видимости, не вызывает генерацию', { timeout: runnerTimeout(90_000) }, async t => {
+  const { provider, lada, gleb } = await setup(t, () => reply({ n1: question, n2: answer }))
+  assert.equal((await meeting(gleb, 'lada')).status, 403)
+  for (const ids of [['mira'], ['mira', 'anya', 'mira'], Array.from({ length: 13 }, (_, i) => String(i))]) {
+    assert.equal((await meeting(lada, 'lada', ids)).status, 400)
+  }
+  assert.equal((await lada.post(endpoint, { actor_id: 'lada', npc_ids: ['mira', 'anya'], social_scene: true, pair: true })).status, 400)
+  for (const ids of [['mira', 'sleeping'], ['mira', 'angry'], ['fence', 'bor'], ['mira', 'wall'], ['mira', 'distant'], ['bor', 'hidden']]) {
+    assert.equal(expectStatus(await meeting(lada, 'lada', ids)).scene, null, ids.join(','))
+  }
+  assert.equal(provider.requests.length, 0)
+})
+
+test('в Штормберге оба игрока видят реакцию Ивары на кражу у Орена без новых событий и перемещений', { timeout: runnerTimeout(180_000) }, async t => {
+  const server = await startTestServer(t, {
+    storagePrefix: 'skazanie-ambient-witness-',
+    dice: { format: 'skazanie.test-dice/1', rules: [{ actor: '^lada$', sides: 20, value: 'min' }] },
+  })
+  const { client: gm } = await setupAdmin(server)
+  const players = ['lada', 'gleb'].map(id => ({
+    id, name: id, character: id, hp: 30, maxHp: 30, armor: 14, inventory: [],
+    abilities: { str: 12, dex: 12, con: 12, int: 12, wis: 12, cha: 12 },
+  }))
+  await createCampaign(gm, { code, bootstrap: { partyName: 'Караул', worldTemplateId: 'astohan-plains', players } })
+  const { client: lada } = await addPlayer(server, gm, code, { heroIds: ['lada'] })
+  const { client: gleb } = await addPlayer(server, gm, code, { heroIds: ['gleb'] })
+  const ivara = 'astohan-ivara'
+  const oren = 'astohan-oren'
+  const { state } = await readJournal(server, code)
+  const approach = async (client, actor_id, npc) => {
+    const post = state.npc_world.placements.find(p => p.npc_id === npc)
+    for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+      const to = { x: post.x + dx, y: post.y + dy }
+      const result = await sendCommand(client, code, 'near-' + actor_id + dx + ':' + dy, { actor_id, command_type: 'MoveActor', to })
+      if (result.status === 200 || result.body.code === 'ALREADY_THERE') return
+      assert.equal(result.body.code, 'INVALID_DESTINATION')
+    }
+    assert.fail('Нет свободной клетки рядом с ' + npc)
+  }
+  await approach(lada, 'lada', oren)
+  await approach(gleb, 'gleb', ivara)
+  const observe = async () => {
+    const [first, second] = await Promise.all([meeting(lada, 'lada', [ivara, oren]), meeting(gleb, 'gleb', [oren, ivara])])
+    const scene = expectStatus(first).scene
+    assert.deepEqual(expectStatus(second).scene, scene)
+    return scene
+  }
+  const before = await observe()
+  assert.equal(before?.kind, 'greeting')
+  const attempt = () => sendCommand(lada, code, 'attempt', { actor_id: 'lada', command_type: 'PickpocketNpc', npc_id: oren })
+  expectStatus(await attempt())
+  assert.equal(expectStatus(await attempt()).idempotent_replay, true)
+  const committed = await readJournal(server, code)
+  assert.ok(committed.state.world_deeds.deeds.some(d => d.kind === 'theft' && d.witness_ids.includes(ivara)))
+  const after = await observe()
+  assert.equal(after?.kind, 'support')
+  assert.deepEqual([after.from, after.to], [ivara, oren])
+  assert.match(after.key, /^[a-f0-9]{24}$/u)
+  assert.notEqual(after.key, before?.key)
+  assert.deepEqual(Object.keys(after).sort(), ['from', 'key', 'kind', 'lines', 'to'])
+  assert.equal(after.lines.length, 2)
+  assert.ok(after.lines.every(line => typeof line === 'string' && line.length > 0 && !/lada|gleb|astohan-|secret:/iu.test(line)))
+  await server.restart()
+  assert.deepEqual(await observe(), after)
+  const replay = await readJournal(server, code, { useSnapshots: false })
+  assert.deepEqual(replay.events, committed.events)
+  assert.deepEqual(replay.state.npc_world.placements, committed.state.npc_world.placements)
+  assert.deepEqual(replay.state.mechanics.positions, committed.state.mechanics.positions)
+})
 
 test('разговор соседей общий для двух игроков, без утечки данных или одиночной строки', { timeout: runnerTimeout(90_000) }, async t => {
   const { server, provider, gm, lada, gleb } = await setup(t, () => reply({ n1: question, n2: answer }))
@@ -245,10 +330,11 @@ test('разговор соседей общий для двух игроков,
   for (const result of both) assert.deepEqual(expectStatus(result).lines, expected)
   assert.equal(provider.requests.length, 1)
   const [{ body }] = provider.requests
-  assert.match(body.messages[0].content, /npc_controller\/ambient-pair-v1/u)
+  assert.match(body.messages[0].content, /npc_controller\/ambient-pair-v3/u)
+  assert.doesNotMatch(JSON.stringify(body.messages), /Скрытый пароль|Личная тайна|Скрытая цель|Житель |Травница/u)
   const input = JSON.parse(body.messages[1].content)
   assert.deepEqual(Object.keys(input).sort(), ['lines', 'тема'])
-  assert.deepEqual(input.lines, ['n1', 'n2'].map(id => ({ id, занятие: 'Перебирает травы' })))
+  assert.deepEqual(input.lines, herbRows)
   assert.deepEqual((await readJournal(server, code)).events, before.events)
   await server.restart({ env: { DND_AMBIENT_STUB_URL: '' } })
   const offline = expectStatus(await pair(lada, 'lada')).lines
@@ -256,6 +342,22 @@ test('разговор соседей общий для двух игроков,
   assert.match(offline[0].text, /[?]$/u)
   assert.notDeepEqual(offline, expected)
   assert.equal(provider.requests.length, 1)
+})
+
+test('забота очевидца слышна обоим зрителям, причина и участники скрыты', { timeout: runnerTimeout(90_000) }, async t => {
+  const { server, provider, lada, gleb } = await setup(t, () => reply({ n1: question, n2: answer }), [], [witnessedTheft])
+  const both = await Promise.all([pair(lada, 'lada'), pair(gleb, 'gleb')])
+  assert.deepEqual(expectStatus(both[0]).lines, expectStatus(both[1]).lines)
+  assert.equal(provider.requests.length, 1)
+  const input = JSON.parse(provider.requests[0].body.messages[1].content)
+  assert.deepEqual(input.lines, [{ ...herbRows[0], 'к собеседнику': 'с заботой' }, herbRows[1]])
+  assert.doesNotMatch(JSON.stringify(input), /Лада|лада|украла|брошь|private-theft|Житель|mira|anya|lada|gleb|пароль/u)
+  await server.restart({ env: { DND_AMBIENT_STUB_URL: '' } })
+  const offline = expectStatus(await pair(lada, 'lada')).lines
+  assert.match(offline[0].text, /^(Тебе тут хватает света|Я тебе не мешаю работать|Тебе не слишком шумно здесь)\?$/u)
+  const reversed = expectStatus(await pair(gleb, 'gleb', ['anya', 'mira'])).lines
+  assert.equal(reversed[1].npc_id, 'mira')
+  assert.match(reversed[1].text, /^(Мне хватает, лишь бы тебе светло было|Мне удобно, лишь бы тебя не потеснить|Мне не мешает, за тебя волнуюсь)\.$/u)
 })
 
 test('пока Inkling занят, соседи беседуют автономно, после ухода одного пара недоступна', { timeout: runnerTimeout(90_000) }, async t => {

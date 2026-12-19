@@ -86,6 +86,10 @@ type PhysicalAnimationCue =
       from: BoardPoint
       to: BoardPoint
       path: BoardPoint[]
+      forced?: boolean
+      sourceActorId?: string
+      thrownAlly?: boolean
+      jump?: boolean
     }
   | {
       kind: 'strike'
@@ -129,6 +133,8 @@ type PhysicalAnimationCue =
       kind: 'condition'
       targetId: string
       condition: string
+      sourceActorId?: string
+      resisted?: boolean
       label: string
     }
 
@@ -196,6 +202,8 @@ export type SpellAnimationCue = CombatAnimationPresentation & SpellAnimationCore
       from?: BoardPoint
       position?: BoardPoint
       channelType: 'cast' | 'healing' | 'summon' | 'teleport'
+      /** Одна звуковая реплика на все цели массового лечения. */
+      audioGroupId?: string
       amount?: number | null
     }
 )
@@ -275,7 +283,8 @@ export function shouldDeferDefeat(
 ): boolean {
   if ((activeCue?.kind === 'death' || activeCue?.kind === 'condition') && activeCue.targetId === actorId) return false
   const sequence = activeCue ? [activeCue, ...pendingCues] : pendingCues
-  return sequence.some((cue) => (cue.kind === 'strike' || cue.kind === 'impact' || cue.kind === 'death' || cue.kind === 'condition') && cue.targetId === actorId)
+  return sequence.some((cue) => (cue.kind === 'move' && cue.actorId === actorId && cue.thrownAlly === false)
+    || (cue.kind === 'strike' || cue.kind === 'impact' || cue.kind === 'death' || cue.kind === 'condition') && cue.targetId === actorId)
 }
 
 /** Не держим больше старых эффектов, чем игрок ещё способен связать с ходом. */
@@ -307,12 +316,13 @@ const CONDITION_LABELS: Record<string, string> = {
   paralyzed: 'Паралич',
   restrained: 'Опутан',
   grappled: 'Схвачен',
-  prone: 'Сбит с ног',
+  prone: 'Лежит',
   poisoned: 'Отравлен',
   blinded: 'Ослеплён',
   frightened: 'Испуган',
   charmed: 'Очарован',
   invisible: 'Невидим',
+  hidden: 'Скрыт',
   disengaged: 'Отход',
   dodging: 'Уклонение',
   raging: 'Ярость',
@@ -858,6 +868,12 @@ function battleLogVisual(event: BattleEvent) {
   return event as BattleEvent & BattleLogVisualFields
 }
 
+function healingAudioGroup(command: unknown, actor: unknown, spell: unknown) {
+  return command && actor && spell
+    ? { audioGroupId: JSON.stringify(['healing', command, actor, spell]) }
+    : {}
+}
+
 function battleLogCommandId(event: BattleEvent) {
   const value = battleLogVisual(event)
   return String(value.commandId ?? value.command_id ?? '')
@@ -926,7 +942,10 @@ export function combatAnimationCuesFromEvents(
   const spellCastByCommand = new Map<string, GameEvent>()
   const areaCommands = new Set<string>()
   const areaOriginsByCommand = new Map<string, BoardPoint>()
-  const teleportMovesByCommand = new Map<string, GameEvent>()
+  // У переноса со спутником в одной команде две разные точки прибытия.
+  const teleportKey = (event: GameEvent) => JSON.stringify([event.command_id, event.actor_id])
+  const teleportMovesByActor = new Map<string, GameEvent>()
+  const failedTeleports = new Set<string>()
   const spellTargetOutcomesByCommand = new Map<string, Record<string, AttackOutcome>>()
   const enervationRepeatCommands = new Set<string>()
   const beamAttacksByCommand = new Map<string, GameEvent[]>()
@@ -979,7 +998,10 @@ export function combatAnimationCuesFromEvents(
     if (event.event_type === 'SpellCast' && event.command_id && event.payload?.countered !== true && event.payload?.no_effect_reason !== 'magical-barrier') spellCastByCommand.set(String(event.command_id), event)
     if (event.event_type === 'SpellAreaCreated' && event.command_id) areaCommands.add(String(event.command_id))
     if (event.event_type === 'ActorMoved' && event.command_id && event.payload?.teleport === true) {
-      teleportMovesByCommand.set(String(event.command_id), event)
+      teleportMovesByActor.set(teleportKey(event), event)
+    }
+    if (event.event_type === 'DamageApplied' && event.command_id && event.payload?.trigger === 'teleport-collision') {
+      failedTeleports.add(String(event.command_id))
     }
     if (event.event_type === 'AttackResolved' && event.command_id && event.payload?.spell_id) {
       const commandId = String(event.command_id)
@@ -1010,7 +1032,11 @@ export function combatAnimationCuesFromEvents(
     if (attacks.length > 1 || attacks.some((event) => String(event.command_id).includes(':beam:'))) multiBeamCommands.add(root)
   }
   const emittedHailBursts = new Set<string>()
+  const shoves = new Map(events.flatMap(event => event.event_type === 'CombatActionUsed'
+    && event.command_id && event.payload?.action_id === 'shove' ? [[event.command_id, event] as const] : []))
+  const shownShoves = new Set<string>()
 
+  const landings = new Map<string, string>()
   const cues: CombatAnimationCue[] = []
   for (const event of events) {
     const payload = event.payload ?? {}
@@ -1022,6 +1048,17 @@ export function combatAnimationCuesFromEvents(
     if (monsterArea) {
       cues.push(monsterArea)
       continue
+    }
+    // Проверка идёт до падения, а запись действия — после. Берём исход
+    // только из подтверждённого действия той же команды.
+    const shove = event.command_id && shoves.get(event.command_id)
+    if (shove && (event.event_type === 'ContestedCheckResolved' || event === shove)
+      && !shownShoves.has(eventId(shove)) && shove.actor_id && targetIdFor(shove)) {
+      shownShoves.add(eventId(shove))
+      const resisted = shove.payload?.success === false
+      cues.push({ id: eventId(shove), kind: 'condition', targetId: targetIdFor(shove),
+        sourceActorId: shove.actor_id, condition: 'shove', resisted,
+        label: resisted ? 'Устоял' : 'Толчок', durationMs: 440 })
     }
     if (event.event_type === 'CombatActionUsed') {
       const cue = enervationRepeatCueFromAction(event)
@@ -1053,7 +1090,7 @@ export function combatAnimationCuesFromEvents(
 
     if (event.event_type === 'ActorMoved') {
       if (payload.teleport === true) {
-        if (event.command_id && spellCastByCommand.has(String(event.command_id))) continue
+        if (event.command_id && spellCastByCommand.get(String(event.command_id))?.actor_id === actorId) continue
         const from = point(payload.from)
         const to = point(payload.to)
         if (!actorId || !to) continue
@@ -1081,14 +1118,21 @@ export function combatAnimationCuesFromEvents(
         ? payload.path.map(point).filter((step): step is BoardPoint => Boolean(step))
         : []
       const resolvedPath = path.length ? path : [to]
+      const thrown = payload.action_id === 'throw-creature' && payload.house_rule_id === 'throw-creature-v1'
+      if (thrown && (!payload.target_id || !payload.source_actor_id || typeof payload.ally !== 'boolean')) continue
+      if (thrown) landings.set(commandKey(event, String(payload.target_id)), payload.ally ? 'ConditionRemoved' : 'ConditionAdded')
+      const forced = thrown || payload.forced_movement === true
       cues.push({
         id: eventId(event),
         kind: 'move',
-        actorId,
+        actorId: thrown ? String(payload.target_id) : forced && targetId ? targetId : actorId,
+        ...(thrown ? { sourceActorId: String(payload.source_actor_id), thrownAlly: payload.ally === true } : {}),
         from,
         to,
         path: resolvedPath,
-        durationMs: moveDuration(resolvedPath, from, to),
+        ...(forced ? { forced: true } : {}),
+        ...(payload.movement_mode === 'long_jump' ? { jump: true } : {}),
+        durationMs: payload.movement_mode === 'long_jump' ? 880 : thrown ? 1250 : forced ? Math.max(420, moveDuration(resolvedPath, from, to)) : moveDuration(resolvedPath, from, to),
       })
       continue
     }
@@ -1097,11 +1141,13 @@ export function combatAnimationCuesFromEvents(
       if (payload.countered === true || payload.no_effect_reason === 'magical-barrier') continue
       if (event.command_id && multiBeamCommands.has(beamCommandRoot(event.command_id))) continue
       const cue = spellCueFromCast(event, event.command_id ? projectileCountByCommand.get(String(event.command_id)) : undefined)
-      const teleportMove = event.command_id ? teleportMovesByCommand.get(String(event.command_id)) : undefined
+      if (event.command_id && failedTeleports.has(String(event.command_id))) continue
+      const teleportMove = event.command_id ? teleportMovesByActor.get(teleportKey(event)) : undefined
       const teleportPayload = teleportMove?.payload ?? {}
       const resolvedCue = cue?.kind === 'channel' && cue.channelType === 'teleport'
         ? {
             ...cue,
+            targetId: actorId,
             from: point(teleportPayload.from) ?? cue.from,
             position: point(teleportPayload.to) ?? cue.position,
           }
@@ -1305,12 +1351,21 @@ export function combatAnimationCuesFromEvents(
         spellId,
         school: profile.school,
         amount: safeAmount(payload.applied_amount),
+        ...healingAudioGroup(event.command_id, actorId, spellId),
         channelType: 'healing',
         durationMs: spellDurationMs(spellId, 'channel'),
       })
       continue
     }
 
+    if (payload.condition === 'prone' && landings.get(commandKey(event)) === event.event_type) {
+      landings.delete(commandKey(event))
+      continue
+    }
+    if (event.event_type === 'ConditionRemoved' && payload.condition === 'prone' && targetId) {
+      cues.push({ id: eventId(event), kind: 'condition', targetId, condition: 'stand-up', label: 'Подъём', durationMs: 780 })
+      continue
+    }
     if (event.event_type === 'ConditionAdded') {
       const condition = String(payload.condition ?? '')
       // У Скорохода один сигнал наложения из SpellCast для всего набора целей.
@@ -1322,8 +1377,9 @@ export function combatAnimationCuesFromEvents(
         kind: 'condition',
         targetId,
         condition,
-        label: conditionLabel(condition),
-        durationMs: BASE_DURATIONS.condition,
+        label: condition === 'prone' && shove && shove.payload?.success === true && targetIdFor(shove) === targetId
+          ? 'Сбит с ног' : conditionLabel(condition),
+        durationMs: condition === 'prone' ? 660 : BASE_DURATIONS.condition,
       })
       continue
     }
@@ -1397,6 +1453,10 @@ export function combatAnimationCuesFromBattleLog(
         durationMs: BASE_DURATIONS.aura,
       })
     }
+    if (event.type === 'action' && event.actionId === 'shove' && event.actorId && event.targetId) {
+      cues.push({ id: String(event.id), kind: 'condition', targetId: event.targetId, sourceActorId: event.actorId,
+        condition: 'shove', label: 'Толчок', durationMs: 440 })
+    }
     if (event.type === 'move' && event.actorId && event.from && event.to) {
       if (battleLogVisual(event).teleport === true && teleportMoveIds.has(String(event.id))) continue
       if (battleLogVisual(event).teleport === true) {
@@ -1416,6 +1476,8 @@ export function combatAnimationCuesFromBattleLog(
         })
         continue
       }
+      const thrown = event.actionId === 'throw-creature'
+      if (thrown && (!event.sourceActorId || typeof event.ally !== 'boolean')) continue
       const path = event.path?.length ? event.path : [event.to]
       cues.push({
         id: String(event.id),
@@ -1424,7 +1486,9 @@ export function combatAnimationCuesFromBattleLog(
         from: event.from,
         to: event.to,
         path,
-        durationMs: moveDuration(path, event.from, event.to),
+        ...(thrown ? { forced: true, sourceActorId: event.sourceActorId, thrownAlly: event.ally } : {}),
+        ...(event.movementMode === 'long_jump' ? { jump: true } : {}),
+        durationMs: event.movementMode === 'long_jump' ? 880 : thrown ? 1250 : moveDuration(path, event.from, event.to),
       })
       continue
     }
@@ -1628,6 +1692,7 @@ export function combatAnimationCuesFromBattleLog(
         spellId: event.spellId ?? '',
         school: profile.school,
         amount: safeAmount(event.healing),
+        ...healingAudioGroup(battleLogCommandId(event), event.actorId, event.spellId),
         channelType: 'healing',
         durationMs: spellDurationMs(event.spellId ?? '', 'channel'),
       })

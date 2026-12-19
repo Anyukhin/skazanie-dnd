@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { compileClientModules } from './kit/client-ts.mjs'
 
-const { modules: [{ combatLabTimeline, combatLabActionText }] } = await compileClientModules(['src/combat-lab-timeline.ts'])
+const { modules: [{ combatLabTimeline, combatLabActionText, labEventSource, labEventText }] } = await compileClientModules(['src/combat-lab-timeline.ts'])
 
 test('запись с движением гоблина и началом следующего хода показывает гоблина, а счётчик хода меняется отдельно', () => {
   const start = (round, active_index) => ({ event_type: 'TurnStarted', payload: { round, active_index } })
@@ -24,4 +24,14 @@ test('запись с движением гоблина и началом сле
   assert.equal(combatLabActionText([{ ...hit, payload: { attack_kind: 'ranged', mode: 'disadvantage', hit: false } }]), 'Дальняя атака · Помеха · Промах')
   assert.equal(combatLabActionText([{ event_type: 'DeathSavingThrowRolled', payload: { result: 'stabilized', total: 12 } }]), 'Спасбросок от смерти · 12 · Стабилизация')
   assert.equal(combatLabActionText(), '')
+})
+
+test('журнал разбирает состязание и положение цели по событиям, даже без event_id', () => {
+  const contest = { event_type: 'ContestedCheckResolved', payload: { success: false } }
+  const prone = { event_id: 'p', event_type: 'ConditionAdded', target_ids: ['enemy'], payload: { condition: 'prone' } }
+  const frame = { index: 4, gameEvents: [contest, prone] }
+  assert.equal(labEventText(labEventSource(frame, '4-0-ContestedCheckResolved'), ''), 'Состязание проиграно')
+  assert.equal(labEventText(labEventSource(frame, 'p'), ''), 'enemy · Положение лёжа')
+  assert.equal(labEventText({ ...prone, event_type: 'ConditionRemoved' }, ''), 'enemy · Снова на ногах')
+  assert.equal(labEventText(labEventSource(frame, '4-0-ConditionAdded'), 'Исход скрыт'), 'Исход скрыт')
 })
