@@ -1,0 +1,8 @@
+.camp-fire { margin-block: 12px; padding-block: 12px; border-block: 1px solid var(--line2); color: var(--text); overflow-wrap: anywhere }
+.camp-fire strong, .camp-fire summary { color: var(--acc2) }
+.camp-fire summary { cursor: pointer; margin-top: 8px }
+.camp-fire div { display: flex; flex-wrap: wrap; gap: 6px }
+.camp-fire ol { max-height: 10em; overflow-y: auto; margin: 8px 0; padding: 0; list-style: none }
+.camp-fire li, .camp-fire small { display: block; margin-block: 5px }
+.camp-fire input { flex: 2 1 175px; min-width: 0; padding: 8px; color: var(--text); background: var(--well); border: 1px solid var(--line2); font: inherit }
+.camp-fire [role=alert] { color: #ffba97 }

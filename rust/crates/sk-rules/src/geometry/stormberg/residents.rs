@@ -80,6 +80,10 @@ pub fn active_position(state: &Value, id: &str) -> Option<Value> {
     active_world(state, CATALOG.as_ref().ok()?.records.get(id)?)
 }
 
+pub(crate) fn patrol_facing(state:&Value, id:&str)->Option<(f64,f64)> {
+    patrol::facing(state,CATALOG.as_ref().ok()?.records.get(id)?)
+}
+
 pub(crate) fn active_posts(state: &Value) -> impl Iterator<Item = (&'static Resident, Value)> + '_ {
     CATALOG
         .iter()
@@ -256,6 +260,36 @@ pub(crate) fn check_merchant_hours(state: &Value, shop: &str) -> Result<(), Rule
 
 pub fn check_residents() -> ContentResult<()> {
     CATALOG.as_ref().map(|_| ()).map_err(Clone::clone)
+}
+
+/// Дозор на расстоянии разговора, на том же этаже и без преграды.
+pub fn nearby_watch(state: &Value, actor: &str) -> Option<&'static Resident> {
+    state["mechanics"]["positions"][actor]["world"].as_object()?;
+    active_posts(state).map(|(r, _)| r).filter(|r| vitals::is_guard(r)
+        && target(state, actor, &r.id, 3.).is_some()
+        && !["unconscious", "incapacitated", "invisible"].iter().any(|c| sk_core::game::has_condition(state, &r.id, c)))
+        .min_by_key(|r| &r.id)
+}
+
+pub(crate) fn sees_hand(state: &Value, actor: &str, npc: &str) -> bool {
+    crate::stealth::observed_by(state, actor, npc)
+        && (!sk_core::game::has_condition(state, actor, "hidden")
+            || crate::checks::saves::hidden_stealth_total(state, actor)
+                <= sk_items::pickpocket::npc_passive_insight_for(state, &serde_json::json!({"id":npc})))
+}
+
+/// Очевидец должен видеть обе стороны происшествия.
+pub(crate) fn pocket_observers(state: &Value, actor: &str, victim: &Resident) -> Vec<String> {
+    let Some(q) = patrol::point(state, victim) else { return vec![] };
+    let mut ids: Vec<_> = active_posts(state).filter_map(|(r, _)| {
+        if r.id == victim.id || target(state, actor, &r.id, 9.144).is_none()
+            || !sees_hand(state, actor, &r.id) { return None; }
+        let p = patrol::point(state, r)?;
+        let span = (q.x - p.x).hypot(q.z - p.z);
+        (MAP.space.chord(p, q) <= 9.144 && visible_from_floor(p, q, span)).then(|| r.id.clone())
+    }).collect();
+    ids.sort_unstable();
+    ids
 }
 
 pub fn nearby(state: &Value, actor: &str, id: &str) -> Result<&'static Resident, RuleError> {

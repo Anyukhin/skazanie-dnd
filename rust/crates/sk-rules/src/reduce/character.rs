@@ -88,7 +88,13 @@ pub(super) fn spell_scroll_scribed(state: &mut Value, event: &Event) -> Reduced 
     replace_target(state, event, |actor| {
         actor["currency"] = payload["currency_after"].clone();
         if payload["success"] == true {
+            if actor["classLevels"]["wizard"].is_number() {
+                let mut ids = actor["classSpells"]["wizard"]["knownSpellIds"].as_array().cloned().unwrap_or_default();
+                if !ids.contains(&payload["spell_id"]) { ids.push(payload["spell_id"].clone()); }
+                actor["classSpells"]["wizard"]["knownSpellIds"] = Value::Array(ids);
+            }
             for field in ["knownSpellIds", "scribedSpellIds"] {
+                if field == "knownSpellIds" && actor["classLevels"].is_object() && actor["characterClass"] != "wizard" { continue; }
                 let mut ids = actor[field].as_array().cloned().unwrap_or_default();
                 if !ids.contains(&payload["spell_id"]) {
                     ids.push(payload["spell_id"].clone());
@@ -106,6 +112,14 @@ pub(super) fn spell_selections_updated(state: &mut Value, event: &Event) -> Redu
     let known = js::strings_value(unique_strings(payload.get("known_spell_ids")));
     let prepared = js::strings_value(unique_strings(payload.get("prepared_spell_ids")));
     replace_target(state, event, |actor| {
+        if let Some(class) = payload.get("spell_class").and_then(Value::as_str).filter(|_| actor["classLevels"].is_object()) {
+            actor["classSpells"][class]["knownSpellIds"] = known.clone();
+            actor["classSpells"][class]["preparedSpellIds"] = prepared.clone();
+            if payload["bard_secrets"].is_object() {
+                actor["classSpells"][class]["bardSecrets"] = payload["bard_secrets"].clone();
+            }
+            if actor["characterClass"] != class { return; }
+        }
         if let Some(map) = actor.as_object_mut() {
             map.insert("knownSpellIds".into(), known.clone());
             map.insert("preparedSpellIds".into(), prepared.clone());
@@ -163,6 +177,11 @@ pub(super) fn character_choices_updated(state: &mut Value, event: &Event) -> Red
         patch.insert("creationSpellGrants".into(), field("creation_spell_grants").cloned().unwrap_or(Value::Null));
     }
     replace_target(state, event, |actor| {
+        if actor["classLevels"].is_object() {
+            if let Some(primary) = crate::tables::character_class_key(actor) {
+                actor["classSubclasses"][primary] = patch["subclass"].clone();
+            }
+        }
         if let Some(map) = actor.as_object_mut() {
             for (key, value) in &patch {
                 map.insert(key.clone(), value.clone());

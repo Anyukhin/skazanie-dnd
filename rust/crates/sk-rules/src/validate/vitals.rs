@@ -62,6 +62,9 @@ fn rest_schema_current(rest: Option<&Value>) -> bool {
 /// Блок 58 (7016–7064): отдых.
 pub fn check_rest(v: &mut Validation<'_>) -> Step {
     let kind_of_command = command_type(v);
+    if kind_of_command == "CampAction" {
+        return crate::resolve::camp::validate(v.state, &v.command);
+    }
     if !matches!(kind_of_command.as_str(), "StartRest" | "SpendHitPointDie" | "CompleteRest") {
         return Ok(());
     }

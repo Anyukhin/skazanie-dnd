@@ -66,6 +66,39 @@ pub(super) fn finish_object_fires(state: &mut Value, ids: &[String]) -> Reduced 
     write_scene_tactical_map(state, &map).map_err(map_error)
 }
 
+pub(super) fn scene_object_struck(state: &mut Value, event: &Event) -> Reduced {
+    use sk_tactical::tactical_map::{set_cell, CellPatch, Cover};
+    let data = &event.payload;
+    let invalid = || type_error("Не удалось восстановить удар по предмету");
+    let mut map = scene_tactical_map(state).ok_or_else(invalid)?;
+    let prop = map.prop_mut(data["prop_id"].as_str().ok_or_else(invalid)?).ok_or_else(invalid)?;
+    let hp = data["hp"].as_i64().ok_or_else(invalid)?;
+    if data["version"] != 1 || data["before_hp"] != prop.hp || !(0..=prop.hp).contains(&hp) || !prop.destructible {
+        return Err(invalid());
+    }
+    prop.hp = hp;
+    if hp == 0 {
+        prop.blocks_move = false;
+        prop.blocks_sight = false;
+        prop.cover = Cover::None;
+        prop.interactive = false;
+        prop.interaction = None;
+        prop.destructible = false;
+        prop.loose_weight_lb = None;
+        prop.asset_id = "rubble_heap".into();
+        prop.state = "broken".into();
+        let cells = prop.footprint.clone();
+        for cell in cells {
+            set_cell(&mut map, cell.x, cell.y, &CellPatch { move_cost: Some(2.), ..Default::default() }).map_err(map_error)?;
+        }
+    }
+    write_scene_tactical_map(state, &map).map_err(map_error)?;
+    if data["action_spent"] == true {
+        spend_action(state, event);
+    }
+    Ok(())
+}
+
 pub(super) fn spell_object_changed(state: &mut Value, event: &Event) -> Reduced {
     let payload = &event.payload;
     let invalid = || type_error("Не удалось восстановить повреждение предмета");

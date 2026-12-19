@@ -539,6 +539,25 @@ pub fn validate_character_build_command(command: &Value, state: &Value, context:
     }
 
     let known = unique_ids(Some(&ids_field("known_spell_ids", "knownSpellIds")), "known_spell_ids")?;
+    if actor_value["classLevels"].is_object() {
+        let class = command.get("spell_class").unwrap_or(&actor_value["characterClass"]).as_str().unwrap_or_default();
+        let prepared = unique_ids(Some(&ids_field("prepared_spell_ids", "preparedSpellIds")), "prepared_spell_ids")?;
+        let mut candidate = actor_value.clone();
+        crate::combat_spells::advance_class_magic(&mut candidate, class, &json!({"knownSpellIds":known,"preparedSpellIds":prepared}))
+            .map_err(|reason| CharacterBuildValidationError::new(&reason, "SPELL_SELECTION_NOT_ALLOWED"))?;
+        let selection = &candidate["classSpells"][class];
+        if !selection.is_object() {
+            return Err(CharacterBuildValidationError::new("У этого класса нет заклинаний", "SPELLCASTING_NOT_AVAILABLE"));
+        }
+        return Ok(json!({
+            "command_type":"SetSpellSelections", "actor_id":actor_id, "target_id":actor_id, "target_ids":[actor_id],
+            "spell_class":class, "known_spell_ids":selection["knownSpellIds"], "prepared_spell_ids":selection["preparedSpellIds"],
+            "bard_secrets":selection["bardSecrets"], "visibility":"party", "request_fingerprint":command["request_fingerprint"]
+        }));
+    }
+    if command.get("spell_class").is_some_and(|class| class != &actor_value["characterClass"]) {
+        return Err(CharacterBuildValidationError::new("Герой не владеет этим классом", "SPELLCASTING_NOT_AVAILABLE"));
+    }
     if array(actor_value.get("scribedSpellIds")).iter().any(|id| !known.iter().any(|key| id == key)) {
         return Err(CharacterBuildValidationError::new("Переписанные заклинания остаются в книге", "SPELL_SELECTION_NOT_ALLOWED"));
     }
@@ -618,6 +637,10 @@ pub fn character_build_event(command: &Value) -> Option<Value> {
         return None;
     }
     let mut payload = Map::new();
+    if let Some(class) = field("spell_class") {
+        payload.insert("schema_version".into(), Value::from(2));
+        payload.insert("spell_class".into(), class.clone());
+    }
     for key in ["known_spell_ids", "prepared_spell_ids", "subclass_spell_swap_level", "bard_secrets"] {
         if let Some(value) = field(key) {
             payload.insert(key.into(), value.clone());

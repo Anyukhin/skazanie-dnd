@@ -145,7 +145,8 @@ fn newly_playable_support_spells_remain_blocked_in_other_editions() {
     for id in ["protection-from-evil-and-good", "aura-of-vitality", "remove-curse", "stoneskin", "circle-of-power", "globe-of-invulnerability", "gentle-repose"] {
         let card = |edition: &str| sk_combat_content::combat_spells::canonical_combat_spell_for(Some(&json!(id)), Some(&json!(edition))).unwrap();
         assert_eq!(card("srd_5_2_1")["mechanicsSupport"], "heuristic");
-        assert_eq!(card("dnd_5e_2014")["mechanicsSupport"], "partial");
+        let expected = if matches!(id, "aura-of-vitality" | "stoneskin") { "verified" } else { "partial" };
+        assert_eq!(card("dnd_5e_2014")["mechanicsSupport"], expected, "{id}");
     }
 }
 

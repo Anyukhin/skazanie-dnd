@@ -216,7 +216,39 @@ fn choice_count_at_level(group: &Value, level: f64) -> f64 {
     }
 }
 
+/// Уровень в конкретном классе, включая героев старого формата.
+pub fn class_level(hero: &Value, class: &str) -> i64 {
+    if hero["classLevels"].is_object() {
+        hero["classLevels"][class].as_i64().unwrap_or(0)
+    } else if character_class_key(Some(hero)).as_deref() == Some(class) {
+        js::safe_int(hero.get("level"), 1)
+    } else {
+        0
+    }
+}
+
+/// Узкая копия для существующих вычислений одного класса.
+pub fn class_view(hero: &Value, class: &str) -> Value {
+    let mut view = hero.clone();
+    if let Some(fields) = view.as_object_mut() {
+        for key in ["classLevels", "classHistory", "role", "class", "subClass", "archetype", "classFeatures", "classSubclasses"] {
+            fields.shift_remove(key);
+        }
+    }
+    view["characterClass"] = json!(class);
+    view["characterLevel"] = hero["level"].clone();
+    view["level"] = json!(class_level(hero, class));
+    if character_class_key(Some(hero)).as_deref() != Some(class) {
+        view["subclass"] = hero["classSubclasses"][class].clone();
+        view["selectedFeatureIds"] = hero["classFeatures"].get(class).cloned().unwrap_or_else(|| json!([]));
+    }
+    view
+}
+
 fn hero_level(actor: Option<&Value>) -> f64 {
+    if let Some(hero) = actor.filter(|a| a["classLevels"].is_object()) {
+        return class_level(hero, &character_class_key(actor).unwrap_or_default()) as f64;
+    }
     let level = js::number(prop(actor, "level"));
     let level = if level.is_nan() || level == 0.0 { 1.0 } else { level };
     level.min(12.0).max(1.0)
@@ -255,6 +287,12 @@ pub fn feature_choice_groups_for(actor: Option<&Value>) -> Vec<Value> {
 /// `abilityScoreChoiceLevelsFor(actor)`: уровни стандартного улучшения
 /// характеристик класса.
 pub fn ability_score_choice_levels_for(actor: Option<&Value>) -> Vec<i64> {
+    if let Some(history) = prop(actor, "classHistory").and_then(Value::as_array) {
+        return history.iter().enumerate().filter_map(|(index, class)| {
+            let rank = history[..=index].iter().filter(|c| *c == class).count() as i64;
+            ability_score_choice_levels_for(Some(&json!({"characterClass": class}))).contains(&rank).then_some(index as i64 + 1)
+        }).collect();
+    }
     match character_class_key(actor).as_deref() {
         Some("fighter") => vec![4, 6, 8, 12],
         Some("rogue") => vec![4, 8, 10, 12],

@@ -117,6 +117,7 @@ fn branch(r: &mut Resolve<'_>) -> Flow {
         "RebuildLocationMap" => scene::rebuild_location_map(r),
         "AdvanceScene" => scene::advance_scene(r),
         "AdvanceTime" => scene::advance_time(r),
+        "CampAction" => camp::resolve(r),
         "StartRest" => rest::start_rest(r),
         "SpendHitPointDie" => rest::spend_hit_point_die(r),
         "CompleteRest" => rest::complete_rest(r),

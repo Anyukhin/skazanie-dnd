@@ -10,10 +10,9 @@
 //! - холод — иней;
 //! - кислота — лужа.
 //!
-//! След — **косметика**: урона, труднопроходимости и иных правил у него нет
-//! (свод правил поверхностей не знает; горение травы от «Огненного шара» —
-//! его же текст: заклинание поджигает горючие предметы в области). Механика
-//! поверхностей, если владелец её захочет, — отдельное правило дома.
+//! Правило дома: масло и действующая смазка горят, лёд замедляет шаг,
+//! заряженная вода даёт один разряд в начале хода. Косметические следы
+//! на сухом камне по-прежнему не меняют правила.
 //!
 //! Событие `TerrainMarked` пишется в том же коммите, что `SpellCast`
 //! ([`push_cast_mark`]), и лежит в `mechanics.terrain_marks`. Пишет его
@@ -160,6 +159,10 @@ pub fn cast_cells(scene: &Scene<'_>, command: &Value, spell: &Value) -> Vec<Poin
 /// След сотворённого заклинания: `None` — стихия следа не оставляет, карты
 /// нет или ни одна клетка области не годится (нет на карте, стена, вода).
 pub fn cast_mark(state: &Value, command: &Value, spell: &Value, damage_type: &str, source_event_id: &str) -> Option<Value> {
+    mark_for_hits(state, command, spell, damage_type, source_event_id, &[])
+}
+
+fn mark_for_hits(state: &Value, command: &Value, spell: &Value, damage_type: &str, source_event_id: &str, hits: &[Point]) -> Option<Value> {
     let kind = mark_kind(damage_type)?;
     let scene = Scene::new(state);
     let map = scene.map()?;
@@ -167,7 +170,14 @@ pub fn cast_mark(state: &Value, command: &Value, spell: &Value, damage_type: &st
     let mut cells = Vec::new();
     let mut burning = Vec::new();
     let barriers = crate::spells::globe::barriers(&scene, &js::s(command.get("actor_id")), spell);
-    for point in cast_cells(&scene, command, spell) {
+    let frozen = surface_cells(state, "ice");
+    let mut wet = std::collections::BTreeSet::new();
+    let mut points = cast_cells(&scene, command, spell);
+    let targeted = points.is_empty();
+    if targeted {
+        points.extend_from_slice(hits);
+    }
+    for point in points {
         if crate::spells::globe::excludes(&scene, &barriers, Some(point), None) {
             continue;
         }
@@ -177,12 +187,45 @@ pub fn cast_mark(state: &Value, command: &Value, spell: &Value, damage_type: &st
         let (x, y) = (point.x as i64, point.y as i64);
         let Some(cell) = cell_at(map, x, y) else { continue };
         // След ложится на пол; вода гасит огонь и смывает кислоту.
-        if !cell.passable || cell.surface == "water" || !seen.insert((y, x)) {
+        if !cell.passable || !seen.insert((y, x)) {
+            continue;
+        }
+        if cell.surface == "water" {
+            if damage_type == "cold" || (damage_type == "lightning" && !frozen.contains(&(y,x))) || (damage_type == "fire" && frozen.contains(&(y,x))) {
+                wet.insert((y,x));
+                cells.push((y,x));
+            }
+            continue;
+        }
+        let oil = damage_type == "fire" && (cell.surface == "oil"
+            || crate::areas::shape::active_area_effects_at_in(&scene, Some(point), None).iter().any(|effect| effect["spell_id"] == "grease"));
+        if targeted && !oil {
             continue;
         }
         cells.push((y, x));
-        if damage_type == "fire" && FLAMMABLE_MATERIALS.contains(&cell.material) {
+        if oil || damage_type == "fire" && FLAMMABLE_MATERIALS.contains(&cell.material) {
             burning.push((y, x));
+        }
+    }
+    // Разряд идёт по общей стороне, максимум на две клетки от области.
+    if damage_type == "lightning" {
+        let mut frontier = wet.clone();
+        for _ in 0..2 {
+            let mut next = std::collections::BTreeSet::new();
+            for (y,x) in frontier {
+                for (ny,nx) in [(y-1,x),(y+1,x),(y,x-1),(y,x+1)] {
+                    if wet.contains(&(ny,nx)) || frozen.contains(&(ny,nx))
+                        || !cell_at(map,nx,ny).is_some_and(|c| c.passable && c.surface == "water")
+                        || sk_tactical::tactical_map::movement_step_blocked(map,x,y,nx,ny).unwrap_or(true)
+                        || crate::spells::globe::excludes(&scene, &barriers, Some(Point::new(nx as f64,ny as f64)), None) {
+                        continue;
+                    }
+                    wet.insert((ny,nx));
+                    next.insert((ny,nx));
+                    cells.push((ny,nx));
+                }
+            }
+            frontier = next;
         }
     }
     if cells.is_empty() {
@@ -196,6 +239,12 @@ pub fn cast_mark(state: &Value, command: &Value, spell: &Value, damage_type: &st
     let round = combat_round(state);
     let minute = elapsed_minutes(state);
     let burns = !burning.is_empty();
+    let mut marked = as_json(&cells);
+    for cell in marked.as_array_mut()? {
+        if wet.contains(&cell_key(cell)?) {
+            cell["surface"] = json!(match damage_type { "cold" => "ice", "lightning" => "charged", _ => "thawed" });
+        }
+    }
     Some(json!({
         "id": format!("terrain-mark:{source_event_id}"),
         "version": MARK_VERSION,
@@ -204,7 +253,7 @@ pub fn cast_mark(state: &Value, command: &Value, spell: &Value, damage_type: &st
         "spell_id": spell.get("id").cloned().unwrap_or(Value::Null),
         "source_event_id": source_event_id,
         "location_id": map.location_id,
-        "cells": as_json(&cells),
+        "cells": marked,
         "burning_cells": as_json(&burning),
         "round": round,
         "minute": minute,
@@ -218,9 +267,34 @@ pub(crate) fn push_cast_mark(events: &mut Vec<Value>, context: &crate::context::
     if !context.is_true(CONTEXT_KEY) {
         return;
     }
-    let Some(mark) = cast_mark(state, command, spell, damage_type, source_event_id) else { return };
+    // У одиночных заклинаний берём только подтверждённые попадания.
+    let hits: Vec<_> = events.iter().filter(|e| e["event_type"] == "DamageApplied"
+        && e["payload"]["spell_id"] == spell["id"] && e["payload"]["damage_type"] == damage_type)
+        .flat_map(|e| e["target_ids"].as_array().into_iter().flatten())
+        .filter_map(|id| actor_point(state,id.as_str()?)).collect();
+    let Some(mark) = mark_for_hits(state, command, spell, damage_type, source_event_id, &hits) else { return };
     let rules = crate::core::command_with_rules(command, &[crate::command::rules::rule_ids::CONDITIONS]);
     events.push(crate::core::event_from(&rules, EVENT_TYPE, Some(json!({ "mark": mark })), Some(&json!([]))));
+}
+
+/// Временная поверхность существует только на своей карте. Лёд живёт два
+/// следующих раунда, разряд — один. Вне боя верхняя граница — минута.
+pub fn surface_cells(state: &Value, kind: &str) -> std::collections::HashSet<(i64,i64)> {
+    let mut result = std::collections::HashSet::new();
+    let mut location = None;
+    for mark in game::mechanics(state).get(STATE_KEY).and_then(Value::as_array).into_iter().flatten() {
+        if elapsed_minutes(state) >= int(mark.get("minute")).unwrap_or(0) + 1
+            || combat_round(state).zip(int(mark.get("round"))).is_some_and(|(now,start)| now < start || now > start + if kind == "ice" { 2 } else { 1 }) {
+            continue;
+        }
+        for cell in mark["cells"].as_array().into_iter().flatten().filter(|c| c["surface"] == kind) {
+            let here = location.get_or_insert_with(|| crate::tactical_geometry::scene_tactical_map(state).map(|map|map.location_id).unwrap_or_default());
+            if mark["location_id"].as_str() == Some(here.as_str()) {
+                result.extend(cell_key(cell));
+            }
+        }
+    }
+    result
 }
 
 fn cell_key(cell: &Value) -> Option<(i64, i64)> {

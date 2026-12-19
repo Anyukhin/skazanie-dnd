@@ -75,7 +75,7 @@ fn prepare(state: &Value, command: &Value) -> Result<Strike, Halt> {
                 "INVALID_WEAPON_PROFILE",
             ));
         }
-        if crate::tables::character_class_key(hero).as_deref() == Some("monk") {
+        if crate::tables::class_level(hero, "monk") > 0 {
             crate::combat::class_features::monk_martial_arts_attack_profile(Some(hero))?
         } else {
             // Не подмешиваем attackProfile запасного оружия к удару кулаком.

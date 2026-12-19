@@ -20,6 +20,7 @@ export type StreetWeapon = {
 export type WorldAction =
   | { type:'residentAttack'; seq:number; residentId:string; weapon:StreetWeapon }
   | { type:'chest'; seq:number; containerId:string }
+  | { type:'residentPocket'; seq:number; residentId:string }
   | { type:'residentEffect'; seq:number; residentId:string; choiceId:string }
   | { type:'residentCast'; seq:number; residentId:string; spellId:string; slotLevel:number; spellOption?:string; memory?:import('./types').MemoryEdit }
   | { type:'turn'; seq:number; action:'start'|'end'|'stop' }
@@ -203,6 +204,11 @@ export function worldAction(input: Record<string, unknown>, vendors: Array<{id: 
     // Здесь разрешено запросить осмотр. Владельца, положение и содержимое проверяет сервер.
     if (typeof input.containerId !== 'string' || !/^world-chest-[a-z0-9-]{1,110}$/.test(input.containerId)) return null
     return { type:'chest', seq, containerId:input.containerId }
+  }
+  if (input.type === 'residentPocket') {
+    const { residentId } = input
+    return typeof residentId === 'string' && residentId.trim() && residentId.length <= 120
+      ? { type:'residentPocket', seq, residentId } : null
   }
   if (input.type === 'residentEffect') {
     const { residentId, choiceId } = input

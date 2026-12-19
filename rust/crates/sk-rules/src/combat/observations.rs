@@ -9,6 +9,7 @@ use crate::geometry::forced::has_clear_actor_trajectory;
 use crate::tactical_geometry::actor_point;
 
 pub const OBSERVED_IMMUNITIES: &str = "observed_immunities";
+pub const OBSERVED_DEFENSES: &str = "observed_defenses";
 const OBSERVATION_VERSION: i64 = 1;
 
 /// Наблюдаемая тяжесть ран в тех же четырёх ступенях, что у фишек стола.
@@ -25,12 +26,13 @@ pub fn wound_band(actor: &Value) -> u8 {
 pub(crate) fn mark_observable_hit(command: &Value, payload: &mut Value) {
     if game::uses_2014(command)
         && matches!(command.get("command_type").and_then(Value::as_str), Some("MakeAttack" | "CastSpell" | "UseMonsterAction" | "UseLegendaryAction" | "UseCombatAction" | "UseItem"))
-        && js::is_true(payload.get("immune"))
+        && (js::is_true(payload.get("immune")) || (js::is_true(payload.get("resistant")) != js::is_true(payload.get("vulnerable"))
+            && js::safe_int(payload.get("applied_amount"), 0) > 0))
         && js::safe_int(payload.get("raw_amount"), 0) > 0
         && !js::is_true(payload.get("blocked_by_shield"))
         && !js::is_true(payload.get("retaliation"))
     {
-        payload["damage_observation_version"] = Value::from(OBSERVATION_VERSION);
+        payload["damage_observation_version"] = Value::from(if payload["immune"] == true { OBSERVATION_VERSION } else { 2 });
     }
 }
 
@@ -49,11 +51,23 @@ fn damage_type(value: &Value) -> Option<&str> {
     })
 }
 
+pub(crate) fn observed_response(event: &Event) -> Option<&'static str> {
+    if event.payload_int("damage_observation_version", 0) != 2 || event.payload_bool("immune")
+        || event.payload_int("raw_amount", 0) <= 0 || event.payload_int("applied_amount", 0) <= 0
+        || damage_type(&event.payload).is_none() { return None; }
+    match (event.payload_bool("resistant"), event.payload_bool("vulnerable")) {
+        (true, false) => Some("resistant"),
+        (false, true) => Some("vulnerable"),
+        _ => None,
+    }
+}
+
 pub(crate) fn record_hit(state: &mut Value, event: &Event) {
-    if event.payload_int("damage_observation_version", 0) != OBSERVATION_VERSION
+    let response = observed_response(event);
+    if response.is_none() && (event.payload_int("damage_observation_version", 0) != OBSERVATION_VERSION
         || !event.payload_bool("immune")
+        || event.payload_int("applied_amount", 0) != 0)
         || event.payload_int("raw_amount", 0) <= 0
-        || event.payload_int("applied_amount", 0) != 0
         || !matches!(event.visibility, Visibility::Public | Visibility::Party)
         || !game::combat_active(state)
         || !game::uses_2014(state)
@@ -69,6 +83,15 @@ pub(crate) fn record_hit(state: &mut Value, event: &Event) {
         return;
     }
     let mut observation = json!({ "actor_id": actor, "target_id": target, "damage_type": kind });
+    if let Some(response) = response {
+        if game::player_actor(state, actor).is_none() || !game::is_enemy_actor(state, target)
+            || crate::spells::visibility::unseen(state, actor, target)
+            || !crate::geometry::footprint::actor_footprint_visible(state, target, Some(to)) { return; }
+        observation["response"] = json!(response);
+        let records = js::array_mut(game::combat_mut(state), OBSERVED_DEFENSES);
+        if !records.contains(&observation) { records.push(observation); }
+        return;
+    }
     // Условная защита не доказывает постоянную невосприимчивость. Движок
     // определяет срок уже после попадания. Источник зрителю не передаётся.
     if !crate::damage::defense_for(state, target).immunities.iter().any(|value| value == kind) {

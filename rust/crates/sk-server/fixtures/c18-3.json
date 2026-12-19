@@ -2228,7 +2228,7 @@
         "turn_id": "turn-29d3e1673a45024d1c795097fa3e9e63",
         "engine_mode": "enforce",
         "state_version": 11,
-        "mechanics": "<sha256:b06f49a32b67691b349c2fa19cd0b60493e5aa98f153be8d139d51c9a694d5f4:12655>",
+        "mechanics": "<sha256:d6670e52a3e6d0ea1a2eb30a2069053ba57d1b20e8005e7e939f0170a6a10fff:12945>",
         "visible_state_changes": [
           {
             "event_type": "EncounterCreated",
@@ -3019,7 +3019,7 @@
               "Поле битвы"
             ]
           },
-          "mechanics": "<sha256:4883d788c2ac6941b5c4a8ae719892685d0d330f8de504248c3a4d83e8f70a7f:9073>",
+          "mechanics": "<sha256:170bc2877228fcc94ec459da5b9e311a236a7bc5635e794540271249ff434701:9246>",
           "ruleset_id": "srd_5_2_1",
           "ruleset_version": "5.2.1",
           "enabled_rule_packs": [
@@ -3132,7 +3132,7 @@
                 "x": 0,
                 "y": 1
               },
-              "distanceFeet": 45,
+              "distanceFeet": 40.311288741492746,
               "path": [
                 {
                   "x": 7,
@@ -3151,16 +3151,16 @@
                   "y": 2
                 },
                 {
+                  "x": 4,
+                  "y": 1
+                },
+                {
                   "x": 3,
-                  "y": 2
+                  "y": 1
                 },
                 {
                   "x": 2,
-                  "y": 2
-                },
-                {
-                  "x": 1,
-                  "y": 2
+                  "y": 1
                 },
                 {
                   "x": 1,
@@ -3169,6 +3169,16 @@
                 {
                   "x": 0,
                   "y": 1
+                }
+              ],
+              "combatPath": [
+                {
+                  "x": 12.192,
+                  "z": 3.048
+                },
+                {
+                  "x": 0,
+                  "z": 1.524
                 }
               ]
             },
@@ -3220,6 +3230,16 @@
                 {
                   "x": 2,
                   "y": 0
+                }
+              ],
+              "combatPath": [
+                {
+                  "x": 12.192,
+                  "z": 0
+                },
+                {
+                  "x": 3.048,
+                  "z": 0
                 }
               ]
             },
@@ -4168,7 +4188,7 @@
         "turn_id": "turn-29d3e1673a45024d1c795097fa3e9e63",
         "engine_mode": "enforce",
         "state_version": 11,
-        "mechanics": "<sha256:b06f49a32b67691b349c2fa19cd0b60493e5aa98f153be8d139d51c9a694d5f4:12655>",
+        "mechanics": "<sha256:d6670e52a3e6d0ea1a2eb30a2069053ba57d1b20e8005e7e939f0170a6a10fff:12945>",
         "visible_state_changes": [
           {
             "event_type": "EncounterCreated",
@@ -4959,7 +4979,7 @@
               "Поле битвы"
             ]
           },
-          "mechanics": "<sha256:4883d788c2ac6941b5c4a8ae719892685d0d330f8de504248c3a4d83e8f70a7f:9073>",
+          "mechanics": "<sha256:170bc2877228fcc94ec459da5b9e311a236a7bc5635e794540271249ff434701:9246>",
           "ruleset_id": "srd_5_2_1",
           "ruleset_version": "5.2.1",
           "enabled_rule_packs": [
@@ -5072,7 +5092,7 @@
                 "x": 0,
                 "y": 1
               },
-              "distanceFeet": 45,
+              "distanceFeet": 40.311288741492746,
               "path": [
                 {
                   "x": 7,
@@ -5091,16 +5111,16 @@
                   "y": 2
                 },
                 {
+                  "x": 4,
+                  "y": 1
+                },
+                {
                   "x": 3,
-                  "y": 2
+                  "y": 1
                 },
                 {
                   "x": 2,
-                  "y": 2
-                },
-                {
-                  "x": 1,
-                  "y": 2
+                  "y": 1
                 },
                 {
                   "x": 1,
@@ -5109,6 +5129,16 @@
                 {
                   "x": 0,
                   "y": 1
+                }
+              ],
+              "combatPath": [
+                {
+                  "x": 12.192,
+                  "z": 3.048
+                },
+                {
+                  "x": 0,
+                  "z": 1.524
                 }
               ]
             },
@@ -5160,6 +5190,16 @@
                 {
                   "x": 2,
                   "y": 0
+                }
+              ],
+              "combatPath": [
+                {
+                  "x": 12.192,
+                  "z": 0
+                },
+                {
+                  "x": 3.048,
+                  "z": 0
                 }
               ]
             },
@@ -6130,7 +6170,7 @@
         "turn_id": "turn-29d3e1673a45024d1c795097fa3e9e63",
         "engine_mode": "enforce",
         "state_version": 11,
-        "mechanics": "<sha256:b06f49a32b67691b349c2fa19cd0b60493e5aa98f153be8d139d51c9a694d5f4:12655>",
+        "mechanics": "<sha256:d6670e52a3e6d0ea1a2eb30a2069053ba57d1b20e8005e7e939f0170a6a10fff:12945>",
         "visible_state_changes": [
           {
             "event_type": "EncounterCreated",
@@ -6921,7 +6961,7 @@
               "Поле битвы"
             ]
           },
-          "mechanics": "<sha256:4883d788c2ac6941b5c4a8ae719892685d0d330f8de504248c3a4d83e8f70a7f:9073>",
+          "mechanics": "<sha256:170bc2877228fcc94ec459da5b9e311a236a7bc5635e794540271249ff434701:9246>",
           "ruleset_id": "srd_5_2_1",
           "ruleset_version": "5.2.1",
           "enabled_rule_packs": [
@@ -7034,7 +7074,7 @@
                 "x": 0,
                 "y": 1
               },
-              "distanceFeet": 45,
+              "distanceFeet": 40.311288741492746,
               "path": [
                 {
                   "x": 7,
@@ -7053,16 +7093,16 @@
                   "y": 2
                 },
                 {
+                  "x": 4,
+                  "y": 1
+                },
+                {
                   "x": 3,
-                  "y": 2
+                  "y": 1
                 },
                 {
                   "x": 2,
-                  "y": 2
-                },
-                {
-                  "x": 1,
-                  "y": 2
+                  "y": 1
                 },
                 {
                   "x": 1,
@@ -7071,6 +7111,16 @@
                 {
                   "x": 0,
                   "y": 1
+                }
+              ],
+              "combatPath": [
+                {
+                  "x": 12.192,
+                  "z": 3.048
+                },
+                {
+                  "x": 0,
+                  "z": 1.524
                 }
               ]
             },
@@ -7122,6 +7172,16 @@
                 {
                   "x": 2,
                   "y": 0
+                }
+              ],
+              "combatPath": [
+                {
+                  "x": 12.192,
+                  "z": 0
+                },
+                {
+                  "x": 3.048,
+                  "z": 0
                 }
               ]
             },
@@ -8122,7 +8182,7 @@
         "turn_id": "turn-6ffd47f6f699ac777e02ad85185d273c",
         "engine_mode": "enforce",
         "state_version": 13,
-        "mechanics": "<sha256:19723207d47d1fea95d7b0b4dab14aa8760251b6c0bc6724cfd40175c8274cd7:16067>",
+        "mechanics": "<sha256:39de26d8366b38166a9adc172dfde46153ff62fdaa9d5e497af31c6652a4e371:16377>",
         "visible_state_changes": [
           {
             "event_type": "EncounterCreated",
@@ -8563,7 +8623,7 @@
               "Поле битвы"
             ]
           },
-          "mechanics": "<sha256:a6616459e3153fbfb8a6cd898e1b572a1ec82fa2f30433a0b427f0c22b9b50d9:9583>",
+          "mechanics": "<sha256:711c0a28451399cb67ade3be9c511ff11c39b7db945005adf2f91e8dd97e586b:9754>",
           "actors": [
             {
               "id": "ally",
@@ -8662,7 +8722,7 @@
               "kind": "miss"
             },
             {
-              "id": "attack-resolved:npc:DEADLY-18:ac1906e6ea761ba744aecfce1874633f456e405f3031a84c5f027a52b861badc:1",
+              "id": "attack-resolved:npc:DEADLY-18:d2e3c4abefa0286c706c6aa1cbe6b94b10e6056b84a9640918b4e709852902a6:1",
               "x": 0,
               "y": 0,
               "text": "Промах",
@@ -8707,7 +8767,7 @@
                 "x": 0,
                 "y": 1
               },
-              "distanceFeet": 30,
+              "distanceFeet": 22.360679774997898,
               "path": [
                 {
                   "x": 2,
@@ -8722,8 +8782,8 @@
                   "y": 3
                 },
                 {
-                  "x": 0,
-                  "y": 3
+                  "x": 1,
+                  "y": 2
                 },
                 {
                   "x": 0,
@@ -8732,6 +8792,16 @@
                 {
                   "x": 0,
                   "y": 1
+                }
+              ],
+              "combatPath": [
+                {
+                  "x": 3.048,
+                  "z": 7.62
+                },
+                {
+                  "x": 0,
+                  "z": 1.524
                 }
               ]
             },
@@ -8777,7 +8847,7 @@
               "actionName": "Укус"
             },
             {
-              "id": "attack-resolved:npc:DEADLY-18:ac1906e6ea761ba744aecfce1874633f456e405f3031a84c5f027a52b861badc:1",
+              "id": "attack-resolved:npc:DEADLY-18:d2e3c4abefa0286c706c6aa1cbe6b94b10e6056b84a9640918b4e709852902a6:1",
               "sceneTurn": 1,
               "round": 1,
               "type": "attack",
@@ -8888,6 +8958,20 @@
                 {
                   "x": 0,
                   "y": 2
+                }
+              ],
+              "combatPath": [
+                {
+                  "x": 10.668,
+                  "z": 6.096
+                },
+                {
+                  "x": 0,
+                  "z": 6.096
+                },
+                {
+                  "x": 0,
+                  "z": 3.048
                 }
               ]
             },
@@ -9435,7 +9519,7 @@
             "creative_decision": null,
             "tactic": "пытается сковать цель",
             "target_id": "hero",
-            "idempotency_key": "npc:DEADLY-18:ac1906e6ea761ba744aecfce1874633f456e405f3031a84c5f027a52b861badc",
+            "idempotency_key": "npc:DEADLY-18:d2e3c4abefa0286c706c6aa1cbe6b94b10e6056b84a9640918b4e709852902a6",
             "state_version": 7
           },
           {
@@ -9449,7 +9533,7 @@
             "creative_decision": null,
             "tactic": "пытается сковать цель",
             "target_id": "hero",
-            "idempotency_key": "npc:DEADLY-18:d18db6a86147b6da7f91ef40f5f31ab96ff5e96acbc0df0a5f42ea26f8bcd729",
+            "idempotency_key": "npc:DEADLY-18:d4d79f3ae471fadd15b069f99b982e21c2310e72bcb1394a74560840b4b964d7",
             "state_version": 9
           },
           {
@@ -9524,7 +9608,7 @@
         "turn_id": "turn-6ffd47f6f699ac777e02ad85185d273c",
         "engine_mode": "enforce",
         "state_version": 13,
-        "mechanics": "<sha256:19723207d47d1fea95d7b0b4dab14aa8760251b6c0bc6724cfd40175c8274cd7:16067>",
+        "mechanics": "<sha256:39de26d8366b38166a9adc172dfde46153ff62fdaa9d5e497af31c6652a4e371:16377>",
         "visible_state_changes": [
           {
             "event_type": "EncounterCreated",
@@ -9965,7 +10049,7 @@
               "Поле битвы"
             ]
           },
-          "mechanics": "<sha256:a6616459e3153fbfb8a6cd898e1b572a1ec82fa2f30433a0b427f0c22b9b50d9:9583>",
+          "mechanics": "<sha256:711c0a28451399cb67ade3be9c511ff11c39b7db945005adf2f91e8dd97e586b:9754>",
           "actors": [
             {
               "id": "ally",
@@ -10064,7 +10148,7 @@
               "kind": "miss"
             },
             {
-              "id": "attack-resolved:npc:DEADLY-18:ac1906e6ea761ba744aecfce1874633f456e405f3031a84c5f027a52b861badc:1",
+              "id": "attack-resolved:npc:DEADLY-18:d2e3c4abefa0286c706c6aa1cbe6b94b10e6056b84a9640918b4e709852902a6:1",
               "x": 0,
               "y": 0,
               "text": "Промах",
@@ -10109,7 +10193,7 @@
                 "x": 0,
                 "y": 1
               },
-              "distanceFeet": 30,
+              "distanceFeet": 22.360679774997898,
               "path": [
                 {
                   "x": 2,
@@ -10124,8 +10208,8 @@
                   "y": 3
                 },
                 {
-                  "x": 0,
-                  "y": 3
+                  "x": 1,
+                  "y": 2
                 },
                 {
                   "x": 0,
@@ -10134,6 +10218,16 @@
                 {
                   "x": 0,
                   "y": 1
+                }
+              ],
+              "combatPath": [
+                {
+                  "x": 3.048,
+                  "z": 7.62
+                },
+                {
+                  "x": 0,
+                  "z": 1.524
                 }
               ]
             },
@@ -10179,7 +10273,7 @@
               "actionName": "Укус"
             },
             {
-              "id": "attack-resolved:npc:DEADLY-18:ac1906e6ea761ba744aecfce1874633f456e405f3031a84c5f027a52b861badc:1",
+              "id": "attack-resolved:npc:DEADLY-18:d2e3c4abefa0286c706c6aa1cbe6b94b10e6056b84a9640918b4e709852902a6:1",
               "sceneTurn": 1,
               "round": 1,
               "type": "attack",
@@ -10290,6 +10384,20 @@
                 {
                   "x": 0,
                   "y": 2
+                }
+              ],
+              "combatPath": [
+                {
+                  "x": 10.668,
+                  "z": 6.096
+                },
+                {
+                  "x": 0,
+                  "z": 6.096
+                },
+                {
+                  "x": 0,
+                  "z": 3.048
                 }
               ]
             },
@@ -10861,7 +10969,7 @@
         "turn_id": "turn-5bb0dbfa31bc2e385edde30547131878",
         "engine_mode": "enforce",
         "state_version": 11,
-        "mechanics": "<sha256:bf272839d3c2c05fc83fdfafd27cd2a3b1e4d9ddbbaaa2850d97021ebfc74e47:13315>",
+        "mechanics": "<sha256:c1c1ad5e12a9a3e68b8810bf0848b9f79946140e02f2f3f51fd514c97b70929d:13437>",
         "visible_state_changes": [
           {
             "event_type": "EncounterCreated",
@@ -11648,7 +11756,7 @@
               "Поле битвы"
             ]
           },
-          "mechanics": "<sha256:a1ea3998abe4b7709c25ce37e5e38d86b6cf30daea1289404d1328b02831faa6:8683>",
+          "mechanics": "<sha256:b1d104e2c00cae6f641f2634edadeaecc2dcfe5b0e32a3501ca91c0c77583cbb:8749>",
           "ruleset_id": "srd_5_2_1",
           "ruleset_version": "5.2.1",
           "enabled_rule_packs": [
@@ -11834,6 +11942,16 @@
                 {
                   "x": 1,
                   "y": 4
+                }
+              ],
+              "combatPath": [
+                {
+                  "x": 4.572,
+                  "z": 6.096
+                },
+                {
+                  "x": 1.524,
+                  "z": 6.096
                 }
               ]
             },

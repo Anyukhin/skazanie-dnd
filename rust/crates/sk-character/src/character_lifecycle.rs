@@ -125,6 +125,8 @@ const DEFAULT_BASE_SPEED: i64 = 30;
 const UNCLAIMED_CHARACTER_ROLE: &str = "Герой ещё не создан · ур. 1";
 const DEFAULT_SOURCE_RULE: &str = "srd_5_2_1:resources:spending";
 
+mod multiclass;
+
 const HIT_DICE: [(&str, i64); 12] = [
     ("barbarian", 12),
     ("bard", 8),
@@ -1062,7 +1064,10 @@ pub fn normalized_hit_point_increases(actor: Option<&Value>, level: Option<i64>,
     if items.len() as i64 > (level - 1).max(0) {
         return invalid("hit_point_increases содержит больше уровней, чем герой уже получил", "INVALID_HIT_POINT_HISTORY");
     }
-    items.iter().enumerate().map(|(index, entry)| integer(Some(entry), &format!("hit_point_increases.{index}"), 1, hit_die, None)).collect()
+    items.iter().enumerate().map(|(index, entry)| {
+        let die = prop(actor, "classHistory").and_then(|h|h.get(index+1)).and_then(Value::as_str).and_then(multiclass::die).unwrap_or(hit_die);
+        integer(Some(entry), &format!("hit_point_increases.{index}"), 1, die, None)
+    }).collect()
 }
 
 /// `deriveMaximumHitPoints(actor, { level, abilities })`.
@@ -1138,14 +1143,16 @@ pub fn derive_armor_class(actor: Option<&Value>, abilities: Option<&Abilities>, 
     };
     let profiles = normalized_armor_profiles(armor_profiles)?;
     let key = class_key(actor);
+    let defense_class = array_of(prop(actor, "classHistory")).iter().filter_map(Value::as_str)
+        .find(|key| matches!(*key, "barbarian" | "monk")).or(key.as_deref());
     let dexterity = modifier_of(abilities.get("dex")) as f64;
     let equipped = equipped_armor_entries(actor, profiles);
     let kind = |entry: &ArmorEntry<'_>, expected: &str| is_str(entry.profile.get("kind"), expected);
     let unarmored_base = if js::truthy(path(actor, &["creationBenefits", "unarmored_armor_class"])) {
         js::number(path(actor, &["creationBenefits", "unarmored_armor_class", "base"])) + dexterity
-    } else if key.as_deref() == Some("barbarian") {
+    } else if defense_class == Some("barbarian") {
         10.0 + dexterity + modifier_of(abilities.get("con")) as f64
-    } else if key.as_deref() == Some("monk") && !equipped.iter().any(|entry| kind(entry, "shield")) {
+    } else if defense_class == Some("monk") && !equipped.iter().any(|entry| kind(entry, "shield")) {
         10.0 + dexterity + modifier_of(abilities.get("wis")) as f64
     } else if key.as_deref() == Some("warlock") && normalized_selected_feature_ids(actor).iter().any(|id| id == "armor-of-shadows") {
         13.0 + dexterity
@@ -1676,18 +1683,21 @@ pub fn validate_level_up_command(command: Option<&Value>, state: Option<&Value>,
     } else {
         "milestone"
     };
-    let hit_die = hit_die_for(Some(actor));
+    let advancement = multiclass::advance(actor, command, state, creation_level_up, current_level)?;
+    let hit_die = advancement.as_ref().and_then(|v| v["class_id"].as_str()).and_then(multiclass::die).unwrap_or_else(||hit_die_for(Some(actor)));
     let raw_roll = nullish(command.get("hit_point_roll"), command.get("hitPointRoll"));
     let hit_point_roll = if js::present(raw_roll) { integer(raw_roll, "hit_point_roll", 1, hit_die, None)? } else { fixed_hit_point_increase(hit_die) };
     let hit_point_policy = if js::present(raw_roll) { "server_roll" } else { "fixed_average" };
     let before = derive_maximum_hit_points(Some(actor), Some(current_level), None)?;
-    let mut increases = normalized_hit_point_increases(Some(actor), Some(current_level), Some(hit_die))?;
+    let mut increases = normalized_hit_point_increases(Some(actor), Some(current_level), None)?;
+    if advancement.is_some() { increases.resize((current_level - 1) as usize, fixed_hit_point_increase(hit_die_for(Some(actor)))); }
     increases.push(hit_point_roll);
     let mut after_actor = spread_of(Some(actor));
+    multiclass::apply(&mut after_actor, advancement.as_ref());
     after_actor.insert("level".into(), int(next_level));
     after_actor.insert("hitPointIncreases".into(), Value::Array(increases.into_iter().map(int).collect()));
     let after = derive_maximum_hit_points(Some(&Value::Object(after_actor)), Some(next_level), None)?;
-    Ok(json!({
+    let mut result = json!({
         "command_type": "LevelUp",
         "actor_id": actor_id,
         "target_id": actor_id,
@@ -1705,7 +1715,12 @@ pub fn validate_level_up_command(command: Option<&Value>, state: Option<&Value>,
         "max_hp_after": after["value"],
         "source_rule_ids": command_source_rules(command, DEFAULT_SOURCE_RULE),
         "visibility": "party",
-    }))
+    });
+    if let Some(data) = advancement {
+        result["multiclass"] = data;
+        result["source_rule_ids"] = json!(["phb_2014:chapter_6:multiclassing"]);
+    }
+    Ok(result)
 }
 
 /// `[...(command.source_rule_ids ?? [fallback])]`.
@@ -1732,6 +1747,7 @@ pub fn level_up_event(command: Option<&Value>) -> LifecycleResult<Value> {
     for key in ["hit_die", "hit_point_roll", "hit_point_policy", "max_hp_before", "max_hp_after"] {
         put(&mut payload, key, field(key));
     }
+    put(&mut payload, "multiclass", field("multiclass"));
     payload.insert("resource_grant_version".into(), int(1));
     let mut event = Map::new();
     event.insert("event_type".into(), json!("CharacterLeveledUp"));
@@ -2219,13 +2235,16 @@ fn apply_level_up(next: &Value, actor: &Value, payload: &Value, event_ruleset_id
     if level_after != previous_level + 1 {
         return invalid("Событие LevelUp должно повышать уровень ровно на один", "LEVEL_UP_STEP_INVALID");
     }
-    let hit_die = hit_die_for(Some(actor));
+    let advancement = field("multiclass");
+    let hit_die = advancement.and_then(|v|v["class_id"].as_str()).and_then(multiclass::die).unwrap_or_else(||hit_die_for(Some(actor)));
     let roll = integer(field("hit_point_roll"), "event.hit_point_roll", 1, hit_die, None)?;
     let experience_fallback = defined(actor.get("experience")).cloned().unwrap_or_else(|| int(0));
     let experience = integer(field("experience"), "event.experience", 0, MAX_EXPERIENCE, Some(&experience_fallback))?;
-    let mut increases = normalized_hit_point_increases(Some(actor), Some(previous_level), Some(hit_die))?;
+    let mut increases = normalized_hit_point_increases(Some(actor), Some(previous_level), None)?;
+    if advancement.is_some() { increases.resize((previous_level - 1) as usize, fixed_hit_point_increase(hit_die_for(Some(actor)))); }
     increases.push(roll);
     let mut updated = spread_of(Some(actor));
+    multiclass::apply(&mut updated, advancement);
     updated.insert("level".into(), int(level_after));
     if field("subclass_progression_version").and_then(Value::as_i64) == Some(1) {
         updated.insert("subclassProgressionVersion".into(), int(1));

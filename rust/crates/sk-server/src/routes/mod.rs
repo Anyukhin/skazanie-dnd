@@ -150,6 +150,12 @@ mod tests {
                 assert!(route.matcher.captures("/api/campaigns/ABC/join-guest?x", "/api/campaigns/ABC/join-guest").is_none());
                 continue;
             }
+            // Пинг и координация появились после архивирования JS.
+            if matches!(route.matcher.pattern, Pattern::Template("/api/campaigns/{id}/presence/ping")) {
+                assert_eq!(route.line, 4292);
+                assert!(matches!(&route.methods, Methods::One(method) if method.as_str() == "PUT"));
+                continue;
+            }
             if matches!(route.matcher.pattern, Pattern::Template("/api/campaigns/{id}/presence/coordination")) {
                 assert_eq!(route.line, 4293);
                 assert!(matches!(&route.methods, Methods::One(method) if method.as_str() == "PUT"));

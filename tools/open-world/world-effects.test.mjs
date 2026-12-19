@@ -9,9 +9,10 @@ const hooks=registerHooks({resolve(specifier,context,next){
 }})
 const {toWorld,toAtlas}=await import('./world-space.ts')
 const {heightAt}=await import('./terrain.ts')
-const {stepSurface,soundListener}=await import('./city-sound.ts')
+const {buildings}=await import('./buildings.ts')
+const {createCitySound,stepSurface,soundListener}=await import('./city-sound.ts')
 const {createMotes}=await import('./motes.ts')
-const {createWeather}=await import('./weather.ts')
+const {createWeather,precipitation}=await import('./weather.ts')
 hooks.deregister()
 
 test('Шаги определяют материал в атласе, слышимость источника зависит от расстояния в метрах',()=>{
@@ -55,4 +56,92 @@ test('Дождь следует за камерой на дальнем прич
     assert.equal(scene.children[0].visible,!inside)
     assert.deepEqual(scene.children[0].position.toArray(),eye.toArray())
   }
+})
+
+test('Город загружает только слышимые места и гасит записи при уходе, диалоге и скрытии',async t=>{
+  const rain=precipitation.value
+  precipitation.value=0
+  t.after(()=>{precipitation.value=rain})
+  const requests=[],players=[],gains=[]
+  const param=()=>({value:0,setTargetAtTime(v){this.value=v},setValueAtTime(){},linearRampToValueAtTime(){}})
+  const node=()=>({connect(next){this.next=next;return next},disconnect(){}})
+  let ctx
+  class Context {
+    currentTime=0
+    constructor(){ctx=this}
+    createGain(){const gain={...node(),gain:param()};gains.push(gain);return gain}
+    createStereoPanner(){return {...node(),pan:param()}}
+    createBufferSource(){return {...node(),playbackRate:param(),start(){players.push(this)},stop(){this.stopped=true}}}
+    async decodeAudioData(key){return {key,duration:7}}
+    async resume(){}
+    async suspend(){this.suspended=true}
+    async close(){this.closed=true}
+  }
+  const doc=new EventTarget(),win=new EventTarget()
+  win.clearTimeout=()=>{}
+  win.setTimeout=callback=>{win.pause=callback}
+  for(const [key,value] of Object.entries({document:doc,window:win,AudioContext:Context,fetch:async(url,{signal})=>{
+    requests.push({url,signal})
+    return {ok:!url.endsWith('shore.ogg'),arrayBuffer:async()=>url}
+  }})){
+    const old=Object.getOwnPropertyDescriptor(globalThis,key)
+    Object.defineProperty(globalThis,key,{value,configurable:true})
+    t.after(()=>old?Object.defineProperty(globalThis,key,old):delete globalThis[key])
+  }
+  const sound=createCitySound()
+  const at=async (x,z,room,scene={},quiet=false)=>{
+    for(let i=0;i<2;i++){
+      ctx.currentTime+=.1
+      sound.update(x,z,0,room,quiet,scene)
+      await new Promise(resolve=>setImmediate(resolve))
+    }
+  }
+  const local=key=>players.find(p=>p.buffer.key.endsWith('/places/'+key+'.ogg'))
+  const gain=key=>local(key).next.next
+  const world=(x,z)=>{const [u,v]=toWorld(x,z);return {x:u,z:v}}
+  assert.equal(requests.length,0)
+  sound.setSound(true)
+  await at(1104,216)
+  assert.ok(requests.every(r=>!r.url.includes('/places/')))
+  await at(1210,216)
+  assert.ok(local('lake')&&!local('shore'))
+  assert.ok(gain('lake').next.pan.value>0)
+  await at(1220,216)
+  assert.ok(gain('lake').next.pan.value<0)
+  assert.equal(requests.filter(r=>r.url.endsWith('shore.ogg')).length,1)
+  const forge=buildings.find(b=>b.kind==='forge'),mill=buildings.find(b=>b.model==='Mill')
+  await at(forge.x,forge.z,forge)
+  assert.ok(local('hammer'))
+  assert.equal(gain('lake').gain.value,0)
+  await at(mill.x,mill.z,mill)
+  assert.ok(local('347628')&&local('156653'))
+  const inn=buildings.find(b=>b.kind==='tavern'),fire=world(inn.x+2,inn.z)
+  await at(inn.x,inn.z,inn,{fire,upstairs:true})
+  assert.ok(!local('539811')&&!local('707262'))
+  await at(inn.x,inn.z,inn,{fire},true)
+  assert.ok(local('539811')&&local('707262'))
+  assert.equal(gains[0].gain.value,.15)
+  await at(inn.x,inn.z,{...inn,kind:'hall'},{fire})
+  assert.ok(local('717579'))
+  assert.equal(gains[0].gain.value,1)
+  await at(1104,216,undefined,{fire:world(1105,216),caravan:{cart:world(1113,216),horse:world(1110,216)}})
+  assert.ok(local('220786')&&local('437092')&&local('479797')&&local('549882'))
+  await at(1104,216)
+  assert.equal(gain('437092').gain.value,0)
+  await at(600,600,undefined,{caravan:{cart:world(602,600),horse:world(605,600)}})
+  assert.ok(local('479730'))
+  doc.hidden=true
+  doc.dispatchEvent(new Event('visibilitychange'))
+  assert.ok(local('479730').stopped)
+  win.pause()
+  assert.ok(ctx.suspended)
+  assert.ok(requests.filter(r=>r.url.includes('/places/')).every(r=>r.signal.aborted))
+  doc.hidden=false
+  doc.dispatchEvent(new Event('visibilitychange'))
+  sound.setSound(false)
+  const count=requests.length
+  await at(1210,216)
+  assert.equal(requests.length,count)
+  sound.dispose()
+  assert.ok(ctx.closed&&requests.every(r=>r.signal.aborted))
 })

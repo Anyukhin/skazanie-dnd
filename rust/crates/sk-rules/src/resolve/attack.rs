@@ -847,15 +847,11 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
     let on_hit = at(profile_ref, "on_hit").filter(|value| js::truthy(Some(value))).cloned();
     let mut secondary_damage: Option<(f64, String, Value)> = None;
     if landed && (configured.is_some() || js::present(command.get("damage_amount"))) {
-        let level = js::safe_int(at(actor_ref, "level"), 1);
-        let weapon_class = if game::uses_2014(&state) && level >= 9 && !actor_is_enemy && selected_profile.is_some() && !monk_bonus_attack && !replacing_weapon_hit {
-            actor_ref.and_then(crate::tables::character_class_key)
-        } else {
-            None
-        };
+        let level = crate::tables::feature_level(actor_ref, "barbarian");
+        let weapon_hit = game::uses_2014(&state) && !actor_is_enemy && selected_profile.is_some() && !monk_bonus_attack && !replacing_weapon_hit;
         // «Жестокий критический удар» добавляет одну кость оружия, даже
         // если у него несколько костей. Прибавка идёт после удвоения.
-        let brutal_dice = if critical && kind == Some("melee") && weapon_class.as_deref() == Some("barbarian") {
+        let brutal_dice = if critical && kind == Some("melee") && weapon_hit && actor_ref.is_some_and(|hero| crate::tables::class_level(hero, "barbarian") >= 9) {
             match level {
                 17.. => 3,
                 13.. => 2,
@@ -923,6 +919,7 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
         }
         let marked = target_conditions.contains(&format!("hunters-mark:{actor_id}")) || target_conditions.contains("hunters-mark") || target_conditions.contains("favored-foe");
         let mark_sides = if target_conditions.contains("favored-foe") {
+            let level = crate::tables::feature_level(actor_ref, "ranger");
             if level >= 10 {
                 8
             } else if level >= 6 {
@@ -1041,7 +1038,7 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
         // Улучшенная кара с 11-го уровня относится к самому оружию
         // ближнего боя, включая его метательный режим. Она не требует
         // ячейки. Оба источника излучения проходят сопротивление вместе.
-        let improved = level >= 11 && weapon_class.as_deref() == Some("paladin") && (kind == Some("melee") || (
+        let improved = weapon_hit && actor_ref.is_some_and(|hero| crate::tables::class_level(hero, "paladin") >= 11) && (kind == Some("melee") || (
             attack_kind == "thrown" && selected_item.as_ref().is_some_and(|item| {
                 let catalog = sk_items::item_catalog::catalog_item(&js::s(coalesce(&[item.get("catalog_id"), item.get("catalogId")])));
                 let combat = catalog.and_then(|entry| entry.get("combat")).or_else(|| item.get("combat"));

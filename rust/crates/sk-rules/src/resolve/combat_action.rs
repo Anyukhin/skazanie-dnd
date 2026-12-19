@@ -140,6 +140,13 @@ impl Act {
         self.action.get("id").and_then(Value::as_str).unwrap_or("")
     }
 
+    fn feature_level(&self) -> i64 {
+        match self.action["classKey"].as_str() {
+            Some(class) => crate::tables::feature_level(self.actor(), class).max(1),
+            None => js::safe_int(at(self.actor(), "level"), 1).max(1),
+        }
+    }
+
     fn effect(&self) -> Option<&Value> {
         self.action.get("effect")
     }
@@ -594,7 +601,7 @@ fn run(r: &mut Resolve<'_>, a: &Act) -> Flow {
     match id.as_str() {
         "shove" => return shove(r, a),
         "second-wind" => {
-            let expression = dice_expression(Some(&Value::String("1d10".into())), Some(&Value::from(js::safe_int(at(a.actor(), "level"), 1).max(1))), 10)?;
+            let expression = dice_expression(Some(&Value::String("1d10".into())), Some(&Value::from(crate::tables::feature_level(a.actor(), "fighter").max(1))), 10)?;
             return heal_self_roll(r, a, expression, "second_wind", &a.actor_id.clone());
         }
         "action-surge" => {
@@ -663,7 +670,7 @@ fn run(r: &mut Resolve<'_>, a: &Act) -> Flow {
             let check = a.roll(r, Value::String("1d100".into()), &format!("percent_check:{}", js::string(a.action.get("id"))))?;
             r.rolls.push(check.clone());
             r.events.push(event_from(&a.command, "DieRolled", Some(check.clone()), Some(&json!([]))));
-            let level = js::safe_int(at(a.actor(), "level"), 1).max(1);
+            let level = a.feature_level();
             let total = js::number(check.get("total"));
             r.events.push(a.action_event(vec![("success", Value::Bool(total <= level as f64)), ("roll", check.get("total").cloned().unwrap_or(Value::Null))]));
             Ok(())
@@ -1575,11 +1582,13 @@ fn hide(r: &mut Resolve<'_>, a: &Act, conditions: &sk_core::indexmap::IndexSet<S
     r.events.push(event_from(&a.rules(&[rule_ids::ABILITY_CHECK]), "AbilityCheckResolved", Some(Value::Object(payload)), Some(&a.actor_targets())));
     // Бросок остаётся на состоянии: внезапность сравнивает его с пассивной
     // Внимательностью противников в начале боя.
-    if js::truthy(check.get("success")) {
-        let payload = object(vec![("condition", Some(Value::String("hidden".into()))), ("duration", Some(Value::String("until-next-turn".into()))), ("check_total", check.get("total").cloned())]);
+    let concealed = js::truthy(check.get("success")) &&
+        !crate::stealth::detected(&a.state, &a.actor_id, check["total"].as_f64().unwrap_or_default(), &[]);
+    if concealed {
+        let payload = object(vec![("condition", Some(Value::String("hidden".into()))), ("duration", Some(Value::String("until-next-turn".into()))), ("check_total", check.get("total").cloned()), ("house_rule_id", Some(json!(crate::stealth::RULE)))]);
         r.events.push(event_from(&a.rules(&[rule_ids::CONDITIONS]), "ConditionAdded", Some(payload), Some(&a.actor_targets())));
     }
-    r.events.push(a.action_event(vec![("success", check.get("success").cloned().unwrap_or(Value::String(js::UNDEFINED.into())))]).strip_marker());
+    r.events.push(a.action_event(vec![("success", json!(concealed)), ("house_rule_id", json!(crate::stealth::RULE))]));
     Ok(())
 }
 
@@ -2137,7 +2146,7 @@ fn effect_contest(r: &mut Resolve<'_>, a: &Act) -> Flow {
 /// Лечение умением (16488–16509).
 fn effect_heal(r: &mut Resolve<'_>, a: &Act) -> Flow {
     let target = sk_core::game::find_actor(&a.state, &a.target_key).cloned();
-    let level = js::safe_int(at(a.actor(), "level"), 1).max(1);
+    let level = a.feature_level();
     let proficiency = js::safe_int(at(a.actor(), "proficiency"), 0).max(0);
     let ability = a.effect_field("ability").filter(|value| js::truthy(Some(value)));
     let bonus = (if js::truthy(a.effect_field("addLevel")) { level } else { 0 })
@@ -2190,7 +2199,7 @@ fn weapon_attack(r: &mut Resolve<'_>, a: &Act) -> Flow {
         a.spend(r)?;
     }
     let mut resource_spent = !spend_on_hit;
-    let level = js::safe_int(at(a.actor(), "level"), 1).max(1);
+    let level = a.feature_level();
     let mut tiers: Vec<(String, Value)> = match coalesce(&[a.effect_field("attacksByLevel")]) {
         Some(value) => crate::pause::object_entries(Some(value)),
         None => Vec::new(),
@@ -2393,7 +2402,7 @@ fn wild_shape_heal(r: &mut Resolve<'_>, a: &Act) -> Flow {
 /// Изгнание нежити (16619–16659).
 fn turn_undead(r: &mut Resolve<'_>, a: &Act) -> Flow {
     let dc = 8 + js::safe_int(at(a.actor(), "proficiency"), 0).max(0) + ability_of(a.actor(), "wis");
-    let level = js::safe_int(at(a.actor(), "level"), 1).max(1);
+    let level = crate::tables::feature_level(a.actor(), "cleric").max(1);
     let destroy_up_to = if level >= 17 {
         4.0
     } else if level >= 14 {

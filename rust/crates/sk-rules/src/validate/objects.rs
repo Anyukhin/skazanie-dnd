@@ -15,7 +15,7 @@ fn command_type(v: &Validation<'_>) -> String {
 }
 
 /// Глаголы объекта сцены (7857).
-const SCENE_OBJECT_INTENTS: [&str; 10] = ["inspect", "open", "lockpick", "take", "use", "topple", "ignite", "pray", "sit", "stand"];
+const SCENE_OBJECT_INTENTS: [&str; 11] = ["strike", "inspect", "open", "lockpick", "take", "use", "topple", "ignite", "pray", "sit", "stand"];
 
 /// Блок 54 (6998–7001): с баррикадой работает дееспособный живой.
 pub fn check_barricade_actor(v: &mut Validation<'_>) -> Step {

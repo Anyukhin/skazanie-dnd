@@ -36,5 +36,6 @@ fn broken_copy_of_data_root_names_pack_and_template() {
     assert!(errors.contains(&"data/rule_packs: srd_5_2_1: manifest.ruleset_id must be a non-empty string".to_string()), "{errors:?}");
     // Картинок `public/` в копии нет: каталог миров называет шаблон и файл.
     assert!(errors.iter().any(|error| error.starts_with("data/campaign-worlds-v1.json: templates[0].image")), "{errors:?}");
-    assert_eq!(errors.len(), 2, "{errors:?}");
+    assert!(errors.iter().any(|error| error.starts_with("data/world-chests-2014.json: ")), "{errors:?}");
+    assert_eq!(errors.len(), 3, "{errors:?}");
 }

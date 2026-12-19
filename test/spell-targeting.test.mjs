@@ -13,7 +13,7 @@ mkdirSync(join(temporary, 'server'))
 copyFileSync(new URL('../server/circular-area-geometry.mjs', import.meta.url), join(temporary, 'server/circular-area-geometry.mjs'))
 copyFileSync(new URL('../server/actor-footprint.mjs', import.meta.url), join(temporary, 'server/actor-footprint.mjs'))
 process.on('exit', () => rmSync(temporary, { recursive: true, force: true }))
-const modules = ['spell-targeting', 'tactical-ui', 'tactical-map-client', 'area-geometry', 'terrain-spell-preview']
+const modules = ['spell-targeting', 'tactical-ui', 'tactical-map-client', 'area-geometry', 'terrain-spell-preview', 'terrain-marks']
 // Типы проверяет общий build; здесь исполняются реальные модули без React/DOM.
 const compiled = spawnSync(process.execPath, [fileURLToPath(new URL('../node_modules/typescript/bin/tsc', import.meta.url)),
   '--ignoreConfig', '--noCheck', '--noResolve', '--target', 'ES2022', '--module', 'ESNext', '--moduleResolution', 'Bundler',

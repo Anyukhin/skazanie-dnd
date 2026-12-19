@@ -430,7 +430,7 @@ pub fn move_actor(r: &mut Resolve<'_>) -> Flow {
                     }
                     distance
                 } else {
-                    parts.cost(0, path.len(), |p| cost.metric_cost(p))
+                    parts.cost(0, path.len(), |p, transit| cost.metric_cost(p, transit))
                 };
                 movement_spent = (movement_spent - metric::credit(economy.as_ref().unwrap_or(&Value::Null))).max(0.0);
             }
@@ -547,7 +547,7 @@ pub fn move_actor(r: &mut Resolve<'_>) -> Flow {
         movement_cost = crate::geometry::terrain::movement_cost_of_path(&state, &actor_id, &path[..first], None);
         if let Some(parts) = &lengths {
             let cost = crate::geometry::terrain::movement_step_cost_for(&state, &actor_id, None);
-            movement_cost = parts.cost(0, first, |p| cost.metric_cost(p));
+            movement_cost = parts.cost(0, first, |p, transit| cost.metric_cost(p, transit));
         }
         let mut reached = first;
         let mut budget = speed as f64;
@@ -582,7 +582,7 @@ pub fn move_actor(r: &mut Resolve<'_>) -> Flow {
             let mut next = entry;
             let mut total = movement_cost;
             for step in &path[entry..end] {
-                let price = lengths.as_ref().map_or_else(|| cost.step_cost(*step), |parts| parts.cost(next + 1, next + 1, |p| cost.metric_cost(p)));
+                let price = lengths.as_ref().map_or_else(|| cost.step_cost(*step), |parts| parts.cost(next + 1, next + 1, |p, transit| cost.metric_cost(p, transit)));
                 if combat_active && metric::total(spent_before + total + price) > budget {
                     break;
                 }
@@ -593,7 +593,7 @@ pub fn move_actor(r: &mut Resolve<'_>) -> Flow {
             // клетки, останавливаемся до входа в неё.
             while next < end && next > entry && cost.through_creature_at(path[next - 1]) {
                 next -= 1;
-                total -= lengths.as_ref().map_or_else(|| cost.step_cost(path[next]), |parts| parts.cost(next + 1, next + 1, |p| cost.metric_cost(p)));
+                total -= lengths.as_ref().map_or_else(|| cost.step_cost(path[next]), |parts| parts.cost(next + 1, next + 1, |p, transit| cost.metric_cost(p, transit)));
             }
             if next == entry {
                 break;
@@ -716,7 +716,7 @@ pub fn move_actor(r: &mut Resolve<'_>) -> Flow {
             walked = r.project_events()?;
         }
     }
-    if combat_active && (crate::burning_surface::is_burning(&walked, &actor_id) || !crate::burning_surface::burning_cells(&walked).is_empty()) {
+    if combat_active {
         let burning = crate::burning_surface::entry_events(&walked, &command, &actor_id, route.points(), Some(to), "area-enter");
         if !burning.is_empty() {
             r.events.extend(burning);

@@ -163,6 +163,7 @@ export const COMPOSER_HEIGHT_KEY = 'skazanie-composer-height-v1'
 export const MAP_LEGEND_KEY = 'skazanie-map-legend-open-v1'
 export const BASE_ATTACK_ID = '__base-attack__'
 export const SCENE_OBJECT_VERB_LABELS: Record<SceneObjectIntent, string> = {
+  strike: 'Ударить',
   sit: 'Сесть за стол',
   stand: 'Встать из-за стола',
   inspect: 'Осмотреть',
@@ -454,7 +455,7 @@ export function sceneObjectVerbs(prop: TacticalProp): SceneObjectIntent[] {
   const projected = prop.interaction?.verbs ?? prop.interactionVerbs ?? []
   return [...new Set(projected.filter((verb): verb is SceneObjectIntent => (
     verb === 'inspect' || verb === 'open' || verb === 'lockpick' || verb === 'take' || verb === 'use'
-    || verb === 'topple' || verb === 'ignite' || verb === 'pray'
+    || verb === 'strike' || verb === 'topple' || verb === 'ignite' || verb === 'pray'
   )))]
 }
 

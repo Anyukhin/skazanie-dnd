@@ -411,12 +411,32 @@ pub fn pickpocket_npc(r: &mut Resolve<'_>) -> Flow {
     let actor = player_actor(&r.state, r.command.get("actor_id")).cloned();
     let npc_id = declared.get("npc_id").cloned().unwrap_or(Value::Null);
     let npc_key = js::string(Some(&npc_id));
+    let world = declared["world"] == true;
+    if world {
+        if r.context.get("worldAssaultApproval").is_none() && r.context.get("scenarioHostilityVoters").is_none()
+            && crate::npc_item_events::party_member_ids(&r.state).len() > 1 {
+            return Err(crate::pause::rule("Нужно согласие отряда", "WORLD_ASSAULT_VOTERS_REQUIRED"));
+        }
+        if super::world_vote::request(r, &[json!({"id":npc_id})], &[])? {
+            return Ok(());
+        }
+    }
     let modifier = ability_modifier(actor.as_ref().and_then(|actor| actor.get("abilities")).and_then(|abilities| abilities.get(PICKPOCKET_ABILITY)))
         + crate::checks::skills::skill_proficiency_bonus(actor.as_ref(), PICKPOCKET_SKILL, Some(&r.state));
     let mut options = Map::new();
     options.insert("modifier".into(), json!(modifier));
     put(&mut options, "difficulty", declared.get("difficulty"));
     options.insert("purpose".into(), json!(format!("pickpocket:{npc_key}")));
+    if world {
+        let preview = crate::preview_checks::preview_d20_check(&r.state, &json!({
+            "actorId":r.command["actor_id"], "kind":"check", "skill":PICKPOCKET_SKILL,
+            "ability":PICKPOCKET_ABILITY,"difficulty":declared["difficulty"]
+        }))?;
+        let actor_id = js::s(r.command.get("actor_id"));
+        let unseen = !crate::geometry::stormberg::residents::sees_hand(&r.state, &actor_id, &npc_key);
+        options.insert("advantage".into(), json!(unseen || preview["advantage"] == true));
+        options.insert("disadvantage".into(), preview["disadvantage"].clone());
+    }
     put(&mut options, "actorId", r.command.get("actor_id"));
     options.insert("visibility".into(), r.command.get("visibility").filter(|value| !value.is_null()).cloned().unwrap_or_else(|| json!("party")));
     let options = Value::Object(options);
@@ -437,7 +457,7 @@ pub fn pickpocket_npc(r: &mut Resolve<'_>) -> Flow {
     r.events.push(event_from(
         &hidden,
         "ConditionAdded",
-        Some(json!({ "condition": pickpocket_spent_condition(Some(&npc_id)), "duration": "until-long-rest", "source_actor": field(&r.command, "actor_id") })),
+        Some(json!({ "condition": pickpocket_spent_condition(Some(&npc_id)), "duration": if world && roll["success"] == true { "until-removed" } else { "until-long-rest" }, "source_actor": field(&r.command, "actor_id") })),
         Some(&npc_targets),
     ));
     if js::truthy(roll.get("success")) {
@@ -486,7 +506,19 @@ pub fn pickpocket_npc(r: &mut Resolve<'_>) -> Flow {
     payload.insert("policy_id".into(), json!(PICKPOCKET_POLICY_ID));
     // В версии 2 журнал фиксирует отдельно тех, кто действительно видел обе стороны.
     // Список хранится только в памяти мира, не в публичном результате броска.
-    payload.insert("schema_version".into(), json!(2));
+    payload.insert("schema_version".into(), json!(if world { 3 } else { 2 }));
+    if world {
+        let hero = js::s(r.command.get("actor_id"));
+        if sk_core::game::has_condition(&r.state, &hero, "hidden") {
+            r.events.push(event_from(&hidden, "ConditionRemoved", Some(json!({"condition":"hidden","reason":"pickpocket-noticed"})), Some(&actor_targets)));
+        }
+        use crate::geometry::stormberg::residents;
+        let mut witnesses: Vec<_> = residents::target(&r.state, &hero, &npc_key, 1.524)
+            .map(|npc| residents::pocket_observers(&r.state, &hero, npc))
+            .unwrap_or_default().into_iter().map(Value::String).collect();
+        witnesses.push(npc_id.clone());
+        payload.insert("witness_ids".into(), Value::Array(witnesses));
+    }
     r.events.push(event_from(&check_source, "NpcPickpocketNoticed", Some(Value::Object(payload)), Some(&npc_targets)));
     let options = json!({
         "npcId": npc_id,

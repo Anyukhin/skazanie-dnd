@@ -1,3 +1,4 @@
+import { CampFire, type CampHandler } from './CampFire'
 import { useState } from 'react'
 import { GuestRecovery } from './GuestRecovery'
 import { TableParty } from './GameTable'
@@ -233,10 +234,11 @@ export type PartyPageProps = {
   onOpenInventory: () => void
   onOpenJournal: () => void
   onOpenRoom: () => void
+  onCamp?: CampHandler
   onStartRest: (kind: 'short' | 'long') => Promise<CommandOutcome>
 }
 
-export function PartyPage({ account, state, players, selectedId, turnId, combatActive, accessibleHeroIds, ownedHeroIds, statusByHero, canInvite, canAct, onInvite, onSelect, onEdit, onOpenInventory, onOpenJournal, onOpenRoom, onStartRest }: PartyPageProps) {
+export function PartyPage({ account, state, players, selectedId, turnId, combatActive, accessibleHeroIds, ownedHeroIds, statusByHero, canInvite, canAct, onInvite, onSelect, onEdit, onOpenInventory, onOpenJournal, onOpenRoom, onCamp, onStartRest }: PartyPageProps) {
   const [section, setSection] = useState<Section>('overview')
   const [restError, setRestError] = useState<{ hero: string; message: string }>()
   const [restBusy, setRestBusy] = useState(false)
@@ -285,10 +287,11 @@ export function PartyPage({ account, state, players, selectedId, turnId, combatA
           : `Отдых · ${selected?.character ?? 'герой'}`}</strong>
         {activeRest
           ? <p>Длительность и завершение считает сервер.{activeRest.kind === 'short' && activeRest.reason !== 'knockout' ? ' Кости хитов тратятся в комнате.' : ''} <button type="button" className="party-link game-action is-compact" onClick={onOpenRoom}>В комнату</button></p>
-          : <div className="party-rest-actions">
+          : state.mechanics?.party_camp?.active ? null : <div className="party-rest-actions">
               <button className="game-action is-compact" type="button" disabled={restBlocked} onClick={() => { void startRest('short') }}>Короткий отдых · 1 час</button>
               <button className="game-action is-compact" type="button" disabled={restBlocked} onClick={() => { void startRest('long') }}>Долгий отдых · 8 часов</button>
             </div>}
+        {selected && onCamp && !combatActive && <CampFire key={selected.id} state={state} actor={selected.id} onCamp={onCamp} disabled={Boolean(restReason || restBusy)} />}
         {restReason && !activeRest && <p role="status">{restReason}</p>}
         {restError && restError.hero === selected?.id && !activeRest && <p className="error-text" role="alert">{restError.message}</p>}
       </div>

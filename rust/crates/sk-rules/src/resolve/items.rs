@@ -273,7 +273,17 @@ pub fn use_item(r: &mut Resolve<'_>) -> Flow {
         insert_present(&mut payload, "source_actor", command.get("actor_id"));
         payload.insert("rider_damage".into(), Value::String(js::string(profile.get("rider_damage"))));
         payload.insert("rider_damage_type".into(), Value::String(string_or(profile.get("rider_damage_type"), "poison")));
-        payload.insert("rider_source_name".into(), Value::String(js::string(item.get("name"))));
+        if profile["house_rule_id"] == "surface-dip-v1" {
+            let name = if profile["rider_damage_type"] == "fire" { "Огонь" } else { "Яд" };
+            payload.insert("rider_source_name".into(), json!(name));
+            payload.insert("house_rule_id".into(), profile["house_rule_id"].clone());
+            let started = crate::world_clock::world_time_seconds(&state);
+            payload.insert("timing_version".into(), json!(2));
+            payload.insert("started_at_seconds".into(), js::num(started));
+            payload.insert("expires_at_seconds".into(), js::num(started + 18.0));
+        } else {
+            payload.insert("rider_source_name".into(), Value::String(js::string(item.get("name"))));
+        }
         r.events.push(event_from(&command_with_rules(&command, &[rule_ids::CONDITIONS]), "ConditionAdded", Some(Value::Object(payload)), Some(&actor_targets(&command))));
     }
     if kind_is("knight_tear") {

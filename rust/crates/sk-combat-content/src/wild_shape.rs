@@ -106,12 +106,18 @@ pub fn beast_for_polymorph(id: &str) -> Option<Value> {
 
 /// Друид Круга луны.
 pub fn is_moon_druid(actor: Option<&Value>) -> bool {
+    if let Some(hero) = actor.filter(|a| a["classLevels"].is_object()) {
+        return is_moon_druid(Some(&sk_ruleset::character_progression::class_view(hero, "druid")));
+    }
     if crate::subclasses_2024::active(actor) { return false; }
     text::test(re!(r"луны|moon", "iu"), &js::s(nullish(prop(actor, "subclass"), prop(actor, "subClass"))))
 }
 
 /// Предельный показатель опасности зверя для друида; `-1` — облика ещё нет.
 pub fn wild_shape_challenge_limit(actor: Option<&Value>) -> f64 {
+    if let Some(hero) = actor.filter(|a| a["classLevels"].is_object()) {
+        return wild_shape_challenge_limit(Some(&sk_ruleset::character_progression::class_view(hero, "druid")));
+    }
     let level = jsv::max2(1.0, jsv::number_or(prop(actor, "level"), 1.0).trunc());
     if level < 2.0 {
         return -1.0;

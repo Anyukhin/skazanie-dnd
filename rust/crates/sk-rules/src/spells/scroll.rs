@@ -91,7 +91,7 @@ pub(crate) struct ScribePlan {
 pub(crate) fn scribe_plan(state: &Value, command: &Value) -> Result<ScribePlan, Halt> {
     use sk_economy::merchant_economy::currency_to_copper;
     let actor = js::s(command.get("actor_id"));
-    let Some(hero) = game::player_actor(state, &actor).filter(|hero| hero["characterClass"] == "wizard" && game::uses_2014(state)) else {
+    let Some(hero) = game::player_actor(state, &actor).filter(|hero| (hero["characterClass"] == "wizard" || hero["classLevels"]["wizard"].is_number()) && game::uses_2014(state)) else {
         return Err(rule("Переписывать свитки может только волшебник 2014 года", "WIZARD_REQUIRED"));
     };
     if game::combat_active(state) || js::truthy(state["mechanics"]["resting"].get(&actor))
@@ -104,20 +104,23 @@ pub(crate) fn scribe_plan(state: &Value, command: &Value) -> Result<ScribePlan, 
     let spell = &profile["use"]["spell_id"];
     let mut request = command.clone();
     request["spell_id"] = spell.clone();
-    let scroll = source(state, Some(hero), &request)?.ok_or_else(|| rule::<Halt>("Свиток недоступен", "INVALID_SPELL_SCROLL"))?;
+    let mut wizard = combat_spells::class_spell_actor(hero, "wizard");
+    if let Some(view) = &mut wizard { view["inventory"] = hero["inventory"].clone(); }
+    let book = wizard.as_ref().unwrap_or(hero);
+    let scroll = source(state, Some(book), &request)?.ok_or_else(|| rule::<Halt>("Свиток недоступен", "INVALID_SPELL_SCROLL"))?;
     let level = super::slots::spell_level(&scroll.card);
     let id = js::s(Some(spell));
-    if level < 1 || level > scroll.maximum || (sk_ruleset::catalog_policy::active(state) && !combat_spells::core_policy::spell_allowed(hero, &id)) {
+    if level < 1 || level > scroll.maximum || (sk_ruleset::catalog_policy::active(state) && !combat_spells::core_policy::spell_allowed(book, &id)) {
         return Err(rule("Волшебнику недоступно это заклинание или его круг", "SCRIBE_LEVEL_REQUIRED"));
     }
-    if !hero["knownSpellIds"].is_array() || !hero["preparedSpellIds"].is_array() {
+    if !book["knownSpellIds"].is_array() || !book["preparedSpellIds"].is_array() {
         return Err(rule("Сначала завершите выбор заклинаний волшебника", "SCRIBE_BOOK_REQUIRED"));
     }
-    if hero["knownSpellIds"].as_array().is_some_and(|ids| ids.contains(spell))
+    if book["knownSpellIds"].as_array().is_some_and(|ids| ids.contains(spell))
         || hero["scribedSpellIds"].as_array().is_some_and(|ids| ids.contains(spell)) {
         return Err(rule("Это заклинание уже есть в книге", "SCRIBE_ALREADY_KNOWN"));
     }
-    let specialist = js::safe_int(hero.get("level"), 1) >= 2 && matches!((hero["subclass"].as_str(), scroll.card["school"].as_str()),
+    let specialist = js::safe_int(book.get("level"), 1) >= 2 && matches!((book["subclass"].as_str(), scroll.card["school"].as_str()),
         (Some("Школа Воплощения"), Some("Воплощение")) | (Some("Школа Вызова"), Some("Вызов")));
     let hours = level * if specialist { 1 } else { 2 };
     let price = hours * 25;

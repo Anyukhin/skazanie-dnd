@@ -339,20 +339,29 @@ fn movement_remaining(state: &Value, actor_id: &str) -> f64 {
 fn approach_commands(state: &Value, actor_id: &str, target_id: &str, keep_distance_feet: f64, planned_movement_feet: f64) -> (Vec<Value>, Option<Point>) {
     let to = actor_point(state, target_id);
     let route = to.and_then(|to| shortest_tactical_path(state, actor_id, to, PathOptions { allow_occupied_destination: true, ..PathOptions::default() }));
-    let keep_cells = max2(0.0, (keep_distance_feet / 5.0).floor());
     let planned = if planned_movement_feet.is_nan() { 0.0 } else { planned_movement_feet };
     let available = movement_remaining(state, actor_id) - max2(0.0, planned);
-    // `stepsWithinSpeed`.
-    let budget = max2(0.0, (max2(0.0, available) / 5.0).floor());
-    let needed = max2(0.0, route.as_ref().map_or(0.0, |route| route.len() as f64) - keep_cells);
-    let steps = min2(needed, budget);
-    let step = route.as_ref().and_then(|route| {
-        let index = steps - 1.0;
-        (index >= 0.0 && index.fract() == 0.0).then(|| route.get(index as usize).copied()).flatten()
-    });
-    match step {
-        Some(step) if steps > 0.0 => (vec![json!({ "command_type": "MoveActor", "actor_id": actor_id, "to": point_json(step) })], Some(step)),
-        _ => (Vec::new(), actor_point(state, actor_id)),
+    let occupied = occupied_positions(state, Some(actor_id), true);
+    let mut chosen = None;
+    // Через союзника можно пройти, но на нём нельзя завершить движение.
+    // Длину маршрута в клетках нельзя использовать вместо стоимости пути
+    // или досягаемости с учётом диагоналей и радиусов обоих существ.
+    if let (Some(route), Some(actor)) = (route, game::find_actor(state, actor_id)) {
+        for (index, &step) in route.iter().enumerate() {
+            if Some(step) == to || footprint_body_occupied(actor, step, &occupied) {
+                continue;
+            }
+            if planned_cost(state, actor_id, &route[..=index]).is_some_and(|cost| cost <= available) {
+                chosen = Some(step);
+                if actor_distance_feet(state, actor_id, target_id, chosen, to) <= keep_distance_feet {
+                    break;
+                }
+            }
+        }
+    }
+    match chosen {
+        Some(step) => (vec![json!({ "command_type": "MoveActor", "actor_id": actor_id, "to": point_json(step) })], Some(step)),
+        None => (Vec::new(), actor_point(state, actor_id)),
     }
 }
 
@@ -447,6 +456,13 @@ pub fn plan_hero_turn(state: &Value, actor_id: &str) -> Result<TacticPlan, Halt>
     let mut commands = Vec::new();
     let mut position = from;
     if actor_distance_feet(state, actor_id, &target_id, position, actor_point(state, &target_id)) > attack_range {
+        if attack_range == 5.0 && sk_rules::geometry::footprint::combat_radius(state, &target_id).fract() != 0.0 {
+            let occupied = occupied_positions(state, Some(actor_id), true);
+            let budget = movement_remaining(state, actor_id) - standing_cost;
+            if let Some(step) = approach_between_cells(state, actor_id, &target_id, weapon_id.as_deref(), budget, &occupied)? {
+                return Ok(plan("close-and-attack", with_standing(vec![step, attack_command(&target_id)], &end)));
+            }
+        }
         let (moves, at) = approach_commands(state, actor_id, &target_id, attack_range, standing_cost);
         commands.extend(moves);
         position = at;
@@ -1261,9 +1277,6 @@ fn movement_candidate_within(tactics: &Tactics<'_>, actor_id: &str, target_id: &
             .map(|(_, route)| route)
             .unwrap_or_default();
     }
-    if route.is_empty() {
-        return Ok(None);
-    }
     let budget = movement_remaining(validation, actor_id) + extra_feet;
     let conditions = condition_ids(state, actor_id)?;
     let protected_movement = ["disengaged", "invisible", "zephyr-strike"].iter().any(|id| has(&conditions, id));
@@ -1302,6 +1315,13 @@ fn movement_candidate_within(tactics: &Tactics<'_>, actor_id: &str, target_id: &
         chosen = Some(*step);
         if forecast_reaches(working, actor_id, target_id, item_id)? {
             break;
+        }
+    }
+    if threats.is_empty() && sk_rules::geometry::footprint::combat_radius(validation, target_id).fract() != 0.0 {
+        if let Some(command) = approach_between_cells(validation, actor_id, target_id, item_id, budget, &occupied)? {
+            if extra_feet > 0.0 || tactics.validates(actor_id, &command) {
+                return Ok(Some(Movement { command }));
+            }
         }
     }
     if chosen.is_none() && threats.is_empty() {
@@ -1345,6 +1365,32 @@ fn free_cells_around(validation: &Value, actor: &Value, target_id: &str, occupie
         .map(|(x, y)| Point::new(x as f64, y as f64))
         .filter(|cell| !footprint_cells_for(Some(actor), Some(&point_json(*cell))).iter().any(|part| occupied.contains(&key(part.x as f64, part.y as f64)) || body.contains(&(part.x, part.y))))
         .collect()
+}
+
+/// У цели с чётной стороной центр лежит на пересечении клеток. Даже
+/// напротив бока цели 2×2 от центра свободной клетки до неё 5,406 фута.
+/// Доводим героя внутри клетки до границы досягаемости и проверяем удар.
+fn approach_between_cells(state: &Value, id: &str, target: &str, item: Option<&str>, budget: f64, occupied: &KeySet) -> Result<Option<Value>, Halt> {
+    use sk_rules::geometry::walk::combat::planned_cost_to;
+    use sk_rules::preview_attack::approach::melee_point;
+    let Some(actor) = game::find_actor(state, id) else { return Ok(None) };
+    let mut best: Option<(f64, Value)> = None;
+    let mut working = None;
+    for cell in free_cells_around(state, actor, target, occupied) {
+        let Some(point) = melee_point(state, id, target, cell, 5.0) else { continue };
+        let Some(route) = shortest_tactical_path(state, id, cell, PathOptions::default()) else { continue };
+        let Some(cost) = planned_cost_to(state, id, &route, &point) else { continue };
+        if cost <= 0.0 || cost > budget || best.as_ref().is_some_and(|(known, _)| cost >= *known) {
+            continue;
+        }
+        let projected = working.get_or_insert_with(|| state.clone());
+        set_position(projected, id, cell)?;
+        projected["mechanics"]["positions"][id]["combat_point"] = point.clone();
+        if forecast_reaches(projected, id, target, item)? {
+            best = Some((cost, json!({ "command_type": "MoveActor", "actor_id": id, "to": point_json(cell), "combat_point": point, "server_authoritative": true })));
+        }
+    }
+    Ok(best.map(|(_, command)| command))
 }
 
 /// `attackCellNearTarget`: ближайшая по цене пути свободная клетка вокруг цели,

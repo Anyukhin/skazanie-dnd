@@ -126,7 +126,8 @@ pub static ALLOWED_COMMAND_TYPES: LazyLock<IndexSet<&'static str>> = LazyLock::n
 
 /// Команды, которых не было в JS: они появились уже на Rust и в эталоне
 /// `ALLOWED_COMMAND_TYPES` JS (`fixtures/core.json`) не значатся.
-pub const RUST_ONLY_COMMAND_TYPES: [&str; 24] = [
+pub const RUST_ONLY_COMMAND_TYPES: [&str; 25] = [
+    "CampAction",
     "ScribeSpellScroll",
     crate::resolve::world_turns::START, crate::resolve::world_turns::END, crate::resolve::world_turns::STOP,
     crate::world_chests::COMMAND, crate::resolve::fountain::COMMAND,
@@ -162,7 +163,7 @@ pub const NEEDS_ACTOR_COMMAND_TYPES: &[&str] = &[
     "UseMonsterAction", "DeclareAction", "MakeAbilityCheck", "MakeSavingThrow", "MakeAttack", "MakeAreaAttack", "ChangeWeapon", "ApplyDamage", "ApplyHealing", "ReduceHitPointMaximum",
     "ResolveHeroDeath", crate::resolve::crown_trial::PROPOSE, crate::resolve::road_events::COMMAND, crate::resolve::city_jobs::COMMAND, crate::resolve::errands::COMMAND, crate::resolve::errands::ENTRY, crate::resolve::spell::minds::COMMAND, crate::resolve::fountain::COMMAND,
     "GrantTemporaryHitPoints", "SpendResource", "RestoreResource", "AddCondition", "RemoveCondition", "CastSpell",
-    "UseCombatAction", "MoveActor", "BarricadeDoor", "ClearDoorBarricade", "OperateSceneObject", "UseLevelTransition", "EndCombat", "EndTurn", "StartRest", "SpendHitPointDie",
+    "UseCombatAction", "MoveActor", "BarricadeDoor", "ClearDoorBarricade", "OperateSceneObject", "UseLevelTransition", "EndCombat", "EndTurn", "CampAction", "StartRest", "SpendHitPointDie",
     "CompleteRest", "StartConcentration", "EndConcentration", "GrantItem",
     "ProposeParley", "SettleParley", "ResolveGuardEncounter", "LootContainer", crate::world_chests::COMMAND, "AttackNpc",
     "CalmBeast", "FeedBeast", "ScareWithBeast",

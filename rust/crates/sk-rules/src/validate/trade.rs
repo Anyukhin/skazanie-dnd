@@ -293,6 +293,36 @@ pub fn check_pickpocket(v: &mut Validation<'_>) -> Step {
     if sk_core::game::combat_active(state) {
         return Err(rule("Посреди боя карманов не чистят", "COMBAT_ACTIVE"));
     }
+    use crate::geometry::stormberg::residents;
+    let hero = js::s(v.command.get("actor_id"));
+    if residents::vitals::by_id(state, &npc_id).is_some() {
+        let Some(npc) = residents::target(state, &hero, &npc_id, 1.524) else {
+            return Err(rule("Подойдите к жителю на расстояние вытянутой руки", "PICKPOCKET_OUT_OF_REACH"));
+        };
+        if crate::geometry::stormberg::magic::origin(state, &hero).is_none()
+            || !state["mechanics"]["positions"][&hero]["world"].is_object()
+            || ["invisible", "unconscious", "incapacitated"].iter().any(|c| sk_core::game::has_condition(state, &npc_id, c))
+            || ["blinded", "incapacitated", "stunned", "paralyzed", "unconscious"].iter().any(|c| sk_core::game::has_condition(state, &hero, c)) {
+            return Err(rule("Сейчас обчистить карман нельзя", "NPC_NOT_PRESENT"));
+        }
+        if condition_ids_for(state, &npc_id).contains(&pickpocket_spent_condition(Some(&json!(npc_id)))) {
+            return Err(rule("У этого человека карман уже пуст", "PICKPOCKET_POCKET_EMPTY"));
+        }
+        let observers = residents::pocket_observers(state, &hero, npc);
+        let mut declared = sk_items::pickpocket::pickpocket_difficulty_for(state, &json!({"id":npc.id}), Some(&json!(2+observers.len())));
+        declared["npc_id"] = json!(npc.id);
+        declared["npc_name"] = json!(npc.name);
+        declared["npc_role"] = json!(npc.role);
+        declared["world"] = json!(true);
+        // Внимательный очевидец способен заметить руку, даже если жертва отвлеклась.
+        for id in &observers {
+            let dc = sk_items::pickpocket::npc_passive_insight_for(state, &json!({"id":id}));
+            declared["difficulty"] = json!(dc.max(js::safe_int(declared.get("difficulty"),10)));
+        }
+
+        set_field(&mut v.command, "pickpocket", declared);
+        return Ok(());
+    }
     let present_npcs = sk_npc_world::npc_positioning::present_scene_npcs(state);
     let Some(npc) = present_npcs.iter().find(|candidate| js::string(candidate.get("id")) == npc_id) else {
         return Err(rule("Этого человека нет рядом", "NPC_NOT_PRESENT"));

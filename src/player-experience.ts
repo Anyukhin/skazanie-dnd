@@ -13,7 +13,14 @@ export function narratorAvailabilityMessage(health: AiHealth | null, selectedMod
 }
 
 /** Подпись класса всегда показывает текущий серверный уровень, даже у старого листа. */
-export function playerRoleLabel(player: { role: string; level: number }) {
+export function playerRoleLabel(player: { role: string; level: number; classLevels?: import('./types').Player['classLevels']; classHistory?: string[] }) {
+  if (player.classLevels) {
+    const labels: Record<string, string> = { barbarian: 'Варвар', bard: 'Бард', cleric: 'Жрец', druid: 'Друид',
+      fighter: 'Воин', monk: 'Монах', paladin: 'Паладин', ranger: 'Следопыт', rogue: 'Плут', sorcerer: 'Чародей', warlock: 'Колдун', wizard: 'Волшебник' }
+    const levels: Record<string, number | undefined> = player.classLevels
+    const classes = [...new Set([...(player.classHistory ?? []), ...Object.keys(levels)])].filter(key => labels[key] && levels[key])
+    if (classes.length > 1) return classes.map(key => labels[key] + ' ' + levels[key]).join(' / ') + ' · ур. ' + player.level
+  }
   const role = String(player.role ?? '').replace(/\s*·?\s*ур(?:\.|овень)?\s*\d+\s*$/iu, '').trim()
   return `${role || 'Герой'} · ур. ${player.level}`
 }

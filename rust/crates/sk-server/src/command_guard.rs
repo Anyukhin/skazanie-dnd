@@ -48,7 +48,7 @@ pub const PLAYER_COMBAT_COMMANDS: &[&str] = &[
 /// Вход в бой с NPC (`PLAYER_NPC_COMBAT_COMMANDS`).
 pub const PLAYER_NPC_COMBAT_COMMANDS: &[&str] = &["AttackNpc"];
 /// Отдых (`PLAYER_REST_COMMANDS`).
-pub const PLAYER_REST_COMMANDS: &[&str] = &["StartRest", "SpendHitPointDie", "CompleteRest"];
+pub const PLAYER_REST_COMMANDS: &[&str] = &["CampAction", "StartRest", "SpendHitPointDie", "CompleteRest"];
 /// Развитие героя (`PLAYER_CHARACTER_COMMANDS`).
 pub const PLAYER_CHARACTER_COMMANDS: &[&str] = &["SetCharacterChoices", "SetSpellSelections"];
 /// Жизненный цикл листа героя (`PLAYER_CHARACTER_LIFECYCLE_COMMANDS`).
@@ -727,7 +727,7 @@ pub fn sanitize_player_combat_command(caller: &Caller<'_>, state: &Value, input:
         "OperateSceneObject" => {
             let intent = s_or(get(source, "intent"), "inspect");
             put(&mut command, "prop_id", sliced(nn(get(source, "prop_id"), get(source, "propId")), 120));
-            put(&mut command, "intent", if ["inspect", "open", "lockpick", "take", "use", "topple", "ignite", "pray", "sit", "stand"].contains(&intent.as_str()) { intent } else { "inspect".into() });
+            put(&mut command, "intent", if ["strike", "inspect", "open", "lockpick", "take", "use", "topple", "ignite", "pray", "sit", "stand"].contains(&intent.as_str()) { intent } else { "inspect".into() });
             put(&mut command, "approach", "hand");
         }
         sk_rules::resolve::road_events::COMMAND => {
@@ -1069,7 +1069,7 @@ pub fn sanitize_player_rest_command(caller: &Caller<'_>, state: &Value, input: &
         return Err(policy_error("Команда не относится к отдыху", "PLAYER_COMMAND_FORBIDDEN"));
     }
     let start = kind == "StartRest";
-    let allowed = allowed_with(if start { &["kind"] } else { &[] });
+    let allowed = allowed_with(if kind == "CampAction" { &["camp_action", "camp_id", "speech", "companion"] } else if start { &["kind"] } else { &[] });
     reject_unexpected(input, &allowed, "Команда отдыха содержит запрещённые поля", "REST_COMMAND_UNKNOWN_FIELD")?;
     let rest_kind = get(Some(input), "kind");
     if start && rest_kind.is_some() && !matches!(rest_kind.and_then(Value::as_str), Some("short" | "long")) {
@@ -1083,7 +1083,17 @@ pub fn sanitize_player_rest_command(caller: &Caller<'_>, state: &Value, input: &
     let mut command = Map::new();
     put(&mut command, "command_type", kind.clone());
     put(&mut command, "actor_id", actor.clone());
-    if start {
+    if kind == "CampAction" {
+        for key in ["camp_action", "camp_id", "speech", "companion"] {
+            if let Some(value) = input.get(key) {
+                if !value.is_string() || js::s(Some(value)).chars().count() > 320 {
+                    return Err(policy_error("Проверьте поля привала и длину реплики", "CAMP_INVALID"));
+                }
+                put_raw(&mut command, key, Some(value));
+            }
+        }
+        put(&mut command, "house_rule_id", "skazanie:party-camp-v1");
+    } else if start {
         put(&mut command, "kind", if rest_kind.and_then(Value::as_str) == Some("long") { "long" } else { "short" });
     } else {
         let rest_id = get(lookup(get(get(Some(state), "mechanics"), "resting"), &actor), "rest_id");
@@ -1149,6 +1159,9 @@ pub fn sanitize_player_character_command(caller: &Caller<'_>, state: &Value, inp
     put_expected(&mut command, input);
     match kind.as_str() {
         "LevelUp" => {
+            for field in ["class_id", "multiclass_skill", "multiclass_instrument", "multiclass_subclass", "multiclass_features", "multiclass_magic"] {
+                put_raw(&mut command, field, get(source, field));
+            }
             let level = nn(get(source, "expected_level"), get(source, "expectedLevel"));
             if js::present(level) {
                 put_raw(&mut command, "expected_level", level);
@@ -1189,6 +1202,9 @@ pub fn sanitize_player_character_command(caller: &Caller<'_>, state: &Value, inp
         }
     } else {
         put(&mut command, "known_spell_ids", string_list(input, "known_spell_ids", "knownSpellIds"));
+        if let Some(class) = nn(get(source, "spell_class"), get(source, "spellClass")) {
+            put_raw(&mut command, "spell_class", Some(class));
+        }
         put(&mut command, "prepared_spell_ids", string_list(input, "prepared_spell_ids", "preparedSpellIds"));
     }
     Ok(with_fingerprint(command, character_build_fingerprint))
@@ -1690,7 +1706,7 @@ fn use_item(command: &mut Map<String, Value>, input: &Value, actor: &str) -> Gua
         point = Some(json!({ "x": js::num(js::number(get(requested_point, "x"))), "y": js::num(js::number(get(requested_point, "y"))) }));
     }
     let mode = text::trim(&js::s(nn(get(source, "use_mode"), get(source, "useMode")))).to_string();
-    if !mode.is_empty() && mode != "spill" {
+    if !mode.is_empty() && !matches!(mode.as_str(), "spill" | "dip_fire" | "dip_poison") {
         return Err(policy_error("Неизвестный режим применения предмета", "INVALID_ITEM_USE_MODE"));
     }
     let weapon_id = trimmed(nn(get(source, "weapon_id"), get(source, "weaponId")), 120);

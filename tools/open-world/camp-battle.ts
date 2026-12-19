@@ -172,6 +172,21 @@ export function createCampBattle(scene:T.Scene,camera:T.Camera,field:HTMLCanvasE
         point(p.x+r*Math.cos(a*Math.PI/24),p.z+r*Math.sin(a*Math.PI/24))
       }
     }
+    for (const actor of state.actors) for (const tile of actor.sight?.tiles ?? []) {
+      const {x,z}=position(tile), r=spacing/2
+      color.setHex(tile.close?0xff603b:tile.dim?0xb58d62:0xef985d)
+      const corners=[[x-r,z-r],[x+r,z-r],[x+r,z+r],[x-r,z+r]]
+      for(let i=0;i<4;i++)if(tile.border & (1<<i)){
+        const a=corners[i], b=corners[(i+1)%4]
+        for(let j=0;j<4;j++)for(const t of [j/4,(j+1)/4])point(a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t)
+      }
+      // Штриховка различает ближнюю зону и полутень также без цвета.
+      const count=tile.close?8:tile.dim?2:4
+      for(let i=0;i<count;i++){
+        const shift=spacing*((i+.5)/count-.5)
+        point(x-r,z+shift);point(x+r,z+shift)
+      }
+    }
     const selected=state.actors.find(a=>a.id===state?.selectedId&&a.alive)
     if(selected){
       color.setHex(selected.kind==='enemy'?0xff885c:0xffdc86)
@@ -416,7 +431,8 @@ export function createCampBattle(scene:T.Scene,camera:T.Camera,field:HTMLCanvasE
         const id=cue?.kind==='strike'&&cue.actorId===data.id?cue.targetId
           :cue?.kind==='condition'&&cue.sourceActorId===data.id?cue.targetId:undefined
         const look=(id&&figures.get(id)?.root.position)||(data.kind==='enemy'?local.position:target)
-        if(look && look!==p)root.rotation.y=Math.atan2(look.x-p.x,look.z-p.z)
+        if(!id && data.sight)root.rotation.y=data.sight.yaw
+        else if(look && look!==p)root.rotation.y=Math.atan2(look.x-p.x,look.z-p.z)
       }
       p.y=groundHeight(p.x,p.z)+(data.altitudeMeters??0)
       if(flight&&figure===thrown)p.copy(flight.point)
@@ -598,5 +614,5 @@ export function createCampBattle(scene:T.Scene,camera:T.Camera,field:HTMLCanvasE
     onHover(selection)
   })
   field.addEventListener('pointerleave',()=>{if(state)onHover()})
-  return {sync,update,pick,position,focus,beforePose:()=>{groundItems.restore();heldSpell.beforePose()},burstPhase:effects.burstPhase,actorRoot:(id:string)=>figures.get(id)?.root}
+  return {sync,update,pick,hit,position,focus,beforePose:()=>{groundItems.restore();heldSpell.beforePose()},burstPhase:effects.burstPhase,actorRoot:(id:string)=>figures.get(id)?.root}
 }

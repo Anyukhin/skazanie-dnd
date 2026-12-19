@@ -92,8 +92,10 @@ ported! {
 
 /// События без аналога в `switch` JS, зарегистрированные в общей таблице.
 pub(super) const RUST_ONLY_LABELS: &[&str] = &[
+    "CampChanged",
     "SpellScrollScribed",
     "SpellAreaMoved",
+    "SceneObjectStruck",
     "SpellObjectChanged",
     "SpellObjectMoved",
     "SpellTerrainShaped",
@@ -186,6 +188,7 @@ pub(super) const BRANCHES: &[(&str, Handler)] = &[
     ("ShapeReverted", effects_shape_reverted),
     ("SpellAreaMoved", effects_spell_area_moved),
     ("SpellAreaCreated", effects_spell_area_created),
+    ("SceneObjectStruck", scene::scene_object_struck),
     ("SpellObjectChanged", scene::spell_object_changed),
     ("SpellObjectMoved", scene::spell_object_moved),
     ("SpellTerrainShaped", scene::spell_terrain_shaped),
@@ -224,6 +227,7 @@ pub(super) const BRANCHES: &[(&str, Handler)] = &[
     ("CombatRoundTimeMarked", turns_combat_round_time_marked),
     ("TurnStarted", turns_turn_started),
     ("ActorMoved", scene::actor_moved),
+    ("CampChanged", social::camp_changed),
     ("RestStarted", turns_rest_started),
     ("HitPointDieSpent", turns_hit_point_dice_changed),
     ("HitPointDiceRestored", turns_hit_point_dice_changed),

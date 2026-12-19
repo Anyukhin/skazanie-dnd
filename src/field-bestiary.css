@@ -21,6 +21,10 @@
   color-scheme: dark;
 }
 .bestiary::backdrop { background: rgb(8 6 4 / .76); backdrop-filter: blur(5px); }
+.bestiary.enemy-inspection { width: min(510px, calc(100vw - 24px)); }
+.enemy-inspection .bestiary-title h2 { flex: 1; font-size: 1.25em; }
+.enemy-inspection .bestiary-facts { padding: 18px 24px; }
+.enemy-inspection .bestiary-facts section + section { margin-top: 16px; }
 .bestiary :is(h2,h3,h4,p) { margin: 0; }
 .bestiary :focus-visible { outline: 2px solid var(--acc2); outline-offset: -2px; }
 .bestiary-title {

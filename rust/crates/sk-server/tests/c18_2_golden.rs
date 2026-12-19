@@ -127,6 +127,18 @@ async fn merchant_trade_matches_js_golden() {
         if exchange.body_norm == json!("<skip>") {
             continue;
         }
+        // Первая цена в лавке до торга. Наценка 10%, скидка за Харизму 3%.
+        if index == 15 {
+            let quote = &body["merchant_view"]["buy_quotes"][0];
+            assert_eq!(quote["breakdown"]["customer_adjustment_percent"], -3);
+            assert_eq!(quote["unit_price_cp"], 5_000 * (100 + 10 - 3) / 100);
+        }
+        if index == 30 || index == 31 {
+            let sale = &body["mechanics"][0]["payload"];
+            assert_eq!(sale["total_price_cp"], 5_350);
+            assert_eq!(sale["balance_after_cp"], 10_100 - 5_350);
+            assert_eq!(sale["merchant_purse_after_cp"], 20_000 + 5_350);
+        }
         let actual = reduce(roll_ids(&normalize(&body)));
         if actual != exchange.body_norm {
             mismatches.push(format!("{label}: тело\n  Rust: {}\n  JS:   {}", sk_core::text::head(&actual.to_string(), 3_000), sk_core::text::head(&exchange.body_norm.to_string(), 3_000)));

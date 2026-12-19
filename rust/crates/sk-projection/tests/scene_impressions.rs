@@ -56,3 +56,20 @@ fn changing_actor_recomputes_perception_and_hides_private_events() {
     state["scene"]["cells"][14]["revealed"] = json!(false);
     assert!(view(&state, "reader")["scene"].get("impressions").is_none());
 }
+
+#[test]
+fn illusion_removal_is_private_even_when_only_effect_id_identifies_the_spell() {
+    let state = json!({"players":[{"id":"mage"},{"id":"guest"}],"partyMemberIds":["mage","guest"],
+        "enemies":[],"scene":{"cells":[]},"mechanics":{}});
+    let user = json!({"role":"player","heroIds":["mage","guest"]});
+    let events = json!([{"event_type":"SpellAreaRemoved","actor_id":"mage",
+        "payload":{"effect_id":"silent-image:secret-command","save_dc":17}}]);
+    let project = |actor: &str| {
+        mechanics_for_viewer(Some(&events), Some(&user), Some(&json!(actor)), Some(&state))
+            .unwrap()
+            .unwrap()
+    };
+    assert_eq!(project("guest"), json!([]));
+    assert_eq!(project("mage"), json!([{"event_type":"SpellAreaRemoved","actor_id":"mage",
+        "payload":{"effect_id":"area-public-v1:d1f3d956e061617d216ba260"}}]));
+}

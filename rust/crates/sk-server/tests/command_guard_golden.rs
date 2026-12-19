@@ -259,6 +259,10 @@ fn command_guard_matches_js_golden() {
             ];
             actual.strip_prefix(&turns).expect("порядок прогулки")
                 .strip_suffix(&additions).expect("команды открытого мира")
+        } else if name == "PLAYER_REST_COMMANDS" {
+            actual.strip_prefix(&["CampAction"]).expect("действие у костра")
+        } else if name == "REST_PRIMARY_EVENT_TYPES" {
+            actual.strip_prefix(&["CampChanged"]).expect("событие лагеря")
         } else if name == "PLAYER_ITEM_COMMANDS" {
             actual.strip_suffix(&["ScribeSpellScroll"]).expect("переписывание свитка")
         } else if name == "ITEM_PRIMARY_EVENT_TYPES" {

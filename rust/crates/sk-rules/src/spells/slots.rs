@@ -174,6 +174,11 @@ pub fn choose_spell_slot(state: &Value, actor_id: &str, spell: Option<&Value>, r
             Some(value) if !value.is_null() => js::number(Some(&value)),
             _ => level as f64,
         };
+        if slot_name == "pact_slots" && (pool.current <= 0 || (explicit && requested != fixed)) {
+            if let Some(other) = spell.get("fallbackSlotResource").filter(|v| js::s(Some(v)).starts_with("spell_slots_")) {
+                return choose_spell_slot(state, actor_id, Some(&with_slot_resource(spell, other)), requested_level, None);
+            }
+        }
         require_fixed(fixed)?;
         return Ok((pool.current > 0).then(|| SpellSlot { resource: slot_name, level: fixed as i64, pool }));
     }
@@ -186,6 +191,14 @@ pub fn choose_spell_slot(state: &Value, actor_id: &str, spell: Option<&Value>, r
         let pool = resource_pool(state, actor_id, &resource, 0);
         if pool.current > 0 {
             return Ok(Some(SpellSlot { resource, level, pool }));
+        }
+    }
+    if let Some(other) = spell.get("fallbackSlotResource").filter(|v| v.as_str() == Some("pact_slots")) {
+        let next = with_slot_resource(spell, other);
+        let actor = sk_core::game::find_actor(state, actor_id);
+        let fixed = sk_combat_content::combat_spells::fixed_spell_slot_level_for(actor, Some(&next));
+        if !explicit || fixed.as_ref().and_then(Value::as_f64) == Some(requested) {
+            return choose_spell_slot(state, actor_id, Some(&next), requested_level, None);
         }
     }
     Ok(None)

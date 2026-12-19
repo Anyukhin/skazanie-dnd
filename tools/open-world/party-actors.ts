@@ -138,5 +138,6 @@ export function createPartyActors(scene: Scene, local: Group) {
   const visiblePositions = () => Array.from(figures.values())
     .filter(f => f.root !== local && f.root.visible && f.actor)
     .map(f => f.root.position)
-  return { sync, update, visiblePositions, actorRoot:(id:string)=>figures.get(id)?.root }
+  const crouched = () => Array.from(figures.values()).some(f => f.root === local && f.crouched)
+  return { sync, update, visiblePositions, crouched, actorRoot:(id:string)=>figures.get(id)?.root }
 }

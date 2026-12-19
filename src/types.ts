@@ -228,6 +228,11 @@ export type Player = {
   character: string
   role: string
   characterClass?: DndClassKey
+  classLevels?: Partial<Record<DndClassKey, number>>
+  classHistory?: DndClassKey[]
+  classSubclasses?: Partial<Record<DndClassKey, string>>
+  classFeatures?: Partial<Record<DndClassKey, string[]>>
+  classSpells?: Partial<Record<DndClassKey, { knownSpellIds: string[]; preparedSpellIds: string[]; bardSecrets?: Player['bardSecrets'] }>>
   subclass?: string
   subclassCatalogVersion?: 'phb-2024-v1'
   selectedFeatureIds?: string[]
@@ -390,6 +395,7 @@ export type CombatSpell = {
   innateCastLevel?: number
   /** Обычная ячейка класса после исчерпания врождённого ресурса. */
   fallbackSlotResource?: string
+  pactSlotLevel?: number
   spellcastingAbility: 'str' | 'dex' | 'con' | 'int' | 'wis' | 'cha'
   concentration?: boolean
   description?: string
@@ -652,6 +658,12 @@ export function normalSpellSlotLevelsFor(
     .sort((left, right) => left - right)
 }
 
+export function hasPactAlternative(spell: Pick<CombatSpell, 'slotResource' | 'fallbackSlotResource'>) {
+  const normal = (key?: string) => /^spell_slots_\d+$/u.test(key ?? '')
+  return (spell.slotResource === 'pact_slots' && normal(spell.fallbackSlotResource))
+    || (spell.fallbackSlotResource === 'pact_slots' && normal(spell.slotResource))
+}
+
 export type SpellSlotAvailability = {
   /** Ресурс, который будет потрачен без выбора обычной ячейки. */
   resource: string | null
@@ -667,13 +679,15 @@ export type SpellSlotAvailability = {
 
 /** Источники уже объявлены серверной карточкой; UI не выдаёт магию из других запасов. */
 export function spellCastingSourcesFor(
-  spell: Pick<CombatSpell, 'level' | 'slotResource' | 'slotLevel' | 'innateSpell' | 'innateCastLevel' | 'fallbackSlotResource'>,
+  spell: Pick<CombatSpell, 'level' | 'slotResource' | 'slotLevel' | 'innateSpell' | 'innateCastLevel' | 'fallbackSlotResource' | 'pactSlotLevel'>,
   resources: Readonly<Record<string, { current?: number }>>,
 ) {
   const sourceIds = [...new Set([spell.slotResource, spell.fallbackSlotResource].filter((value): value is string => Boolean(value)))]
   return sourceIds.map((resource) => {
     const ordinary = /^spell_slots_\d+$/u.test(resource)
-    const sourceSpell = { ...spell, slotResource: resource, fallbackSlotResource: undefined, ...(ordinary ? { innateSpell: false, innateCastLevel: undefined } : {}) }
+    const sourceSpell = { ...spell, slotResource: resource, fallbackSlotResource: undefined,
+      ...(ordinary || resource === 'pact_slots' ? { innateSpell: false, innateCastLevel: undefined } : {}),
+      ...(resource === 'pact_slots' && spell.pactSlotLevel ? { slotLevel: spell.pactSlotLevel } : {}) }
     return {
       resource,
       label: ordinary ? 'Ячейки класса' : resource === 'pact_slots' ? 'Магия договора' : resource === 'mystic_arcanum_6' ? 'Таинственный арканум' : resource.startsWith('species_spell_') ? 'Врождённая магия' : 'Особый ресурс',
@@ -692,7 +706,7 @@ export function spellCastingSourcesFor(
  * явно объявленный сервером fallbackSlotResource.
  */
 export function spellSlotAvailabilityFor(
-  spell: Pick<CombatSpell, 'level' | 'slotResource' | 'slotLevel' | 'innateSpell' | 'innateCastLevel' | 'fallbackSlotResource'> | null | undefined,
+  spell: Pick<CombatSpell, 'level' | 'slotResource' | 'slotLevel' | 'innateSpell' | 'innateCastLevel' | 'fallbackSlotResource' | 'pactSlotLevel'> | null | undefined,
   resources: Readonly<Record<string, { current?: number }>>,
 ): SpellSlotAvailability {
   const level = Math.max(0, Math.floor(Number(spell?.level) || 0))
@@ -700,6 +714,11 @@ export function spellSlotAvailabilityFor(
   if (level === 0 || !resource) return { resource: null, levels: [], fixedLevel: null, ready: true, usingFallback: false }
 
   const current = (key: string) => Number(resources[key]?.current ?? 0)
+  if (spell && hasPactAlternative(spell)) {
+    const sources = spellCastingSourcesFor(spell, resources)
+    if (!sources[0].availability.ready && sources[1].availability.ready) return { ...sources[1].availability, usingFallback: true }
+    return sources[0].availability
+  }
   const fixedLevel = Math.max(level, Math.floor(Number(spell?.innateCastLevel ?? spell?.slotLevel) || level))
 
   if (resource.startsWith('species_spell_')) {
@@ -792,7 +811,7 @@ export type ItemUseOptions = {
   targetId?: string
   chargesToSpend?: number
   to?: { x: number; y: number }
-  useMode?: 'spill'
+  useMode?: 'spill' | 'dip_fire' | 'dip_poison'
   weaponId?: string
 }
 
@@ -1245,7 +1264,7 @@ export type TacticalDoor = {
  * `server/scene-interactions.mjs`) и в отличие от остальных глаголов бросает
  * кость: молитва идёт двухфазной проверкой Религии.
  */
-export type SceneObjectIntent = 'sit' | 'stand' | 'inspect' | 'open' | 'lockpick' | 'take' | 'use' | 'topple' | 'ignite' | 'pray'
+export type SceneObjectIntent = 'strike' | 'sit' | 'stand' | 'inspect' | 'open' | 'lockpick' | 'take' | 'use' | 'topple' | 'ignite' | 'pray'
 
 export type TacticalProp = {
   id: string
@@ -3117,6 +3136,8 @@ export type CombatAlarm = {
 }
 
 export type CombatMechanics = {
+  observed_immunities?: { actor_id: string; target_id: string; damage_type: string }[]
+  observed_defenses?: { actor_id: string; target_id: string; damage_type: string; response: 'resistant' | 'vulnerable' }[]
   throw_item_options?: Array<{ item_id: string; range_feet: number }>
   throw_options?: Array<{ target_id: string; range_feet: number; mass_category: string; unavailable_reason?: string }>
   alarm?: CombatAlarm
@@ -3173,6 +3194,7 @@ export type WitnessPanel = {
 }
 
 export type GameMechanics = Record<string, unknown> & {
+  weapon_dip?: { actor_id: string; modes: Array<'dip_fire' | 'dip_poison'> }
   witness_panel?: WitnessPanel
   crown_trial?: CrownTrial
   world_turns?: WorldTurns
@@ -3211,6 +3233,20 @@ export type GameMechanics = Record<string, unknown> & {
   encounter?: (EncounterProposal & { id?: string; encounter_id?: string; status?: 'staged' | 'active' | 'ended'; enemy_ids?: string[]; outcome?: string }) | null
   resources?: Record<string, Record<string, { current: number; max: number }>>
   hit_point_dice?: Record<string, { schema_version: 1; maximum: number; spent: number; die_size: 6 | 8 | 10 | 12 }>
+  party_camp?: {
+    id: string
+    active: boolean
+    kind: 'short' | 'long'
+    place: string
+    minutes: number
+    story: string
+    discovery?: { actor: string; text: string; action: 'inspect' | 'listen' }
+    members: string[]
+    ready: string[]
+    lines: Array<{ actor: string; speech?: string; support?: string }>
+    bonds: Array<{ from: string; to: string; day: number; score: number }>
+    rested?: boolean
+  }
   resting?: Record<string, {
     kind: 'short' | 'long'
     schema_version?: 2
@@ -3275,7 +3311,15 @@ export type GameMechanics = Record<string, unknown> & {
   }
 }
 
+export type CampChoice = {
+  camp_action: 'short' | 'long' | 'inspect' | 'listen' | 'say' | 'support' | 'cancel' | 'ready' | 'wait' | 'depart'
+  camp_id?: string
+  speech?: string
+  companion?: string
+}
+
 export type RestCommand =
+  | ({ command_type: 'CampAction'; actor_id: string } & CampChoice)
   | { command_type: 'StartRest'; actor_id: string; kind: 'short' | 'long' }
   | { command_type: 'SpendHitPointDie'; actor_id: string }
   | { command_type: 'CompleteRest'; actor_id: string }

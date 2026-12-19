@@ -305,6 +305,11 @@ pub fn weapon_damage_source_for(state: &Value, actor: Option<&Value>, profile: O
 /// `weaponCriticalThreshold(state, actor)`: 20, у Чемпиона — 19 с 3-го и 18 с 15-го уровня.
 pub fn weapon_critical_threshold(state: &Value, actor: Option<&Value>) -> i64 {
     let Some(actor_value) = actor else { return 20 };
+    if actor_value["classLevels"].is_object() {
+        return if crate::tables::class_level(actor_value, "fighter") >= 3 {
+            weapon_critical_threshold(state, Some(&sk_ruleset::character_progression::class_view(actor_value, "fighter")))
+        } else { 20 };
+    }
     if game::is_enemy_actor(state, &game::actor_id(actor_value)) || crate::tables::character_class_key(actor_value).as_deref() != Some("fighter") {
         return 20;
     }

@@ -1378,7 +1378,7 @@ export function combatAnimationCuesFromEvents(
         targetId,
         condition,
         label: condition === 'prone' && shove && shove.payload?.success === true && targetIdFor(shove) === targetId
-          ? 'Сбит с ног' : conditionLabel(condition),
+          ? 'Сбит с ног' : condition.startsWith('weapon-coated:') && payload.rider_damage_type === 'fire' ? 'Оружие в огне' : conditionLabel(condition),
         durationMs: condition === 'prone' ? 660 : BASE_DURATIONS.condition,
       })
       continue

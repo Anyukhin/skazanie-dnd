@@ -466,3 +466,14 @@ fn hit_point_die_size_matches_js_tests() {
         assert_eq!(rest::hit_point_dice_pool_for_actor(&state, id).map(rest::HitPointDicePool::to_value), Some(json!({ "schema_version": 1, "maximum": 3, "spent": 0, "die_size": die })));
     }
 }
+
+#[test]
+fn paladin_aura_includes_ten_feet_but_not_the_longer_diagonal() {
+    let mut state = DATA["states"][68].clone();
+    assert_eq!(state["mechanics"]["positions"]["hero-68-0"], json!({"x":6,"y":4}));
+    assert_eq!(state["mechanics"]["positions"]["hero-68-1"], json!({"x":8,"y":5}));
+    assert!(saves::active_aura_of_protection(&state, "hero-68-1").is_none());
+    state["mechanics"]["positions"]["hero-68-1"]["y"] = json!(4);
+    let aura = saves::active_aura_of_protection(&state, "hero-68-1").expect("ровно десять футов");
+    assert_eq!(aura.to_value(), json!({"source_id":"hero-68-0","bonus":4,"radius_feet":10}));
+}

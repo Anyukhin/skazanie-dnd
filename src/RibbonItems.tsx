@@ -4,6 +4,7 @@ import { RibbonGlyph, RibbonItemArt } from './RibbonGlyph'
 import { ribbonItems, scrollCast, type RibbonItem, type RibbonItemContext } from './ribbon-items'
 import type { ItemUseOptions, Player } from './types'
 import './ribbon-items.css'
+import { useWeaponDip } from './WeaponDip'
 
 export type RibbonItemHandlers = {
   onUseItem: (playerId: string, itemId: string, options: ItemUseOptions) => void
@@ -83,6 +84,7 @@ function ItemChoice({ entry, hero, close, onUseItem, onActivateItem, onCastSpell
 export function useRibbonItems(context: RibbonItemContext & Handlers) {
   const [choice, setChoice] = useState<string>()
   const entries = ribbonItems(context)
+  const dip = useWeaponDip(context)
   const { hero, onUseItem, onActivateItem, onCastSpell } = context
   const keyOf = (entry: RibbonItem) => JSON.stringify([hero?.id, entry.id, entry.item.catalog_id, entry.activate, context.combatActive])
   const selected = choice && entries.find(entry => !entry.disabledReason && keyOf(entry) === choice)
@@ -107,8 +109,8 @@ export function useRibbonItems(context: RibbonItemContext & Handlers) {
   return {
     itemIds: new Set(entries.map(entry => entry.item.id)),
     consumables: entries.filter(entry => !entry.ability).map(tile),
-    abilities: entries.filter(entry => entry.ability).map(tile),
+    abilities: [...dip.tiles, ...entries.filter(entry => entry.ability).map(tile)],
     dialog: hero && selected ? <ItemChoice key={choice} entry={selected} hero={hero} close={() => setChoice(undefined)}
-      onUseItem={onUseItem} onActivateItem={onActivateItem} onCastSpell={onCastSpell} /> : null,
+      onUseItem={onUseItem} onActivateItem={onActivateItem} onCastSpell={onCastSpell} /> : dip.dialog,
   }
 }

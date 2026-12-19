@@ -1048,8 +1048,8 @@
             "objective": "Расспросить местных и понять, что здесь на самом деле случилось",
             "turn": 1,
             "cells": "<sha256:e8ffbbec5ca312abd21f90eae5460f2e001e782ec9a3181a9196a18c8c7e56e2:199357>",
-            "map": "<sha256:ef40b267ef7b28f00724f89bb6129e6c6cca69f727f5d606bb96db8a1330775c:94956>",
-            "map_hash": "ef40b267ef7b28f00724f89bb6129e6c6cca69f727f5d606bb96db8a1330775c"
+            "map": "<sha256:68acfc94b35cfe5a150d5f0df3f04931d1d8601478a4f3854688e656d221701f:95136>",
+            "map_hash": "68acfc94b35cfe5a150d5f0df3f04931d1d8601478a4f3854688e656d221701f"
           },
           "worldMemory": {
             "schema_version": 2,
@@ -1201,17 +1201,17 @@
                 "dossier": []
               },
               {
-                "id": "resident-790f2295585851fe",
-                "name": "Эльна Дорн",
-                "role": "дозорная",
+                "id": "resident-3cf3f57641d92c5a",
+                "name": "Дан Фальк",
+                "role": "носильщик",
                 "location": "Переправа",
-                "public_summary": "В первый дозор заблудилась в тумане. Теперь записывает, откуда дует ветер, и проверяет каждую отметку на пути. Носит на шнурке медное колечко в память о доме.",
-                "voice": "Говорит коротко. Отделяет то, что видела сама, от чужих рассказов.",
+                "public_summary": "Начинал посыльным. После первого разбитого груза сам вяжет стропы и просит расписку за каждый ящик. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Говорит быстро. О расстоянии судит по тому, сколько раз придётся остановиться с грузом. Обращается на вы даже в дружеском разговоре.",
                 "available": true,
                 "tags": [
                   "resident",
-                  "activity:watch",
-                  "female",
+                  "activity:carry",
+                  "male",
                   "resident-pair"
                 ],
                 "inventory": [],
@@ -1223,7 +1223,7 @@
                 "role": "следопыт",
                 "location": "Переправа",
                 "public_summary": "Когда-то заблудился со старой картой в руках. С тех пор проверяет тропы сам и наблюдает, какие следы остаются после дождя. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
-                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках.",
+                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках. Выдерживает паузу перед любым обещанием.",
                 "available": true,
                 "tags": [
                   "resident",
@@ -1253,13 +1253,13 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": 0
               },
-              "resident-790f2295585851fe": {
-                "hero-slot-1": 0
-              },
               "resident-c4bd257fdb8ff40a": {
                 "hero-slot-1": 0
               },
               "starter-provisioner": {
+                "hero-slot-1": 0
+              },
+              "resident-3cf3f57641d92c5a": {
                 "hero-slot-1": 0
               }
             },
@@ -1267,13 +1267,13 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": "neutral"
               },
-              "resident-790f2295585851fe": {
-                "hero-slot-1": "neutral"
-              },
               "resident-c4bd257fdb8ff40a": {
                 "hero-slot-1": "neutral"
               },
               "starter-provisioner": {
+                "hero-slot-1": "neutral"
+              },
+              "resident-3cf3f57641d92c5a": {
                 "hero-slot-1": "neutral"
               }
             },
@@ -1299,20 +1299,20 @@
               }
             },
             {
-              "id": "resident-790f2295585851fe",
-              "name": "Эльна Дорн",
-              "role": "дозорная",
+              "id": "resident-3cf3f57641d92c5a",
+              "name": "Дан Фальк",
+              "role": "носильщик",
               "location_id": "location-1",
-              "x": 39,
-              "y": 24,
-              "anchor_prop_id": null,
+              "x": 46,
+              "y": 14,
+              "anchor_prop_id": "prop-68-rain_barrel",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
               "can_start_combat": false,
               "activity": {
-                "kind": "watch",
-                "text": "Осматривает окрестности"
+                "kind": "carry",
+                "text": "Поправляет поклажу"
               }
             },
             {
@@ -1320,9 +1320,9 @@
               "name": "Ян Лин",
               "role": "следопыт",
               "location_id": "location-1",
-              "x": 38,
-              "y": 24,
-              "anchor_prop_id": null,
+              "x": 46,
+              "y": 15,
+              "anchor_prop_id": "prop-117-notice_board",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
@@ -1491,15 +1491,15 @@
               "equipment": "unknown",
               "loadout": {}
             },
-            "resident-790f2295585851fe": {
-              "version": 2,
-              "profile": "warrior",
-              "equipment": "unknown",
-              "loadout": {}
-            },
             "resident-c4bd257fdb8ff40a": {
               "version": 2,
               "profile": "rogue",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-3cf3f57641d92c5a": {
+              "version": 2,
+              "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
             }
@@ -1510,8 +1510,8 @@
               "text": "Можно заговорить с кем-то из местных: Евдокия Лисовая (охотница)"
             },
             {
-              "id": "npc:resident-790f2295585851fe",
-              "text": "Можно заговорить с кем-то из местных: Эльна Дорн (дозорная)"
+              "id": "npc:resident-3cf3f57641d92c5a",
+              "text": "Можно заговорить с кем-то из местных: Дан Фальк (носильщик)"
             },
             {
               "id": "npc:resident-c4bd257fdb8ff40a",
@@ -1866,8 +1866,8 @@
             "objective": "Расспросить местных и понять, что здесь на самом деле случилось",
             "turn": 1,
             "cells": "<sha256:e8ffbbec5ca312abd21f90eae5460f2e001e782ec9a3181a9196a18c8c7e56e2:199357>",
-            "map": "<sha256:ef40b267ef7b28f00724f89bb6129e6c6cca69f727f5d606bb96db8a1330775c:94956>",
-            "map_hash": "ef40b267ef7b28f00724f89bb6129e6c6cca69f727f5d606bb96db8a1330775c"
+            "map": "<sha256:68acfc94b35cfe5a150d5f0df3f04931d1d8601478a4f3854688e656d221701f:95136>",
+            "map_hash": "68acfc94b35cfe5a150d5f0df3f04931d1d8601478a4f3854688e656d221701f"
           },
           "worldMemory": {
             "schema_version": 2,
@@ -2019,17 +2019,17 @@
                 "dossier": []
               },
               {
-                "id": "resident-790f2295585851fe",
-                "name": "Эльна Дорн",
-                "role": "дозорная",
+                "id": "resident-3cf3f57641d92c5a",
+                "name": "Дан Фальк",
+                "role": "носильщик",
                 "location": "Переправа",
-                "public_summary": "В первый дозор заблудилась в тумане. Теперь записывает, откуда дует ветер, и проверяет каждую отметку на пути. Носит на шнурке медное колечко в память о доме.",
-                "voice": "Говорит коротко. Отделяет то, что видела сама, от чужих рассказов.",
+                "public_summary": "Начинал посыльным. После первого разбитого груза сам вяжет стропы и просит расписку за каждый ящик. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Говорит быстро. О расстоянии судит по тому, сколько раз придётся остановиться с грузом. Обращается на вы даже в дружеском разговоре.",
                 "available": true,
                 "tags": [
                   "resident",
-                  "activity:watch",
-                  "female",
+                  "activity:carry",
+                  "male",
                   "resident-pair"
                 ],
                 "inventory": [],
@@ -2041,7 +2041,7 @@
                 "role": "следопыт",
                 "location": "Переправа",
                 "public_summary": "Когда-то заблудился со старой картой в руках. С тех пор проверяет тропы сам и наблюдает, какие следы остаются после дождя. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
-                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках.",
+                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках. Выдерживает паузу перед любым обещанием.",
                 "available": true,
                 "tags": [
                   "resident",
@@ -2071,13 +2071,13 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": 0
               },
-              "resident-790f2295585851fe": {
-                "hero-slot-1": 0
-              },
               "resident-c4bd257fdb8ff40a": {
                 "hero-slot-1": 0
               },
               "starter-provisioner": {
+                "hero-slot-1": 0
+              },
+              "resident-3cf3f57641d92c5a": {
                 "hero-slot-1": 0
               }
             },
@@ -2085,13 +2085,13 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": "neutral"
               },
-              "resident-790f2295585851fe": {
-                "hero-slot-1": "neutral"
-              },
               "resident-c4bd257fdb8ff40a": {
                 "hero-slot-1": "neutral"
               },
               "starter-provisioner": {
+                "hero-slot-1": "neutral"
+              },
+              "resident-3cf3f57641d92c5a": {
                 "hero-slot-1": "neutral"
               }
             },
@@ -2117,20 +2117,20 @@
               }
             },
             {
-              "id": "resident-790f2295585851fe",
-              "name": "Эльна Дорн",
-              "role": "дозорная",
+              "id": "resident-3cf3f57641d92c5a",
+              "name": "Дан Фальк",
+              "role": "носильщик",
               "location_id": "location-1",
-              "x": 39,
-              "y": 24,
-              "anchor_prop_id": null,
+              "x": 46,
+              "y": 14,
+              "anchor_prop_id": "prop-68-rain_barrel",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
               "can_start_combat": false,
               "activity": {
-                "kind": "watch",
-                "text": "Осматривает окрестности"
+                "kind": "carry",
+                "text": "Поправляет поклажу"
               }
             },
             {
@@ -2138,9 +2138,9 @@
               "name": "Ян Лин",
               "role": "следопыт",
               "location_id": "location-1",
-              "x": 38,
-              "y": 24,
-              "anchor_prop_id": null,
+              "x": 46,
+              "y": 15,
+              "anchor_prop_id": "prop-117-notice_board",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
@@ -2309,15 +2309,15 @@
               "equipment": "unknown",
               "loadout": {}
             },
-            "resident-790f2295585851fe": {
-              "version": 2,
-              "profile": "warrior",
-              "equipment": "unknown",
-              "loadout": {}
-            },
             "resident-c4bd257fdb8ff40a": {
               "version": 2,
               "profile": "rogue",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-3cf3f57641d92c5a": {
+              "version": 2,
+              "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
             }
@@ -2328,8 +2328,8 @@
               "text": "Можно заговорить с кем-то из местных: Евдокия Лисовая (охотница)"
             },
             {
-              "id": "npc:resident-790f2295585851fe",
-              "text": "Можно заговорить с кем-то из местных: Эльна Дорн (дозорная)"
+              "id": "npc:resident-3cf3f57641d92c5a",
+              "text": "Можно заговорить с кем-то из местных: Дан Фальк (носильщик)"
             },
             {
               "id": "npc:resident-c4bd257fdb8ff40a",
@@ -2700,8 +2700,8 @@
             "objective": "Расспросить местных и понять, что здесь на самом деле случилось",
             "turn": 1,
             "cells": "<sha256:e8ffbbec5ca312abd21f90eae5460f2e001e782ec9a3181a9196a18c8c7e56e2:199357>",
-            "map": "<sha256:ef40b267ef7b28f00724f89bb6129e6c6cca69f727f5d606bb96db8a1330775c:94956>",
-            "map_hash": "ef40b267ef7b28f00724f89bb6129e6c6cca69f727f5d606bb96db8a1330775c"
+            "map": "<sha256:68acfc94b35cfe5a150d5f0df3f04931d1d8601478a4f3854688e656d221701f:95136>",
+            "map_hash": "68acfc94b35cfe5a150d5f0df3f04931d1d8601478a4f3854688e656d221701f"
           },
           "worldMemory": {
             "schema_version": 2,
@@ -2853,17 +2853,17 @@
                 "dossier": []
               },
               {
-                "id": "resident-790f2295585851fe",
-                "name": "Эльна Дорн",
-                "role": "дозорная",
+                "id": "resident-3cf3f57641d92c5a",
+                "name": "Дан Фальк",
+                "role": "носильщик",
                 "location": "Переправа",
-                "public_summary": "В первый дозор заблудилась в тумане. Теперь записывает, откуда дует ветер, и проверяет каждую отметку на пути. Носит на шнурке медное колечко в память о доме.",
-                "voice": "Говорит коротко. Отделяет то, что видела сама, от чужих рассказов.",
+                "public_summary": "Начинал посыльным. После первого разбитого груза сам вяжет стропы и просит расписку за каждый ящик. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Говорит быстро. О расстоянии судит по тому, сколько раз придётся остановиться с грузом. Обращается на вы даже в дружеском разговоре.",
                 "available": true,
                 "tags": [
                   "resident",
-                  "activity:watch",
-                  "female",
+                  "activity:carry",
+                  "male",
                   "resident-pair"
                 ],
                 "inventory": [],
@@ -2875,7 +2875,7 @@
                 "role": "следопыт",
                 "location": "Переправа",
                 "public_summary": "Когда-то заблудился со старой картой в руках. С тех пор проверяет тропы сам и наблюдает, какие следы остаются после дождя. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
-                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках.",
+                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках. Выдерживает паузу перед любым обещанием.",
                 "available": true,
                 "tags": [
                   "resident",
@@ -2905,13 +2905,13 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": 0
               },
-              "resident-790f2295585851fe": {
-                "hero-slot-1": 0
-              },
               "resident-c4bd257fdb8ff40a": {
                 "hero-slot-1": 0
               },
               "starter-provisioner": {
+                "hero-slot-1": 0
+              },
+              "resident-3cf3f57641d92c5a": {
                 "hero-slot-1": 0
               }
             },
@@ -2919,13 +2919,13 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": "neutral"
               },
-              "resident-790f2295585851fe": {
-                "hero-slot-1": "neutral"
-              },
               "resident-c4bd257fdb8ff40a": {
                 "hero-slot-1": "neutral"
               },
               "starter-provisioner": {
+                "hero-slot-1": "neutral"
+              },
+              "resident-3cf3f57641d92c5a": {
                 "hero-slot-1": "neutral"
               }
             },
@@ -2951,20 +2951,20 @@
               }
             },
             {
-              "id": "resident-790f2295585851fe",
-              "name": "Эльна Дорн",
-              "role": "дозорная",
+              "id": "resident-3cf3f57641d92c5a",
+              "name": "Дан Фальк",
+              "role": "носильщик",
               "location_id": "location-1",
-              "x": 39,
-              "y": 24,
-              "anchor_prop_id": null,
+              "x": 46,
+              "y": 14,
+              "anchor_prop_id": "prop-68-rain_barrel",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
               "can_start_combat": false,
               "activity": {
-                "kind": "watch",
-                "text": "Осматривает окрестности"
+                "kind": "carry",
+                "text": "Поправляет поклажу"
               }
             },
             {
@@ -2972,9 +2972,9 @@
               "name": "Ян Лин",
               "role": "следопыт",
               "location_id": "location-1",
-              "x": 38,
-              "y": 24,
-              "anchor_prop_id": null,
+              "x": 46,
+              "y": 15,
+              "anchor_prop_id": "prop-117-notice_board",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
@@ -3143,15 +3143,15 @@
               "equipment": "unknown",
               "loadout": {}
             },
-            "resident-790f2295585851fe": {
-              "version": 2,
-              "profile": "warrior",
-              "equipment": "unknown",
-              "loadout": {}
-            },
             "resident-c4bd257fdb8ff40a": {
               "version": 2,
               "profile": "rogue",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-3cf3f57641d92c5a": {
+              "version": 2,
+              "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
             }
@@ -3162,8 +3162,8 @@
               "text": "Можно заговорить с кем-то из местных: Евдокия Лисовая (охотница)"
             },
             {
-              "id": "npc:resident-790f2295585851fe",
-              "text": "Можно заговорить с кем-то из местных: Эльна Дорн (дозорная)"
+              "id": "npc:resident-3cf3f57641d92c5a",
+              "text": "Можно заговорить с кем-то из местных: Дан Фальк (носильщик)"
             },
             {
               "id": "npc:resident-c4bd257fdb8ff40a",
@@ -3844,23 +3844,24 @@
                 "dossier": []
               },
               {
-                "id": "resident-790f2295585851fe",
-                "name": "Эльна Дорн",
-                "role": "дозорная",
+                "id": "resident-3cf3f57641d92c5a",
+                "name": "Дан Фальк",
+                "role": "носильщик",
                 "location": "Переправа",
                 "location_id": "location-1",
-                "public_summary": "В первый дозор заблудилась в тумане. Теперь записывает, откуда дует ветер, и проверяет каждую отметку на пути. Носит на шнурке медное колечко в память о доме.",
-                "voice": "Говорит коротко. Отделяет то, что видела сама, от чужих рассказов.",
+                "public_summary": "Начинал посыльным. После первого разбитого груза сам вяжет стропы и просит расписку за каждый ящик. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Говорит быстро. О расстоянии судит по тому, сколько раз придётся остановиться с грузом. Обращается на вы даже в дружеском разговоре.",
                 "speech_profile": {
-                  "pace": "ровно, короткими фразами",
-                  "lexicon": "предметные слова из роли «дозорная»",
-                  "mannerism": "заканчивает ответ без лишнего пояснения"
+                  "pace": "быстро, короткими фразами",
+                  "lexicon": "предметные слова из роли «носильщик»",
+                  "mannerism": "Обращается на вы даже в дружеском разговоре."
                 },
                 "goals": [
-                  "Вовремя заметить неладное на подходе"
+                  "Разнести тюки до смены караула",
+                  "Справиться своими силами."
                 ],
                 "beliefs": [
-                  "За ложную тревогу тоже надо отвечать"
+                  "Кто принимает груз, тот и отвечает за него"
                 ],
                 "known_fact_ids": [],
                 "social_dcs": {},
@@ -3869,9 +3870,10 @@
                 "available": true,
                 "tags": [
                   "resident",
-                  "activity:watch",
-                  "female",
-                  "anchor:prop-117-notice_board",
+                  "activity:carry",
+                  "male",
+                  "anchor:prop-68-rain_barrel",
+                  "station:46,14",
                   "resident-pair"
                 ],
                 "schedule": [],
@@ -3885,14 +3887,15 @@
                 "location": "Переправа",
                 "location_id": "location-1",
                 "public_summary": "Когда-то заблудился со старой картой в руках. С тех пор проверяет тропы сам и наблюдает, какие следы остаются после дождя. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
-                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках.",
+                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках. Выдерживает паузу перед любым обещанием.",
                 "speech_profile": {
                   "pace": "ровно, фразами средней длины",
                   "lexicon": "предметные слова из роли «следопыт»",
-                  "mannerism": "сохраняет указанную манеру: Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках."
+                  "mannerism": "Выдерживает паузу перед любым обещанием."
                 },
                 "goals": [
-                  "Найти обратную дорогу до темноты"
+                  "Найти обратную дорогу до темноты",
+                  "Добиться ясного ответа без намёков."
                 ],
                 "beliefs": [
                   "Чернила на карте не поспевают за переменами на земле"
@@ -3907,6 +3910,7 @@
                   "activity:watch",
                   "male",
                   "anchor:prop-117-notice_board",
+                  "station:46,15",
                   "resident-pair"
                 ],
                 "schedule": [],
@@ -4250,7 +4254,7 @@
                 "label": "Второй этаж"
               }
             ],
-            "map": "<sha256:900e2fb750098975eb722b5454043c812d49671b2e4ee62b326b601443ded636:94956>",
+            "map": "<sha256:b6ac04b9d616d06b9aa781f0bebabbf8a9e9a2fcb67713cf18a8136592f74639:95136>",
             "cells": "<sha256:9fef0a16eeb01bdeeb19cb0fae4f2c18e4b0858557b1b8085dba4d21ab1f7b68:203975>"
           },
           "npc_world": {
@@ -4267,11 +4271,11 @@
                 "source_event_id": "bootstrap-npc-ff3e0e80b2f527d786af6af9-1"
               },
               {
-                "npc_id": "resident-790f2295585851fe",
+                "npc_id": "resident-3cf3f57641d92c5a",
                 "location_id": "location-1",
-                "x": 39,
-                "y": 24,
-                "anchor_prop_id": "",
+                "x": 46,
+                "y": 14,
+                "anchor_prop_id": "prop-68-rain_barrel",
                 "placement_reason": "role-suitable-post",
                 "policy_id": "skazanie:npc-world-v1",
                 "source_event_id": "bootstrap-resident-1"
@@ -4279,9 +4283,9 @@
               {
                 "npc_id": "resident-c4bd257fdb8ff40a",
                 "location_id": "location-1",
-                "x": 38,
-                "y": 24,
-                "anchor_prop_id": "",
+                "x": 46,
+                "y": 15,
+                "anchor_prop_id": "prop-117-notice_board",
                 "placement_reason": "role-suitable-post",
                 "policy_id": "skazanie:npc-world-v1",
                 "source_event_id": "bootstrap-resident-2"
@@ -4293,12 +4297,12 @@
                 "max_hp": 4,
                 "alive": true
               },
-              "resident-790f2295585851fe": {
+              "resident-c4bd257fdb8ff40a": {
                 "hp": 4,
                 "max_hp": 4,
                 "alive": true
               },
-              "resident-c4bd257fdb8ff40a": {
+              "resident-3cf3f57641d92c5a": {
                 "hp": 4,
                 "max_hp": 4,
                 "alive": true
@@ -4492,15 +4496,15 @@
               "equipment": "unknown",
               "loadout": {}
             },
-            "resident-790f2295585851fe": {
-              "version": 2,
-              "profile": "warrior",
-              "equipment": "unknown",
-              "loadout": {}
-            },
             "resident-c4bd257fdb8ff40a": {
               "version": 2,
               "profile": "rogue",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-3cf3f57641d92c5a": {
+              "version": 2,
+              "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
             }
@@ -4524,20 +4528,20 @@
               }
             },
             {
-              "id": "resident-790f2295585851fe",
-              "name": "Эльна Дорн",
-              "role": "дозорная",
+              "id": "resident-3cf3f57641d92c5a",
+              "name": "Дан Фальк",
+              "role": "носильщик",
               "location_id": "location-1",
-              "x": 39,
-              "y": 24,
-              "anchor_prop_id": null,
+              "x": 46,
+              "y": 14,
+              "anchor_prop_id": "prop-68-rain_barrel",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
               "can_start_combat": false,
               "activity": {
-                "kind": "watch",
-                "text": "Осматривает окрестности"
+                "kind": "carry",
+                "text": "Поправляет поклажу"
               }
             },
             {
@@ -4545,9 +4549,9 @@
               "name": "Ян Лин",
               "role": "следопыт",
               "location_id": "location-1",
-              "x": 38,
-              "y": 24,
-              "anchor_prop_id": null,
+              "x": 46,
+              "y": 15,
+              "anchor_prop_id": "prop-117-notice_board",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
@@ -4633,8 +4637,8 @@
               "text": "Можно заговорить с кем-то из местных: Евдокия Лисовая (охотница)"
             },
             {
-              "id": "npc:resident-790f2295585851fe",
-              "text": "Можно заговорить с кем-то из местных: Эльна Дорн (дозорная)"
+              "id": "npc:resident-3cf3f57641d92c5a",
+              "text": "Можно заговорить с кем-то из местных: Дан Фальк (носильщик)"
             },
             {
               "id": "npc:resident-c4bd257fdb8ff40a",
@@ -4881,23 +4885,24 @@
                 "dossier": []
               },
               {
-                "id": "resident-790f2295585851fe",
-                "name": "Эльна Дорн",
-                "role": "дозорная",
+                "id": "resident-3cf3f57641d92c5a",
+                "name": "Дан Фальк",
+                "role": "носильщик",
                 "location": "Переправа",
                 "location_id": "location-1",
-                "public_summary": "В первый дозор заблудилась в тумане. Теперь записывает, откуда дует ветер, и проверяет каждую отметку на пути. Носит на шнурке медное колечко в память о доме.",
-                "voice": "Говорит коротко. Отделяет то, что видела сама, от чужих рассказов.",
+                "public_summary": "Начинал посыльным. После первого разбитого груза сам вяжет стропы и просит расписку за каждый ящик. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Говорит быстро. О расстоянии судит по тому, сколько раз придётся остановиться с грузом. Обращается на вы даже в дружеском разговоре.",
                 "speech_profile": {
-                  "pace": "ровно, короткими фразами",
-                  "lexicon": "предметные слова из роли «дозорная»",
-                  "mannerism": "заканчивает ответ без лишнего пояснения"
+                  "pace": "быстро, короткими фразами",
+                  "lexicon": "предметные слова из роли «носильщик»",
+                  "mannerism": "Обращается на вы даже в дружеском разговоре."
                 },
                 "goals": [
-                  "Вовремя заметить неладное на подходе"
+                  "Разнести тюки до смены караула",
+                  "Справиться своими силами."
                 ],
                 "beliefs": [
-                  "За ложную тревогу тоже надо отвечать"
+                  "Кто принимает груз, тот и отвечает за него"
                 ],
                 "known_fact_ids": [],
                 "social_dcs": {},
@@ -4906,9 +4911,10 @@
                 "available": true,
                 "tags": [
                   "resident",
-                  "activity:watch",
-                  "female",
-                  "anchor:prop-117-notice_board",
+                  "activity:carry",
+                  "male",
+                  "anchor:prop-68-rain_barrel",
+                  "station:46,14",
                   "resident-pair"
                 ],
                 "schedule": [],
@@ -4922,14 +4928,15 @@
                 "location": "Переправа",
                 "location_id": "location-1",
                 "public_summary": "Когда-то заблудился со старой картой в руках. С тех пор проверяет тропы сам и наблюдает, какие следы остаются после дождя. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
-                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках.",
+                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках. Выдерживает паузу перед любым обещанием.",
                 "speech_profile": {
                   "pace": "ровно, фразами средней длины",
                   "lexicon": "предметные слова из роли «следопыт»",
-                  "mannerism": "сохраняет указанную манеру: Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках."
+                  "mannerism": "Выдерживает паузу перед любым обещанием."
                 },
                 "goals": [
-                  "Найти обратную дорогу до темноты"
+                  "Найти обратную дорогу до темноты",
+                  "Добиться ясного ответа без намёков."
                 ],
                 "beliefs": [
                   "Чернила на карте не поспевают за переменами на земле"
@@ -4944,6 +4951,7 @@
                   "activity:watch",
                   "male",
                   "anchor:prop-117-notice_board",
+                  "station:46,15",
                   "resident-pair"
                 ],
                 "schedule": [],
@@ -5287,7 +5295,7 @@
                 "label": "Второй этаж"
               }
             ],
-            "map": "<sha256:900e2fb750098975eb722b5454043c812d49671b2e4ee62b326b601443ded636:94956>",
+            "map": "<sha256:b6ac04b9d616d06b9aa781f0bebabbf8a9e9a2fcb67713cf18a8136592f74639:95136>",
             "cells": "<sha256:9fef0a16eeb01bdeeb19cb0fae4f2c18e4b0858557b1b8085dba4d21ab1f7b68:203975>"
           },
           "npc_world": {
@@ -5304,11 +5312,11 @@
                 "source_event_id": "bootstrap-npc-ff3e0e80b2f527d786af6af9-1"
               },
               {
-                "npc_id": "resident-790f2295585851fe",
+                "npc_id": "resident-3cf3f57641d92c5a",
                 "location_id": "location-1",
-                "x": 39,
-                "y": 24,
-                "anchor_prop_id": "",
+                "x": 46,
+                "y": 14,
+                "anchor_prop_id": "prop-68-rain_barrel",
                 "placement_reason": "role-suitable-post",
                 "policy_id": "skazanie:npc-world-v1",
                 "source_event_id": "bootstrap-resident-1"
@@ -5316,9 +5324,9 @@
               {
                 "npc_id": "resident-c4bd257fdb8ff40a",
                 "location_id": "location-1",
-                "x": 38,
-                "y": 24,
-                "anchor_prop_id": "",
+                "x": 46,
+                "y": 15,
+                "anchor_prop_id": "prop-117-notice_board",
                 "placement_reason": "role-suitable-post",
                 "policy_id": "skazanie:npc-world-v1",
                 "source_event_id": "bootstrap-resident-2"
@@ -5330,12 +5338,12 @@
                 "max_hp": 4,
                 "alive": true
               },
-              "resident-790f2295585851fe": {
+              "resident-c4bd257fdb8ff40a": {
                 "hp": 4,
                 "max_hp": 4,
                 "alive": true
               },
-              "resident-c4bd257fdb8ff40a": {
+              "resident-3cf3f57641d92c5a": {
                 "hp": 4,
                 "max_hp": 4,
                 "alive": true
@@ -5529,15 +5537,15 @@
               "equipment": "unknown",
               "loadout": {}
             },
-            "resident-790f2295585851fe": {
-              "version": 2,
-              "profile": "warrior",
-              "equipment": "unknown",
-              "loadout": {}
-            },
             "resident-c4bd257fdb8ff40a": {
               "version": 2,
               "profile": "rogue",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-3cf3f57641d92c5a": {
+              "version": 2,
+              "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
             }
@@ -5561,20 +5569,20 @@
               }
             },
             {
-              "id": "resident-790f2295585851fe",
-              "name": "Эльна Дорн",
-              "role": "дозорная",
+              "id": "resident-3cf3f57641d92c5a",
+              "name": "Дан Фальк",
+              "role": "носильщик",
               "location_id": "location-1",
-              "x": 39,
-              "y": 24,
-              "anchor_prop_id": null,
+              "x": 46,
+              "y": 14,
+              "anchor_prop_id": "prop-68-rain_barrel",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
               "can_start_combat": false,
               "activity": {
-                "kind": "watch",
-                "text": "Осматривает окрестности"
+                "kind": "carry",
+                "text": "Поправляет поклажу"
               }
             },
             {
@@ -5582,9 +5590,9 @@
               "name": "Ян Лин",
               "role": "следопыт",
               "location_id": "location-1",
-              "x": 38,
-              "y": 24,
-              "anchor_prop_id": null,
+              "x": 46,
+              "y": 15,
+              "anchor_prop_id": "prop-117-notice_board",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
@@ -5670,8 +5678,8 @@
               "text": "Можно заговорить с кем-то из местных: Евдокия Лисовая (охотница)"
             },
             {
-              "id": "npc:resident-790f2295585851fe",
-              "text": "Можно заговорить с кем-то из местных: Эльна Дорн (дозорная)"
+              "id": "npc:resident-3cf3f57641d92c5a",
+              "text": "Можно заговорить с кем-то из местных: Дан Фальк (носильщик)"
             },
             {
               "id": "npc:resident-c4bd257fdb8ff40a",
@@ -6213,8 +6221,8 @@
             "objective": "Расспросить местных и понять, что здесь на самом деле случилось",
             "turn": 1,
             "cells": "<sha256:e8ffbbec5ca312abd21f90eae5460f2e001e782ec9a3181a9196a18c8c7e56e2:199357>",
-            "map": "<sha256:ef40b267ef7b28f00724f89bb6129e6c6cca69f727f5d606bb96db8a1330775c:94956>",
-            "map_hash": "ef40b267ef7b28f00724f89bb6129e6c6cca69f727f5d606bb96db8a1330775c"
+            "map": "<sha256:68acfc94b35cfe5a150d5f0df3f04931d1d8601478a4f3854688e656d221701f:95136>",
+            "map_hash": "68acfc94b35cfe5a150d5f0df3f04931d1d8601478a4f3854688e656d221701f"
           },
           "worldMemory": {
             "schema_version": 2,
@@ -6366,17 +6374,17 @@
                 "dossier": []
               },
               {
-                "id": "resident-790f2295585851fe",
-                "name": "Эльна Дорн",
-                "role": "дозорная",
+                "id": "resident-3cf3f57641d92c5a",
+                "name": "Дан Фальк",
+                "role": "носильщик",
                 "location": "Переправа",
-                "public_summary": "В первый дозор заблудилась в тумане. Теперь записывает, откуда дует ветер, и проверяет каждую отметку на пути. Носит на шнурке медное колечко в память о доме.",
-                "voice": "Говорит коротко. Отделяет то, что видела сама, от чужих рассказов.",
+                "public_summary": "Начинал посыльным. После первого разбитого груза сам вяжет стропы и просит расписку за каждый ящик. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Говорит быстро. О расстоянии судит по тому, сколько раз придётся остановиться с грузом. Обращается на вы даже в дружеском разговоре.",
                 "available": true,
                 "tags": [
                   "resident",
-                  "activity:watch",
-                  "female",
+                  "activity:carry",
+                  "male",
                   "resident-pair"
                 ],
                 "inventory": [],
@@ -6388,7 +6396,7 @@
                 "role": "следопыт",
                 "location": "Переправа",
                 "public_summary": "Когда-то заблудился со старой картой в руках. С тех пор проверяет тропы сам и наблюдает, какие следы остаются после дождя. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
-                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках.",
+                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках. Выдерживает паузу перед любым обещанием.",
                 "available": true,
                 "tags": [
                   "resident",
@@ -6418,13 +6426,13 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": 0
               },
-              "resident-790f2295585851fe": {
-                "hero-slot-1": 0
-              },
               "resident-c4bd257fdb8ff40a": {
                 "hero-slot-1": 0
               },
               "starter-provisioner": {
+                "hero-slot-1": 0
+              },
+              "resident-3cf3f57641d92c5a": {
                 "hero-slot-1": 0
               }
             },
@@ -6432,13 +6440,13 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": "neutral"
               },
-              "resident-790f2295585851fe": {
-                "hero-slot-1": "neutral"
-              },
               "resident-c4bd257fdb8ff40a": {
                 "hero-slot-1": "neutral"
               },
               "starter-provisioner": {
+                "hero-slot-1": "neutral"
+              },
+              "resident-3cf3f57641d92c5a": {
                 "hero-slot-1": "neutral"
               }
             },
@@ -6464,20 +6472,20 @@
               }
             },
             {
-              "id": "resident-790f2295585851fe",
-              "name": "Эльна Дорн",
-              "role": "дозорная",
+              "id": "resident-3cf3f57641d92c5a",
+              "name": "Дан Фальк",
+              "role": "носильщик",
               "location_id": "location-1",
-              "x": 39,
-              "y": 24,
-              "anchor_prop_id": null,
+              "x": 46,
+              "y": 14,
+              "anchor_prop_id": "prop-68-rain_barrel",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
               "can_start_combat": false,
               "activity": {
-                "kind": "watch",
-                "text": "Осматривает окрестности"
+                "kind": "carry",
+                "text": "Поправляет поклажу"
               }
             },
             {
@@ -6485,9 +6493,9 @@
               "name": "Ян Лин",
               "role": "следопыт",
               "location_id": "location-1",
-              "x": 38,
-              "y": 24,
-              "anchor_prop_id": null,
+              "x": 46,
+              "y": 15,
+              "anchor_prop_id": "prop-117-notice_board",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
@@ -6656,15 +6664,15 @@
               "equipment": "unknown",
               "loadout": {}
             },
-            "resident-790f2295585851fe": {
-              "version": 2,
-              "profile": "warrior",
-              "equipment": "unknown",
-              "loadout": {}
-            },
             "resident-c4bd257fdb8ff40a": {
               "version": 2,
               "profile": "rogue",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-3cf3f57641d92c5a": {
+              "version": 2,
+              "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
             }
@@ -6675,8 +6683,8 @@
               "text": "Можно заговорить с кем-то из местных: Евдокия Лисовая (охотница)"
             },
             {
-              "id": "npc:resident-790f2295585851fe",
-              "text": "Можно заговорить с кем-то из местных: Эльна Дорн (дозорная)"
+              "id": "npc:resident-3cf3f57641d92c5a",
+              "text": "Можно заговорить с кем-то из местных: Дан Фальк (носильщик)"
             },
             {
               "id": "npc:resident-c4bd257fdb8ff40a",
@@ -7086,8 +7094,8 @@
             "objective": "Расспросить местных и понять, что здесь на самом деле случилось",
             "turn": 1,
             "cells": "<sha256:e8ffbbec5ca312abd21f90eae5460f2e001e782ec9a3181a9196a18c8c7e56e2:199357>",
-            "map": "<sha256:ef40b267ef7b28f00724f89bb6129e6c6cca69f727f5d606bb96db8a1330775c:94956>",
-            "map_hash": "ef40b267ef7b28f00724f89bb6129e6c6cca69f727f5d606bb96db8a1330775c"
+            "map": "<sha256:68acfc94b35cfe5a150d5f0df3f04931d1d8601478a4f3854688e656d221701f:95136>",
+            "map_hash": "68acfc94b35cfe5a150d5f0df3f04931d1d8601478a4f3854688e656d221701f"
           },
           "worldMemory": {
             "schema_version": 2,
@@ -7239,17 +7247,17 @@
                 "dossier": []
               },
               {
-                "id": "resident-790f2295585851fe",
-                "name": "Эльна Дорн",
-                "role": "дозорная",
+                "id": "resident-3cf3f57641d92c5a",
+                "name": "Дан Фальк",
+                "role": "носильщик",
                 "location": "Переправа",
-                "public_summary": "В первый дозор заблудилась в тумане. Теперь записывает, откуда дует ветер, и проверяет каждую отметку на пути. Носит на шнурке медное колечко в память о доме.",
-                "voice": "Говорит коротко. Отделяет то, что видела сама, от чужих рассказов.",
+                "public_summary": "Начинал посыльным. После первого разбитого груза сам вяжет стропы и просит расписку за каждый ящик. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Говорит быстро. О расстоянии судит по тому, сколько раз придётся остановиться с грузом. Обращается на вы даже в дружеском разговоре.",
                 "available": true,
                 "tags": [
                   "resident",
-                  "activity:watch",
-                  "female",
+                  "activity:carry",
+                  "male",
                   "resident-pair"
                 ],
                 "inventory": [],
@@ -7261,7 +7269,7 @@
                 "role": "следопыт",
                 "location": "Переправа",
                 "public_summary": "Когда-то заблудился со старой картой в руках. С тех пор проверяет тропы сам и наблюдает, какие следы остаются после дождя. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
-                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках.",
+                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках. Выдерживает паузу перед любым обещанием.",
                 "available": true,
                 "tags": [
                   "resident",
@@ -7291,13 +7299,13 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": 0
               },
-              "resident-790f2295585851fe": {
-                "hero-slot-1": 0
-              },
               "resident-c4bd257fdb8ff40a": {
                 "hero-slot-1": 0
               },
               "starter-provisioner": {
+                "hero-slot-1": 0
+              },
+              "resident-3cf3f57641d92c5a": {
                 "hero-slot-1": 0
               }
             },
@@ -7305,13 +7313,13 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": "neutral"
               },
-              "resident-790f2295585851fe": {
-                "hero-slot-1": "neutral"
-              },
               "resident-c4bd257fdb8ff40a": {
                 "hero-slot-1": "neutral"
               },
               "starter-provisioner": {
+                "hero-slot-1": "neutral"
+              },
+              "resident-3cf3f57641d92c5a": {
                 "hero-slot-1": "neutral"
               }
             },
@@ -7337,20 +7345,20 @@
               }
             },
             {
-              "id": "resident-790f2295585851fe",
-              "name": "Эльна Дорн",
-              "role": "дозорная",
+              "id": "resident-3cf3f57641d92c5a",
+              "name": "Дан Фальк",
+              "role": "носильщик",
               "location_id": "location-1",
-              "x": 39,
-              "y": 24,
-              "anchor_prop_id": null,
+              "x": 46,
+              "y": 14,
+              "anchor_prop_id": "prop-68-rain_barrel",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
               "can_start_combat": false,
               "activity": {
-                "kind": "watch",
-                "text": "Осматривает окрестности"
+                "kind": "carry",
+                "text": "Поправляет поклажу"
               }
             },
             {
@@ -7358,9 +7366,9 @@
               "name": "Ян Лин",
               "role": "следопыт",
               "location_id": "location-1",
-              "x": 38,
-              "y": 24,
-              "anchor_prop_id": null,
+              "x": 46,
+              "y": 15,
+              "anchor_prop_id": "prop-117-notice_board",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
@@ -7529,15 +7537,15 @@
               "equipment": "unknown",
               "loadout": {}
             },
-            "resident-790f2295585851fe": {
-              "version": 2,
-              "profile": "warrior",
-              "equipment": "unknown",
-              "loadout": {}
-            },
             "resident-c4bd257fdb8ff40a": {
               "version": 2,
               "profile": "rogue",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-3cf3f57641d92c5a": {
+              "version": 2,
+              "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
             }
@@ -7548,8 +7556,8 @@
               "text": "Можно заговорить с кем-то из местных: Евдокия Лисовая (охотница)"
             },
             {
-              "id": "npc:resident-790f2295585851fe",
-              "text": "Можно заговорить с кем-то из местных: Эльна Дорн (дозорная)"
+              "id": "npc:resident-3cf3f57641d92c5a",
+              "text": "Можно заговорить с кем-то из местных: Дан Фальк (носильщик)"
             },
             {
               "id": "npc:resident-c4bd257fdb8ff40a",
@@ -7947,8 +7955,8 @@
             "objective": "Расспросить местных и понять, что здесь на самом деле случилось",
             "turn": 1,
             "cells": "<sha256:e8ffbbec5ca312abd21f90eae5460f2e001e782ec9a3181a9196a18c8c7e56e2:199357>",
-            "map": "<sha256:ef40b267ef7b28f00724f89bb6129e6c6cca69f727f5d606bb96db8a1330775c:94956>",
-            "map_hash": "ef40b267ef7b28f00724f89bb6129e6c6cca69f727f5d606bb96db8a1330775c"
+            "map": "<sha256:68acfc94b35cfe5a150d5f0df3f04931d1d8601478a4f3854688e656d221701f:95136>",
+            "map_hash": "68acfc94b35cfe5a150d5f0df3f04931d1d8601478a4f3854688e656d221701f"
           },
           "worldMemory": "<sha256:5b27d13d8b7a2860d3c7cc6a4a5eb063a4ba43e37243aa1c3c0a20e18b11705c:4149>",
           "social": {
@@ -7969,17 +7977,17 @@
                 "dossier": []
               },
               {
-                "id": "resident-790f2295585851fe",
-                "name": "Эльна Дорн",
-                "role": "дозорная",
+                "id": "resident-3cf3f57641d92c5a",
+                "name": "Дан Фальк",
+                "role": "носильщик",
                 "location": "Переправа",
-                "public_summary": "В первый дозор заблудилась в тумане. Теперь записывает, откуда дует ветер, и проверяет каждую отметку на пути. Носит на шнурке медное колечко в память о доме.",
-                "voice": "Говорит коротко. Отделяет то, что видела сама, от чужих рассказов.",
+                "public_summary": "Начинал посыльным. После первого разбитого груза сам вяжет стропы и просит расписку за каждый ящик. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Говорит быстро. О расстоянии судит по тому, сколько раз придётся остановиться с грузом. Обращается на вы даже в дружеском разговоре.",
                 "available": true,
                 "tags": [
                   "resident",
-                  "activity:watch",
-                  "female",
+                  "activity:carry",
+                  "male",
                   "resident-pair"
                 ],
                 "inventory": [],
@@ -7991,7 +7999,7 @@
                 "role": "следопыт",
                 "location": "Переправа",
                 "public_summary": "Когда-то заблудился со старой картой в руках. С тех пор проверяет тропы сам и наблюдает, какие следы остаются после дождя. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
-                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках.",
+                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках. Выдерживает паузу перед любым обещанием.",
                 "available": true,
                 "tags": [
                   "resident",
@@ -8021,13 +8029,13 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": 0
               },
-              "resident-790f2295585851fe": {
-                "hero-slot-1": 0
-              },
               "resident-c4bd257fdb8ff40a": {
                 "hero-slot-1": 0
               },
               "starter-provisioner": {
+                "hero-slot-1": 0
+              },
+              "resident-3cf3f57641d92c5a": {
                 "hero-slot-1": 0
               }
             },
@@ -8035,13 +8043,13 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": "neutral"
               },
-              "resident-790f2295585851fe": {
-                "hero-slot-1": "neutral"
-              },
               "resident-c4bd257fdb8ff40a": {
                 "hero-slot-1": "neutral"
               },
               "starter-provisioner": {
+                "hero-slot-1": "neutral"
+              },
+              "resident-3cf3f57641d92c5a": {
                 "hero-slot-1": "neutral"
               }
             },
@@ -8067,20 +8075,20 @@
               }
             },
             {
-              "id": "resident-790f2295585851fe",
-              "name": "Эльна Дорн",
-              "role": "дозорная",
+              "id": "resident-3cf3f57641d92c5a",
+              "name": "Дан Фальк",
+              "role": "носильщик",
               "location_id": "location-1",
-              "x": 39,
-              "y": 24,
-              "anchor_prop_id": null,
+              "x": 46,
+              "y": 14,
+              "anchor_prop_id": "prop-68-rain_barrel",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
               "can_start_combat": false,
               "activity": {
-                "kind": "watch",
-                "text": "Осматривает окрестности"
+                "kind": "carry",
+                "text": "Поправляет поклажу"
               }
             },
             {
@@ -8088,9 +8096,9 @@
               "name": "Ян Лин",
               "role": "следопыт",
               "location_id": "location-1",
-              "x": 38,
-              "y": 24,
-              "anchor_prop_id": null,
+              "x": 46,
+              "y": 15,
+              "anchor_prop_id": "prop-117-notice_board",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
@@ -8259,15 +8267,15 @@
               "equipment": "unknown",
               "loadout": {}
             },
-            "resident-790f2295585851fe": {
-              "version": 2,
-              "profile": "warrior",
-              "equipment": "unknown",
-              "loadout": {}
-            },
             "resident-c4bd257fdb8ff40a": {
               "version": 2,
               "profile": "rogue",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-3cf3f57641d92c5a": {
+              "version": 2,
+              "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
             }
@@ -8278,8 +8286,8 @@
               "text": "Можно заговорить с кем-то из местных: Евдокия Лисовая (охотница)"
             },
             {
-              "id": "npc:resident-790f2295585851fe",
-              "text": "Можно заговорить с кем-то из местных: Эльна Дорн (дозорная)"
+              "id": "npc:resident-3cf3f57641d92c5a",
+              "text": "Можно заговорить с кем-то из местных: Дан Фальк (носильщик)"
             },
             {
               "id": "npc:resident-c4bd257fdb8ff40a",
@@ -8893,8 +8901,8 @@
             "objective": "Расспросить местных и понять, что здесь на самом деле случилось",
             "turn": 1,
             "cells": "<sha256:e8ffbbec5ca312abd21f90eae5460f2e001e782ec9a3181a9196a18c8c7e56e2:199357>",
-            "map": "<sha256:ef40b267ef7b28f00724f89bb6129e6c6cca69f727f5d606bb96db8a1330775c:94956>",
-            "map_hash": "ef40b267ef7b28f00724f89bb6129e6c6cca69f727f5d606bb96db8a1330775c"
+            "map": "<sha256:68acfc94b35cfe5a150d5f0df3f04931d1d8601478a4f3854688e656d221701f:95136>",
+            "map_hash": "68acfc94b35cfe5a150d5f0df3f04931d1d8601478a4f3854688e656d221701f"
           },
           "worldMemory": "<sha256:5b27d13d8b7a2860d3c7cc6a4a5eb063a4ba43e37243aa1c3c0a20e18b11705c:4149>",
           "social": {
@@ -8915,17 +8923,17 @@
                 "dossier": []
               },
               {
-                "id": "resident-790f2295585851fe",
-                "name": "Эльна Дорн",
-                "role": "дозорная",
+                "id": "resident-3cf3f57641d92c5a",
+                "name": "Дан Фальк",
+                "role": "носильщик",
                 "location": "Переправа",
-                "public_summary": "В первый дозор заблудилась в тумане. Теперь записывает, откуда дует ветер, и проверяет каждую отметку на пути. Носит на шнурке медное колечко в память о доме.",
-                "voice": "Говорит коротко. Отделяет то, что видела сама, от чужих рассказов.",
+                "public_summary": "Начинал посыльным. После первого разбитого груза сам вяжет стропы и просит расписку за каждый ящик. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Говорит быстро. О расстоянии судит по тому, сколько раз придётся остановиться с грузом. Обращается на вы даже в дружеском разговоре.",
                 "available": true,
                 "tags": [
                   "resident",
-                  "activity:watch",
-                  "female",
+                  "activity:carry",
+                  "male",
                   "resident-pair"
                 ],
                 "inventory": [],
@@ -8937,7 +8945,7 @@
                 "role": "следопыт",
                 "location": "Переправа",
                 "public_summary": "Когда-то заблудился со старой картой в руках. С тех пор проверяет тропы сам и наблюдает, какие следы остаются после дождя. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
-                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках.",
+                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках. Выдерживает паузу перед любым обещанием.",
                 "available": true,
                 "tags": [
                   "resident",
@@ -8967,13 +8975,13 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": 0
               },
-              "resident-790f2295585851fe": {
-                "hero-slot-1": 0
-              },
               "resident-c4bd257fdb8ff40a": {
                 "hero-slot-1": 0
               },
               "starter-provisioner": {
+                "hero-slot-1": 0
+              },
+              "resident-3cf3f57641d92c5a": {
                 "hero-slot-1": 0
               }
             },
@@ -8981,13 +8989,13 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": "neutral"
               },
-              "resident-790f2295585851fe": {
-                "hero-slot-1": "neutral"
-              },
               "resident-c4bd257fdb8ff40a": {
                 "hero-slot-1": "neutral"
               },
               "starter-provisioner": {
+                "hero-slot-1": "neutral"
+              },
+              "resident-3cf3f57641d92c5a": {
                 "hero-slot-1": "neutral"
               }
             },
@@ -9013,20 +9021,20 @@
               }
             },
             {
-              "id": "resident-790f2295585851fe",
-              "name": "Эльна Дорн",
-              "role": "дозорная",
+              "id": "resident-3cf3f57641d92c5a",
+              "name": "Дан Фальк",
+              "role": "носильщик",
               "location_id": "location-1",
-              "x": 39,
-              "y": 24,
-              "anchor_prop_id": null,
+              "x": 46,
+              "y": 14,
+              "anchor_prop_id": "prop-68-rain_barrel",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
               "can_start_combat": false,
               "activity": {
-                "kind": "watch",
-                "text": "Осматривает окрестности"
+                "kind": "carry",
+                "text": "Поправляет поклажу"
               }
             },
             {
@@ -9034,9 +9042,9 @@
               "name": "Ян Лин",
               "role": "следопыт",
               "location_id": "location-1",
-              "x": 38,
-              "y": 24,
-              "anchor_prop_id": null,
+              "x": 46,
+              "y": 15,
+              "anchor_prop_id": "prop-117-notice_board",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
@@ -9205,15 +9213,15 @@
               "equipment": "unknown",
               "loadout": {}
             },
-            "resident-790f2295585851fe": {
-              "version": 2,
-              "profile": "warrior",
-              "equipment": "unknown",
-              "loadout": {}
-            },
             "resident-c4bd257fdb8ff40a": {
               "version": 2,
               "profile": "rogue",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-3cf3f57641d92c5a": {
+              "version": 2,
+              "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
             }
@@ -9224,8 +9232,8 @@
               "text": "Можно заговорить с кем-то из местных: Евдокия Лисовая (охотница)"
             },
             {
-              "id": "npc:resident-790f2295585851fe",
-              "text": "Можно заговорить с кем-то из местных: Эльна Дорн (дозорная)"
+              "id": "npc:resident-3cf3f57641d92c5a",
+              "text": "Можно заговорить с кем-то из местных: Дан Фальк (носильщик)"
             },
             {
               "id": "npc:resident-c4bd257fdb8ff40a",
@@ -9637,8 +9645,8 @@
             "objective": "Расспросить местных и понять, что здесь на самом деле случилось",
             "turn": 1,
             "cells": "<sha256:e8ffbbec5ca312abd21f90eae5460f2e001e782ec9a3181a9196a18c8c7e56e2:199357>",
-            "map": "<sha256:ef40b267ef7b28f00724f89bb6129e6c6cca69f727f5d606bb96db8a1330775c:94956>",
-            "map_hash": "ef40b267ef7b28f00724f89bb6129e6c6cca69f727f5d606bb96db8a1330775c"
+            "map": "<sha256:68acfc94b35cfe5a150d5f0df3f04931d1d8601478a4f3854688e656d221701f:95136>",
+            "map_hash": "68acfc94b35cfe5a150d5f0df3f04931d1d8601478a4f3854688e656d221701f"
           },
           "worldMemory": "<sha256:5b27d13d8b7a2860d3c7cc6a4a5eb063a4ba43e37243aa1c3c0a20e18b11705c:4149>",
           "social": {
@@ -9659,17 +9667,17 @@
                 "dossier": []
               },
               {
-                "id": "resident-790f2295585851fe",
-                "name": "Эльна Дорн",
-                "role": "дозорная",
+                "id": "resident-3cf3f57641d92c5a",
+                "name": "Дан Фальк",
+                "role": "носильщик",
                 "location": "Переправа",
-                "public_summary": "В первый дозор заблудилась в тумане. Теперь записывает, откуда дует ветер, и проверяет каждую отметку на пути. Носит на шнурке медное колечко в память о доме.",
-                "voice": "Говорит коротко. Отделяет то, что видела сама, от чужих рассказов.",
+                "public_summary": "Начинал посыльным. После первого разбитого груза сам вяжет стропы и просит расписку за каждый ящик. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Говорит быстро. О расстоянии судит по тому, сколько раз придётся остановиться с грузом. Обращается на вы даже в дружеском разговоре.",
                 "available": true,
                 "tags": [
                   "resident",
-                  "activity:watch",
-                  "female",
+                  "activity:carry",
+                  "male",
                   "resident-pair"
                 ],
                 "inventory": [],
@@ -9681,7 +9689,7 @@
                 "role": "следопыт",
                 "location": "Переправа",
                 "public_summary": "Когда-то заблудился со старой картой в руках. С тех пор проверяет тропы сам и наблюдает, какие следы остаются после дождя. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
-                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках.",
+                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках. Выдерживает паузу перед любым обещанием.",
                 "available": true,
                 "tags": [
                   "resident",
@@ -9711,13 +9719,13 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": 0
               },
-              "resident-790f2295585851fe": {
-                "hero-slot-1": 0
-              },
               "resident-c4bd257fdb8ff40a": {
                 "hero-slot-1": 0
               },
               "starter-provisioner": {
+                "hero-slot-1": 0
+              },
+              "resident-3cf3f57641d92c5a": {
                 "hero-slot-1": 0
               }
             },
@@ -9725,13 +9733,13 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": "neutral"
               },
-              "resident-790f2295585851fe": {
-                "hero-slot-1": "neutral"
-              },
               "resident-c4bd257fdb8ff40a": {
                 "hero-slot-1": "neutral"
               },
               "starter-provisioner": {
+                "hero-slot-1": "neutral"
+              },
+              "resident-3cf3f57641d92c5a": {
                 "hero-slot-1": "neutral"
               }
             },
@@ -9757,20 +9765,20 @@
               }
             },
             {
-              "id": "resident-790f2295585851fe",
-              "name": "Эльна Дорн",
-              "role": "дозорная",
+              "id": "resident-3cf3f57641d92c5a",
+              "name": "Дан Фальк",
+              "role": "носильщик",
               "location_id": "location-1",
-              "x": 39,
-              "y": 24,
-              "anchor_prop_id": null,
+              "x": 46,
+              "y": 14,
+              "anchor_prop_id": "prop-68-rain_barrel",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
               "can_start_combat": false,
               "activity": {
-                "kind": "watch",
-                "text": "Осматривает окрестности"
+                "kind": "carry",
+                "text": "Поправляет поклажу"
               }
             },
             {
@@ -9778,9 +9786,9 @@
               "name": "Ян Лин",
               "role": "следопыт",
               "location_id": "location-1",
-              "x": 38,
-              "y": 24,
-              "anchor_prop_id": null,
+              "x": 46,
+              "y": 15,
+              "anchor_prop_id": "prop-117-notice_board",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
@@ -9949,15 +9957,15 @@
               "equipment": "unknown",
               "loadout": {}
             },
-            "resident-790f2295585851fe": {
-              "version": 2,
-              "profile": "warrior",
-              "equipment": "unknown",
-              "loadout": {}
-            },
             "resident-c4bd257fdb8ff40a": {
               "version": 2,
               "profile": "rogue",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-3cf3f57641d92c5a": {
+              "version": 2,
+              "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
             }
@@ -9968,8 +9976,8 @@
               "text": "Можно заговорить с кем-то из местных: Евдокия Лисовая (охотница)"
             },
             {
-              "id": "npc:resident-790f2295585851fe",
-              "text": "Можно заговорить с кем-то из местных: Эльна Дорн (дозорная)"
+              "id": "npc:resident-3cf3f57641d92c5a",
+              "text": "Можно заговорить с кем-то из местных: Дан Фальк (носильщик)"
             },
             {
               "id": "npc:resident-c4bd257fdb8ff40a",

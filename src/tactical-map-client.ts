@@ -29,7 +29,7 @@ export const SPAWN_ROLES: readonly TacticalSpawnRole[] = ['party', 'enemy', 'neu
    а не только у запертого: запертость выводится из сида, и объяви её кнопка —
    игрок читал бы наличие замка, не притронувшись к сундуку. Клиент глаголы не
    выводит, а перечисляет. */
-const SCENE_OBJECT_INTENTS: readonly SceneObjectIntent[] = ['inspect', 'open', 'lockpick', 'take', 'use', 'topple', 'ignite', 'pray']
+const SCENE_OBJECT_INTENTS: readonly SceneObjectIntent[] = ['strike', 'inspect', 'open', 'lockpick', 'take', 'use', 'topple', 'ignite', 'pray']
 
 const MAX_WIDTH = 100
 const MAX_HEIGHT = 100

@@ -7,6 +7,7 @@
  * доска: любая работа по интерфейсу конфликтовала с любой другой.
  */
 
+import { CampFire, type CampHandler } from './CampFire'
 import { Fragment, Suspense, cloneElement, lazy, useCallback, useLayoutEffect, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
@@ -80,6 +81,7 @@ import {
   fillBeamTargets,
   movementEffectTimeLabel,
   spellCastingSourcesFor,
+  hasPactAlternative,
   spellComponentAvailabilityFor,
   spellSlotAvailabilityFor,
   toggleCombatSpellTargetIds,
@@ -118,6 +120,8 @@ import { DialogueEvidence } from './DialogueEvidence'
 import './dialogue-check.css'
 import { DIALOGUE_SKILL_LABELS, type DialogueRoll } from './dialogue-roll'
 import { BestiaryButton } from './FieldBestiary'
+import { EnemyInspection } from './EnemyInspection'
+import { isTipPinKey } from './hud-tip-model'
 import { FIELD_BOOK, isLibrarian, readingApproach, type Reader } from './field-bestiary'
 import { DialogueInput } from './DialogueInput'
 import { VoiceInput } from './VoiceInput'
@@ -419,7 +423,7 @@ function awakenSpellOptionsFor(state: GameState, targetId: string | null | undef
 
 import { ScoutPanel, familiarForms } from './ScoutPanel'
 
-export function DungeonMap({ suspended = false, combatLab = false, worldStage, worldCombat = false, roaming = false, state, bestiaryReader, players, turnActorId, typingActorId, canAct: maySubmit, canConverse, dialogueBusy, dialogueDraft, tacticalBusy, tacticalError, autoAttackRoll, scenicBackdrop, boardLighting, combatAnimations, combatAudio, visualBatch, onStartCombat, onNpcAttack, onMove, onAttack, onAreaAttack, onCastSpell, onUseCombatAction, onUseItem, onActivateItem, onSetSpellBonusPreference, onSetReactionMode, onManageSpells, onPrepareSpells, onScribeScroll, onChangeWeapon, onOperateDoor, onOperateSceneObject, onUseLevelTransition, onLeaveLocation, leaveLocationDisabled, onOpenMerchant, merchantOpen, onFinishTurn: submitTurnEnd, onFreeAction, onNpcAction, onCaptiveAction, onLootContainer, onBeastAction, onShowInquiry, onGuardInquiry, onResolveGuardEncounter, onProposeParley, onSettleParley, onOpenTavernDiceRound, onAnswerTavernDiceRound, onLeaveTavernDiceRound, onOrderTavernDrink, onSendLetter, onReceiveNpcBlessing, onTransferItem, onDialogueOption, onStartRest, onSpendHitPointDie, onCompleteRest, onTypingChange, narrating, playerHud, onOpenInventory, foreignTurn, statusContent, chronicleStatus, freeRoll, catalogPolicy, onRequestCatalog, children }: {
+export function DungeonMap({ suspended = false, combatLab = false, worldStage, worldCombat = false, roaming = false, state, bestiaryReader, players, turnActorId, typingActorId, canAct: maySubmit, canConverse, dialogueBusy, dialogueDraft, tacticalBusy, tacticalError, autoAttackRoll, scenicBackdrop, boardLighting, combatAnimations, combatAudio, visualBatch, onStartCombat, onNpcAttack, onMove, onAttack, onAreaAttack, onCastSpell, onUseCombatAction, onUseItem, onActivateItem, onSetSpellBonusPreference, onSetReactionMode, onManageSpells, onPrepareSpells, onScribeScroll, onChangeWeapon, onOperateDoor, onOperateSceneObject, onUseLevelTransition, onLeaveLocation, leaveLocationDisabled, onOpenMerchant, merchantOpen, onFinishTurn: submitTurnEnd, onFreeAction, onNpcAction, onCaptiveAction, onLootContainer, onBeastAction, onShowInquiry, onGuardInquiry, onResolveGuardEncounter, onProposeParley, onSettleParley, onOpenTavernDiceRound, onAnswerTavernDiceRound, onLeaveTavernDiceRound, onOrderTavernDrink, onSendLetter, onReceiveNpcBlessing, onTransferItem, onDialogueOption, onCamp, onStartRest, onSpendHitPointDie, onCompleteRest, onTypingChange, narrating, playerHud, onOpenInventory, foreignTurn, statusContent, chronicleStatus, freeRoll, catalogPolicy, onRequestCatalog, children }: {
   suspended?: boolean
   combatLab?: boolean
   worldStage?: React.ReactNode
@@ -485,6 +489,7 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
   onReceiveNpcBlessing: (npcId: string) => Promise<CommandOutcome>
   onTransferItem: (itemId: string, npcId: string, quantity: number) => Promise<CommandOutcome>
   onDialogueOption: (npcId: string, optionId: string) => Promise<CommandOutcome>
+  onCamp?: CampHandler
   onStartRest: (kind: 'short' | 'long') => Promise<CommandOutcome>
   onSpendHitPointDie: () => Promise<CommandOutcome>
   onCompleteRest: () => Promise<CommandOutcome>
@@ -1377,7 +1382,7 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
      доступного круга, а не книга героя; «45 в списке» новичок читал как свои
      сорок пять заклинаний. Счётчики разведены по тому же флагу `prepared`,
      которым решается доступность ниже, и по книге героя (`knownSpellIds`). */
-  const heroSpellTally = heroSpellCounts(spells, { mode: spellSelectionRules(activeHero)?.mode ?? null, knownSpellIds: activeHero?.knownSpellIds ?? null })
+  const heroSpellTally = heroSpellCounts(spells, activeHero?.classLevels ? {} : { mode: spellSelectionRules(activeHero)?.mode ?? null, knownSpellIds: activeHero?.knownSpellIds ?? null })
   const bookMode = heroSpellTally.mode
   const preparationMode = bookMode === 'spellbook' || bookMode === 'prepared' || bookMode === 'known' ? bookMode : null
   const heroSpellLine = heroSpellSummary(heroSpellTally)
@@ -1440,7 +1445,7 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
   const wardReason = !wardOption ? null
     : !wardSpell || wardSpell.prepared === false ? 'Подготовьте ' + (wardMirror ? '«Отражения»' : '«Огненный щит»')
       : !activeResources['spell_slots_' + wardLevel]?.current ? 'Нет ячейки ' + wardLevel + ' круга' : null
-  const explicitSpellSource = selectedSpell?.id === 'longstrider'
+  const explicitSpellSource = selectedSpell && (selectedSpell.id === 'longstrider' || hasPactAlternative(selectedSpell))
   const spellCastingSources = explicitSpellSource ? spellCastingSourcesFor(selectedSpell, activeResources) : []
   const selectedCastingSource = spellCastingSources.find((source) => source.resource === spellCastingSourceChoice)
     ?? spellCastingSources.find((source) => source.availability.ready) ?? spellCastingSources[0]
@@ -1547,16 +1552,20 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
     [state.mechanics?.active_effects, state.mechanics?.concentration, state.mechanics?.conditions],
   )
   // Следы стихий (этап Г2): выжженная земля, иней, кислота; горящие клетки — отдельно для пламени 3D.
+  const oilCells = useMemo(() => boardMap ? state.scene.cells.flatMap(({ x, y, revealed }) =>
+    revealed && cellAt(boardMap, x, y)?.surface === 'oil'
+      ? [{ x, y, kind: 'oil' as const, seed: x * 7 + y, burning: false }] : []) : [], [boardMap, state.scene.cells])
   const terrainCells = useMemo(
-    () => terrainMarkCells(state.mechanics?.terrain_marks, {
+    () => [...oilCells, ...terrainMarkCells(state.mechanics?.terrain_marks, {
       combatActive: state.mechanics?.combat?.active === true,
       round: Number(state.mechanics?.combat?.round ?? 0),
       minute: Number(state.mechanics?.world_time?.elapsed_minutes ?? 0),
-    }, boardMap?.locationId),
-    [state.mechanics?.terrain_marks, state.mechanics?.combat?.active, state.mechanics?.combat?.round, state.mechanics?.world_time?.elapsed_minutes, boardMap?.locationId],
+    }, boardMap?.locationId)],
+    [oilCells, state.mechanics?.terrain_marks, state.mechanics?.combat?.active, state.mechanics?.combat?.round, state.mechanics?.world_time?.elapsed_minutes, boardMap?.locationId],
   )
   const burningGround = useMemo(() => burningGroundCells(terrainCells), [terrainCells])
   // Горящие клетки для предупреждения в предпросмотре хода: вход в огонь в бою поджигает.
+  const chargedKeys = useMemo(() => new Set(terrainCells.filter(cell => cell.kind === 'charged').map(cell => `${cell.x},${cell.y}`)), [terrainCells])
   const burningKeys = useMemo(() => new Set(burningGround.map((cell) => `${cell.x},${cell.y}`)), [burningGround])
   const boardEffectRenderers = useMemo<BoardEffectRenderer[]>(() => {
     const activeEffects = state.mechanics?.active_effects ?? []
@@ -2554,6 +2563,10 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
     const risk = exactRoute && !maneuverPath ? (exitPoint ? combatCell(exitPoint) : null)
       : path.length ? moveRiskPoint({ start, path }, opportunityThreats, (enemy, point) => actorDistanceFeet(enemy, point) <= CELL_FEET) : null
     const fireSteps = combatActive ? moveFireSteps(path, burningKeys) : 0
+    const hazards = [
+      fireSteps > 0 ? 'через огонь — загорится' : '',
+      combatActive && moveFireSteps(path, chargedKeys) ? 'разряд в воде — 1к4' : '',
+    ].filter(Boolean).join(' · ')
     const route = maneuverPath ? null : previewRoute
     return {
       start,
@@ -2568,7 +2581,7 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
           route.difficultTerrainFeet > 0 ? `трудная местность +${distance(route.difficultTerrainFeet)}` : '',
         ].filter(Boolean).join(' ') || undefined,
         ...(risk ? { risk: 'атака по возможности' } : {}),
-        ...(fireSteps > 0 ? { fire: 'через огонь — загорится' } : {}),
+        ...(hazards ? { fire: hazards } : {}),
       } : undefined,
     }
   })()
@@ -3706,13 +3719,17 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
               </button>
             : <small>{seatHere ? 'Это место занято' : 'Чтобы сесть, подойдите к стулу сбоку от стола'}</small>)}
           {sceneObjectVerbs(sceneObject).map((intent) => {
-            const label = SCENE_OBJECT_VERB_LABELS[intent]
+            const label = intent === 'strike'
+              ? `${sceneObject.state === 'suspended' ? 'Перебить подвес' : 'Ударить'} · прочность ${sceneObject.hp}`
+              : SCENE_OBJECT_VERB_LABELS[intent]
             const unavailable = !selectedSceneObjectAtHand
             const disabled = !canAct || tacticalBusy || unavailable
               || (intent === 'pray' && (blessingHeld || !blessingAvailable || combatActive))
               || (intent === 'lockpick' && !lockpickAllowed)
             const title = unavailable
               ? selectedSceneObjectApproach
+              : intent === 'strike'
+                ? `Действие · Сила против СЛ ${sceneObject.state === 'suspended' ? '10' : '12'} · урон 1к8 + Сила. ${sceneObject.state === 'suspended' ? 'Груз наносит 2к6 всем под ним. ' : ''}Обломки замедлят движение.`
               : intent === 'pray'
                 ? (combatActive ? 'Посреди боя благословений не раздают' : blessingPrayerHint)
                 : intent === 'lockpick'
@@ -3871,6 +3888,7 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
             className={`enemy-token ${actorHasFullArea ? 'large-actor' : ''}${enemyNameplateAbove ? ' nameplate-above' : ''} ${focusedParticipantId === enemy.id ? 'initiative-focus' : ''} ${linkedParticipantIds.includes(enemy.id) ? 'journal-linked' : ''} ${enemy.id === turnActorId ? 'active-turn' : ''} ${enemyCommandAllowed ? 'targetable' : enemyAiming ? 'unavailable-target' : ''} ${pendingTargetId === enemy.id ? 'command-selected' : ''} ${multiTargetSelected ? 'multi-target-selected' : ''}`}
             data-actor-id={enemy.id}
             data-enemy-kind={enemyKind}
+            onContextMenu={event => { event.preventDefault(); event.stopPropagation(); inspectEnemy(enemy.id) }}
             data-footprint-size={actorHasFullArea ? actorLayout?.size : undefined}
             style={actorTokenStyle}
             onPointerDown={(event) => event.stopPropagation()}
@@ -4472,6 +4490,30 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
     && !combat.reaction_window && !state.pendingCheck && !state.pendingAction && !reactionMenu && !upcastPrompt
     && !merchantOpen && !npcDossier && !openSituational && !preparingCommand && !alarmOpen)
   const [hoveredPortrait, setHoveredPortrait] = useState<string>()
+  const [inspection, setInspection] = useState<{ id: string; actor: string; room: string }>()
+  const [figureHover, setFigureHover] = useState<string | null>(null)
+  const inspectable = (id?: string) => state.enemies?.find(enemy => enemy.id === id && enemy.alive
+    && Boolean(enemy.healthKnown || enemy.healthStatus) && (!targetingMap || revealedAt(targetingMap, enemy.x, enemy.y)))
+  function inspectEnemy(id: string) {
+    if (suspended || !inspectable(id) || document.querySelector('dialog[open]')) return false
+    setInspection({ id, actor: typingActorId, room: state.sessionCode })
+    return true
+  }
+  const examined = inspection && inspection.actor === typingActorId && inspection.room === state.sessionCode && !suspended
+    ? inspectable(inspection.id) : undefined
+  useEffect(() => {
+    if (inspection && !examined) setInspection(undefined)
+  }, [inspection, examined])
+  useEffect(() => {
+    const handle = (event: KeyboardEvent) => {
+      const editing = event.target instanceof HTMLElement && (event.target.isContentEditable || !!event.target.closest('input, textarea, select, [role="textbox"], [role="combobox"], .chat'))
+      if (!isTipPinKey(event, editing) || document.querySelector('.item-card-tooltip .item-card-key')) return
+      const id = hoveredPortrait ?? hoverActorId ?? figureHover ?? inspectedEnemyId
+      if (id && inspectEnemy(id)) { event.preventDefault(); event.stopImmediatePropagation() }
+    }
+    window.addEventListener('keydown', handle, true)
+    return () => window.removeEventListener('keydown', handle, true)
+  })
   const observer = players.find(player => player.id === typingActorId) ?? active
   const threatEnemy = showThreat && targetingMap && observer ? visibleThreatTarget(aliveEnemies,
     [hoveredPortrait, hoverActorId, inspectedTarget?.id, pendingTargetId, focusedParticipantId],
@@ -5119,7 +5161,8 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
                 <i key={i} data-spent={i >= hitPointDiceRemaining}>{i >= hitPointDiceRemaining ? '−' : 'к' + hitPointDice.die_size}</i>)}</div>
             </>}
           </section>}
-          {!activeRest
+          {activeHero && onCamp && <CampFire key={activeHero.id} state={state} actor={activeHero.id} onCamp={onCamp} disabled={!canAct || narrating || tacticalBusy || Boolean(state.pendingCheck)} />}
+          {!activeRest && state.mechanics?.party_camp?.active ? null : !activeRest
             ? <>
                 <p>На коротком отдыхе можно тратить кости хитов по одной. Долгий отдых займёт восемь часов.</p>
                 <div>
@@ -5212,7 +5255,10 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
                   aria-label={`Выделить на карте: ${details}, место ${index + 1}, раунд ${combat.round ?? 1}`}
                   aria-pressed={focusedParticipantId === entry.actor_id}
                   data-inspecting={inspecting || undefined}
-                  title={enemy && (enemy.healthKnown || enemy.healthStatus) ? 'Удерживайте Alt, чтобы увидеть зону угрозы' : undefined}
+                  title={enemy && (enemy.healthKnown || enemy.healthStatus) ? 'Осмотреть — T или правая кнопка мыши · Alt — зона угрозы' : undefined}
+                  onContextMenu={event => { if (enemy && inspectEnemy(enemy.id)) event.preventDefault() }}
+                  onFocus={() => setHoveredPortrait(enemy?.id)}
+                  onBlur={() => setHoveredPortrait(undefined)}
                   onPointerEnter={() => setHoveredPortrait(enemy?.id)}
                   onPointerLeave={() => setHoveredPortrait(undefined)}
                   onClick={() => setFocusedParticipantId(current => current === entry.actor_id ? null : entry.actor_id)}
@@ -5355,9 +5401,10 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
           remainingMeters: meters(movementAvailable ? routeLimit : 0),
           action: preparedLabel || undefined,
         },
-        onPick: pickWorld, onHover: hoverCombatPoint, onThreatAlt,
+        onPick: pickWorld, onHover: hoverCombatPoint, onThreatAlt, onInspect: inspectEnemy,
       } : null}>{worldStage}</WorldCombatContext.Provider>
       </FieldRibbonContext.Provider>
+      {examined && <EnemyInspection enemy={examined} state={state} actorId={typingActorId} reader={bestiaryReader} close={() => setInspection(undefined)} />}
       {!worldStage && <TacticalBoard droppedItems={sceneLoot}
         guides={guides}
         onRequestRest={!combatActive && canAct && !narrating && !state.pendingCheck && !tacticalBusy && !suspended ? () => setOpenSituational('rest') : undefined}
@@ -5427,6 +5474,8 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
         onCarryObject={lifting ? carryObject : undefined}
         burningGround={burningGround}
         onCancelAiming={preparingCommand && !projectileSubmitting ? clearPrepared : undefined}
+        onInspectEnemy={inspectEnemy}
+        onFigureHover={setFigureHover}
         aimingControls={preparingCommand && !choosingStrike && !choosingTwin && !twinned && !projectileAiming && <>
           {lifting && <span>Зажмите груз левой кнопкой и перенесите до 9,14 м. Предел массы 454 кг.</span>}
           {passengerPicker}
@@ -5550,13 +5599,13 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
         spells={heroBook}
         noFoeHint={NO_FOE_HINT}
         onScribeScroll={!combatLab && activeHero?.id === typingActorId ? onScribeScroll : undefined}
-        preparationList={onPrepareSpells && activeHero && !combatActive && !tacticalBusy && !combatLab
+        preparationList={onPrepareSpells && activeHero && !activeHero.classLevels && !combatActive && !tacticalBusy && !combatLab
           ? preparationListFor(activeHero, spellSelectionRules(activeHero, state.ruleset_id), ids => onPrepareSpells(activeHero.id, ids))
           : undefined}
         resources={activeResources}
         preparationMode={preparationMode}
         knownSpellIds={activeHero?.knownSpellIds}
-        onManage={onManageSpells && activeHero && !combatActive && !tacticalBusy && preparationMode ? () => {
+        onManage={onManageSpells && activeHero && !combatActive && !tacticalBusy && (preparationMode || activeHero.classLevels) ? () => {
           setSpellbookOpen(false)
           onManageSpells(activeHero.id)
         } : undefined}
@@ -6708,6 +6757,13 @@ export function DungeonMap({ suspended = false, combatLab = false, worldStage, w
           {/* Кнопки шага: запертая дверь сохраняет два явных пути, в бою — ещё
               нокаут, смена оружия и завершение хода. Обычная дверь действует
               прямо по своему полотну на карте, поэтому второй кнопки здесь нет. */}
+          {doorsAtHand.filter(door => door.state === 'closed' && !door.barricade && visibleDoors.includes(door)).map(door =>
+            <button type="button" className="door-control locked" key={door.id} disabled={!canAct || tacticalBusy}
+              onClick={() => selected && onOperateDoor(selected, door.id, 'force')}
+              title="Сила (Атлетика). При успехе дверь будет выломана. Тратит действие.">
+              <CombatIcon id={`door-force-${door.id}`} kind="action" hint="выломать дверь" size={27} compact />
+              <span>Выломать дверь ({active ? doorDirectionFromActor(door, active) : ''}, СЛ {Math.max(10, door.lockDc)})</span>
+            </button>)}
           {doorsAtHand.some((door) => door.state === 'locked') && <div className="hotbar-turn-controls">
             {doorsAtHand.filter((door) => door.state === 'locked').map((door) => {
               const direction = active ? doorDirectionFromActor(door, active) : ''

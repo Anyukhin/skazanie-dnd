@@ -78,7 +78,7 @@ export function hideTitle(view: AmbushView, hidden: boolean, reason?: string) {
   const members = ambushParty(view)
   const target = view.state.enemies?.find(e => e.id === view.targetId && e.alive !== false)
   const advice = ambushAdvice(view, members)
-  const title = hidden ? 'Скрыт — атака оружием выдаст вас.' : 'Спрятаться (C) — проверка Ловкости (Скрытность).'
+  const title = hidden ? 'Скрыт — атака оружием выдаст вас. В оранжевом секторе враг может заметить вас, в красной зоне заметит в упор. Свет и особые чувства учитывает сервер.' : 'Спрятаться (C) — проверка Ловкости (Скрытность). Выйдите из поля зрения ближайшего врага.'
   const party = members.filter(m => m.player.id !== view.hero.id && m.able)
     .map(m => m.player.character + (m.hidden ? ' — в засаде' : m.invisible ? ' — невидимость' : ' — на виду'))
   return [title, !hidden && reason, party.length && party.join(', ') + '.',

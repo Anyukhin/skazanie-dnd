@@ -332,6 +332,19 @@ fn rest_replay_adopts_single_rest_id() {
 }
 
 #[test]
+fn camp_rejects_forged_roster_and_keeps_each_speech_bound_to_its_key() {
+    let user = owner();
+    let caller = Caller::new(&user, &false);
+    let mut input = json!({"command_type":"CampAction", "actor_id":"hero","camp_id":"fire","camp_action":"say","speech":"Мой дозор."});
+    let command = guard::sanitize_player_rest_command(&caller, &state(), &input).expect("своя реплика");
+    input["speech"] = json!("Нет.");
+    let other = guard::sanitize_player_rest_command(&caller, &state(), &input).expect("новая реплика");
+    assert_ne!(command["request_fingerprint"], other["request_fingerprint"]);
+    input["camp_members"] = json!(["hero"]);
+    assert!(guard::sanitize_player_rest_command(&caller, &state(), &input).is_err());
+}
+
+#[test]
 fn long_rest_expands_to_time_and_completion() {
     let user = owner();
     let caller = Caller::new(&user, &false);

@@ -541,6 +541,23 @@ fn materialize_prop_metadata(projected: &mut Value, props: &[TacticalProp], scen
         if prop.interactive {
             target.insert("interactive".into(), Value::Bool(true));
         }
+        if let Some(kind) = sk_rules::scene::breakables::kind(prop, props).filter(|_| {
+            !target.get("interaction").is_some_and(|i| i["pointOfInterest"] == true)
+        }) {
+            let mut interaction = prop.interaction.as_ref().map(|i| json!({"kind":i.kind,"verbs":i.verbs,"pointOfInterest":false}))
+                .unwrap_or_else(||json!({"kind":kind,"verbs":[],"pointOfInterest":false}));
+            interaction["verbs"].as_array_mut().unwrap().push(json!("strike"));
+            target.insert("interactive".into(), Value::Bool(true));
+            target.insert("interaction".into(), interaction);
+            if let Some(label) = match kind {
+                "cargo" => Some("Подвесной груз"),
+                "bridge" => Some("Настил моста"),
+                _ => None,
+            } {
+                target.insert("label".into(), json!(label));
+            }
+            continue;
+        }
         let Some(interaction) = &prop.interaction else { continue };
         target.insert("interactive".into(), Value::Bool(true));
         target.insert(
@@ -2211,6 +2228,11 @@ fn player_items_with_capabilities(players: Option<&Value>, viewer: &str, ruleset
             }
         }
         if !own {
+            if public.get("classLevels").is_some_and(Value::is_object) {
+                for key in ["classSpells", "knownSpellIds", "preparedSpellIds", "combatSpells", "bardSecrets", "scribedSpellIds"] {
+                    public.shift_remove(key);
+                }
+            }
             if let Some(Value::Array(actions)) = public.get("combatActions") {
                 let filtered: Vec<Value> = actions.iter().filter(|action| {
                     let id = js::s(get(Some(action), "id"));
@@ -3175,6 +3197,12 @@ fn player_mechanics(
     for key in ["enemy_knowledge", "active_effects", "concentration", "reaction_preferences"] {
         out.shift_remove(key);
     }
+    if let Some(id) = actor.as_str() {
+        let modes = sk_rules::weapon_dip::available(state, id, |x, y| cells.contains(&format!("{x},{y}")));
+        if !modes.is_empty() {
+            out.insert("weapon_dip".into(), json!({"actor_id": id, "modes": modes}));
+        }
+    }
     let preferences = get(get(mechanics, "reaction_preferences"), &js::string(Some(actor)));
     if js::truthy(Some(actor)) && js::truthy(preferences) {
         let mut own = Map::new();
@@ -3269,6 +3297,18 @@ fn player_mechanics(
         }
         sight.filter_ids(&mut public_combat, "turn_completed");
         sight.filter_owners(&mut public_combat, "readied");
+        let defenses = sk_rules::combat::observations::OBSERVED_DEFENSES;
+        if let Some(records) = public_combat.shift_remove(defenses) {
+            if let Some(observer) = actor.as_str().filter(|id| sk_core::game::player_actor(state, id).is_some()) {
+                let own: Vec<Value> = records.as_array().into_iter().flatten().filter_map(|entry| {
+                    let target = entry["target_id"].as_str()?;
+                    if entry["actor_id"] != observer || !visible.contains(target) || !enemies.contains(target) || sight.heard.contains(target)
+                        || concealed(state, target) || !sk_rules::geometry::footprint::actor_footprint_visible(state, target, sk_rules::tactical_geometry::actor_point(state, target)) { return None; }
+                    Some(json!({"actor_id":observer,"target_id":target,"damage_type":entry["damage_type"].as_str()?,"response":entry["response"].as_str()?}))
+                }).collect();
+                if !own.is_empty() { public_combat.insert(defenses.into(), Value::Array(own)); }
+            }
+        }
         if public_combat.shift_remove(OBSERVED_IMMUNITIES).is_some() {
             if let Some(observer) = actor.as_str().filter(|id| sk_core::game::player_actor(state, id).is_some()) {
                 let own: Vec<Value> = observed_immunities(state, observer)
@@ -3380,6 +3420,7 @@ fn event_for_viewer(event: &Value, user: Option<&Value>, actor: &Value, state: &
     if matches!(event["event_type"].as_str(), Some("WorldAssaultStarted" | "WorldAssaultFinished")) {
         return Ok(None);
     }
+    if &event["actor_id"] != actor && event["payload"]["spell_class"].is_string() { return Ok(None); }
     if impressions::private_event(event, actor) { return Ok(None); }
     if matches!(event["event_type"].as_str(), Some("WitnessAnswered" | "WitnessConversationStarted")) && &event["actor_id"] != actor { return Ok(None); }
     if sk_rules::spells::modify_memory::private_event(event) || event["event_type"] == sk_rules::resolve::spell::minds::EVENT || sk_rules::bestiary::is_private(event) || sk_rules::resolve::errands::private_event(event) || sk_rules::resolve::city_jobs::private_event(event) || sk_rules::resolve::road_events::private_event(event) {
@@ -3407,6 +3448,11 @@ fn event_for_viewer(event: &Value, user: Option<&Value>, actor: &Value, state: &
     let Some(projected) = project(event, &viewer).filter(|value| js::truthy(Some(value))) else { return Ok(None) };
     let mut visible = spread_any(Some(&projected));
     let mut payload = plain(visible.get("payload")).cloned().unwrap_or_default();
+    if &event["actor_id"] != actor {
+        if let Some(data) = payload.get_mut("multiclass").and_then(Value::as_object_mut) {
+            data.shift_remove("patch");
+        }
+    }
     if projected["event_type"] == "NpcConversationRecorded" && &projected["payload"]["conversation"]["hero_id"] != actor {
         if let Some(talk) = payload.get_mut("conversation").and_then(Value::as_object_mut) {
             talk.shift_remove("check_breakdown");
@@ -3626,6 +3672,9 @@ fn event_for_viewer(event: &Value, user: Option<&Value>, actor: &Value, state: &
                 );
             }
         }
+    }
+    if is_type("NpcPickpocketNoticed") && projected["payload"]["schema_version"] == 3 {
+        remove_keys(&mut payload, &["witness_ids"]);
     }
     if is_type("NpcAssaulted") && projected["payload"]["schema_version"] == 2
         && matches!(projected["payload"]["cause"].as_str(), Some("world_spell" | "world_weapon")) {
@@ -4110,6 +4159,8 @@ pub fn turn_explanation_for_viewer(explanation: Option<&Value>, user: Option<&Va
     let commands: Vec<Value> = arr(get(Some(source), "commands"))
         .iter()
         .filter(|command| !sight.hides(&command["actor_id"]) && !sight.hides(&command["target_id"]))
+        .filter(|command| (!command["multiclass"].is_object() && !command["multiclass_magic"].is_object()
+            && !command["spell_class"].is_string()) || actor_id == command.get("actor_id"))
         .filter(|command| command["action_id"] != "throw-creature" || actor_id == command.get("actor_id"))
         .filter(|command| (!command["resident_id"].is_string() && !command["world_to"].is_object())
             || actor_id == command.get("actor_id"))

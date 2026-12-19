@@ -60,6 +60,88 @@ fn run(state: &Value, command: Value, roster: Value, roll: bool) -> (Value, Vec<
         serde_json::from_slice(&serde_json::to_vec(&outcome.resolved().events).unwrap()).unwrap();
     (replay_events(state, &events).unwrap(), events)
 }
+fn pocket() -> Value {
+    json!({"command_type":"PickpocketNpc","command_id":"pocket","actor_id":"a","npc_id":ID,"server_authoritative":true})
+}
+
+#[test]
+fn street_theft_waits_for_every_owner_and_records_only_the_thief() {
+    let (open, events) = run(&scene(), pocket(), voters(), false);
+    assert_eq!(open["agentInteraction"]["requiredVotes"], 2);
+    assert!(events.iter().all(|e| e["event_type"] != "AbilityCheckResolved"));
+    let (_, refused) = finish(&vote(&open, "b", "decline"), voters(), false);
+    assert!(refused.iter().all(|e| e["event_type"] != "ConditionAdded"));
+    let voted = vote(&open, "b", "accept");
+    let (_, mut events) = finish(&voted, voters(), true);
+    let notice = events.iter_mut().find(|e| e["event_type"] == "NpcPickpocketNoticed").unwrap();
+    notice["event_id"] = json!("street-theft");
+    assert_eq!(notice["payload"]["law_actor_id"], "a");
+    assert!(notice["payload"]["witness_ids"].as_array().unwrap().contains(&json!(ID)));
+    let done = replay_events(&voted,&events).unwrap();
+    assert!(sk_society::law_and_order::personal_case(&done,"a").is_some());
+    assert!(sk_society::law_and_order::personal_case(&done,"b").is_none());
+}
+
+#[test]
+fn street_pocket_is_finite_and_rechecks_range_before_the_roll() {
+    let roster = json!({"eligibleHeroIds":["a","c"],"eligibleVoterIds":["one"],"voterByHeroId":{"a":"one","c":"one"}});
+    let initial = scene();
+    let mut command = pocket();
+    command["verified_roll"] = json!({"roll_id":"pocket-success","dice":[20]});
+    let (after, events) = run(&initial, command, roster.clone(), false);
+    assert_eq!(events.iter().filter(|e| e["event_type"] == "NpcPocketPicked").count(), 1);
+    assert!(events.iter().any(|e| e["event_type"] == "ConditionAdded" && e["payload"]["duration"] == "until-removed"));
+    assert!(events.iter().all(|e| e["event_type"] != "NpcPickpocketNoticed"));
+    assert_eq!(after["players"][1]["inventory"],initial["players"][1]["inventory"]);
+    let mut far = scene();
+    far["mechanics"]["positions"]["a"]["world"]["x"] = json!(1150.);
+    let mut dead = scene();
+    dead["mechanics"]["resident_vitals"][ID] = json!({"hp":0,"max_hp":4});
+    let mut other = pocket();
+    other["npc_id"] = json!("b");
+    let ctx = Context::from_json(&json!({"scenarioHostilityVoters":roster,"allowedActorIds":["a"]}));
+    for (state,input,code) in [
+        (after,pocket(),"PICKPOCKET_POCKET_EMPTY"),
+        (far,pocket(),"PICKPOCKET_OUT_OF_REACH"),
+        (dead,pocket(),"PICKPOCKET_OUT_OF_REACH"),
+        (initial,other,"PICKPOCKET_PARTY_TARGET_FORBIDDEN"),
+    ] {
+        let mut dice = ServiceDice::new(DiceService::deterministic(Dice(false), "pocket"));
+        let error = api::resolve_command(&input,&state,&mut dice,&ctx,&mut sequence_uuids("pocket")).err().unwrap();
+        assert_eq!(error.code(),Some(code));
+    }
+}
+
+#[test]
+fn street_watch_needs_sight_and_takes_the_culprit_into_custody() {
+    use sk_rules::geometry::stormberg::residents::{nearby_watch, rumors};
+    const WATCH: &str = "astohan-stormberg-palace-0-resident-5";
+    let mut before = scene();
+    before["mechanics"]["positions"][WATCH] = json!({"x":1,"y":2,"world":{"x":1100.5,"z":214.,"location_id":CITY}});
+    let roster = json!({"eligibleHeroIds":["a"],"eligibleVoterIds":["one"],"voterByHeroId":{"a":"one"}});
+    for blind in [true,false] {
+        let mut state = before.clone();
+        if blind {
+            state["mechanics"]["conditions"][WATCH] = json!([{"id":"blinded","duration":"until-removed"}]);
+        }
+        let (_,mut events) = run(&state,pocket(),roster.clone(),true);
+        let notice = events.iter_mut().find(|e| e["event_type"] == "NpcPickpocketNoticed").unwrap();
+        assert_eq!(notice["payload"]["witness_ids"].as_array().unwrap().contains(&json!(WATCH)),!blind);
+        if blind { continue; }
+        notice["event_id"] = json!("pocket-guard");
+        let done = replay_events(&state,&events).unwrap();
+        let watch = nearby_watch(&done,"a").unwrap();
+        assert_eq!(watch.id,WATCH);
+        assert!(rumors::reply(&done,"a",watch).unwrap().1);
+        let case = sk_society::law_and_order::personal_case(&done,"a").unwrap();
+        let surrender = json!({"command_type":"ResolveGuardEncounter","actor_id":"a","command_id":"surrender",
+            "case_key":case["case_key"],"resolution":"surrender","server_authoritative":true});
+        let (held,_) = run(&done,surrender,roster.clone(),false);
+        assert!(sk_society::law_and_order::custody_for(&held,"a").is_some());
+        assert!(sk_society::law_and_order::custody_for(&held,"b").is_none());
+    }
+}
+
 fn strike() -> Value {
     json!({"command_type":"MakeAttack","command_id":"strike","actor_id":"a","resident_id":ID,"server_authoritative":true,"attack_modifier":777})
 }

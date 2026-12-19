@@ -194,3 +194,24 @@ fn warlock_pact_slots_follow_level() {
     assert_eq!(m::fixed_spell_slot_level_for(Some(&json!({ "characterClass": "wizard", "level": 9 })), Some(&fireball)), Some(json!(3)));
     assert_eq!(m::fixed_spell_slot_level_for(Some(&warlock(9)), Some(&json!({ "level": 1, "slotResource": "spell_slots_1" }))), None);
 }
+
+#[test]
+fn flight_and_polymorph_options_are_specific_to_2014() {
+    let rules = json!("dnd_5e_2014");
+    for id in ["feather-fall", "levitate", "fly"] {
+        let spell = json!(id);
+        let classic = m::canonical_combat_spell_for(Some(&spell), Some(&rules)).unwrap();
+        let other = m::canonical_combat_spell_for(Some(&spell), None).unwrap();
+        assert_eq!(classic["mechanicsSupport"], "partial", "{id}");
+        assert_eq!(other["mechanicsSupport"], "ruling-only", "{id}");
+    }
+    let spell = json!("polymorph");
+    let classic = m::canonical_combat_spell_for(Some(&spell), Some(&rules)).unwrap();
+    let forms = array(&classic["polymorphForms"]);
+    let ids: Vec<_> = forms.iter().map(|form| form["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["wolf", "brown-bear", "dire-wolf", "lion", "giant-spider", "giant-boar"]);
+    assert_eq!(forms[0]["hp"], 11.0);
+    assert_eq!(forms[0]["challenge_rating"], 0.25);
+    let other = m::canonical_combat_spell_for(Some(&spell), None).unwrap();
+    assert!(other.get("polymorphForms").is_none());
+}

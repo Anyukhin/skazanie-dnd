@@ -26,6 +26,27 @@ fn hit(state: &Value, raw: i64, kind: &str) -> Value {
 }
 
 #[test]
+fn inspection_remembers_only_personal_visible_hits_and_preserves_old_replay() {
+    let mut state = battle();
+    state["enemies"][0]["damage_resistances"] = json!(["cold"]);
+    state["enemies"][0]["damage_vulnerabilities"] = json!(["acid"]);
+    for (kind, response) in [("acid", "vulnerable"), ("cold", "resistant")] {
+        let mut event = hit(&state, 6, kind);
+        let next = apply_game_event(&state, &event).unwrap();
+        let observations = &next["mechanics"]["combat"]["observed_defenses"];
+        assert_eq!(observations, &json!([{"actor_id":"mage","target_id":"enemy","damage_type":kind,"response":response}]));
+        assert_eq!(&normalize_campaign_state(&next).unwrap()["mechanics"]["combat"]["observed_defenses"], observations);
+        event["payload"].as_object_mut().unwrap().shift_remove("damage_observation_version");
+        assert!(apply_game_event(&state, &event).unwrap()["mechanics"]["combat"]["observed_defenses"].is_null());
+    }
+    let mut shielded = state.clone();
+    shielded["mechanics"]["temporary_hp"]["enemy"] = json!(10);
+    assert!(apply_game_event(&shielded, &hit(&shielded, 6, "cold")).unwrap()["mechanics"]["combat"]["observed_defenses"].is_null());
+    state["mechanics"]["conditions"]["mage"] = json!([{"id":"blinded"}]);
+    assert!(apply_game_event(&state, &hit(&state, 6, "cold")).unwrap()["mechanics"]["combat"]["observed_defenses"].is_null());
+}
+
+#[test]
 fn only_own_confirmed_hit_teaches_one_type_for_this_combat() {
     let state = battle();
     let knows = |state: &Value| observed_immunity(state, "mage", "enemy", Some(&json!("fire")));

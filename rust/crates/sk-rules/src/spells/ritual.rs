@@ -56,6 +56,8 @@ fn book_has(book: &Value, spell_id: &str) -> bool {
 /// Заклинание есть в книге волшебника: выбор известных (книга) содержит его.
 /// Без выбора (`knownSpellIds` нет) книга — все доступные заклинания класса.
 fn in_spellbook(actor: Option<&Value>, spell_id: &str) -> bool {
+    let wizard = actor.and_then(|hero| sk_combat_content::combat_spells::class_spell_actor(hero, "wizard"));
+    let actor = wizard.as_ref().or(actor);
     let selection = sk_combat_content::combat_spells::normalized_spell_selections_for(actor);
     match selection.get("knownSpellIds").and_then(Value::as_array) {
         Some(ids) => ids.iter().any(|id| id.as_str() == Some(spell_id)),

@@ -42,7 +42,10 @@ pub(crate) fn valid(state: &Value, command: &Value) -> bool {
 // последнюю проверенную внутреннюю точку на случай остановки эффектом области.
 pub(crate) struct Lengths {
     pub(super) jump: bool,
-    parts: Vec<(Point, f64)>,
+    // Через союзника можно пройти, но не остановиться. Отмечаем только
+    // участки пути с реальным пересечением, а не с общим якорем.
+    pub(super) transit: bool,
+    parts: Vec<(Point, f64, bool)>,
     // Номер участка под каждой вершиной позволяет обрезать путь при остановке.
     vertices: Vec<(usize, Point)>,
 }
@@ -51,7 +54,8 @@ impl Lengths {
     fn new(start: Point) -> Self {
         Self {
             jump: false,
-            parts: vec![(start, 0.)],
+            transit: false,
+            parts: vec![(start, 0., false)],
             vertices: vec![(0, start)],
         }
     }
@@ -103,13 +107,14 @@ impl Lengths {
         Value::Array(points)
     }
 
-    pub(super) fn add(&mut self, mid: Point, length: f64) {
+    pub(super) fn add(&mut self, mid: Point, length: f64, transit: bool) {
         let last = self.parts.last_mut().unwrap();
         if cell(last.0) == cell(mid) {
             last.0 = mid;
             last.1 += length;
+            last.2 |= transit;
         } else {
-            self.parts.push((mid, length));
+            self.parts.push((mid, length, transit));
         }
     }
 
@@ -120,14 +125,14 @@ impl Lengths {
     pub(crate) fn distance(&self, reached: usize) -> f64 {
         self.parts[..=reached]
             .iter()
-            .map(|(_, length)| length * 5.0)
+            .map(|(_, length, _)| length * 5.0)
             .sum()
     }
 
-    pub(crate) fn cost(&self, start: usize, end: usize, step: impl Fn(Point) -> f64) -> f64 {
+    pub(crate) fn cost(&self, start: usize, end: usize, step: impl Fn(Point, bool) -> f64) -> f64 {
         self.parts[start..=end]
             .iter()
-            .map(|(p, length)| step(cell(*p)) * length)
+            .map(|(p, length, transit)| step(cell(*p), *transit) * length)
             .sum()
     }
 }
@@ -196,7 +201,9 @@ fn origin(state: &Value, id: &str, from: Point) -> Point {
         .unwrap_or_else(|| Point::new(from.x + 0.5, from.y + 0.5))
 }
 
-pub(super) fn obstacles(state: &Value, id: &str) -> Vec<(Point, i64)> {
+pub(super) fn obstacles(state: &Value, id: &str, transit: bool) -> Vec<(Point, i64, bool)> {
+    use crate::tactical_geometry::movement_side;
+    let side = sk_core::game::find_actor(state, id).and_then(|a| movement_side(state, a));
     sk_core::game::list_actors(state)
         .into_iter()
         .filter_map(|other| {
@@ -208,13 +215,21 @@ pub(super) fn obstacles(state: &Value, id: &str) -> Vec<(Point, i64)> {
             Some((
                 origin(state, &key, anchor),
                 sk_geometry::actor_footprint::footprint_size_for(Some(other)),
+                transit && (!sk_core::game::is_living_actor(other)
+                    || (side.is_some() && movement_side(state, other) == side)),
             ))
         })
         .collect()
 }
 
-pub(super) fn blocked(a: Point, b: Point, size: i64, obstacles: &[(Point, i64)]) -> bool {
-    obstacles.iter().any(|&(p, n)| intersects(a, b, size, p, n))
+pub(super) fn blocked(a: Point, b: Point, size: i64, obstacles: &[(Point, i64, bool)], end: Point) -> bool {
+    obstacles.iter().any(|&(p, n, transit)| {
+        if transit { intersects(end, end, size, p, n) } else { intersects(a, b, size, p, n) }
+    })
+}
+
+pub(super) fn crossing(a: Point, b: Point, size: i64, obstacles: &[(Point, i64, bool)]) -> bool {
+    obstacles.iter().any(|&(p, n, transit)| transit && intersects(a, b, size, p, n))
 }
 
 /// Положение проверяется с тем же запасом у стен, что и при перемещении.
@@ -339,7 +354,7 @@ pub fn planned_cost_to(state: &Value, id: &str, path: &[Point], point: &Value) -
     })
     .ok()?;
     let cost = crate::geometry::terrain::movement_step_cost_for(state, id, Some(map.as_ref()));
-    Some(total(parts.cost(0, steps.len(), |p| cost.metric_cost(p))))
+    Some(total(parts.cost(0, steps.len(), |p, transit| cost.metric_cost(p, transit))))
 }
 
 pub(crate) fn jump(
@@ -403,6 +418,7 @@ pub(crate) fn trace(
     }
     let check = |a: Point, b: Point, via: Vec<Point>| {
         let mut lengths = Lengths::new(a);
+        lengths.transit = true;
         let route = trace_path(
             state,
             id,

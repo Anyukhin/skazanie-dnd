@@ -47,8 +47,7 @@ pub fn indomitable_opportunities_for(state: &Value, events: &[Value], bypass_act
         let Some(actor) = players.iter().find(|candidate| sk_core::game::actor_id(candidate) == target_id) else { continue };
         if queued.contains(&target_id)
             || bypassed.contains(&target_id)
-            || crate::tables::character_class_key(actor).as_deref() != Some("fighter")
-            || js::safe_int(actor.get("level"), 1) < 9
+            || crate::tables::class_level(actor, "fighter") < 9
         {
             continue;
         }

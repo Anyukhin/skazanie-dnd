@@ -563,6 +563,10 @@ fn observed_immunities_are_personal_and_caster_pools_stay_private() {
         "hero":{"spell_slots_1":{"current":2,"max":3}},
         "goblin-secret":{"spell_slots_1":{"current":1,"max":2},"pact_slots":{"current":1,"max":2},"other":{"current":1,"max":1}}
     });
+    state["mechanics"]["combat"]["observed_defenses"] = json!([
+        {"actor_id":"hero","target_id":"goblin-secret","damage_type":"cold","response":"resistant","private":"secret"},
+        {"actor_id":"friend","target_id":"goblin-secret","damage_type":"acid","response":"vulnerable"}
+    ]);
     state["mechanics"]["combat"]["observed_immunities"] = json!([
         {"actor_id":"hero","target_id":"goblin-secret","damage_type":"fire","through_round":2,"private":"secret"},
         {"actor_id":"goblin-secret","target_id":"hero","damage_type":"cold"},
@@ -570,6 +574,7 @@ fn observed_immunities_are_personal_and_caster_pools_stay_private() {
     ]);
     let public = room(&state, &user(), "hero");
     assert_eq!(public["mechanics"]["combat"]["observed_immunities"], json!([{"actor_id":"hero","target_id":"goblin-secret","damage_type":"fire"}]));
+    assert_eq!(public["mechanics"]["combat"]["observed_defenses"], json!([{"actor_id":"hero","target_id":"goblin-secret","damage_type":"cold","response":"resistant"}]));
     assert_eq!(public["mechanics"]["resources"]["hero"], state["mechanics"]["resources"]["hero"]);
     assert_eq!(public["mechanics"]["resources"]["goblin-secret"], json!({"other":{"current":1,"max":1}}));
     assert_eq!(room(&state, &admin(), "")["mechanics"]["resources"], state["mechanics"]["resources"]);
@@ -578,6 +583,7 @@ fn observed_immunities_are_personal_and_caster_pools_stay_private() {
     state["scene"]["cells"][1]["revealed"] = json!(true);
     state["mechanics"]["conditions"]["goblin-secret"] = json!([{"id":"invisible"}]);
     assert!(room(&state, &user(), "hero")["mechanics"]["combat"].get("observed_immunities").is_none());
+    assert!(room(&state, &user(), "hero")["mechanics"]["combat"].get("observed_defenses").is_none());
     let pool = json!({"resource":"spell_slots_1","before":3,"after":2,"amount":1,"max":4});
     let raw = json!([
         {"event_type":"ResourceSpent","actor_id":"goblin-secret","target_ids":["goblin-secret"],"visibility":"public","payload":pool},

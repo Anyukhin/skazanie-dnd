@@ -1469,26 +1469,6 @@ pub fn generate_combat_lab_encounter(input: Option<&Value>, options: &EncounterO
     Ok(json!({ "config": config, "assessment": assessment }))
 }
 
-/// `mapCells(map)`: старые клетки с пометкой труднопроходимости.
-fn map_cells(map: &TacticalMap) -> Vec<Value> {
-    legacy_cells_from_tactical_map(map)
-        .into_iter()
-        .map(|raw| {
-            let (x, y) = xy(&raw);
-            let mut cell = Map::new();
-            cell.insert("x".into(), raw.get("x").cloned().unwrap_or(Value::Null));
-            cell.insert("y".into(), raw.get("y").cloned().unwrap_or(Value::Null));
-            if let Some(kind) = raw.get("type") {
-                cell.insert("type".into(), kind.clone());
-            }
-            if cell_at(map, x, y).is_some_and(|cell| cell.move_cost > 1) {
-                cell.insert("difficult".into(), Value::Bool(true));
-            }
-            Value::Object(cell)
-        })
-        .collect()
-}
-
 /// `buildCombatLabState(config, { loadCampaign })`: нормализованное состояние
 /// боевой кампании стенда.
 pub fn build_combat_lab_state(config: Option<&Value>, sources: &Sources<'_>) -> Result<Value> {
@@ -1574,19 +1554,9 @@ pub fn build_combat_lab_state(config: Option<&Value>, sources: &Sources<'_>) -> 
             return Err(CombatLabSetupError::new(format!("Клетка {},{} недостижима от первого героя", js::s(actor.get("x")), js::s(actor.get("y"))), "PLACEMENT_UNREACHABLE"));
         }
     }
-    let cells: Vec<Value> = map_cells(&map)
-        .into_iter()
-        .map(|mut cell| {
-            let difficult = js::truthy(cell.get("difficult"));
-            if let Some(cell) = cell.as_object_mut() {
-                cell.insert("revealed".into(), Value::Bool(true));
-                if difficult {
-                    cell.insert("moveCost".into(), Value::from(2));
-                }
-            }
-            cell
-        })
-        .collect();
+    // Не теряем предметы и материалы арены. Если удалить feature из
+    // производной клетки, нормализация сочтёт карту другой и пересоберёт её.
+    let cells = legacy_cells_from_tactical_map(&map);
     let party_ids: Vec<Value> = party.iter().map(|actor| actor.get("id").cloned().unwrap_or(Value::Null)).collect();
     let active = party_ids.first().cloned().unwrap_or(Value::Null);
     let state = json!({

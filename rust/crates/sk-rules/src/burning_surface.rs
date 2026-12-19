@@ -91,9 +91,9 @@ fn touches(fire: &HashSet<(i64, i64)>, actor: Option<&Value>, anchor: Point) -> 
 }
 
 /// Стоит ли фигура хоть одной клеткой в воде.
-fn wet(map: Option<&TacticalMap>, actor: Option<&Value>, anchor: Point) -> bool {
+fn wet(ice: &HashSet<(i64,i64)>, map: Option<&TacticalMap>, actor: Option<&Value>, anchor: Point) -> bool {
     let Some(map) = map else { return false };
-    footprint_cells(actor, Some(anchor)).into_iter().any(|cell| cell_at(map, cell.x as i64, cell.y as i64).is_some_and(|cell| cell.surface == "water"))
+    footprint_cells(actor, Some(anchor)).into_iter().any(|cell| !ice.contains(&grid(cell)) && cell_at(map, cell.x as i64, cell.y as i64).is_some_and(|cell| cell.surface == "water"))
 }
 
 /// Чем кончился проход по клеткам: последнее, что встретилось, решает.
@@ -111,16 +111,18 @@ fn contact_events(state: &Value, command: &Value, actor_id: &str, path: &[Point]
     }
     let burning = is_burning(state, actor_id);
     let fire = burning_cells(state);
-    if fire.is_empty() && !burning {
+    let charged = crate::terrain_marks::surface_cells(state, "charged");
+    if fire.is_empty() && !burning && charged.is_empty() {
         return Vec::new();
     }
     let Some(actor) = game::find_actor(state, actor_id).filter(|actor| game::is_living_actor(actor)) else { return Vec::new() };
     let scene = Scene::new(state);
     let map = scene.map();
+    let ice = crate::terrain_marks::surface_cells(state, "ice");
     let mut contact = None;
     for point in path {
         // В воде фигура мокрая и не загорается, даже если край её в огне.
-        if wet(map, Some(actor), *point) {
+        if wet(&ice, map, Some(actor), *point) {
             contact = Some(Contact::Water);
         } else if touches(&fire, Some(actor), *point) {
             contact = Some(Contact::Fire);
@@ -128,12 +130,22 @@ fn contact_events(state: &Value, command: &Value, actor_id: &str, path: &[Point]
     }
     let targets = json!([actor_id]);
     let source = command_with_rules(command, &[rule_ids::CONDITIONS]);
-    match contact {
+    let mut events = Vec::new();
+    if path.iter().any(|point| touches(&charged, Some(actor), *point))
+        && !game::conditions(state, actor_id).iter().any(|c| c["id"] == "surface-charge") {
+        // Один отложенный тик независимо от длины пути и повторных входов.
+        events.push(event_from(&source, "ConditionAdded", Some(json!({
+            "condition": "surface-charge", "duration": if turn_start { "rounds:1" } else { "rounds:2" },
+            "source_actor": actor_id, "source": "charged-water", "trigger": trigger,
+            "recurring_damage": "1d4", "recurring_damage_type": "lightning", "recurring_once": true
+        })), Some(&targets)));
+    }
+    events.extend(match contact {
         Some(Contact::Fire) => {
             let duration = format!("rounds:{}", BURNING_TURNS + if turn_start { 0 } else { 1 });
             let current = game::conditions(state, actor_id).iter().find(|condition| condition.get("id").and_then(Value::as_str) == Some(CONDITION_ID)).and_then(|condition| condition.get("duration")).and_then(Value::as_str);
             if current == Some(duration.as_str()) {
-                return Vec::new();
+                return events;
             }
             let payload = json!({
                 "condition": CONDITION_ID,
@@ -149,7 +161,8 @@ fn contact_events(state: &Value, command: &Value, actor_id: &str, path: &[Point]
         }
         Some(Contact::Water) if burning => vec![event_from(&source, "ConditionRemoved", Some(json!({ "condition": CONDITION_ID, "source": SOURCE, "trigger": "doused" })), Some(&targets))],
         _ => Vec::new(),
-    }
+    });
+    events
 }
 
 /// Вход в клетки шагом или вынужденным перемещением: `path` — шаги без
@@ -181,8 +194,12 @@ pub fn combat_end_events(state: &Value, command: &Value) -> Vec<Value> {
     let source = command_with_rules(command, &[rule_ids::CONDITIONS]);
     js::entries(all)
         .into_iter()
-        .filter(|(_, list)| list.as_array().is_some_and(|items| items.iter().any(|condition| condition.get("id").and_then(Value::as_str) == Some(CONDITION_ID))))
-        .map(|(owner, _)| event_from(&source, "ConditionRemoved", Some(json!({ "condition": CONDITION_ID, "source": SOURCE, "trigger": "combat-ended" })), Some(&json!([owner]))))
+        .flat_map(|(owner, list)| {
+            [(CONDITION_ID, SOURCE), ("surface-charge", "charged-water")].into_iter()
+                .filter(move |(id, _)| list.as_array().is_some_and(|items| items.iter().any(|c| c["id"] == *id)))
+                .map(move |(id, origin)| (owner, id, origin))
+        })
+        .map(|(owner, id, origin)| event_from(&source, "ConditionRemoved", Some(json!({ "condition": id, "source": origin, "trigger": "combat-ended" })), Some(&json!([owner]))))
         .collect()
 }
 

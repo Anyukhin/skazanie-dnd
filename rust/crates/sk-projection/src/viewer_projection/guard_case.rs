@@ -102,7 +102,12 @@ pub(super) fn project(room: &mut Value, state: &Value, actor: &Value) {
             card["guard_id"] = npc["id"].clone();
             card["guard_name"] = npc["name"].clone();
         }
-        let absent = visible.is_none().then_some("Подойдите к страже");
+        let watch = sk_rules::geometry::stormberg::residents::nearby_watch(state,hero);
+        if let Some(person) = watch.filter(|_| visible.is_none()) {
+            card["guard_id"] = json!(person.id);
+            card["guard_name"] = json!(person.name);
+        }
+        let absent = (visible.is_none() && watch.is_none()).then_some("Подойдите к страже");
         let price = |cost: i64| (cost <= 0 || balance < cost).then_some("Не хватает монет");
         if questioning {
             options.push(option("explain", "Объясниться", None, None));

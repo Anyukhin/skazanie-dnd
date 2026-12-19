@@ -313,5 +313,8 @@ test/mittlayd-willow.test.mjs # Волок у моста, накладная и 
 test/road-events-api.test.mjs # Караван, совместное решение и бой на дороге в той же сцене
 test/street-combat-api.test.mjs # Нападение в Штормберге, урон жителям, инициатива, наблюдение и отход
 test/party-coordination.test.mjs # Сбор у ориентира и совет спутника, видимость, согласие и отзыв
+test/party-camp-api.test.mjs # привал, разговоры, согласие на отдых и восстановление
+test/multiclass-party-api.test.mjs # развитие по классам, права владельца и приватность
+test/elemental-surfaces-api.test.mjs # воспламенение масла, лёд и электричество в воде
 test/throw-creature-api.test.mjs # Бросок существа, согласие союзника, защита владельца и повторы
 test/throw-item-api.test.mjs # Бросок предмета по точке и подбор, доступ и повтор

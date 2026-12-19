@@ -179,6 +179,20 @@ test('дверь и предмет получают основание по вы
   scene.dispose()
 })
 
+test('подвес, настил и обломки видны на своих местах после загрузки карты', () => {
+  const map = mapOf({ width: 3, height: 2, revealed: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 2, y: 0 }] })
+  addProp(map, { id: 'cargo', state: 'suspended', assetId: 'crate', x: .5, y: .5, footprint: [{ x: 0, y: 0 }] })
+  addProp(map, { id: 'deck', state: 'bridge-deck', assetId: 'woodpile', x: 1.5, y: 1, footprint: [{ x: 1, y: 0 }, { x: 1, y: 1 }] })
+  addProp(map, { id: 'spent', state: 'broken', assetId: 'rubble_heap', x: 2.5, y: .5, footprint: [{ x: 2, y: 0 }] })
+  const scene = scene3d.createBoard3DScene(map)
+  const model = id => scene.group.getObjectByName(`prop:${id}`)
+  assert.ok(model('cargo').position.y > 1.5)
+  const size = new THREE.Box3().setFromObject(model('deck')).getSize(new THREE.Vector3())
+  assert.ok(size.z > 1.95 && size.y < .15, JSON.stringify(size))
+  assert.equal(model('spent').userData.state, 'broken')
+  scene.dispose()
+})
+
 test('высота скрытого соседа не поднимает видимое ребро', () => {
   const map = mapOf({
     width: 3,

@@ -93,6 +93,28 @@ async function approve(session, key, command) {
   return active
 }
 
+test('Карман на прогулке требует согласия владельцев и не даёт второй добычи', { timeout }, async t => {
+  const session = await setup(t, state => {
+    Object.assign(state.mechanics.positions.mirta.world, { x: 1099.5, z: 214 })
+  }, false, [{ sides:20, value:'max' }])
+  const { guest, owner, send, server, room } = session
+  const command = { command_type:'PickpocketNpc', actor_id:'mirta', npc_id:nils }
+  expectStatus(await send('foreign-pocket', command, guest), 403)
+  const card = await propose(session, 'street-pocket', command)
+  assert.match(card.title, /карман/u)
+  assert.equal(byType((await readJournal(server, code)).events, 'NpcPocketPicked').length, 0)
+  const confirm = () => vote(guest, card, 'runa', 'accept', 'pocket-vote')
+  expectStatus(await confirm())
+  expectStatus(await confirm())
+  assert.equal(expectStatus(await send('street-pocket',command)).idempotent_replay, true)
+  assert.equal(expectStatus(await send('second-pocket',command),400).code,'PICKPOCKET_POCKET_EMPTY')
+  assert.match(outcomes(await room(owner)).join(' '), /Кража удалась/u)
+  assert.deepEqual(outcomes(await room(guest)), [])
+  const { events } = await readJournal(server, code, { useSnapshots:false })
+  assert.equal(byType(events,'NpcPocketPicked').length,1)
+  assert.equal(byType(events,'CombatStarted').length,0)
+})
+
 function checkCombat(state) {
   const combat = state.mechanics.combat
   assert.equal(state.scene.location_id, city)

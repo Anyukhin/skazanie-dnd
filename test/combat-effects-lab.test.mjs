@@ -11,9 +11,9 @@ const repositoryRoot = fileURLToPath(new URL('..', import.meta.url))
 const buildDir = mkdtempSync(join(tmpdir(), 'skazanie-combat-effects-lab-'))
 mkdirSync(join(buildDir, 'server'), { recursive: true })
 symlinkSync(join(repositoryRoot, 'node_modules'), join(buildDir, 'node_modules'), 'junction')
-copyFileSync(join(repositoryRoot, 'server', 'circular-area-geometry.mjs'), join(buildDir, 'server', 'circular-area-geometry.mjs'))
-copyFileSync(join(repositoryRoot, 'server', 'equipment-visuals.mjs'), join(buildDir, 'server', 'equipment-visuals.mjs'))
-copyFileSync(join(repositoryRoot, 'server', 'actor-footprint.mjs'), join(buildDir, 'server', 'actor-footprint.mjs'))
+for (const file of ['circular-area-geometry.mjs', 'equipment-visuals.mjs', 'actor-footprint.mjs', 'concentration-end-reasons.mjs']) {
+  copyFileSync(join(repositoryRoot, 'server', file), join(buildDir, 'server', file))
+}
 const compiler = fileURLToPath(new URL('../node_modules/typescript/bin/tsc', import.meta.url))
 const compiled = spawnSync(process.execPath, [
   compiler, '--ignoreConfig', '--target', 'ES2022', '--module', 'ESNext', '--moduleResolution', 'Bundler',

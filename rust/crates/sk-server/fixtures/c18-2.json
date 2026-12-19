@@ -378,7 +378,7 @@
       "body": null,
       "status": 200,
       "body_norm": {
-        "merchant_view": "<sha256:43ce6f3ac914cb0aa7b64540127cd04bf591b20c760673cfd6235c38689859c1:8179>",
+        "merchant_view": "<sha256:c7a3556352163c2f0fb25edea43bdd49279513ca70f69686616ee43903f86841:8511>",
         "room_version": 1
       }
     },
@@ -659,7 +659,7 @@
       "body": null,
       "status": 200,
       "body_norm": {
-        "merchant_view": "<sha256:43ce6f3ac914cb0aa7b64540127cd04bf591b20c760673cfd6235c38689859c1:8179>",
+        "merchant_view": "<sha256:c7a3556352163c2f0fb25edea43bdd49279513ca70f69686616ee43903f86841:8511>",
         "room_version": 1
       }
     },
@@ -682,7 +682,7 @@
       },
       "status": 200,
       "body_norm": {
-        "narration": "Мартен подтверждает покупку: Зелье лечения × 1. Списано 55 зм.",
+        "narration": "Мартен подтверждает покупку: Зелье лечения × 1. Списано 53 зм 5 см.",
         "effects": {
           "roll": null,
           "reveal": [],
@@ -724,13 +724,14 @@
                 "image": "",
                 "base_price_cp": 5000,
                 "origin": "purchased",
-                "stack_key": "srd_5_2_1:potion-of-healing:baf4cabd3cf03daf127e70118e95a8d6"
+                "stack_key": "srd_5_2_1:potion-of-healing:baf4cabd3cf03daf127e70118e95a8d6",
+                "purchase_unit_cp": 5350
               },
               "quantity": 1,
               "base_unit_price_cp": 5000,
-              "unit_price_cp": 5500,
-              "total_price_cp": 5500,
-              "price_multiplier_bps": 11000,
+              "unit_price_cp": 5350,
+              "total_price_cp": 5350,
+              "price_multiplier_bps": 10700,
               "price_provenance": "catalog",
               "price_source_version": "SRD 5.2.1",
               "currency_before": {
@@ -741,16 +742,17 @@
               },
               "currency_after": {
                 "copper": 0,
-                "silver": 0,
-                "gold": 6,
+                "silver": 5,
+                "gold": 7,
                 "platinum": 4
               },
               "balance_before_cp": 10100,
-              "balance_after_cp": 4600,
+              "balance_after_cp": 4750,
               "merchant_purse_before_cp": 20000,
-              "merchant_purse_after_cp": 25500,
+              "merchant_purse_after_cp": 25350,
               "policy_id": "skazanie:economy:merchant-policy-v1",
-              "request_fingerprint": "74cbe134a8811351efd571c93e68d9bbb4d2a841b5d540bb45259cc9b8ba7b77"
+              "request_fingerprint": "74cbe134a8811351efd571c93e68d9bbb4d2a841b5d540bb45259cc9b8ba7b77",
+              "customer_trade_version": 1
             },
             "source_rule_ids": [
               "srd_5_2_1:economy:coins"
@@ -793,13 +795,14 @@
                 "image": "",
                 "base_price_cp": 5000,
                 "origin": "purchased",
-                "stack_key": "srd_5_2_1:potion-of-healing:baf4cabd3cf03daf127e70118e95a8d6"
+                "stack_key": "srd_5_2_1:potion-of-healing:baf4cabd3cf03daf127e70118e95a8d6",
+                "purchase_unit_cp": 5350
               },
               "quantity": 1,
               "base_unit_price_cp": 5000,
-              "unit_price_cp": 5500,
-              "total_price_cp": 5500,
-              "price_multiplier_bps": 11000,
+              "unit_price_cp": 5350,
+              "total_price_cp": 5350,
+              "price_multiplier_bps": 10700,
               "price_provenance": "catalog",
               "price_source_version": "SRD 5.2.1",
               "currency_before": {
@@ -810,16 +813,17 @@
               },
               "currency_after": {
                 "copper": 0,
-                "silver": 0,
-                "gold": 6,
+                "silver": 5,
+                "gold": 7,
                 "platinum": 4
               },
               "balance_before_cp": 10100,
-              "balance_after_cp": 4600,
+              "balance_after_cp": 4750,
               "merchant_purse_before_cp": 20000,
-              "merchant_purse_after_cp": 25500,
+              "merchant_purse_after_cp": 25350,
               "policy_id": "skazanie:economy:merchant-policy-v1",
-              "request_fingerprint": "74cbe134a8811351efd571c93e68d9bbb4d2a841b5d540bb45259cc9b8ba7b77"
+              "request_fingerprint": "74cbe134a8811351efd571c93e68d9bbb4d2a841b5d540bb45259cc9b8ba7b77",
+              "customer_trade_version": 1
             },
             "source_rule_ids": [
               "srd_5_2_1:economy:coins"
@@ -851,10 +855,10 @@
               "itemId": "srd_5_2_1:potion-of-healing",
               "itemName": "Зелье лечения",
               "quantity": 1,
-              "unitPriceCp": 5500,
-              "totalPriceCp": 5500,
+              "unitPriceCp": 5350,
+              "totalPriceCp": 5350,
               "merchantPurseBeforeCp": 20000,
-              "merchantPurseAfterCp": 25500,
+              "merchantPurseAfterCp": 25350,
               "priceProvenance": "catalog",
               "policyId": "skazanie:economy:merchant-policy-v1"
             }
@@ -881,8 +885,8 @@
               },
               "currency": {
                 "copper": 0,
-                "silver": 0,
-                "gold": 6,
+                "silver": 5,
+                "gold": 7,
                 "platinum": 4
               },
               "inventory": [
@@ -986,7 +990,8 @@
                     "requires_attunement": false,
                     "mechanics_status": "verified",
                     "limitation": "Лечение 2к4 + 2, расход бонусного действия и одной порции исполняются Rules Engine."
-                  }
+                  },
+                  "purchase_unit_cp": 5350
                 }
               ],
               "online": true,
@@ -1057,7 +1062,7 @@
               "location": "Рыночная площадь",
               "location_id": "",
               "available": true,
-              "purse_cp": 25500,
+              "purse_cp": 25350,
               "stock": [
                 {
                   "stock_id": "potion",
@@ -1200,7 +1205,12 @@
               }
             },
             "active_effects": [],
-            "concentration": {}
+            "concentration": {},
+            "merchant_customers": {
+              "hero": {
+                "marten.shop": 1
+              }
+            }
           },
           "adventure": {
             "chapter": 1,
@@ -1782,13 +1792,13 @@
         "verification": {
           "valid": true,
           "violations": [],
-          "narration": "Мартен подтверждает покупку: Зелье лечения × 1. Списано 55 зм."
+          "narration": "Мартен подтверждает покупку: Зелье лечения × 1. Списано 53 зм 5 см."
         },
         "ruling": null,
         "explanation_url": "/api/campaigns/SHOP-18/turns/turn-7c5b0bdda14c6a958a4687189aad3950/explanation",
         "idempotent_replay": false,
         "narration_message_id": "merchant-12bc1f70207db8e937c2",
-        "merchant_view": "<sha256:a958bbaa108b71f39deb575c669172fc08c49fc0cc864633ee3b8a5427796515:9543>",
+        "merchant_view": "<sha256:870ffbd6bbf71e765824fcc37f99d679679055b675e11a4e030632f9f9decc06:9931>",
         "room_version": 2
       }
     },
@@ -1811,7 +1821,7 @@
       },
       "status": 200,
       "body_norm": {
-        "narration": "Мартен подтверждает покупку: Зелье лечения × 1. Списано 55 зм.",
+        "narration": "Мартен подтверждает покупку: Зелье лечения × 1. Списано 53 зм 5 см.",
         "effects": {
           "roll": null,
           "reveal": [],
@@ -1853,13 +1863,14 @@
                 "image": "",
                 "base_price_cp": 5000,
                 "origin": "purchased",
-                "stack_key": "srd_5_2_1:potion-of-healing:baf4cabd3cf03daf127e70118e95a8d6"
+                "stack_key": "srd_5_2_1:potion-of-healing:baf4cabd3cf03daf127e70118e95a8d6",
+                "purchase_unit_cp": 5350
               },
               "quantity": 1,
               "base_unit_price_cp": 5000,
-              "unit_price_cp": 5500,
-              "total_price_cp": 5500,
-              "price_multiplier_bps": 11000,
+              "unit_price_cp": 5350,
+              "total_price_cp": 5350,
+              "price_multiplier_bps": 10700,
               "price_provenance": "catalog",
               "price_source_version": "SRD 5.2.1",
               "currency_before": {
@@ -1870,16 +1881,17 @@
               },
               "currency_after": {
                 "copper": 0,
-                "silver": 0,
-                "gold": 6,
+                "silver": 5,
+                "gold": 7,
                 "platinum": 4
               },
               "balance_before_cp": 10100,
-              "balance_after_cp": 4600,
+              "balance_after_cp": 4750,
               "merchant_purse_before_cp": 20000,
-              "merchant_purse_after_cp": 25500,
+              "merchant_purse_after_cp": 25350,
               "policy_id": "skazanie:economy:merchant-policy-v1",
-              "request_fingerprint": "74cbe134a8811351efd571c93e68d9bbb4d2a841b5d540bb45259cc9b8ba7b77"
+              "request_fingerprint": "74cbe134a8811351efd571c93e68d9bbb4d2a841b5d540bb45259cc9b8ba7b77",
+              "customer_trade_version": 1
             },
             "source_rule_ids": [
               "srd_5_2_1:economy:coins"
@@ -1922,13 +1934,14 @@
                 "image": "",
                 "base_price_cp": 5000,
                 "origin": "purchased",
-                "stack_key": "srd_5_2_1:potion-of-healing:baf4cabd3cf03daf127e70118e95a8d6"
+                "stack_key": "srd_5_2_1:potion-of-healing:baf4cabd3cf03daf127e70118e95a8d6",
+                "purchase_unit_cp": 5350
               },
               "quantity": 1,
               "base_unit_price_cp": 5000,
-              "unit_price_cp": 5500,
-              "total_price_cp": 5500,
-              "price_multiplier_bps": 11000,
+              "unit_price_cp": 5350,
+              "total_price_cp": 5350,
+              "price_multiplier_bps": 10700,
               "price_provenance": "catalog",
               "price_source_version": "SRD 5.2.1",
               "currency_before": {
@@ -1939,16 +1952,17 @@
               },
               "currency_after": {
                 "copper": 0,
-                "silver": 0,
-                "gold": 6,
+                "silver": 5,
+                "gold": 7,
                 "platinum": 4
               },
               "balance_before_cp": 10100,
-              "balance_after_cp": 4600,
+              "balance_after_cp": 4750,
               "merchant_purse_before_cp": 20000,
-              "merchant_purse_after_cp": 25500,
+              "merchant_purse_after_cp": 25350,
               "policy_id": "skazanie:economy:merchant-policy-v1",
-              "request_fingerprint": "74cbe134a8811351efd571c93e68d9bbb4d2a841b5d540bb45259cc9b8ba7b77"
+              "request_fingerprint": "74cbe134a8811351efd571c93e68d9bbb4d2a841b5d540bb45259cc9b8ba7b77",
+              "customer_trade_version": 1
             },
             "source_rule_ids": [
               "srd_5_2_1:economy:coins"
@@ -1980,10 +1994,10 @@
               "itemId": "srd_5_2_1:potion-of-healing",
               "itemName": "Зелье лечения",
               "quantity": 1,
-              "unitPriceCp": 5500,
-              "totalPriceCp": 5500,
+              "unitPriceCp": 5350,
+              "totalPriceCp": 5350,
               "merchantPurseBeforeCp": 20000,
-              "merchantPurseAfterCp": 25500,
+              "merchantPurseAfterCp": 25350,
               "priceProvenance": "catalog",
               "policyId": "skazanie:economy:merchant-policy-v1"
             }
@@ -2010,8 +2024,8 @@
               },
               "currency": {
                 "copper": 0,
-                "silver": 0,
-                "gold": 6,
+                "silver": 5,
+                "gold": 7,
                 "platinum": 4
               },
               "inventory": [
@@ -2115,7 +2129,8 @@
                     "requires_attunement": false,
                     "mechanics_status": "verified",
                     "limitation": "Лечение 2к4 + 2, расход бонусного действия и одной порции исполняются Rules Engine."
-                  }
+                  },
+                  "purchase_unit_cp": 5350
                 }
               ],
               "online": true,
@@ -2186,7 +2201,7 @@
               "location": "Рыночная площадь",
               "location_id": "",
               "available": true,
-              "purse_cp": 25500,
+              "purse_cp": 25350,
               "stock": [
                 {
                   "stock_id": "potion",
@@ -2329,7 +2344,12 @@
               }
             },
             "active_effects": [],
-            "concentration": {}
+            "concentration": {},
+            "merchant_customers": {
+              "hero": {
+                "marten.shop": 1
+              }
+            }
           },
           "adventure": {
             "chapter": 1,
@@ -2911,13 +2931,13 @@
         "verification": {
           "valid": true,
           "violations": [],
-          "narration": "Мартен подтверждает покупку: Зелье лечения × 1. Списано 55 зм."
+          "narration": "Мартен подтверждает покупку: Зелье лечения × 1. Списано 53 зм 5 см."
         },
         "ruling": null,
         "explanation_url": "/api/campaigns/SHOP-18/turns/turn-7c5b0bdda14c6a958a4687189aad3950/explanation",
         "idempotent_replay": true,
         "narration_message_id": "merchant-12bc1f70207db8e937c2",
-        "merchant_view": "<sha256:a958bbaa108b71f39deb575c669172fc08c49fc0cc864633ee3b8a5427796515:9543>",
+        "merchant_view": "<sha256:870ffbd6bbf71e765824fcc37f99d679679055b675e11a4e030632f9f9decc06:9931>",
         "room_version": 3
       }
     },
@@ -2995,7 +3015,7 @@
       "body": null,
       "status": 200,
       "body_norm": {
-        "merchant_view": "<sha256:a958bbaa108b71f39deb575c669172fc08c49fc0cc864633ee3b8a5427796515:9543>",
+        "merchant_view": "<sha256:870ffbd6bbf71e765824fcc37f99d679679055b675e11a4e030632f9f9decc06:9931>",
         "room_version": 3
       }
     },
@@ -3059,33 +3079,35 @@
                 "image": "",
                 "base_price_cp": 1,
                 "origin": "purchased",
-                "stack_key": "srd_5_2_1:torch:1aff70d2a7f2a8533d76f8ec751e576f"
+                "stack_key": "srd_5_2_1:torch:1aff70d2a7f2a8533d76f8ec751e576f",
+                "purchase_unit_cp": 2
               },
               "quantity": 2,
               "base_unit_price_cp": 1,
               "unit_price_cp": 2,
               "total_price_cp": 4,
-              "price_multiplier_bps": 11000,
+              "price_multiplier_bps": 10700,
               "price_provenance": "catalog",
               "price_source_version": "SRD 5.2.1",
               "currency_before": {
                 "copper": 0,
-                "silver": 0,
-                "gold": 6,
+                "silver": 5,
+                "gold": 7,
                 "platinum": 4
               },
               "currency_after": {
                 "copper": 6,
-                "silver": 9,
-                "gold": 5,
+                "silver": 4,
+                "gold": 7,
                 "platinum": 4
               },
-              "balance_before_cp": 4600,
-              "balance_after_cp": 4596,
-              "merchant_purse_before_cp": 25500,
-              "merchant_purse_after_cp": 25504,
+              "balance_before_cp": 4750,
+              "balance_after_cp": 4746,
+              "merchant_purse_before_cp": 25350,
+              "merchant_purse_after_cp": 25354,
               "policy_id": "skazanie:economy:merchant-policy-v1",
-              "request_fingerprint": "c2362478179991c83c8819506001d568fb8ee42e139abb959bf32569656bd0ed"
+              "request_fingerprint": "c2362478179991c83c8819506001d568fb8ee42e139abb959bf32569656bd0ed",
+              "customer_trade_version": 1
             },
             "source_rule_ids": [
               "srd_5_2_1:economy:coins"
@@ -3128,33 +3150,35 @@
                 "image": "",
                 "base_price_cp": 1,
                 "origin": "purchased",
-                "stack_key": "srd_5_2_1:torch:1aff70d2a7f2a8533d76f8ec751e576f"
+                "stack_key": "srd_5_2_1:torch:1aff70d2a7f2a8533d76f8ec751e576f",
+                "purchase_unit_cp": 2
               },
               "quantity": 2,
               "base_unit_price_cp": 1,
               "unit_price_cp": 2,
               "total_price_cp": 4,
-              "price_multiplier_bps": 11000,
+              "price_multiplier_bps": 10700,
               "price_provenance": "catalog",
               "price_source_version": "SRD 5.2.1",
               "currency_before": {
                 "copper": 0,
-                "silver": 0,
-                "gold": 6,
+                "silver": 5,
+                "gold": 7,
                 "platinum": 4
               },
               "currency_after": {
                 "copper": 6,
-                "silver": 9,
-                "gold": 5,
+                "silver": 4,
+                "gold": 7,
                 "platinum": 4
               },
-              "balance_before_cp": 4600,
-              "balance_after_cp": 4596,
-              "merchant_purse_before_cp": 25500,
-              "merchant_purse_after_cp": 25504,
+              "balance_before_cp": 4750,
+              "balance_after_cp": 4746,
+              "merchant_purse_before_cp": 25350,
+              "merchant_purse_after_cp": 25354,
               "policy_id": "skazanie:economy:merchant-policy-v1",
-              "request_fingerprint": "c2362478179991c83c8819506001d568fb8ee42e139abb959bf32569656bd0ed"
+              "request_fingerprint": "c2362478179991c83c8819506001d568fb8ee42e139abb959bf32569656bd0ed",
+              "customer_trade_version": 1
             },
             "source_rule_ids": [
               "srd_5_2_1:economy:coins"
@@ -3186,10 +3210,10 @@
               "itemId": "srd_5_2_1:potion-of-healing",
               "itemName": "Зелье лечения",
               "quantity": 1,
-              "unitPriceCp": 5500,
-              "totalPriceCp": 5500,
+              "unitPriceCp": 5350,
+              "totalPriceCp": 5350,
               "merchantPurseBeforeCp": 20000,
-              "merchantPurseAfterCp": 25500,
+              "merchantPurseAfterCp": 25350,
               "priceProvenance": "catalog",
               "policyId": "skazanie:economy:merchant-policy-v1"
             },
@@ -3205,14 +3229,14 @@
               "quantity": 2,
               "unitPriceCp": 2,
               "totalPriceCp": 4,
-              "merchantPurseBeforeCp": 25500,
-              "merchantPurseAfterCp": 25504,
+              "merchantPurseBeforeCp": 25350,
+              "merchantPurseAfterCp": 25354,
               "priceProvenance": "catalog",
               "policyId": "skazanie:economy:merchant-policy-v1"
             }
           ],
           "players": [
-            "<sha256:254a17236c4266b30e547311310fe0a03ddcabecfc7d701f99569badab1fe226:13028>",
+            "<sha256:0c8273c9c9258c4a77b6b7466ba0142ee01440485c13508c96470c72633f45b4:13073>",
             {
               "id": "hero-2",
               "name": "Второй",
@@ -3258,7 +3282,7 @@
               "location": "Рыночная площадь",
               "location_id": "",
               "available": true,
-              "purse_cp": 25504,
+              "purse_cp": 25354,
               "stock": [
                 {
                   "stock_id": "potion",
@@ -3401,7 +3425,12 @@
               }
             },
             "active_effects": [],
-            "concentration": {}
+            "concentration": {},
+            "merchant_customers": {
+              "hero": {
+                "marten.shop": 2
+              }
+            }
           },
           "adventure": {
             "chapter": 1,
@@ -3989,7 +4018,7 @@
         "explanation_url": "/api/campaigns/SHOP-18/turns/turn-dd5929c94a9f1b616030529c4be1b977/explanation",
         "idempotent_replay": false,
         "narration_message_id": "merchant-7498206bef5ed3d21af2",
-        "merchant_view": "<sha256:41b015df43fccd8d64f628b90ce513952ab55edb680f4b32171ebdadfc0136eb:10728>",
+        "merchant_view": "<sha256:f6f8ed6061ded903bfe3bcdf1c59c8592067f1fd73f2db5b1f4090c6dbe129d5:11169>",
         "room_version": 4
       }
     },
@@ -4001,7 +4030,7 @@
       "body": null,
       "status": 200,
       "body_norm": {
-        "merchant_view": "<sha256:41b015df43fccd8d64f628b90ce513952ab55edb680f4b32171ebdadfc0136eb:10728>",
+        "merchant_view": "<sha256:f6f8ed6061ded903bfe3bcdf1c59c8592067f1fd73f2db5b1f4090c6dbe129d5:11169>",
         "room_version": 4
       }
     },
@@ -4022,7 +4051,7 @@
       },
       "status": 200,
       "body_norm": {
-        "narration": "Мартен принимает товар: Кинжал × 1. Получено 1 зм.",
+        "narration": "Мартен принимает товар: Кинжал × 1. Получено 1 зм 6 мм.",
         "effects": {
           "roll": null,
           "reveal": [],
@@ -4104,27 +4133,27 @@
               },
               "quantity": 1,
               "base_unit_price_cp": 200,
-              "unit_price_cp": 100,
-              "total_price_cp": 100,
-              "price_multiplier_bps": 5000,
+              "unit_price_cp": 106,
+              "total_price_cp": 106,
+              "price_multiplier_bps": 5300,
               "price_provenance": "catalog",
               "price_source_version": "SRD 5.2.1",
               "currency_before": {
                 "copper": 6,
-                "silver": 9,
-                "gold": 5,
+                "silver": 4,
+                "gold": 7,
                 "platinum": 4
               },
               "currency_after": {
-                "copper": 6,
-                "silver": 9,
-                "gold": 6,
+                "copper": 2,
+                "silver": 5,
+                "gold": 8,
                 "platinum": 4
               },
-              "balance_before_cp": 4596,
-              "balance_after_cp": 4696,
-              "merchant_purse_before_cp": 25504,
-              "merchant_purse_after_cp": 25404,
+              "balance_before_cp": 4746,
+              "balance_after_cp": 4852,
+              "merchant_purse_before_cp": 25354,
+              "merchant_purse_after_cp": 25248,
               "policy_id": "skazanie:economy:merchant-policy-v1",
               "request_fingerprint": "0926982a84486716b749b08071a410c7beddcd938da347cbd0f2467bd61ab2d4"
             },
@@ -4210,27 +4239,27 @@
               },
               "quantity": 1,
               "base_unit_price_cp": 200,
-              "unit_price_cp": 100,
-              "total_price_cp": 100,
-              "price_multiplier_bps": 5000,
+              "unit_price_cp": 106,
+              "total_price_cp": 106,
+              "price_multiplier_bps": 5300,
               "price_provenance": "catalog",
               "price_source_version": "SRD 5.2.1",
               "currency_before": {
                 "copper": 6,
-                "silver": 9,
-                "gold": 5,
+                "silver": 4,
+                "gold": 7,
                 "platinum": 4
               },
               "currency_after": {
-                "copper": 6,
-                "silver": 9,
-                "gold": 6,
+                "copper": 2,
+                "silver": 5,
+                "gold": 8,
                 "platinum": 4
               },
-              "balance_before_cp": 4596,
-              "balance_after_cp": 4696,
-              "merchant_purse_before_cp": 25504,
-              "merchant_purse_after_cp": 25404,
+              "balance_before_cp": 4746,
+              "balance_after_cp": 4852,
+              "merchant_purse_before_cp": 25354,
+              "merchant_purse_after_cp": 25248,
               "policy_id": "skazanie:economy:merchant-policy-v1",
               "request_fingerprint": "0926982a84486716b749b08071a410c7beddcd938da347cbd0f2467bd61ab2d4"
             },
@@ -4265,10 +4294,10 @@
               "itemId": "srd_5_2_1:potion-of-healing",
               "itemName": "Зелье лечения",
               "quantity": 1,
-              "unitPriceCp": 5500,
-              "totalPriceCp": 5500,
+              "unitPriceCp": 5350,
+              "totalPriceCp": 5350,
               "merchantPurseBeforeCp": 20000,
-              "merchantPurseAfterCp": 25500,
+              "merchantPurseAfterCp": 25350,
               "priceProvenance": "catalog",
               "policyId": "skazanie:economy:merchant-policy-v1"
             },
@@ -4284,8 +4313,8 @@
               "quantity": 2,
               "unitPriceCp": 2,
               "totalPriceCp": 4,
-              "merchantPurseBeforeCp": 25500,
-              "merchantPurseAfterCp": 25504,
+              "merchantPurseBeforeCp": 25350,
+              "merchantPurseAfterCp": 25354,
               "priceProvenance": "catalog",
               "policyId": "skazanie:economy:merchant-policy-v1"
             },
@@ -4299,16 +4328,16 @@
               "itemId": "hero-dagger",
               "itemName": "Кинжал",
               "quantity": 1,
-              "unitPriceCp": 100,
-              "totalPriceCp": 100,
-              "merchantPurseBeforeCp": 25504,
-              "merchantPurseAfterCp": 25404,
+              "unitPriceCp": 106,
+              "totalPriceCp": 106,
+              "merchantPurseBeforeCp": 25354,
+              "merchantPurseAfterCp": 25248,
               "priceProvenance": "catalog",
               "policyId": "skazanie:economy:merchant-policy-v1"
             }
           ],
           "players": [
-            "<sha256:ef8348e7d8f82200eed679ee3f630878ad4d51f8a55d847b43cf0ca9d3b48f62:13028>",
+            "<sha256:e84b86d1e5277f8090efaddc58e84bfb59c6dfdd581f5c04f74c35dc1040544c:13073>",
             {
               "id": "hero-2",
               "name": "Второй",
@@ -4354,7 +4383,7 @@
               "location": "Рыночная площадь",
               "location_id": "",
               "available": true,
-              "purse_cp": 25404,
+              "purse_cp": 25248,
               "stock": [
                 {
                   "stock_id": "potion",
@@ -4511,7 +4540,12 @@
               }
             },
             "active_effects": [],
-            "concentration": {}
+            "concentration": {},
+            "merchant_customers": {
+              "hero": {
+                "marten.shop": 2
+              }
+            }
           },
           "adventure": {
             "chapter": 1,
@@ -5093,7 +5127,7 @@
         "verification": {
           "valid": true,
           "violations": [],
-          "narration": "Мартен принимает товар: Кинжал × 1. Получено 1 зм."
+          "narration": "Мартен принимает товар: Кинжал × 1. Получено 1 зм 6 мм."
         },
         "ruling": null,
         "explanation_url": "/api/campaigns/SHOP-18/turns/turn-0d3628c11bfc8c430312403ba7a74e73/explanation",
@@ -5112,7 +5146,7 @@
             "location": "Рыночная площадь",
             "location_id": "",
             "available": true,
-            "purse_cp": 25404,
+            "purse_cp": 25248,
             "stock": [
               {
                 "stock_id": "potion",
@@ -5186,15 +5220,15 @@
           },
           "actor_id": "hero",
           "balance": {
-            "copper": 6,
-            "silver": 9,
-            "gold": 6,
+            "copper": 2,
+            "silver": 5,
+            "gold": 8,
             "platinum": 4
           },
-          "balance_cp": 4696,
-          "merchant_purse_cp": 25404,
-          "buy_quotes": "<sha256:2e29e8ec21ef0d186734d6137bd3a839e2b7582e6d6ffed7ed46ea98dc9cdf4e:4993>",
-          "sell_quotes": "<sha256:dbe4249e352057cbbc1ab57101af7a6ca5722b2a0d808b2ed550a4a8249563cb:4843>",
+          "balance_cp": 4852,
+          "merchant_purse_cp": 25248,
+          "buy_quotes": "<sha256:48485b5bd12b4c0310f8215e2fa9ec6753b48b916cbb86659ea92e06b93d17b1:5125>",
+          "sell_quotes": "<sha256:afc2100ee6c2775384417e34c7e92e843a11e32931a18920c5977b10227cd564:4984>",
           "service_quotes": [
             {
               "quote_id": "service:marten.shop:hero:repair",
@@ -5217,7 +5251,7 @@
                 "price_provenance": "merchant_service_policy",
                 "policy_id": "skazanie:economy:merchant-services-v1"
               },
-              "price_cp": 110,
+              "price_cp": 107,
               "can_afford": true,
               "available": true,
               "price_provenance": "merchant_service_policy",
@@ -5226,13 +5260,23 @@
                 "merchant_adjustment_percent": 10,
                 "bargain_adjustment_percent": 0,
                 "reputation_adjustment_percent": 0,
-                "final_price_cp": 110
+                "final_price_cp": 107,
+                "customer_adjustment_percent": -3
               },
               "policy_id": "skazanie:economy:merchant-services-v1"
             }
           ],
           "bargain": null,
-          "pricing_explanation": "Базовые цены: srd_5_2_1. Покупка и продажа рассчитаны сервером; продажа округляется вниз, а минимальная выплата 1 мм. является политикой skazanie:economy:merchant-policy-v1."
+          "pricing_explanation": "Базовые цены: srd_5_2_1. Покупка и продажа рассчитаны сервером; продажа округляется вниз, а минимальная выплата 1 мм. является политикой skazanie:economy:merchant-policy-v1.",
+          "customer": {
+            "charisma_modifier": 3,
+            "charisma_discount_bps": 300,
+            "relationship": 4,
+            "relationship_discount_bps": 0,
+            "purchases": 2,
+            "loyalty_discount_bps": 0,
+            "discount_bps": 300
+          }
         },
         "room_version": 5
       }
@@ -5258,7 +5302,7 @@
             "location": "Рыночная площадь",
             "location_id": "",
             "available": true,
-            "purse_cp": 25404,
+            "purse_cp": 25248,
             "stock": [
               {
                 "stock_id": "potion",
@@ -5332,15 +5376,15 @@
           },
           "actor_id": "hero",
           "balance": {
-            "copper": 6,
-            "silver": 9,
-            "gold": 6,
+            "copper": 2,
+            "silver": 5,
+            "gold": 8,
             "platinum": 4
           },
-          "balance_cp": 4696,
-          "merchant_purse_cp": 25404,
-          "buy_quotes": "<sha256:2e29e8ec21ef0d186734d6137bd3a839e2b7582e6d6ffed7ed46ea98dc9cdf4e:4993>",
-          "sell_quotes": "<sha256:dbe4249e352057cbbc1ab57101af7a6ca5722b2a0d808b2ed550a4a8249563cb:4843>",
+          "balance_cp": 4852,
+          "merchant_purse_cp": 25248,
+          "buy_quotes": "<sha256:48485b5bd12b4c0310f8215e2fa9ec6753b48b916cbb86659ea92e06b93d17b1:5125>",
+          "sell_quotes": "<sha256:afc2100ee6c2775384417e34c7e92e843a11e32931a18920c5977b10227cd564:4984>",
           "service_quotes": [
             {
               "quote_id": "service:marten.shop:hero:repair",
@@ -5363,7 +5407,7 @@
                 "price_provenance": "merchant_service_policy",
                 "policy_id": "skazanie:economy:merchant-services-v1"
               },
-              "price_cp": 110,
+              "price_cp": 107,
               "can_afford": true,
               "available": true,
               "price_provenance": "merchant_service_policy",
@@ -5372,13 +5416,23 @@
                 "merchant_adjustment_percent": 10,
                 "bargain_adjustment_percent": 0,
                 "reputation_adjustment_percent": 0,
-                "final_price_cp": 110
+                "final_price_cp": 107,
+                "customer_adjustment_percent": -3
               },
               "policy_id": "skazanie:economy:merchant-services-v1"
             }
           ],
           "bargain": null,
-          "pricing_explanation": "Базовые цены: srd_5_2_1. Покупка и продажа рассчитаны сервером; продажа округляется вниз, а минимальная выплата 1 мм. является политикой skazanie:economy:merchant-policy-v1."
+          "pricing_explanation": "Базовые цены: srd_5_2_1. Покупка и продажа рассчитаны сервером; продажа округляется вниз, а минимальная выплата 1 мм. является политикой skazanie:economy:merchant-policy-v1.",
+          "customer": {
+            "charisma_modifier": 3,
+            "charisma_discount_bps": 300,
+            "relationship": 4,
+            "relationship_discount_bps": 0,
+            "purchases": 2,
+            "loyalty_discount_bps": 0,
+            "discount_bps": 300
+          }
         },
         "room_version": 5
       }
@@ -5581,10 +5635,10 @@
               "itemId": "srd_5_2_1:potion-of-healing",
               "itemName": "Зелье лечения",
               "quantity": 1,
-              "unitPriceCp": 5500,
-              "totalPriceCp": 5500,
+              "unitPriceCp": 5350,
+              "totalPriceCp": 5350,
               "merchantPurseBeforeCp": 20000,
-              "merchantPurseAfterCp": 25500,
+              "merchantPurseAfterCp": 25350,
               "priceProvenance": "catalog",
               "policyId": "skazanie:economy:merchant-policy-v1"
             },
@@ -5600,8 +5654,8 @@
               "quantity": 2,
               "unitPriceCp": 2,
               "totalPriceCp": 4,
-              "merchantPurseBeforeCp": 25500,
-              "merchantPurseAfterCp": 25504,
+              "merchantPurseBeforeCp": 25350,
+              "merchantPurseAfterCp": 25354,
               "priceProvenance": "catalog",
               "policyId": "skazanie:economy:merchant-policy-v1"
             },
@@ -5615,10 +5669,10 @@
               "itemId": "hero-dagger",
               "itemName": "Кинжал",
               "quantity": 1,
-              "unitPriceCp": 100,
-              "totalPriceCp": 100,
-              "merchantPurseBeforeCp": 25504,
-              "merchantPurseAfterCp": 25404,
+              "unitPriceCp": 106,
+              "totalPriceCp": 106,
+              "merchantPurseBeforeCp": 25354,
+              "merchantPurseAfterCp": 25248,
               "priceProvenance": "catalog",
               "policyId": "skazanie:economy:merchant-policy-v1"
             },
@@ -5635,7 +5689,7 @@
             }
           ],
           "players": [
-            "<sha256:ef8348e7d8f82200eed679ee3f630878ad4d51f8a55d847b43cf0ca9d3b48f62:13028>",
+            "<sha256:e84b86d1e5277f8090efaddc58e84bfb59c6dfdd581f5c04f74c35dc1040544c:13073>",
             {
               "id": "hero-2",
               "name": "Второй",
@@ -5681,7 +5735,7 @@
               "location": "Рыночная площадь",
               "location_id": "",
               "available": true,
-              "purse_cp": 25404,
+              "purse_cp": 25248,
               "stock": [
                 {
                   "stock_id": "potion",
@@ -5838,7 +5892,12 @@
               }
             },
             "active_effects": [],
-            "concentration": {}
+            "concentration": {},
+            "merchant_customers": {
+              "hero": {
+                "marten.shop": 2
+              }
+            }
           },
           "adventure": {
             "chapter": 1,
@@ -6439,7 +6498,7 @@
             "location": "Рыночная площадь",
             "location_id": "",
             "available": true,
-            "purse_cp": 25404,
+            "purse_cp": 25248,
             "stock": [
               {
                 "stock_id": "potion",
@@ -6513,15 +6572,15 @@
           },
           "actor_id": "hero",
           "balance": {
-            "copper": 6,
-            "silver": 9,
-            "gold": 6,
+            "copper": 2,
+            "silver": 5,
+            "gold": 8,
             "platinum": 4
           },
-          "balance_cp": 4696,
-          "merchant_purse_cp": 25404,
-          "buy_quotes": "<sha256:1741c50101222f5d131d5f7af3a7c1df309931947a538de390764fd483b3a24a:5001>",
-          "sell_quotes": "<sha256:027522e149ae1613735c1a535f8948ce03af8f43d1131914838e62ce890d47db:4846>",
+          "balance_cp": 4852,
+          "merchant_purse_cp": 25248,
+          "buy_quotes": "<sha256:9ef3555bfe2083f24d2f3d837733d5e128475871d23a89196d5ee5d79b131b23:5129>",
+          "sell_quotes": "<sha256:58c1b1137f9ee58c06e45779a41b7bd441e8033325d9d93aff19a13e0f3895f9:4987>",
           "service_quotes": [
             {
               "quote_id": "service:marten.shop:hero:repair",
@@ -6544,7 +6603,7 @@
                 "price_provenance": "merchant_service_policy",
                 "policy_id": "skazanie:economy:merchant-services-v1"
               },
-              "price_cp": 100,
+              "price_cp": 97,
               "can_afford": true,
               "available": true,
               "price_provenance": "merchant_service_policy",
@@ -6553,7 +6612,8 @@
                 "merchant_adjustment_percent": 10,
                 "bargain_adjustment_percent": -10,
                 "reputation_adjustment_percent": 0,
-                "final_price_cp": 100
+                "final_price_cp": 97,
+                "customer_adjustment_percent": -3
               },
               "policy_id": "skazanie:economy:merchant-services-v1"
             }
@@ -6568,7 +6628,16 @@
             "difficulty": 15,
             "pricing_adjustment_bps": -1000
           },
-          "pricing_explanation": "Базовые цены: srd_5_2_1. Покупка и продажа рассчитаны сервером; продажа округляется вниз, а минимальная выплата 1 мм. является политикой skazanie:economy:merchant-policy-v1."
+          "pricing_explanation": "Базовые цены: srd_5_2_1. Покупка и продажа рассчитаны сервером; продажа округляется вниз, а минимальная выплата 1 мм. является политикой skazanie:economy:merchant-policy-v1.",
+          "customer": {
+            "charisma_modifier": 3,
+            "charisma_discount_bps": 300,
+            "relationship": 4,
+            "relationship_discount_bps": 0,
+            "purchases": 2,
+            "loyalty_discount_bps": 0,
+            "discount_bps": 300
+          }
         },
         "room_version": 6
       }
@@ -6749,10 +6818,10 @@
               "itemId": "srd_5_2_1:potion-of-healing",
               "itemName": "Зелье лечения",
               "quantity": 1,
-              "unitPriceCp": 5500,
-              "totalPriceCp": 5500,
+              "unitPriceCp": 5350,
+              "totalPriceCp": 5350,
               "merchantPurseBeforeCp": 20000,
-              "merchantPurseAfterCp": 25500,
+              "merchantPurseAfterCp": 25350,
               "priceProvenance": "catalog",
               "policyId": "skazanie:economy:merchant-policy-v1"
             },
@@ -6768,8 +6837,8 @@
               "quantity": 2,
               "unitPriceCp": 2,
               "totalPriceCp": 4,
-              "merchantPurseBeforeCp": 25500,
-              "merchantPurseAfterCp": 25504,
+              "merchantPurseBeforeCp": 25350,
+              "merchantPurseAfterCp": 25354,
               "priceProvenance": "catalog",
               "policyId": "skazanie:economy:merchant-policy-v1"
             },
@@ -6783,10 +6852,10 @@
               "itemId": "hero-dagger",
               "itemName": "Кинжал",
               "quantity": 1,
-              "unitPriceCp": 100,
-              "totalPriceCp": 100,
-              "merchantPurseBeforeCp": 25504,
-              "merchantPurseAfterCp": 25404,
+              "unitPriceCp": 106,
+              "totalPriceCp": 106,
+              "merchantPurseBeforeCp": 25354,
+              "merchantPurseAfterCp": 25248,
               "priceProvenance": "catalog",
               "policyId": "skazanie:economy:merchant-policy-v1"
             },
@@ -6803,7 +6872,7 @@
             }
           ],
           "players": [
-            "<sha256:ef8348e7d8f82200eed679ee3f630878ad4d51f8a55d847b43cf0ca9d3b48f62:13028>",
+            "<sha256:e84b86d1e5277f8090efaddc58e84bfb59c6dfdd581f5c04f74c35dc1040544c:13073>",
             {
               "id": "hero-2",
               "name": "Второй",
@@ -6849,7 +6918,7 @@
               "location": "Рыночная площадь",
               "location_id": "",
               "available": true,
-              "purse_cp": 25404,
+              "purse_cp": 25248,
               "stock": [
                 {
                   "stock_id": "potion",
@@ -7006,7 +7075,12 @@
               }
             },
             "active_effects": [],
-            "concentration": {}
+            "concentration": {},
+            "merchant_customers": {
+              "hero": {
+                "marten.shop": 2
+              }
+            }
           },
           "adventure": {
             "chapter": 1,
@@ -7607,7 +7681,7 @@
             "location": "Рыночная площадь",
             "location_id": "",
             "available": true,
-            "purse_cp": 25404,
+            "purse_cp": 25248,
             "stock": [
               {
                 "stock_id": "potion",
@@ -7681,15 +7755,15 @@
           },
           "actor_id": "hero",
           "balance": {
-            "copper": 6,
-            "silver": 9,
-            "gold": 6,
+            "copper": 2,
+            "silver": 5,
+            "gold": 8,
             "platinum": 4
           },
-          "balance_cp": 4696,
-          "merchant_purse_cp": 25404,
-          "buy_quotes": "<sha256:1741c50101222f5d131d5f7af3a7c1df309931947a538de390764fd483b3a24a:5001>",
-          "sell_quotes": "<sha256:027522e149ae1613735c1a535f8948ce03af8f43d1131914838e62ce890d47db:4846>",
+          "balance_cp": 4852,
+          "merchant_purse_cp": 25248,
+          "buy_quotes": "<sha256:9ef3555bfe2083f24d2f3d837733d5e128475871d23a89196d5ee5d79b131b23:5129>",
+          "sell_quotes": "<sha256:58c1b1137f9ee58c06e45779a41b7bd441e8033325d9d93aff19a13e0f3895f9:4987>",
           "service_quotes": [
             {
               "quote_id": "service:marten.shop:hero:repair",
@@ -7712,7 +7786,7 @@
                 "price_provenance": "merchant_service_policy",
                 "policy_id": "skazanie:economy:merchant-services-v1"
               },
-              "price_cp": 100,
+              "price_cp": 97,
               "can_afford": true,
               "available": true,
               "price_provenance": "merchant_service_policy",
@@ -7721,7 +7795,8 @@
                 "merchant_adjustment_percent": 10,
                 "bargain_adjustment_percent": -10,
                 "reputation_adjustment_percent": 0,
-                "final_price_cp": 100
+                "final_price_cp": 97,
+                "customer_adjustment_percent": -3
               },
               "policy_id": "skazanie:economy:merchant-services-v1"
             }
@@ -7736,7 +7811,16 @@
             "difficulty": 15,
             "pricing_adjustment_bps": -1000
           },
-          "pricing_explanation": "Базовые цены: srd_5_2_1. Покупка и продажа рассчитаны сервером; продажа округляется вниз, а минимальная выплата 1 мм. является политикой skazanie:economy:merchant-policy-v1."
+          "pricing_explanation": "Базовые цены: srd_5_2_1. Покупка и продажа рассчитаны сервером; продажа округляется вниз, а минимальная выплата 1 мм. является политикой skazanie:economy:merchant-policy-v1.",
+          "customer": {
+            "charisma_modifier": 3,
+            "charisma_discount_bps": 300,
+            "relationship": 4,
+            "relationship_discount_bps": 0,
+            "purchases": 2,
+            "loyalty_discount_bps": 0,
+            "discount_bps": 300
+          }
         },
         "room_version": 7
       }
@@ -7762,7 +7846,7 @@
             "location": "Рыночная площадь",
             "location_id": "",
             "available": true,
-            "purse_cp": 25404,
+            "purse_cp": 25248,
             "stock": [
               {
                 "stock_id": "potion",
@@ -7836,15 +7920,15 @@
           },
           "actor_id": "hero",
           "balance": {
-            "copper": 6,
-            "silver": 9,
-            "gold": 6,
+            "copper": 2,
+            "silver": 5,
+            "gold": 8,
             "platinum": 4
           },
-          "balance_cp": 4696,
-          "merchant_purse_cp": 25404,
-          "buy_quotes": "<sha256:1741c50101222f5d131d5f7af3a7c1df309931947a538de390764fd483b3a24a:5001>",
-          "sell_quotes": "<sha256:027522e149ae1613735c1a535f8948ce03af8f43d1131914838e62ce890d47db:4846>",
+          "balance_cp": 4852,
+          "merchant_purse_cp": 25248,
+          "buy_quotes": "<sha256:9ef3555bfe2083f24d2f3d837733d5e128475871d23a89196d5ee5d79b131b23:5129>",
+          "sell_quotes": "<sha256:58c1b1137f9ee58c06e45779a41b7bd441e8033325d9d93aff19a13e0f3895f9:4987>",
           "service_quotes": [
             {
               "quote_id": "service:marten.shop:hero:repair",
@@ -7867,7 +7951,7 @@
                 "price_provenance": "merchant_service_policy",
                 "policy_id": "skazanie:economy:merchant-services-v1"
               },
-              "price_cp": 100,
+              "price_cp": 97,
               "can_afford": true,
               "available": true,
               "price_provenance": "merchant_service_policy",
@@ -7876,7 +7960,8 @@
                 "merchant_adjustment_percent": 10,
                 "bargain_adjustment_percent": -10,
                 "reputation_adjustment_percent": 0,
-                "final_price_cp": 100
+                "final_price_cp": 97,
+                "customer_adjustment_percent": -3
               },
               "policy_id": "skazanie:economy:merchant-services-v1"
             }
@@ -7891,7 +7976,16 @@
             "difficulty": 15,
             "pricing_adjustment_bps": -1000
           },
-          "pricing_explanation": "Базовые цены: srd_5_2_1. Покупка и продажа рассчитаны сервером; продажа округляется вниз, а минимальная выплата 1 мм. является политикой skazanie:economy:merchant-policy-v1."
+          "pricing_explanation": "Базовые цены: srd_5_2_1. Покупка и продажа рассчитаны сервером; продажа округляется вниз, а минимальная выплата 1 мм. является политикой skazanie:economy:merchant-policy-v1.",
+          "customer": {
+            "charisma_modifier": 3,
+            "charisma_discount_bps": 300,
+            "relationship": 4,
+            "relationship_discount_bps": 0,
+            "purchases": 2,
+            "loyalty_discount_bps": 0,
+            "discount_bps": 300
+          }
         },
         "room_version": 7
       }
@@ -7936,7 +8030,7 @@
             "location": "Рыночная площадь",
             "location_id": "",
             "available": true,
-            "purse_cp": 25404,
+            "purse_cp": 25248,
             "stock": [
               {
                 "stock_id": "potion",
@@ -8010,15 +8104,15 @@
           },
           "actor_id": "hero",
           "balance": {
-            "copper": 6,
-            "silver": 9,
-            "gold": 6,
+            "copper": 2,
+            "silver": 5,
+            "gold": 8,
             "platinum": 4
           },
-          "balance_cp": 4696,
-          "merchant_purse_cp": 25404,
-          "buy_quotes": "<sha256:1741c50101222f5d131d5f7af3a7c1df309931947a538de390764fd483b3a24a:5001>",
-          "sell_quotes": "<sha256:027522e149ae1613735c1a535f8948ce03af8f43d1131914838e62ce890d47db:4846>",
+          "balance_cp": 4852,
+          "merchant_purse_cp": 25248,
+          "buy_quotes": "<sha256:9ef3555bfe2083f24d2f3d837733d5e128475871d23a89196d5ee5d79b131b23:5129>",
+          "sell_quotes": "<sha256:58c1b1137f9ee58c06e45779a41b7bd441e8033325d9d93aff19a13e0f3895f9:4987>",
           "service_quotes": [
             {
               "quote_id": "service:marten.shop:hero:repair",
@@ -8041,7 +8135,7 @@
                 "price_provenance": "merchant_service_policy",
                 "policy_id": "skazanie:economy:merchant-services-v1"
               },
-              "price_cp": 100,
+              "price_cp": 97,
               "can_afford": true,
               "available": true,
               "price_provenance": "merchant_service_policy",
@@ -8050,7 +8144,8 @@
                 "merchant_adjustment_percent": 10,
                 "bargain_adjustment_percent": -10,
                 "reputation_adjustment_percent": 0,
-                "final_price_cp": 100
+                "final_price_cp": 97,
+                "customer_adjustment_percent": -3
               },
               "policy_id": "skazanie:economy:merchant-services-v1"
             }
@@ -8065,7 +8160,16 @@
             "difficulty": 15,
             "pricing_adjustment_bps": -1000
           },
-          "pricing_explanation": "Базовые цены: srd_5_2_1. Покупка и продажа рассчитаны сервером; продажа округляется вниз, а минимальная выплата 1 мм. является политикой skazanie:economy:merchant-policy-v1."
+          "pricing_explanation": "Базовые цены: srd_5_2_1. Покупка и продажа рассчитаны сервером; продажа округляется вниз, а минимальная выплата 1 мм. является политикой skazanie:economy:merchant-policy-v1.",
+          "customer": {
+            "charisma_modifier": 3,
+            "charisma_discount_bps": 300,
+            "relationship": 4,
+            "relationship_discount_bps": 0,
+            "purchases": 2,
+            "loyalty_discount_bps": 0,
+            "discount_bps": 300
+          }
         },
         "room_version": 7
       }
@@ -8136,28 +8240,29 @@
               "duration_minutes": 30,
               "requires_presence": true,
               "base_price_cp": 100,
-              "total_price_cp": 100,
-              "price_multiplier_bps": 10000,
+              "total_price_cp": 97,
+              "price_multiplier_bps": 9700,
               "price_provenance": "merchant_service_policy",
               "currency_before": {
-                "copper": 6,
-                "silver": 9,
-                "gold": 6,
+                "copper": 2,
+                "silver": 5,
+                "gold": 8,
                 "platinum": 4
               },
               "currency_after": {
-                "copper": 6,
-                "silver": 9,
-                "gold": 5,
+                "copper": 5,
+                "silver": 5,
+                "gold": 7,
                 "platinum": 4
               },
-              "balance_before_cp": 4696,
-              "balance_after_cp": 4596,
-              "merchant_purse_before_cp": 25404,
-              "merchant_purse_after_cp": 25504,
+              "balance_before_cp": 4852,
+              "balance_after_cp": 4755,
+              "merchant_purse_before_cp": 25248,
+              "merchant_purse_after_cp": 25345,
               "policy_id": "skazanie:economy:merchant-services-v1",
               "economy_policy_id": "skazanie:economy:merchant-policy-v1",
-              "request_fingerprint": "78ba1f99af87f119e059959934bca2322f77572c63bdd0795f0da72f0cac1f2f"
+              "request_fingerprint": "78ba1f99af87f119e059959934bca2322f77572c63bdd0795f0da72f0cac1f2f",
+              "customer_trade_version": 1
             },
             "source_rule_ids": [
               "srd_5_2_1:economy:coins"
@@ -8188,28 +8293,29 @@
               "duration_minutes": 30,
               "requires_presence": true,
               "base_price_cp": 100,
-              "total_price_cp": 100,
-              "price_multiplier_bps": 10000,
+              "total_price_cp": 97,
+              "price_multiplier_bps": 9700,
               "price_provenance": "merchant_service_policy",
               "currency_before": {
-                "copper": 6,
-                "silver": 9,
-                "gold": 6,
+                "copper": 2,
+                "silver": 5,
+                "gold": 8,
                 "platinum": 4
               },
               "currency_after": {
-                "copper": 6,
-                "silver": 9,
-                "gold": 5,
+                "copper": 5,
+                "silver": 5,
+                "gold": 7,
                 "platinum": 4
               },
-              "balance_before_cp": 4696,
-              "balance_after_cp": 4596,
-              "merchant_purse_before_cp": 25404,
-              "merchant_purse_after_cp": 25504,
+              "balance_before_cp": 4852,
+              "balance_after_cp": 4755,
+              "merchant_purse_before_cp": 25248,
+              "merchant_purse_after_cp": 25345,
               "policy_id": "skazanie:economy:merchant-services-v1",
               "economy_policy_id": "skazanie:economy:merchant-policy-v1",
-              "request_fingerprint": "78ba1f99af87f119e059959934bca2322f77572c63bdd0795f0da72f0cac1f2f"
+              "request_fingerprint": "78ba1f99af87f119e059959934bca2322f77572c63bdd0795f0da72f0cac1f2f",
+              "customer_trade_version": 1
             },
             "source_rule_ids": [
               "srd_5_2_1:economy:coins"
@@ -8241,10 +8347,10 @@
               "itemId": "srd_5_2_1:potion-of-healing",
               "itemName": "Зелье лечения",
               "quantity": 1,
-              "unitPriceCp": 5500,
-              "totalPriceCp": 5500,
+              "unitPriceCp": 5350,
+              "totalPriceCp": 5350,
               "merchantPurseBeforeCp": 20000,
-              "merchantPurseAfterCp": 25500,
+              "merchantPurseAfterCp": 25350,
               "priceProvenance": "catalog",
               "policyId": "skazanie:economy:merchant-policy-v1"
             },
@@ -8260,8 +8366,8 @@
               "quantity": 2,
               "unitPriceCp": 2,
               "totalPriceCp": 4,
-              "merchantPurseBeforeCp": 25500,
-              "merchantPurseAfterCp": 25504,
+              "merchantPurseBeforeCp": 25350,
+              "merchantPurseAfterCp": 25354,
               "priceProvenance": "catalog",
               "policyId": "skazanie:economy:merchant-policy-v1"
             },
@@ -8275,10 +8381,10 @@
               "itemId": "hero-dagger",
               "itemName": "Кинжал",
               "quantity": 1,
-              "unitPriceCp": 100,
-              "totalPriceCp": 100,
-              "merchantPurseBeforeCp": 25504,
-              "merchantPurseAfterCp": 25404,
+              "unitPriceCp": 106,
+              "totalPriceCp": 106,
+              "merchantPurseBeforeCp": 25354,
+              "merchantPurseAfterCp": 25248,
               "priceProvenance": "catalog",
               "policyId": "skazanie:economy:merchant-policy-v1"
             },
@@ -8302,15 +8408,15 @@
               "serviceName": "Починка доспеха",
               "serviceKind": "repair",
               "durationMinutes": 30,
-              "totalPriceCp": 100,
-              "merchantPurseBeforeCp": 25404,
-              "merchantPurseAfterCp": 25504,
+              "totalPriceCp": 97,
+              "merchantPurseBeforeCp": 25248,
+              "merchantPurseAfterCp": 25345,
               "policyId": "skazanie:economy:merchant-services-v1",
               "requestFingerprint": "78ba1f99af87f119e059959934bca2322f77572c63bdd0795f0da72f0cac1f2f"
             }
           ],
           "players": [
-            "<sha256:6e9a1310ea4ee45ea34688e141345a7366dcdbf5a07f2c15bfd7d199b78c4b62:13028>",
+            "<sha256:5ef0f54357f1f2a3253aaa9a29f218ec042ab1a58ab24e519f09f5201b7f9410:13073>",
             {
               "id": "hero-2",
               "name": "Второй",
@@ -8356,7 +8462,7 @@
               "location": "Рыночная площадь",
               "location_id": "",
               "available": true,
-              "purse_cp": 25504,
+              "purse_cp": 25345,
               "stock": [
                 {
                   "stock_id": "potion",
@@ -8513,7 +8619,12 @@
               }
             },
             "active_effects": [],
-            "concentration": {}
+            "concentration": {},
+            "merchant_customers": {
+              "hero": {
+                "marten.shop": 3
+              }
+            }
           },
           "adventure": {
             "chapter": 1,
@@ -9114,7 +9225,7 @@
             "location": "Рыночная площадь",
             "location_id": "",
             "available": true,
-            "purse_cp": 25504,
+            "purse_cp": 25345,
             "stock": [
               {
                 "stock_id": "potion",
@@ -9188,15 +9299,15 @@
           },
           "actor_id": "hero",
           "balance": {
-            "copper": 6,
-            "silver": 9,
-            "gold": 5,
+            "copper": 5,
+            "silver": 5,
+            "gold": 7,
             "platinum": 4
           },
-          "balance_cp": 4596,
-          "merchant_purse_cp": 25504,
-          "buy_quotes": "<sha256:3c76ac71c8c5748262f8c2cf7c24e1ceb7f5e9f1a33f3449d1b6853d95bc9ae2:5001>",
-          "sell_quotes": "<sha256:b9eeff23e6e7dd17904131fc3d8b54a7632bdd3035aa91973f7ac2df221032a6:4846>",
+          "balance_cp": 4755,
+          "merchant_purse_cp": 25345,
+          "buy_quotes": "<sha256:cae5632ad70a62562cdc9cab2007e672cbe6ea75bd04e52cc0d93cd3dfb7a441:5130>",
+          "sell_quotes": "<sha256:4f8ef8764cb1de2f770ed640ae226759720a95645d960845278d6e383d53984d:4987>",
           "service_quotes": [
             {
               "quote_id": "service:marten.shop:hero:repair",
@@ -9219,7 +9330,7 @@
                 "price_provenance": "merchant_service_policy",
                 "policy_id": "skazanie:economy:merchant-services-v1"
               },
-              "price_cp": 100,
+              "price_cp": 96,
               "can_afford": true,
               "available": true,
               "price_provenance": "merchant_service_policy",
@@ -9228,7 +9339,8 @@
                 "merchant_adjustment_percent": 10,
                 "bargain_adjustment_percent": -10,
                 "reputation_adjustment_percent": 0,
-                "final_price_cp": 100
+                "final_price_cp": 96,
+                "customer_adjustment_percent": -4
               },
               "policy_id": "skazanie:economy:merchant-services-v1"
             }
@@ -9243,7 +9355,16 @@
             "difficulty": 15,
             "pricing_adjustment_bps": -1000
           },
-          "pricing_explanation": "Базовые цены: srd_5_2_1. Покупка и продажа рассчитаны сервером; продажа округляется вниз, а минимальная выплата 1 мм. является политикой skazanie:economy:merchant-policy-v1."
+          "pricing_explanation": "Базовые цены: srd_5_2_1. Покупка и продажа рассчитаны сервером; продажа округляется вниз, а минимальная выплата 1 мм. является политикой skazanie:economy:merchant-policy-v1.",
+          "customer": {
+            "charisma_modifier": 3,
+            "charisma_discount_bps": 300,
+            "relationship": 6,
+            "relationship_discount_bps": 0,
+            "purchases": 3,
+            "loyalty_discount_bps": 100,
+            "discount_bps": 400
+          }
         },
         "room_version": 8
       }
@@ -9269,7 +9390,7 @@
             "location": "Рыночная площадь",
             "location_id": "",
             "available": true,
-            "purse_cp": 25504,
+            "purse_cp": 25345,
             "stock": [
               {
                 "stock_id": "potion",
@@ -9349,8 +9470,8 @@
             "platinum": 0
           },
           "balance_cp": 10000,
-          "merchant_purse_cp": 25504,
-          "buy_quotes": "<sha256:dc00ee5a0abd07c1519b520e5cc520af023a30c316dd6b29cd8c9bc648b1d374:5008>",
+          "merchant_purse_cp": 25345,
+          "buy_quotes": "<sha256:7b9e8383bd6e2af717f0991ea01f73010bce070edae267a99441e81710f91fad:5136>",
           "sell_quotes": [],
           "service_quotes": [
             {
@@ -9383,13 +9504,23 @@
                 "merchant_adjustment_percent": 10,
                 "bargain_adjustment_percent": 0,
                 "reputation_adjustment_percent": 0,
-                "final_price_cp": 110
+                "final_price_cp": 110,
+                "customer_adjustment_percent": 0
               },
               "policy_id": "skazanie:economy:merchant-services-v1"
             }
           ],
           "bargain": null,
-          "pricing_explanation": "Базовые цены: srd_5_2_1. Покупка и продажа рассчитаны сервером; продажа округляется вниз, а минимальная выплата 1 мм. является политикой skazanie:economy:merchant-policy-v1."
+          "pricing_explanation": "Базовые цены: srd_5_2_1. Покупка и продажа рассчитаны сервером; продажа округляется вниз, а минимальная выплата 1 мм. является политикой skazanie:economy:merchant-policy-v1.",
+          "customer": {
+            "charisma_modifier": 0,
+            "charisma_discount_bps": 0,
+            "relationship": 0,
+            "relationship_discount_bps": 0,
+            "purchases": 0,
+            "loyalty_discount_bps": 0,
+            "discount_bps": 0
+          }
         },
         "room_version": 8
       }
@@ -9453,7 +9584,8 @@
                 "image": "",
                 "base_price_cp": 100,
                 "origin": "purchased",
-                "stack_key": "srd_5_2_1:rope-hempen-50-feet:53f9e8dd5c2df302e3f3fd26314a71df"
+                "stack_key": "srd_5_2_1:rope-hempen-50-feet:53f9e8dd5c2df302e3f3fd26314a71df",
+                "purchase_unit_cp": 110
               },
               "quantity": 1,
               "base_unit_price_cp": 100,
@@ -9476,10 +9608,11 @@
               },
               "balance_before_cp": 10000,
               "balance_after_cp": 9890,
-              "merchant_purse_before_cp": 25504,
-              "merchant_purse_after_cp": 25614,
+              "merchant_purse_before_cp": 25345,
+              "merchant_purse_after_cp": 25455,
               "policy_id": "skazanie:economy:merchant-policy-v1",
-              "request_fingerprint": "23912c58ccaebc1effb71c1cd4cd8076ecbf8cb05cfb58d0baa7ce4cb425357e"
+              "request_fingerprint": "23912c58ccaebc1effb71c1cd4cd8076ecbf8cb05cfb58d0baa7ce4cb425357e",
+              "customer_trade_version": 1
             },
             "source_rule_ids": [
               "srd_5_2_1:economy:coins"
@@ -9522,7 +9655,8 @@
                 "image": "",
                 "base_price_cp": 100,
                 "origin": "purchased",
-                "stack_key": "srd_5_2_1:rope-hempen-50-feet:53f9e8dd5c2df302e3f3fd26314a71df"
+                "stack_key": "srd_5_2_1:rope-hempen-50-feet:53f9e8dd5c2df302e3f3fd26314a71df",
+                "purchase_unit_cp": 110
               },
               "quantity": 1,
               "base_unit_price_cp": 100,
@@ -9545,10 +9679,11 @@
               },
               "balance_before_cp": 10000,
               "balance_after_cp": 9890,
-              "merchant_purse_before_cp": 25504,
-              "merchant_purse_after_cp": 25614,
+              "merchant_purse_before_cp": 25345,
+              "merchant_purse_after_cp": 25455,
               "policy_id": "skazanie:economy:merchant-policy-v1",
-              "request_fingerprint": "23912c58ccaebc1effb71c1cd4cd8076ecbf8cb05cfb58d0baa7ce4cb425357e"
+              "request_fingerprint": "23912c58ccaebc1effb71c1cd4cd8076ecbf8cb05cfb58d0baa7ce4cb425357e",
+              "customer_trade_version": 1
             },
             "source_rule_ids": [
               "srd_5_2_1:economy:coins"
@@ -9581,10 +9716,10 @@
               "itemId": "srd_5_2_1:potion-of-healing",
               "itemName": "Зелье лечения",
               "quantity": 1,
-              "unitPriceCp": 5500,
-              "totalPriceCp": 5500,
+              "unitPriceCp": 5350,
+              "totalPriceCp": 5350,
               "merchantPurseBeforeCp": 20000,
-              "merchantPurseAfterCp": 25500,
+              "merchantPurseAfterCp": 25350,
               "priceProvenance": "catalog",
               "policyId": "skazanie:economy:merchant-policy-v1"
             },
@@ -9600,8 +9735,8 @@
               "quantity": 2,
               "unitPriceCp": 2,
               "totalPriceCp": 4,
-              "merchantPurseBeforeCp": 25500,
-              "merchantPurseAfterCp": 25504,
+              "merchantPurseBeforeCp": 25350,
+              "merchantPurseAfterCp": 25354,
               "priceProvenance": "catalog",
               "policyId": "skazanie:economy:merchant-policy-v1"
             },
@@ -9615,10 +9750,10 @@
               "itemId": "hero-dagger",
               "itemName": "Кинжал",
               "quantity": 1,
-              "unitPriceCp": 100,
-              "totalPriceCp": 100,
-              "merchantPurseBeforeCp": 25504,
-              "merchantPurseAfterCp": 25404,
+              "unitPriceCp": 106,
+              "totalPriceCp": 106,
+              "merchantPurseBeforeCp": 25354,
+              "merchantPurseAfterCp": 25248,
               "priceProvenance": "catalog",
               "policyId": "skazanie:economy:merchant-policy-v1"
             },
@@ -9642,9 +9777,9 @@
               "serviceName": "Починка доспеха",
               "serviceKind": "repair",
               "durationMinutes": 30,
-              "totalPriceCp": 100,
-              "merchantPurseBeforeCp": 25404,
-              "merchantPurseAfterCp": 25504,
+              "totalPriceCp": 97,
+              "merchantPurseBeforeCp": 25248,
+              "merchantPurseAfterCp": 25345,
               "policyId": "skazanie:economy:merchant-services-v1",
               "requestFingerprint": "78ba1f99af87f119e059959934bca2322f77572c63bdd0795f0da72f0cac1f2f"
             },
@@ -9660,14 +9795,14 @@
               "quantity": 1,
               "unitPriceCp": 110,
               "totalPriceCp": 110,
-              "merchantPurseBeforeCp": 25504,
-              "merchantPurseAfterCp": 25614,
+              "merchantPurseBeforeCp": 25345,
+              "merchantPurseAfterCp": 25455,
               "priceProvenance": "catalog",
               "policyId": "skazanie:economy:merchant-policy-v1"
             }
           ],
           "players": [
-            "<sha256:6e9a1310ea4ee45ea34688e141345a7366dcdbf5a07f2c15bfd7d199b78c4b62:13028>",
+            "<sha256:5ef0f54357f1f2a3253aaa9a29f218ec042ab1a58ab24e519f09f5201b7f9410:13073>",
             {
               "id": "hero-2",
               "name": "Второй",
@@ -9714,7 +9849,8 @@
                     "requires_attunement": false,
                     "mechanics_status": "partial",
                     "limitation": "Связывание, прочность и лазание требуют ruling."
-                  }
+                  },
+                  "purchase_unit_cp": 110
                 }
               ],
               "online": true,
@@ -9748,7 +9884,7 @@
               "name": "Мартен",
               "location": "Рыночная площадь",
               "available": true,
-              "purse_cp": 25614,
+              "purse_cp": 25455,
               "pricing": {
                 "buy_markup_bps": 11000,
                 "sell_rate_bps": 5000,
@@ -10041,6 +10177,14 @@
                 "movement_remaining": 30,
                 "blocked_reason": null,
                 "effects": []
+              }
+            },
+            "merchant_customers": {
+              "hero": {
+                "marten.shop": 3
+              },
+              "hero-2": {
+                "marten.shop": 1
               }
             }
           },
@@ -10683,7 +10827,7 @@
         "explanation_url": "/api/campaigns/SHOP-18/turns/turn-47b761eef90513b1f5da03b239667c35/explanation",
         "idempotent_replay": false,
         "narration_message_id": "merchant-d3d53c09e980a28843c1",
-        "merchant_view": "<sha256:2d4b69390c86a50c353ce44fb21c8dddd04a08c574ee04f1136a0617d91dc886:9138>",
+        "merchant_view": "<sha256:4e4acf3a541590aeee7dc947f65e1319ed9cfb3ecda1289879438c4196cfe587:9517>",
         "room_version": 9
       }
     },
@@ -10783,10 +10927,10 @@
               "itemId": "srd_5_2_1:potion-of-healing",
               "itemName": "Зелье лечения",
               "quantity": 1,
-              "unitPriceCp": 5500,
-              "totalPriceCp": 5500,
+              "unitPriceCp": 5350,
+              "totalPriceCp": 5350,
               "merchantPurseBeforeCp": 20000,
-              "merchantPurseAfterCp": 25500,
+              "merchantPurseAfterCp": 25350,
               "priceProvenance": "catalog",
               "policyId": "skazanie:economy:merchant-policy-v1"
             },
@@ -10802,8 +10946,8 @@
               "quantity": 2,
               "unitPriceCp": 2,
               "totalPriceCp": 4,
-              "merchantPurseBeforeCp": 25500,
-              "merchantPurseAfterCp": 25504,
+              "merchantPurseBeforeCp": 25350,
+              "merchantPurseAfterCp": 25354,
               "priceProvenance": "catalog",
               "policyId": "skazanie:economy:merchant-policy-v1"
             },
@@ -10817,10 +10961,10 @@
               "itemId": "hero-dagger",
               "itemName": "Кинжал",
               "quantity": 1,
-              "unitPriceCp": 100,
-              "totalPriceCp": 100,
-              "merchantPurseBeforeCp": 25504,
-              "merchantPurseAfterCp": 25404,
+              "unitPriceCp": 106,
+              "totalPriceCp": 106,
+              "merchantPurseBeforeCp": 25354,
+              "merchantPurseAfterCp": 25248,
               "priceProvenance": "catalog",
               "policyId": "skazanie:economy:merchant-policy-v1"
             },
@@ -10844,9 +10988,9 @@
               "serviceName": "Починка доспеха",
               "serviceKind": "repair",
               "durationMinutes": 30,
-              "totalPriceCp": 100,
-              "merchantPurseBeforeCp": 25404,
-              "merchantPurseAfterCp": 25504,
+              "totalPriceCp": 97,
+              "merchantPurseBeforeCp": 25248,
+              "merchantPurseAfterCp": 25345,
               "policyId": "skazanie:economy:merchant-services-v1",
               "requestFingerprint": "78ba1f99af87f119e059959934bca2322f77572c63bdd0795f0da72f0cac1f2f"
             },
@@ -10862,8 +11006,8 @@
               "quantity": 1,
               "unitPriceCp": 110,
               "totalPriceCp": 110,
-              "merchantPurseBeforeCp": 25504,
-              "merchantPurseAfterCp": 25614,
+              "merchantPurseBeforeCp": 25345,
+              "merchantPurseAfterCp": 25455,
               "priceProvenance": "catalog",
               "policyId": "skazanie:economy:merchant-policy-v1"
             },
@@ -10877,197 +11021,14 @@
               "requestFingerprint": "ab3d4bb1cdc6f1b848c8de231504c4623691c844290a96826781bbdc77b9461c"
             }
           ],
-          "players": [
-            {
-              "id": "hero",
-              "name": "Аня",
-              "character": "Астер",
-              "hp": 10,
-              "maxHp": 10,
-              "armor": 12,
-              "proficiency": 2,
-              "abilities": {
-                "str": 16,
-                "dex": 10,
-                "con": 10,
-                "int": 10,
-                "wis": 10,
-                "cha": 16
-              },
-              "skills": {
-                "persuasion_bonus": 2
-              },
-              "currency": {
-                "copper": 6,
-                "silver": 9,
-                "gold": 5,
-                "platinum": 4
-              },
-              "inventory": [
-                {
-                  "id": "hero-dagger",
-                  "catalog_id": "srd_5_2_1:dagger",
-                  "name": "Кинжал",
-                  "type": "weapon",
-                  "quantity": 1,
-                  "equipped": false,
-                  "base_price_cp": 200,
-                  "combat": {
-                    "kind": "melee",
-                    "ability": "dex",
-                    "damage": "1d4",
-                    "damageType": "piercing",
-                    "normalRange": 5
-                  },
-                  "weight": 0,
-                  "rarity": "обычный",
-                  "description": "",
-                  "properties": "",
-                  "image": "",
-                  "origin": "unknown",
-                  "stack_key": "srd_5_2_1:dagger:e0d912272bb9a2cfd198bca5569b1e17"
-                },
-                {
-                  "id": "quest-letter",
-                  "name": "Письмо короля",
-                  "type": "document",
-                  "rarity": "сюжетный",
-                  "quantity": 1,
-                  "equipped": false,
-                  "base_price_cp": 10000,
-                  "weight": 0,
-                  "description": "",
-                  "properties": "",
-                  "image": "",
-                  "origin": "unknown",
-                  "stack_key": "custom:2bcd36e028fe4530058ef8e4a1af617e"
-                },
-                {
-                  "id": "gem",
-                  "name": "Самоцвет",
-                  "type": "treasure",
-                  "rarity": "обычный",
-                  "quantity": 1,
-                  "equipped": false,
-                  "weight": 0,
-                  "description": "",
-                  "properties": "",
-                  "image": "",
-                  "origin": "unknown",
-                  "stack_key": "custom:b14602de3458b337a848a0c3213b8575"
-                },
-                {
-                  "id": "srd_5_2_1:potion-of-healing",
-                  "catalog_id": "srd_5_2_1:potion-of-healing",
-                  "catalog_schema_version": "skazanie:item-catalog:v1",
-                  "mechanics_status": "verified",
-                  "name": "Зелье лечения",
-                  "type": "consumable",
-                  "quantity": 1,
-                  "weight": 0.5,
-                  "equipped": false,
-                  "rarity": "обычный",
-                  "description": "Красное целебное зелье в небольшом флаконе. При употреблении восстанавливает 2к4 + 2 хита, не превышая максимум хитов цели; после этого зелье израсходовано.",
-                  "properties": "Красное целебное зелье в небольшом флаконе. При употреблении восстанавливает 2к4 + 2 хита, не превышая максимум хитов цели; после этого зелье израсходовано.",
-                  "image": "",
-                  "base_price_cp": 5000,
-                  "origin": "purchased",
-                  "stack_key": "srd_5_2_1:potion-of-healing:e12a3c4c9282474f4f9da479cda92585"
-                },
-                {
-                  "id": "srd_5_2_1:torch",
-                  "catalog_id": "srd_5_2_1:torch",
-                  "catalog_schema_version": "skazanie:item-catalog:v1",
-                  "mechanics_status": "partial",
-                  "name": "Факел",
-                  "type": "tool",
-                  "quantity": 2,
-                  "weight": 1,
-                  "equipped": false,
-                  "rarity": "обычный",
-                  "description": "Деревянная рукоять с горючей обмоткой на конце. Зажжённый факел даёт обычный огонь и позволяет освещать путь в темноте.",
-                  "properties": "Деревянная рукоять с горючей обмоткой на конце. Зажжённый факел даёт обычный огонь и позволяет освещать путь в темноте.",
-                  "image": "",
-                  "base_price_cp": 1,
-                  "origin": "purchased",
-                  "stack_key": "srd_5_2_1:torch:71196eeb385000b74cdc1d510072f926"
-                }
-              ],
-              "online": true,
-              "level": 1,
-              "experience": 0,
-              "combatSpells": [],
-              "combatActions": "<sha256:0fbc7ae8e8088c6e80effba7663dafd2b678659712c1f6d64653d0661bfe6c26:8724>",
-              "inventoryLoad": {
-                "weight": 2.5,
-                "capacity": 240,
-                "encumbered": false,
-                "remaining": 237.5,
-                "attuned": 0,
-                "attunement_limit": 3
-              },
-              "characterSheet": null
-            },
-            {
-              "id": "hero-2",
-              "name": "Второй",
-              "character": "Борей",
-              "hp": 10,
-              "maxHp": 10,
-              "armor": 12,
-              "abilities": {
-                "cha": 10
-              },
-              "currency": {
-                "copper": 0,
-                "silver": 9,
-                "gold": 8,
-                "platinum": 9
-              },
-              "inventory": [
-                {
-                  "id": "srd_5_2_1:rope-hempen-50-feet",
-                  "catalog_id": "srd_5_2_1:rope-hempen-50-feet",
-                  "catalog_schema_version": "skazanie:item-catalog:v1",
-                  "mechanics_status": "partial",
-                  "name": "Верёвка",
-                  "type": "tool",
-                  "quantity": 1,
-                  "weight": 5,
-                  "equipped": false,
-                  "rarity": "обычный",
-                  "description": "Бухта прочной пеньковой верёвки длиной 50 футов. Пригодится для креплений, подъёма грузов и страховки при наличии надёжной опоры.",
-                  "properties": "Бухта прочной пеньковой верёвки длиной 50 футов. Пригодится для креплений, подъёма грузов и страховки при наличии надёжной опоры.",
-                  "image": "",
-                  "base_price_cp": 100,
-                  "origin": "purchased",
-                  "stack_key": "srd_5_2_1:rope-hempen-50-feet:0e671aa92ae64adc477df034d659463c"
-                }
-              ],
-              "online": true,
-              "level": 1,
-              "experience": 0,
-              "proficiency": 2,
-              "combatSpells": [],
-              "combatActions": "<sha256:0fbc7ae8e8088c6e80effba7663dafd2b678659712c1f6d64653d0661bfe6c26:8724>",
-              "inventoryLoad": {
-                "weight": 5,
-                "capacity": 150,
-                "encumbered": false,
-                "remaining": 145,
-                "attuned": 0,
-                "attunement_limit": 3
-              },
-              "characterSheet": null
-            }
-          ],
+          "players": "<sha256:ad8884e5481bea22d6e0f23d5b2b6b74f6c6db0179e0aae4e8c6be78d07f4f38:21297>",
           "merchants": [
             {
               "id": "marten.shop",
               "name": "Мартен",
               "location": "Рыночная площадь",
               "available": true,
-              "purse_cp": 25614,
+              "purse_cp": 25455,
               "pricing": {
                 "buy_markup_bps": 11000,
                 "sell_rate_bps": 5000,
@@ -11326,6 +11287,14 @@
             },
             "enemy_knowledge": {
               "party": {}
+            },
+            "merchant_customers": {
+              "hero": {
+                "marten.shop": 3
+              },
+              "hero-2": {
+                "marten.shop": 1
+              }
             }
           },
           "adventure": {
@@ -11858,7 +11827,7 @@
             "location": "Рыночная площадь",
             "location_id": "",
             "available": true,
-            "purse_cp": 25614,
+            "purse_cp": 25455,
             "stock": [
               {
                 "stock_id": "potion",
@@ -11932,15 +11901,15 @@
           },
           "actor_id": "hero",
           "balance": {
-            "copper": 6,
-            "silver": 9,
-            "gold": 5,
+            "copper": 5,
+            "silver": 5,
+            "gold": 7,
             "platinum": 4
           },
-          "balance_cp": 4596,
-          "merchant_purse_cp": 25614,
-          "buy_quotes": "<sha256:f9388b00420ef72a33caac81ca4569229cd4288f20131c1f52441589e77e6d40:5001>",
-          "sell_quotes": "<sha256:ccbd03d848af707c08c86ca4bc000c3e1c573bdcf5f6b15553a06af6f2d398b9:4846>",
+          "balance_cp": 4755,
+          "merchant_purse_cp": 25455,
+          "buy_quotes": "<sha256:a55276e8ab2bdc68022a939723b33968602b93446eb7fe7d9e3ed2a0a9541d09:5130>",
+          "sell_quotes": "<sha256:856e259ea579d976f55d2565c18a71ba792bc424fc416d14e54c99b9aa419517:4987>",
           "service_quotes": [
             {
               "quote_id": "service:marten.shop:hero:repair",
@@ -11963,7 +11932,7 @@
                 "price_provenance": "merchant_service_policy",
                 "policy_id": "skazanie:economy:merchant-services-v1"
               },
-              "price_cp": 100,
+              "price_cp": 96,
               "can_afford": true,
               "available": true,
               "price_provenance": "merchant_service_policy",
@@ -11972,7 +11941,8 @@
                 "merchant_adjustment_percent": 10,
                 "bargain_adjustment_percent": -10,
                 "reputation_adjustment_percent": 0,
-                "final_price_cp": 100
+                "final_price_cp": 96,
+                "customer_adjustment_percent": -4
               },
               "policy_id": "skazanie:economy:merchant-services-v1"
             }
@@ -11987,7 +11957,16 @@
             "difficulty": 15,
             "pricing_adjustment_bps": -1000
           },
-          "pricing_explanation": "Базовые цены: srd_5_2_1. Покупка и продажа рассчитаны сервером; продажа округляется вниз, а минимальная выплата 1 мм. является политикой skazanie:economy:merchant-policy-v1."
+          "pricing_explanation": "Базовые цены: srd_5_2_1. Покупка и продажа рассчитаны сервером; продажа округляется вниз, а минимальная выплата 1 мм. является политикой skazanie:economy:merchant-policy-v1.",
+          "customer": {
+            "charisma_modifier": 3,
+            "charisma_discount_bps": 300,
+            "relationship": 6,
+            "relationship_discount_bps": 0,
+            "purchases": 3,
+            "loyalty_discount_bps": 100,
+            "discount_bps": 400
+          }
         },
         "room_version": 10
       }
@@ -12198,10 +12177,10 @@
               "itemId": "srd_5_2_1:potion-of-healing",
               "itemName": "Зелье лечения",
               "quantity": 1,
-              "unitPriceCp": 5500,
-              "totalPriceCp": 5500,
+              "unitPriceCp": 5350,
+              "totalPriceCp": 5350,
               "merchantPurseBeforeCp": 20000,
-              "merchantPurseAfterCp": 25500,
+              "merchantPurseAfterCp": 25350,
               "priceProvenance": "catalog",
               "policyId": "skazanie:economy:merchant-policy-v1"
             },
@@ -12217,8 +12196,8 @@
               "quantity": 2,
               "unitPriceCp": 2,
               "totalPriceCp": 4,
-              "merchantPurseBeforeCp": 25500,
-              "merchantPurseAfterCp": 25504,
+              "merchantPurseBeforeCp": 25350,
+              "merchantPurseAfterCp": 25354,
               "priceProvenance": "catalog",
               "policyId": "skazanie:economy:merchant-policy-v1"
             },
@@ -12232,10 +12211,10 @@
               "itemId": "hero-dagger",
               "itemName": "Кинжал",
               "quantity": 1,
-              "unitPriceCp": 100,
-              "totalPriceCp": 100,
-              "merchantPurseBeforeCp": 25504,
-              "merchantPurseAfterCp": 25404,
+              "unitPriceCp": 106,
+              "totalPriceCp": 106,
+              "merchantPurseBeforeCp": 25354,
+              "merchantPurseAfterCp": 25248,
               "priceProvenance": "catalog",
               "policyId": "skazanie:economy:merchant-policy-v1"
             },
@@ -12259,9 +12238,9 @@
               "serviceName": "Починка доспеха",
               "serviceKind": "repair",
               "durationMinutes": 30,
-              "totalPriceCp": 100,
-              "merchantPurseBeforeCp": 25404,
-              "merchantPurseAfterCp": 25504,
+              "totalPriceCp": 97,
+              "merchantPurseBeforeCp": 25248,
+              "merchantPurseAfterCp": 25345,
               "policyId": "skazanie:economy:merchant-services-v1",
               "requestFingerprint": "78ba1f99af87f119e059959934bca2322f77572c63bdd0795f0da72f0cac1f2f"
             },
@@ -12277,8 +12256,8 @@
               "quantity": 1,
               "unitPriceCp": 110,
               "totalPriceCp": 110,
-              "merchantPurseBeforeCp": 25504,
-              "merchantPurseAfterCp": 25614,
+              "merchantPurseBeforeCp": 25345,
+              "merchantPurseAfterCp": 25455,
               "priceProvenance": "catalog",
               "policyId": "skazanie:economy:merchant-policy-v1"
             },
@@ -12305,7 +12284,7 @@
             }
           ],
           "players": [
-            "<sha256:6e9a1310ea4ee45ea34688e141345a7366dcdbf5a07f2c15bfd7d199b78c4b62:13028>",
+            "<sha256:5ef0f54357f1f2a3253aaa9a29f218ec042ab1a58ab24e519f09f5201b7f9410:13073>",
             {
               "id": "hero-2",
               "name": "Второй",
@@ -12352,7 +12331,8 @@
                     "requires_attunement": false,
                     "mechanics_status": "partial",
                     "limitation": "Связывание, прочность и лазание требуют ruling."
-                  }
+                  },
+                  "purchase_unit_cp": 110
                 }
               ],
               "online": true,
@@ -12383,7 +12363,7 @@
               "location": "Рыночная площадь",
               "location_id": "",
               "available": true,
-              "purse_cp": 25614,
+              "purse_cp": 25455,
               "stock": [
                 {
                   "stock_id": "potion",
@@ -12571,7 +12551,15 @@
               }
             },
             "active_effects": [],
-            "concentration": {}
+            "concentration": {},
+            "merchant_customers": {
+              "hero": {
+                "marten.shop": 3
+              },
+              "hero-2": {
+                "marten.shop": 1
+              }
+            }
           },
           "adventure": {
             "chapter": 1,
@@ -13172,7 +13160,7 @@
             "location": "Рыночная площадь",
             "location_id": "",
             "available": true,
-            "purse_cp": 25614,
+            "purse_cp": 25455,
             "stock": [
               {
                 "stock_id": "potion",
@@ -13246,15 +13234,15 @@
           },
           "actor_id": "hero",
           "balance": {
-            "copper": 6,
-            "silver": 9,
-            "gold": 5,
+            "copper": 5,
+            "silver": 5,
+            "gold": 7,
             "platinum": 4
           },
-          "balance_cp": 4596,
-          "merchant_purse_cp": 25614,
-          "buy_quotes": "<sha256:b59354f1d33633a16152d426aaec2fdb8df227c5252b3b916e47aa87c9e9e59d:5001>",
-          "sell_quotes": "<sha256:5063a8507f51d1f0aad16fb618ed3b564bcf8408632224f253ae3ab25d19fb27:5050>",
+          "balance_cp": 4755,
+          "merchant_purse_cp": 25455,
+          "buy_quotes": "<sha256:82fe70003662e733e2d09a979ca64ec4e888f45aa5ada2877fa7f3a2f80f5262:5130>",
+          "sell_quotes": "<sha256:f53f356ebaf50621cb84b5986ef35adaef69c5a5e2fcda21d530c130f8b8b137:5223>",
           "service_quotes": [
             {
               "quote_id": "service:marten.shop:hero:repair",
@@ -13277,7 +13265,7 @@
                 "price_provenance": "merchant_service_policy",
                 "policy_id": "skazanie:economy:merchant-services-v1"
               },
-              "price_cp": 100,
+              "price_cp": 96,
               "can_afford": true,
               "available": true,
               "price_provenance": "merchant_service_policy",
@@ -13286,7 +13274,8 @@
                 "merchant_adjustment_percent": 10,
                 "bargain_adjustment_percent": -10,
                 "reputation_adjustment_percent": 0,
-                "final_price_cp": 100
+                "final_price_cp": 96,
+                "customer_adjustment_percent": -4
               },
               "policy_id": "skazanie:economy:merchant-services-v1"
             }
@@ -13301,7 +13290,16 @@
             "difficulty": 15,
             "pricing_adjustment_bps": -1000
           },
-          "pricing_explanation": "Базовые цены: srd_5_2_1. Покупка и продажа рассчитаны сервером; продажа округляется вниз, а минимальная выплата 1 мм. является политикой skazanie:economy:merchant-policy-v1."
+          "pricing_explanation": "Базовые цены: srd_5_2_1. Покупка и продажа рассчитаны сервером; продажа округляется вниз, а минимальная выплата 1 мм. является политикой skazanie:economy:merchant-policy-v1.",
+          "customer": {
+            "charisma_modifier": 3,
+            "charisma_discount_bps": 300,
+            "relationship": 6,
+            "relationship_discount_bps": 0,
+            "purchases": 3,
+            "loyalty_discount_bps": 100,
+            "discount_bps": 400
+          }
         },
         "room_version": 11
       }

@@ -277,6 +277,9 @@ export function partyLink(actors:ReturnType<typeof createPartyActors>,restore:(x
       if(combat&&initialized&&inParty&&(!held||!closing&&!overlay))
         send({type:'combatThreatAlt',held,locationId:combat.locationId,version:combat.version})
     },
+    inspectCombat(pick?:WorldCombatPick){
+      if(combat&&pick&&'actorId' in pick)send({type:'combatInspect',locationId:combat.locationId,version:combat.version,actorId:pick.actorId})
+    },
     hoverCombat(pick?:WorldCombatPick){
       if(combat)send({type:'combatHover',locationId:combat.locationId,version:combat.version,...pick})
     },
@@ -396,6 +399,13 @@ export function partyLink(actors:ReturnType<typeof createPartyActors>,restore:(x
     droppedItems:()=>droppedItems,
     scouts:()=>scouts,
     magic:()=>magic,
+    residentPocket(residentId:string){
+      return new Promise<string>((answer,reject)=>{
+        if(pending||queue.length||!initialized||locked||closing){reject(new Error('Дождитесь подтверждения предыдущего действия.'));return}
+        pending={seq:++seq,answer,reject}
+        send({type:'residentPocket',seq,residentId})
+      })
+    },
     residentEffect(residentId:string,choiceId:string){
       return new Promise<string>((answer,reject)=>{
         if(pending||queue.length||!initialized||locked||closing){reject(new Error('Дождитесь подтверждения предыдущего действия.'));return}

@@ -343,6 +343,11 @@ fn fixture_state(scenario: &str) -> Try<Value> {
             }
         }
     }
+    if scenario == "surfaces" {
+        for (x,y,surface) in [(3,1,"oil"),(3,2,"oil"),(4,2,"oil"),(5,2,"water"),(6,2,"water"),(7,2,"water"),(7,3,"water")] {
+            sk_tactical::tactical_map::set_cell_json(&mut map, x, y, &json!({ "surface": surface })).map_err(map_error)?;
+        }
+    }
     let serialized = sk_tactical::tactical_map::serialize_tactical_map(&map).map_err(map_error)?;
     let party_ids: Vec<Value> = players.iter().map(|actor| actor.get("id").cloned().unwrap_or(Value::Null)).collect();
     let state = json!({

@@ -220,7 +220,7 @@ fn trace_path(
         map
     };
     let (occupied, obstacles) = if metric.is_some() {
-        (crate::tactical_geometry::occupied_without_actors(state), combat::obstacles(state,id))
+        (crate::tactical_geometry::occupied_without_actors(state), combat::obstacles(state, id, metric.as_ref().is_some_and(|parts| parts.transit)))
     } else {
         (occupied_positions(state, Some(id), true), Vec::new())
     };
@@ -284,7 +284,7 @@ fn trace_path(
         if length > max_distance + 1e-9 {
             return Err(rule("Слишком длинный отрезок ходьбы", "WALK_TOO_LONG"));
         }
-        if (council && crosses_council(a, b)) || combat::blocked(a, b, size, &obstacles) { return Err(blocked()); }
+        if (council && crosses_council(a, b)) || combat::blocked(a, b, size, &obstacles, end) { return Err(blocked()); }
         let mut cuts = vec![0.0, 1.0];
         grid_cuts(&mut cuts, a.x, b.x);
         grid_cuts(&mut cuts, a.y, b.y);
@@ -301,12 +301,14 @@ fn trace_path(
                 // последней пройденной области, а не середину шага.
                 let t = pair[1] - (pair[1] - pair[0]) * 1e-8;
                 let tip = Point::new(a.x + dx * t, a.y + dy * t);
-                lengths.add(if cell(tip) == cell(mid) { tip } else { mid }, dx.hypot(dy) * (pair[1] - pair[0]));
+                let at = |t| Point::new(a.x + dx * t, a.y + dy * t);
+                let transit = combat::crossing(at(pair[0]), at(pair[1]), size, &obstacles);
+                lengths.add(if cell(tip) == cell(mid) { tip } else { mid }, dx.hypot(dy) * (pair[1] - pair[0]), transit);
             }
         }
         check(b)?;
         if let Some(lengths) = metric.as_deref_mut() {
-            lengths.add(b, 0.0);
+            lengths.add(b, 0.0, false);
             lengths.vertex(b);
         }
         a = b;

@@ -37,11 +37,11 @@ test('элементы HUD читают серверную проекцию и �
   // Круг ячейки у плитки ложится в тот же slot_level, что и список «Ячейка».
   assert.match(map, /onPick=\{\(level\) => \{\s*if \(projectileSubmitting\) return\s+setSpellSlotLevelChoice\(level\)/)
   assert.match(map, /aria-label="Круг ячейки"\s+value=\{String\(selectedSpellSlotLevel \?\? ''\)\}\s+disabled=\{projectileSubmitting\}/)
-  assert.match(map, /const selectedSpellSlotOption = \{\s*\.\.\.\(selectedSpellSlotLevel \? \{ slotLevel: selectedSpellSlotLevel \} : \{\}\)/)
+  assert.match(map, /const selectedSpellSlotOption = \{\s*\.\.\.\(twinned \? \{ twinned: true \} : \{\}\),\s*\.\.\.\(selectedSpellSlotLevel \? \{ slotLevel: selectedSpellSlotLevel \} : \{\}\)/)
   // «Не убивать» — тот же флаг knock_out атаки ближнего боя.
   assert.match(map, /knockout-turn-toggle[^\n]*aria-pressed=\{knockOut\}/)
   // Окно реакции: те же команды выбора и отказа, часы — серверный turn_clock.
-  assert.match(app, /onDecline=\{\(\) => useCombatAction\(reactionWindow\.actor_id, 'decline-reaction'\)\}/)
+  assert.match(app, /onDecline=\{\(\) => useCombatAction\(reactionWindow\.actor_id, 'decline-reaction', (?:undefined, ){5}\{ reactionWindowId: reactionWindow\.id \}\)\}/)
   assert.match(app, /clock\.reaction_window_id === window\.id/)
   // Вдохновения и наборов оружия на сервере нет — и в интерфейсе их нет.
   assert.doesNotMatch(app + map, /Вдохновение: (есть|нет)/)

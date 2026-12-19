@@ -117,7 +117,7 @@ pub fn check_make_attack(v: &mut Validation<'_>) -> Step {
         return Err(rule("Цель не соответствует условиям выбранного приёма", "MONSTER_ACTION_TARGET_CONDITION"));
     }
     if js::truthy(command.get("sneak_attack")) {
-        if crate::tables::character_class_key(actor).as_deref() != Some("rogue") {
+        if crate::tables::class_level(actor, "rogue") < 1 {
             return Err(rule("Коварная атака доступна только плуту", "SNEAK_ATTACK_CLASS_REQUIRED"));
         }
         let Some(selected) = &selected_item_profile else {

@@ -9,6 +9,14 @@ const { modules: [world, { places }, jobs, combat] } = await compileClientModule
 const player = { id: 'hero', character: 'Лада', hp: 24, inventory: ['secret'], currency: { gold: 2, silver: 3, copper: 8, platinum: 1 } }
 const scene = { location_id: 'astohan-stormberg' }
 
+test('Из окна прогулки принимаем только цель кражи и номер заявки', () => {
+  const request = { type:'residentPocket', seq:1, residentId:'resident' }
+  assert.deepEqual(world.worldAction({ ...request, actor_id:'guest', item:'forged', verified_roll:20 }, []), request)
+  for (const residentId of [null, '', '  ', 'a'.repeat(121)]) {
+    assert.equal(world.worldAction({ ...request, residentId }, []), null)
+  }
+})
+
 test('На улице остаются переход и нападение, решение об Аресе проходит отдельно', () => {
   const vote = {type:'vote',status:'open',eligibleActorIds:['hero','twin','friend'],
     voterByActorId:{hero:'first',twin:'first',friend:'second'},votes:{hero:'accept'},

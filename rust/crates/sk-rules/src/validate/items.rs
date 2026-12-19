@@ -77,6 +77,11 @@ pub fn check_item_use(v: &mut Validation<'_>) -> Step {
         }
     }
     let target = game::find_actor(v.state, &target_id);
+    if let Some(mode @ ("dip_fire" | "dip_poison")) = v.command["use_mode"].as_str() {
+        if !crate::weapon_dip::available(v.state, &actor_id, |_, _| true).contains(&mode) {
+            return Err(rule("Нужна доступная поверхность в пределах 5 футов", "DIP_SOURCE_UNAVAILABLE"));
+        }
+    }
     let profile_kind = use_profile(&v.command, "kind").and_then(Value::as_str);
     let dead = match target {
         None => true,

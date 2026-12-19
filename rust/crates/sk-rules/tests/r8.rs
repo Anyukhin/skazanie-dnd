@@ -250,3 +250,41 @@ fn resolve_command_matches_js() {
     }
     report(&failures, cases.len());
 }
+
+#[test]
+fn jump_requires_a_landing_within_metric_melee_reach() {
+    // Из (0, 1) при Силе 10 доступны только (0, 0) и (0, 2).
+    // До цели (1, 1) по диагонали остаётся больше пяти футов.
+    let mut state = DATA["states"][0].clone();
+    let preview = |state: &Value| pa::preview_long_jump_attack(state, "ranger", "ogre", false);
+    assert!(matches!(preview(&state), Err(Halt::Rule(error)) if error.code == "JUMP_UNREACHABLE"));
+
+    // Сдвиг старта на один шаг даёт приземление ровно в пяти футах.
+    state["players"][0]["y"] = json!(0);
+    state["mechanics"]["positions"]["ranger"]["y"] = json!(0);
+    let plan = preview(&state).unwrap();
+    assert_eq!(plan["movement_feet"], 5);
+    assert_eq!(plan["commands"][1]["target_id"], "ogre");
+    assert!(plan["to"] == json!({"x":0,"y":1}) || plan["to"] == json!({"x":1,"y":0}));
+}
+
+#[test]
+fn approach_reaches_far_side_of_large_target_and_resolves_the_attack() {
+    // Герой справа от дракона 2×2. До центра ближайшей свободной клетки
+    // можно дойти, но из неё до цели всё ещё 5,406 фута.
+    let state = &DATA["states"][81];
+    let target = "enemy-young-red-dragon-1";
+    let route = pa::preview_approach_attack(state, "hero", target).unwrap();
+    let commands = route["commands"].as_array().unwrap();
+    assert_eq!(commands.len(), 2);
+    assert_eq!(commands[0]["to"]["x"], 2);
+    assert!(commands[0]["combat_point"].is_object());
+    let mut dice = cycle(&json!([10]));
+    let mut uuid = sequence_uuids("uuid");
+    let context = Context::from_json(&json!({"allowedActorIds":["hero"]}));
+    let plan = api::resolve_commands(commands, state, &mut dice, &context, false, &mut uuid).unwrap();
+    let hit = plan.events.iter().find(|e| e["event_type"] == "AttackResolved").unwrap();
+    assert_eq!(hit["payload"]["target_id"], target);
+    let distance = hit["payload"]["distance_feet"].as_f64().unwrap();
+    assert!((4.999..=5.0).contains(&distance));
+}

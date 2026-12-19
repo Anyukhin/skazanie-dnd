@@ -1,4 +1,5 @@
 import { receivePartyPing } from './party-ping'
+import type { LevelClassChoice } from './multiclass'
 import { spellTargetFields } from './types'
 import { canAnswerWorldVote, worldAvailable, worldVote, type WorldAction } from './open-world-party'
 import type {Bank,HaulBank} from '../tools/open-world/ferry-trip'
@@ -87,6 +88,7 @@ type TacticalCommand =
   | { command_type: 'AdvanceCityJob'; actor_id: string; job_id: string; job_action: CityJobAction }
   | {command_type:'FillWaterskin';actor_id:string}
   | {command_type:'RequestCitadelEntry';actor_id:string;resident_id:string;reason:'map'|'duty'|'leave'}
+  | { command_type:'PickpocketNpc'; actor_id:string; npc_id:string }
   | { command_type:'InteractWithSpell'; actor_id:string; resident_id:string; choice_id:string }
   | { command_type:'AdvanceErrand'; actor_id:string; errand_id:string; resident_id:string; choice_id:string }
   | InquiryCommand
@@ -112,7 +114,7 @@ type TacticalCommand =
   | { command_type: 'SettleParley'; actor_id: string; outcome: ParleyOutcome }
   | { command_type: 'ResolveHeroDeath'; actor_id: string; resolution: 'resurrect' | 'replace'; replacement_name?: string }
   | { command_type: 'EquipItem'; actor_id: string; item_id: string; equipped: boolean; equip_slot?: 'off_hand' }
-  | { command_type: 'UseItem'; actor_id: string; item_id: string; target_id?: string; charges_to_spend?: number; to?: { x: number; y: number }; use_mode?: 'spill'; weapon_id?: string }
+  | { command_type: 'UseItem'; actor_id: string; item_id: string; target_id?: string; charges_to_spend?: number; to?: { x: number; y: number }; use_mode?: ItemUseOptions['useMode']; weapon_id?: string }
   | { command_type: 'TransferItem'; actor_id: string; item_id: string; recipient_id: string; quantity: number }
   | { command_type: 'ChooseDialogueOption'; actor_id: string; npc_id: string; option_id: string }
   // Шаг на развилке сценария: игрок только предлагает его отряду, исход пишет
@@ -145,7 +147,7 @@ type TacticalCommand =
   | { command_type: 'ImportCharacter'; actor_id: string; document: unknown }
   | { command_type: 'RollCharacterAbilities'; actor_id: string; roll_index: number }
   | { command_type: 'RollCharacterWealth'; actor_id: string; character_class: string }
-  | { command_type: 'LevelUp'; actor_id: string; expected_level: number }
+  | ({ command_type: 'LevelUp'; actor_id: string; expected_level: number } & Partial<LevelClassChoice>)
 
 type CharacterBuildCommand =
   | {
@@ -160,6 +162,7 @@ type CharacterBuildCommand =
     }
   | {
       command_type: 'SetSpellSelections'
+      spell_class?: string
       actor_id: string
       known_spell_ids: string[]
       prepared_spell_ids: string[]
@@ -205,7 +208,7 @@ export type PendingTacticalCommand = {
 }
 
 export type CommandOutcome =
-  | { ok: true; lootInventory?: Player['inventory']; dialogueRoll?: DialogueRoll; errandReply?: string; spellReply?: string }
+  | { ok: true; lootInventory?: Player['inventory']; dialogueRoll?: DialogueRoll; errandReply?: string; spellReply?: string; pocketReply?: string }
   | { ok: false; error: string; conflict?: boolean; uncertain?: boolean }
 
 export type WeaponAttackChoice = {
@@ -1626,6 +1629,12 @@ export function useGameSession(options: {
           : 'Проверьте итог в книге и летописи.'
         return { ok: true, spellReply }
       }
+      if (command.command_type === 'PickpocketNpc') {
+        const noticed = result?.mechanics?.some(e => e.event_type === 'NpcPickpocketNoticed')
+        const picked = result?.mechanics?.some(e => e.event_type === 'NpcPocketPicked')
+        return {ok:true, pocketReply:noticed ? 'Кражу заметили. Вас разыскивает стража.'
+          : picked ? 'Кража удалась. Добыча у вас.' : undefined}
+      }
       if (command.command_type === 'CastSpell') return { ok: true, spellReply: result?.narration?.trim() || 'Заклинание сотворено.' }
       if (command.command_type === 'AdvanceErrand') {
         return {ok:true,errandReply:authoritative.stormberg_errands?.[command.errand_id]?.last_reply}
@@ -1793,6 +1802,10 @@ export function useGameSession(options: {
     return executeTacticalCommand({ command_type: 'AttackNpc', actor_id: playerId, npc_id: npcId }, 'Напасть на NPC')
   }, [executeTacticalCommand])
 
+  const campAction = useCallback((playerId: string, choice: import('./types').CampChoice) => {
+    return executeRestCommand({ ...choice, command_type: 'CampAction', actor_id: playerId }, 'У костра')
+  }, [executeRestCommand])
+
   const startRest = useCallback((playerId: string, kind: 'short' | 'long') => {
     return executeRestCommand({ command_type: 'StartRest', actor_id: playerId, kind }, kind === 'long' ? 'Устроить долгий отдых' : 'Начать короткий отдых')
   }, [executeRestCommand])
@@ -1826,6 +1839,9 @@ export function useGameSession(options: {
         ...(itemId && { item_id: itemId, attack_mode: attackMode, attack_ability: attackAbility }),
       }, 'Атаковать жителя')
     }
+    if (action.type === 'residentPocket') return executeTacticalCommand({
+      command_type: 'PickpocketNpc', actor_id: actorId, npc_id: action.residentId,
+    }, 'Обчистить карман')
     if (action.type === 'residentEffect') return executeTacticalCommand({
       command_type: 'InteractWithSpell', actor_id: actorId, resident_id: action.residentId, choice_id: action.choiceId,
     }, 'Использовать действующие чары')
@@ -1949,6 +1965,7 @@ export function useGameSession(options: {
 
   const operateSceneObject = useCallback((actorId: string, propId: string, intent: SceneObjectIntent) => {
     const label: Record<SceneObjectIntent, string> = {
+      strike: 'Ударить по предмету',
       sit: 'Сесть за стол',
       stand: 'Встать из-за стола',
       inspect: 'Осмотреть объект сцены',
@@ -2266,8 +2283,8 @@ export function useGameSession(options: {
     if (!outcome.ok) throw new Error(outcome.error || 'Не удалось определить стартовое богатство.')
   }, [executeTacticalCommand])
 
-  const levelUpCharacter = useCallback((playerId: string, expectedLevel: number) => {
-    return executeTacticalCommand({ command_type: 'LevelUp', actor_id: playerId, expected_level: expectedLevel } as TacticalCommand, 'Повысить уровень персонажа')
+  const levelUpCharacter = useCallback((playerId: string, expectedLevel: number, choice?: LevelClassChoice) => {
+    return executeTacticalCommand({ ...choice, command_type: 'LevelUp', actor_id: playerId, expected_level: expectedLevel }, 'Повысить уровень персонажа')
   }, [executeTacticalCommand])
 
   // Между шагами подготовки мог смениться игрок или кампания. В новой комнате
@@ -2654,7 +2671,13 @@ export function useGameSession(options: {
         ...(featEntry ? { ability_score_level: Number(featEntry[0]), ability_score_feat: { id: featEntry[1].id, choices: featEntry[1].choices } } : {}),
       })
     }
-    if (patch.knownSpellIds !== undefined || patch.preparedSpellIds !== undefined) {
+    for (const [key, spells] of Object.entries(patch.classSpells ?? {})) {
+      if (!spells || key === player.characterClass || JSON.stringify(spells) === JSON.stringify(player.classSpells?.[key as keyof typeof patch.classSpells])) continue
+      commands.push({ command_type: 'SetSpellSelections', actor_id: playerId, spell_class: key,
+        known_spell_ids: spells.knownSpellIds, prepared_spell_ids: spells.preparedSpellIds })
+    }
+    if ((patch.knownSpellIds !== undefined || patch.preparedSpellIds !== undefined) && (!player.classLevels ||
+      JSON.stringify([patch.knownSpellIds, patch.preparedSpellIds]) !== JSON.stringify([player.knownSpellIds, player.preparedSpellIds]))) {
       commands.push({
         command_type: 'SetSpellSelections',
         actor_id: playerId,
@@ -2664,6 +2687,7 @@ export function useGameSession(options: {
     }
     if (commands.length) await executeCharacterBuild(commands)
     const mechanical = new Set<keyof Player>([
+      'classLevels', 'classHistory', 'classFeatures', 'classSubclasses', 'classSpells',
       'subclassProgressionVersion', 'subclassSpellSwapLevel', 'bardSecrets', 'scribedSpellIds',
       'subclass', 'classSkillProficiencies', 'selectedFeatureIds', 'knownSpellIds', 'preparedSpellIds', 'abilityScoreIncreases', 'levelFeats',
       'role', 'characterClass', 'level', 'experience', 'hp', 'maxHp', 'armor', 'speed', 'proficiency', 'abilities', 'currency',
@@ -2754,6 +2778,7 @@ export function useGameSession(options: {
     selectPlayer,
     startCombat,
     attackNpc,
+    campAction,
     startRest,
     spendHitPointDie,
     completeRest,

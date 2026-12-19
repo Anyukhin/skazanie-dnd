@@ -118,5 +118,6 @@ test('компоненты встроены в существующие карт
   assert.match(dungeonMap, /heroCombatCardsFor\(state, activeHero\)/u)
   assert.match(heroCatalog, /fallbackCombatSpells\(hero, state\.ruleset_id\)/u)
   const inventory = readFileSync(new URL('../src/InventoryViews.tsx', import.meta.url), 'utf8')
-  assert.match(inventory, /fallbackCombatSpells\(draft, rulesetId, catalogPolicy\)/u)
+  assert.match(inventory, /const spellSheet = classSheet\(draft, spellKey\)/u)
+  assert.match(inventory, /fallbackCombatSpells\(spellSheet, rulesetId, catalogPolicy\)/u)
 })

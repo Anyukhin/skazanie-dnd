@@ -76,7 +76,8 @@ fn handle(ctx: &mut RouteCtx) -> RouteFuture<'_> {
             });
             app.core.call(move |core| Box::pin(async move { execute(&core, &code, &key, command, authority) })).await?.map_err(response_error)?
         } else {
-            app.core.call(move |core| Box::pin(async move { read(&core, &code, &actor, &owner) })).await?.map_err(response_error)?
+            let target = ctx.search_param("inspect").filter(|id| !id.is_empty() && id.chars().count() <= 120);
+            app.core.call(move |core| Box::pin(async move { read(&core, &code, &actor, &owner, target.as_deref()) })).await?.map_err(response_error)?
         };
         let mut response = json(StatusCode::OK, &output);
         response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
@@ -84,13 +85,19 @@ fn handle(ctx: &mut RouteCtx) -> RouteFuture<'_> {
     })
 }
 
-fn read(core: &GameCore, code: &str, actor: &str, owner: &str) -> Result<Value, Failure> {
+fn read(core: &GameCore, code: &str, actor: &str, owner: &str, target: Option<&str>) -> Result<Value, Failure> {
     let loaded = core.events.load(code, &LoadOptions::default())?;
     let state = sk_rules::normalized::NormalizedState::from_loaded(&loaded)?;
     let notes = if bestiary::has_book(state.value(), actor) {
         core.events.get_events_of_types(code, &[bestiary::NOTE])?
     } else { Vec::new() };
-    Ok(bestiary::view(state.value(), actor, owner, &notes)?)
+    let mut view = bestiary::view(state.value(), actor, owner, &notes)?;
+    if let Some(id) = target {
+        if !sk_projection::viewer_projection::hidden_enemy_ids_for_player(state.value(), &json!(actor)).contains(id) {
+            if let Some(page) = bestiary::inspected_page(state.value(), actor, owner, id) { view["inspectedPage"] = json!(page); }
+        }
+    }
+    Ok(view)
 }
 
 fn execute(core: &std::rc::Rc<GameCore>, code: &str, key: &str, command: Value, authority: Value) -> Result<Value, Failure> {

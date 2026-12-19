@@ -43,6 +43,7 @@ pub mod custom_images;
 // Правило дома «горящая трава как в BG3» (решение владельца 2026-12-04).
 pub mod bestiary;
 pub mod burning_surface;
+pub mod weapon_dip;
 pub mod speed;
 pub mod tactical_geometry;
 pub mod targets;
@@ -66,6 +67,7 @@ pub mod schema;
 pub mod scene;
 pub mod scene_maps;
 pub mod society_helpers;
+pub mod stealth;
 // Общий слой привязки заявки к сцене (решение владельца 30 ноября): кто и что здесь есть.
 pub mod scene_view;
 

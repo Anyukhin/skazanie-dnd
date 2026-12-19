@@ -810,7 +810,22 @@ pub fn validate_item_lifecycle_command(command: &Value, state: &Value, context: 
     }
 
     if command_type == "UseItem" {
-        let Some(item_use) = profile.get("use").filter(|item_use| js::truthy(Some(item_use))) else {
+        // Обмакивание не расходует само оружие. Близость источника проверяет sk-rules.
+        let dip = match command["use_mode"].as_str() {
+            Some(mode @ ("dip_fire" | "dip_poison")) => {
+                if item["type"] != "weapon" || !js::truthy(item.get("combat")) || integer(item.get("quantity"), 1) < 1 {
+                    return reject("Обмакнуть можно только оружие героя", "INVALID_WEAPON");
+                }
+                result.insert("weapon_id".into(), json!(item_id));
+                Some(json!({
+                    "kind":"coat_weapon", "target":"self", "combat_action":"bonus_action",
+                    "rider_damage":"1d4", "rider_damage_type":if mode == "dip_fire" { "fire" } else { "poison" },
+                    "duration":"rounds:3", "house_rule_id":"surface-dip-v1"
+                }))
+            }
+            _ => None,
+        };
+        let Some(item_use) = dip.as_ref().or_else(|| profile.get("use")).filter(|item_use| js::truthy(Some(item_use))) else {
             return reject("У предмета нет серверного профиля использования", "ITEM_NOT_USABLE");
         };
         let requested_target = command.get("target_id").filter(|target| js::truthy(Some(target))).cloned().unwrap_or_else(|| json!(owner_id));

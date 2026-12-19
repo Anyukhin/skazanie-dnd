@@ -488,7 +488,9 @@ fn recognize_deed(state: &Value, event: &Value) -> Option<Recognized> {
                 subject: or_else(or_else(text(field("npc_name"), 160), || npc_name_for(state, Some(&string(npc_id.clone())))), || "прохожий".to_string()),
                 actor_ids: hero_or_actor(),
                 severity: None,
-                witness_ids: Some(with_scene_witnesses(npc_id, state)),
+                witness_ids: Some(if field("schema_version") == Some(&json!(3)) {
+                    sorted(text_list(field("witness_ids"),120))
+                } else { with_scene_witnesses(npc_id, state) }),
             })
         }
         "TruceBroken" => {

@@ -161,6 +161,11 @@ pub fn can_see_in_dark_zone(state: &Value, id: &str, point: Point) -> bool {
     can_see_in_dark_zone_in(&Scene::new(state), id, point)
 }
 
+/// Сумрак и тьма, в которой помогает тёмное зрение, мешают пассивному поиску.
+pub(crate) fn dim_for_perception(scene: &Scene<'_>, point: Point) -> bool {
+    effective_light(scene, point, Light::Bright) != Light::Bright
+}
+
 pub(crate) fn can_see_in_dark_zone_in(scene: &Scene<'_>, id: &str, point: Point) -> bool {
     if !game::uses_2014(scene.state) || effective_light(scene, point, Light::Bright) != Light::None {
         return true;

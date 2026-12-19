@@ -259,8 +259,22 @@ fn means_are_checked_against_the_sheet_by_id_and_name() {
         assert_eq!(refusal["missing"], json!([absent]), "{absent}");
     }
     assert_eq!(satisfied(&party, "borin", json!(["умение «Второе дыхание»"]))["satisfied"], true);
-    assert_eq!(satisfied(&party, "borin", json!(["боевой стиль «Защита»"]))["satisfied"], true);
+    assert_eq!(satisfied(&party, "borin", json!(["боевой стиль «Оборона»"]))["satisfied"], true);
+    assert_eq!(satisfied(&party, "borin", json!(["боевой стиль «Защита»"]))["missing"], json!(["боевой стиль «Защита»"]));
     assert_eq!(satisfied(&party, "borin", json!(["умение «Ярость»"]))["missing"], json!(["умение «Ярость»"]));
+}
+
+#[test]
+fn protection_means_respect_explicit_choice_and_legacy_sheets() {
+    let mut party = json!({"players":[{"id":"hero","characterClass":"fighter","level":3}]});
+    let protection = json!(["боевой стиль «Защита»"]);
+    // Старый лист без поля выбора сохраняет доступ к необязательным умениям.
+    assert_eq!(satisfied(&party, "hero", protection.clone())["satisfied"], true);
+    party["players"][0]["selectedFeatureIds"] = json!([]);
+    assert_eq!(satisfied(&party, "hero", protection.clone())["missing"], protection);
+    party["players"][0]["selectedFeatureIds"] = json!(["fighting-style-protection"]);
+    assert_eq!(satisfied(&party, "hero", protection)["satisfied"], true);
+    assert_eq!(satisfied(&party, "hero", json!(["боевой стиль «Оборона»"]))["satisfied"], false);
 }
 
 #[test]

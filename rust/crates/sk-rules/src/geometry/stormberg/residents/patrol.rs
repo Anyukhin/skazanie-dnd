@@ -86,6 +86,15 @@ pub(super) fn point(state: &Value, r: &Resident) -> Option<Point> {
     let Some(ms) = TIME.get().filter(|_| !super::has_fixed_post(r)) else {
         return Some(start);
     };
+    patrol_pose(state,r,ms).map(|(p,_)|p)
+}
+
+pub(super) fn facing(state:&Value,r:&Resident)->Option<(f64,f64)> {
+    if super::has_fixed_post(r) { return None }
+    patrol_pose(state,r,TIME.get().unwrap_or_default()).map(|(_,direction)|direction)
+}
+
+fn patrol_pose(state:&Value,r:&Resident,ms:u64)->Option<(Point,(f64,f64))> {
     let ms = super::conversation::held_at(state, &r.id, ms).unwrap_or(ms);
     // Совпадает с resident-patrol.ts вплоть до округления каждого отрезка.
     let offset =
@@ -95,15 +104,15 @@ pub(super) fn point(state: &Value, r: &Resident) -> Option<Point> {
     let mut t = (ms % period + u64::from(offset)) % period;
     for (a, b, rest, walk) in legs(r) {
         if t < rest {
-            return Some(a);
+            return Some((a,(b.x-a.x,b.z-a.z)));
         }
         t -= rest;
         if t < walk {
             let f = t as f64 / walk as f64;
-            return Some(Point {
+            return Some((Point {
                 x: a.x + (b.x - a.x) * f,
                 z: a.z + (b.z - a.z) * f,
-            });
+            },(b.x-a.x,b.z-a.z)));
         }
         t -= walk;
     }

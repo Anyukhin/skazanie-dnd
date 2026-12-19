@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { createStreetSight } from './street-sight'
 import './style.css'
 import {breadOrder,stoneAction,useMill} from './mittlayd-mill'
 import {docks,haulDocks,haulBankAt,haulDestination,type HaulBank} from './ferry-trip'
@@ -151,6 +152,7 @@ async function start(){
   const [jobSites,updateMittlaydRiver,updateFields]=await Promise.all([createJobSites(scene),placeMittlaydRiver(scene),placeMittlaydFields(scene)])
   const motes=createMotes(scene)
   const signs=createSigns(scene),chatter=createChatter(),actors=createPartyActors(scene,hero.root)
+  const streetSight=createStreetSight(scene)
   let speakers:ReturnType<typeof life.speakers>=[],speechTick=0
   let x=places[0].x,z=places[0].z+8,yaw=0,tilt=-.035,range=7.3,speed=0,theta=PI,elapsed=0
   el('before').hidden=typeof __STORM_COMPARE__==='undefined'||!__STORM_COMPARE__
@@ -876,6 +878,7 @@ async function start(){
       else if(e.button===2&&(weapon?.armed||ctrl))cancelWeapon()
       else if(e.button===2&&caster.active())caster.cancel()
       else if(e.button===2&&e.altKey&&link.ribbon())clickGround(e.clientX,e.clientY,true)
+      else if(e.button===2&&link.combat())link.inspectCombat(battle.hit(e.clientX,e.clientY))
       else if(e.button===0){
         if(link.combat())battle.pick(e.clientX,e.clientY)
         else if(caster.active()){
@@ -1242,7 +1245,6 @@ async function start(){
     zooming=clamp(zooming+(overview?1:-1)*dt*1.18,0,1)
     const blend=zooming*zooming*(3-2*zooming)
     const inside=town.inside(x,z)
-    hero.sound.update(x,z,yaw,inside,Boolean(conversation || reading || overview || high || guide.open || graphics.open))
     const rest=seatView?T.MathUtils.smoothstep(elapsed-sitStart,0,.68):0
     if(seatView&&elapsed-sitStart<.76&&!drag){
       yaw+=wrap(1.21-seatView.yaw-yaw)*(1-Math.exp(-7*dt))
@@ -1362,10 +1364,15 @@ async function start(){
     town.update(x,z,dt,camera.position,blend>.18,scenery,horizon,link.admitted(),waitingAt)
     innFloor(x,z,floor,camera.position,blend>.18)
     serviceDoors.update(x,z,dt,blend>.18||floor===1)
-    jobSites.update(link.jobs(),x,z,dt,combat)
-    roadEvents.update(x,z,dt,elapsed)
+    const campfire=jobSites.update(link.jobs(),x,z,dt,combat)
+    const caravan=roadEvents.update(x,z,dt,elapsed)
+    if(sound){
+      const quiet=Boolean(conversation || reading || overview || high || guide.open || graphics.open || document.body.dataset.speaking)
+      hero.sound.update(x,z,yaw,inside,quiet,{caravan,fire:inside?life.hearthAt(inside.id):campfire,upstairs:!!floor})
+    }
     const minute=clock.minuteOfDay(link.minutes())
     life.update(x,z,dt,rise>.45&&blend<.18,blend>.18?.65:scenery,camera,link.admitted(),minute,inParty?link.serverTime():undefined,link.residentTime)
+    streetSight(now,!combat && actors.crouched() && blend<.18,life,x,z,minute<300||minute>=1320)
     forest.update(x,z,elapsed,blend>.15,detail,quality.density,horizon,camera,quality.vegetationRange,quality.vegetationAA,quality.grassRange,quality.bladeRange,outdoorBattle&&rise<.5)
     motes(x,z,elapsed,!!inside||blend>.015||rise>.05||weather.raining())
     signs(x,z,blend>.18||!!inside,camera.position,minute)

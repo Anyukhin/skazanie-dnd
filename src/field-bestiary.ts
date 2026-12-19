@@ -1,7 +1,17 @@
 import { fetchWithTimeout } from './ai-client'
-import type { SceneNpcProjection } from './types'
+import type { CombatMechanics, SceneNpcProjection } from './types'
 
 export const FIELD_BOOK = 'field-bestiary'
+
+export function personalDefenses(combat: CombatMechanics | undefined, actorId: string, targetId: string) {
+  const personal = (hit: { actor_id: string; target_id: string }) => hit.actor_id === actorId && hit.target_id === targetId
+  const hits = (combat?.observed_defenses ?? []).filter(personal)
+  return [
+    ['Сопротивление', hits.filter(hit => hit.response === 'resistant')],
+    ['Уязвимость', hits.filter(hit => hit.response === 'vulnerable')],
+    ['Невосприимчивость', (combat?.observed_immunities ?? []).filter(personal)],
+  ] as const
+}
 
 export type Reader = {
   accountId: string
@@ -25,6 +35,7 @@ export type BestiaryEntry = {
 }
 
 export type Bestiary = {
+  inspectedPage?: string
   version: 1
   actorId: string
   owned: boolean
@@ -79,8 +90,10 @@ function url(reader: Reader) {
   return `/api/campaigns/${encodeURIComponent(reader.campaignId)}/bestiary`
 }
 
-export async function readBestiary(reader: Reader, signal: AbortSignal): Promise<Bestiary> {
-  const response = await fetchWithTimeout(`${url(reader)}?actorId=${encodeURIComponent(reader.actorId)}`, { signal, cache: 'no-store' })
+export async function readBestiary(reader: Reader, signal: AbortSignal, inspect?: string): Promise<Bestiary> {
+  const query = new URLSearchParams({ actorId: reader.actorId })
+  if (inspect) query.set('inspect', inspect)
+  const response = await fetchWithTimeout(`${url(reader)}?${query}`, { signal, cache: 'no-store' })
   if (response.status === 401 || response.status === 403) throw new BookAccessError()
   if (!response.ok) throw new Error('Не удалось получить книгу.')
   const book: Bestiary = await response.json()

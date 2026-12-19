@@ -52,6 +52,7 @@ mod movement;
 mod objects;
 pub mod opening_strike;
 pub mod post;
+pub mod camp;
 mod rest;
 pub mod resume;
 pub mod round_time;

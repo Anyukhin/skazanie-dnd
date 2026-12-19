@@ -178,7 +178,7 @@ export function createRoadEncounters(scene:Scene,link:Link,openJournal:(id:strin
   }
   return {
     update(x:number,z:number,dt:number,seconds:number){
-      caravans.update(seconds,x,z)
+      const moving=caravans.update(seconds,x,z)
       const forest=link.roads().find(e=>e.kind==='forest'&&e.stage!=='done'&&roadDistanceTo(e,x,z)<=32)
       if(evidence&&forest?.id!==evidence.name){evidence.removeFromParent();evidence=undefined}
       if(forest&&!evidence)evidence=clues(forest)
@@ -209,6 +209,7 @@ export function createRoadEncounters(scene:Scene,link:Link,openJournal:(id:strin
         scout.walking=walking
         actor.update(dt)
       }
+      return moving
     },
     mark(mark:(node:HTMLElement,u:number,v:number)=>void,selected:Place){
       for(const event of link.roads()){

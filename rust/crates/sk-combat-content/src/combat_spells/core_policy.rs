@@ -39,6 +39,17 @@ pub fn spell_allowed(actor: &Value, id: &str) -> bool {
     if !in_book(spell) {
         return false;
     }
+    if let Some(levels) = actor["classLevels"].as_object() {
+        for key in levels.keys() {
+            let list = if matches!(key.as_str(), "rogue" | "fighter") { "wizard" } else { key };
+            if class_spell(spell, list) && super::class_spell_actor(actor, key).is_some_and(|view| caster_profile(Some(&view)).is_some()) {
+                return true;
+            }
+        }
+        if ["6", "10"].iter().any(|tier| contains(actor["classSpells"]["bard"]["bardSecrets"].get(*tier), id)) {
+            return true;
+        }
+    }
     if let Some(profile) = caster_profile(Some(actor)) {
         let key = if profile.progression == Progression::Third { "wizard" } else { profile.key };
         if class_spell(spell, key) {

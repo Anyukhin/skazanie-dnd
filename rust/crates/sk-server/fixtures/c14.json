@@ -4642,7 +4642,7 @@
       "body": null,
       "status": 200,
       "body_norm": {
-        "merchant_view": "<sha256:52b75cfecf7039a0e22054ee6edf377773b7a924d011dd319d024667fe98635d:5194>",
+        "merchant_view": "<sha256:dcb4185c9cf85da7ddce1edb4026526c2f3a28166c73e5e6506b2da571cfadc2:5461>",
         "room_version": 4
       }
     },
@@ -4654,7 +4654,7 @@
       "body": null,
       "status": 200,
       "body_norm": {
-        "merchant_view": "<sha256:77ef9196b10498672a917834d01396b000146db01579033737bfca44c3df5980:5207>",
+        "merchant_view": "<sha256:546baab88a7e4cd358d96d026df78ce0b68a398b059f04b79e19dfb907f4625f:5467>",
         "room_version": 4
       }
     },
@@ -8133,7 +8133,7 @@
       "body": null,
       "status": 200,
       "body_norm": {
-        "merchant_view": "<sha256:b6c547eb934accc4c3744251c4377281517d0f3a53fa3731eb85ce51e7567d31:5184>",
+        "merchant_view": "<sha256:1b137fe93fb00e558c5b7212298df479ab15020463b446c20ec00a39e324201c:5451>",
         "room_version": 8
       }
     },
@@ -8145,7 +8145,7 @@
       "body": null,
       "status": 200,
       "body_norm": {
-        "merchant_view": "<sha256:b6c547eb934accc4c3744251c4377281517d0f3a53fa3731eb85ce51e7567d31:5184>",
+        "merchant_view": "<sha256:1b137fe93fb00e558c5b7212298df479ab15020463b446c20ec00a39e324201c:5451>",
         "room_version": 8
       }
     },

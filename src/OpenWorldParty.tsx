@@ -365,12 +365,17 @@ export function OpenWorldParty({ onRoutes, travelBlocked, onTakeChest, onNavigat
       combatUI.onHover?.(pick && 'cell' in pick ? pick.point ?? null : null, pick && 'actorId' in pick ? pick.actorId : undefined)
       return
     }
+    if (input.type === 'combatInspect' && combat && combatUI && !overlay && !obscured) {
+      const pick = worldCombatPick(input, combat)
+      if (pick && 'actorId' in pick) combatUI.onInspect?.(pick.actorId)
+      return
+    }
     if (input.type === 'combatPick' && combat && combatUI) {
       const pick = worldCombatPick(input, combat)
       if (pick) combatUI.onPick(pick)
       return
     }
-    if (!['residentAttack','residentEffect','residentCast', 'move', 'shop', 'errand','entry','water','ferry','job','road','turn','chest'].includes(input.type)) return
+    if (!['residentAttack','residentPocket','residentEffect','residentCast', 'move', 'shop', 'errand','entry','water','ferry','job','road','turn','chest'].includes(input.type)) return
     if (locked) return reject(input.seq, fighting ? 'Сначала завершите бой.' : 'Сначала завершите дело со стражей.')
     const street = weapon && !overlay && !obscured && leaving==='no' && !inFlight.current
       ? { weapon, residents:residentIds } : undefined
@@ -379,6 +384,7 @@ export function OpenWorldParty({ onRoutes, travelBlocked, onTakeChest, onNavigat
     if (!action) return reject(input.seq, 'Проверьте маршрут или выбранное действие.')
     // Между нажатием и доставкой сообщения из окна прогулки мог смениться снимок комнаты.
     const participant = 'residentId' in action ? action.residentId : action.type === 'shop' ? shopkeepers.get(action.npcId) : undefined
+    if (action.type === 'residentPocket' && !residentIds.has(action.residentId)) return reject(action.seq, 'Выберите жителя поблизости.')
     if (participant && unavailable?.includes(participant)) {
       return reject(action.seq, 'Этот житель сейчас недоступен.')
     }
@@ -402,6 +408,7 @@ export function OpenWorldParty({ onRoutes, travelBlocked, onTakeChest, onNavigat
           ribbon?.onCancel()
           setChestId(action.containerId)
         }
+        if (result.pocketReply) setFieldError(result.pocketReply)
         send({ type: 'ack', seq: action.seq, reply:result.spellReply ?? result.errandReply })
       } else if (action.type==='residentAttack') {
         setFieldError(result.error)
@@ -493,7 +500,7 @@ export function OpenWorldParty({ onRoutes, travelBlocked, onTakeChest, onNavigat
         event.stopPropagation()
         if (event.key==='Escape' || event.repeat && (event.key==='Enter'||event.key===' ')) event.preventDefault()
       }}
-      aria-label={assault ? 'Решение о нападении' : 'Переход отряда'}>
+      aria-label={assault ? decision.title || 'Решение отряда' : 'Переход отряда'}>
       <strong>{decision.title}</strong>
       <p>{decision.description}</p>
       <p role="status">{decision.status === 'resolved' ? 'Отряд принял решение…'
@@ -507,6 +514,11 @@ export function OpenWorldParty({ onRoutes, travelBlocked, onTakeChest, onNavigat
           }}>{option.label}</button>)}
       {voteError && <p role="alert">{voteError}</p>}
     </VotePanel>}
+    {!venue && justice && !locked && !trading && !overlay && !obscured && !decision &&
+      <details className="city-justice" key={state.guard_case?.key}>
+        <summary>Стража рядом · Штраф или сдача</summary>
+        {justice}
+      </details>}
     {venue && <aside className="city-justice" aria-label={venueNames[venue]}>{justice}</aside>}
   </dialog>
 }

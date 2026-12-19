@@ -251,6 +251,13 @@ pub(super) fn courier_letter_sent(state: &mut Value, event: &Event) -> Reduced {
     Ok(())
 }
 
+pub(super) fn camp_changed(state: &mut Value, event: &Event) -> Reduced {
+    if let Some(camp) = event.payload.get("camp") {
+        mechanics_mut(state).insert("party_camp".into(), camp.clone());
+    }
+    Ok(())
+}
+
 /// `TavernDiceRoundOpened`, `TavernDiceRoundCancelled`, `TavernDiceRoundResolved`, `TavernDrinkOrdered` (26284–26304).
 pub(super) fn tavern_event(state: &mut Value, event: &Event) -> Reduced {
     set_hero_currency(state, event);

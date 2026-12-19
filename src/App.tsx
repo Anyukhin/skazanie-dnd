@@ -2102,7 +2102,12 @@ export default function GameApp({ account, friendsMode, onAccountRefresh, onLogo
     onPropose={gameSession.proposeCrownTrial} onVote={voteAgentInteraction} onAbstain={abstainAgentInteraction}
     onCampaigns={() => setCampaignsOpen(true)} />
   const guardReply = combatVisualBatch?.guardOutcome
-  const justicePanel = !justice ? null : justice.crown ? crownPanel : <>
+  const wanted = state.guard_case?.phase === 'wanted' && state.guard_case.actor_id === activePlayer?.id
+    && state.guard_case.guard_id ? state.guard_case : undefined
+  const justicePanel = !justice ? wanted && <GuardInquiryPanel key={wanted.key} embedded open
+    card={wanted} onClose={() => {}} onToggle={() => {}} busy={!canAct || state.isNarrating || tacticalBusy}
+    onAnswer={(key,answer) => gameSession.answerGuardInquiry(activePlayer.id, key, answer)} />
+    : justice.crown ? crownPanel : <>
     {pendingTacticalCommand ? <button className="game-action" type="button" disabled={tacticalBusy}
       onClick={() => void retryPendingTacticalCommand()}>Проверить результат предыдущего действия</button>
       : state.pendingCheck ? <DiceCheckCard check={state.pendingCheck} onRoll={() => startPendingCheckRoll(state.pendingCheck!)}
@@ -2339,6 +2344,7 @@ export default function GameApp({ account, friendsMode, onAccountRefresh, onLogo
               }
               return result
             }}
+            onCamp={(choice) => gameSession.campAction(activePlayer.id, choice)}
             onStartRest={(kind) => startRest(activePlayer.id, kind)}
             onSpendHitPointDie={() => spendHitPointDie(activePlayer.id)}
             onCompleteRest={() => completeRest(activePlayer.id)}
@@ -2384,6 +2390,7 @@ export default function GameApp({ account, friendsMode, onAccountRefresh, onLogo
           canInvite={!state.partyTable && canManageLifecycle && lifecycleStatus === 'active'} canAct={canAct}
           onInvite={() => setInviteOpen(true)} onSelect={setSelectedHeroId} onEdit={openHeroEditor}
           onOpenInventory={() => navigate('inventory')} onOpenJournal={() => navigate('tasks')} onOpenRoom={() => navigate('room')}
+          onCamp={(choice) => gameSession.campAction(activePlayer.id, choice)}
           onStartRest={(kind) => startRest(activePlayer.id, kind)} />}
         {view === 'inventory' && <InventoryView
           pouches={pouches}
@@ -2583,9 +2590,9 @@ export default function GameApp({ account, friendsMode, onAccountRefresh, onLogo
         onImport={isAdmin || state.players.find((player) => player.id === editingPlayerId)?.characterSetupRequired
           ? (source) => importCharacter(editingPlayerId, source)
           : undefined}
-        onLevelUp={() => {
+        onLevelUp={choice => {
           const player = state.players.find((candidate) => candidate.id === editingPlayerId)
-          return player ? levelUpCharacter(player.id, player.level) : Promise.resolve({ ok: false, error: 'Герой не найден' })
+          return player ? levelUpCharacter(player.id, player.level, choice) : Promise.resolve({ ok: false, error: 'Герой не найден' })
         }}
         portraitControls={customImageControls({ kind: 'hero', heroId: editingPlayerId }) ?? undefined}
       /></Suspense>}

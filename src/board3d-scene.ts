@@ -965,6 +965,13 @@ function addProps(map: TacticalMap, parent: THREE.Group, lighting: boolean, poin
       if (fallingProps?.has(prop.id)) model.userData.animated = true
     }
     placeRoadsidePlant(map, prop, model.position)
+    if (prop.state === 'suspended') model.position.y += 1.65
+    if (prop.state === 'bridge-deck') {
+      model.userData.static = false
+      // Существующая вязанка брёвен образует низкий настил вдоль пролёта.
+      const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3())
+      if (size.x && size.y && size.z) model.scale.multiply(new THREE.Vector3(.98 / size.x, .1 / size.y, prop.footprint.length / size.z))
+    }
     if (prop.mount?.kind === 'surface') {
       const support = models.get(prop.mount.propId), supportProp = propsById.get(prop.mount.propId)
       if (support && supportProp && !['toppled', 'burned', 'broken'].includes(supportProp.state)) {

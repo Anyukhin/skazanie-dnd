@@ -14,6 +14,9 @@ mod terrain;
 #[path = "phb_field/objects.rs"]
 mod objects;
 
+#[path = "phb_field/breakables.rs"]
+mod breakables;
+
 struct Fixed(i64);
 
 impl Rng for Fixed {

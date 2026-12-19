@@ -76,6 +76,9 @@ fn number(value: Option<&Value>) -> f64 {
 /// `seesInMagicalDarkness(actor)`: колдун с «Дьявольским зрением».
 pub fn sees_in_magical_darkness(actor: Option<&Value>) -> bool {
     let Some(actor) = actor else { return false };
+    if actor["classLevels"].is_object() {
+        return crate::tables::class_level(actor, "warlock") > 0 && sees_in_magical_darkness(Some(&sk_ruleset::character_progression::class_view(actor, "warlock")));
+    }
     js::truthy(Some(actor))
         && character_class_key(actor).as_deref() == Some("warlock")
         && sk_ruleset::character_progression::normalized_selected_feature_ids(Some(actor)).iter().any(|id| id == "devils-sight")
@@ -540,7 +543,7 @@ pub fn active_aura_of_protection(state: &Value, target_id: &str) -> Option<AuraO
     let mut candidates = Vec::new();
     for source in sk_core::game::list_actors(state) {
         let source_id = sk_core::game::actor_id(source);
-        if character_class_key(source).as_deref() != Some("paladin") || js::safe_int(source.get("level"), 1) < 6 {
+        if crate::tables::class_level(source, "paladin") < 6 {
             continue;
         }
         if sk_core::game::is_enemy_actor(state, &source_id) != target_is_enemy || !sk_core::game::is_living_actor(source) {
@@ -896,8 +899,7 @@ pub fn roll_saving_throw_check(state: &Value, dice: &mut dyn RulesDice, target_i
 /// `hasEvasion(state, targetId)`.
 pub fn has_evasion(state: &Value, target_id: &str) -> bool {
     let Some(actor) = find(state, target_id) else { return false };
-    let class_key = character_class_key(actor).unwrap_or_default();
-    let feature = !sk_core::game::is_enemy_actor(state, target_id) && ["rogue", "monk"].contains(&class_key.as_str()) && js::safe_int(actor.get("level"), 1) >= 7;
+    let feature = !sk_core::game::is_enemy_actor(state, target_id) && ["rogue", "monk"].iter().any(|key| crate::tables::class_level(actor, key) >= 7);
     if !feature && monster_trait_for(Some(actor), "evasion").is_none() {
         return false;
     }
@@ -932,7 +934,7 @@ pub fn danger_sense_advantage(state: &Value, target_id: &str, ability: Option<&V
         return false;
     }
     let Some(actor) = find(state, target_id) else { return false };
-    if sk_core::game::is_enemy_actor(state, target_id) || character_class_key(actor).as_deref() != Some("barbarian") || js::safe_int(actor.get("level"), 1) < 2 {
+    if sk_core::game::is_enemy_actor(state, target_id) || crate::tables::class_level(actor, "barbarian") < 2 {
         return false;
     }
     let ids = condition_ids_for(state, target_id);

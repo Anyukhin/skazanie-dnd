@@ -156,6 +156,8 @@ fn walk_hero(initial: &Value, x: i64) -> (Vec<Value>, Value) {
 fn opportunity_attack_requires_a_reachable_exit_after_the_web() {
     for (dc, saved) in [(15, false), (1, true)] {
         let mut initial = hero_walk_state();
+        // Враг рядом с паутиной. Выход за 5 футов возможен только после спасброска.
+        initial["enemies"][0]["x"] = json!(1);
         initial["mechanics"]["active_effects"][0]["save_dc"] = json!(dc);
         let (events, after) = walk_hero(&initial, 2);
         let save = events.iter().position(|event| event["event_type"] == "SpellSavingThrowResolved").unwrap();

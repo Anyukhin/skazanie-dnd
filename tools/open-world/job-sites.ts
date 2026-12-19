@@ -199,6 +199,7 @@ export async function createJobSites(scene:Object3D) {
         for(const actor of current.actors)actor.dispose()
         present.delete(key)
       }
+      if(light?.parent)return {x:light.parent.position.x+light.position.x,z:light.parent.position.z+light.position.z}
     },
     highlights(x:number,z:number){
       const points:{id:string,name:string,x:number,y:number,z:number,kind:'npc'|'prop'}[]=[]

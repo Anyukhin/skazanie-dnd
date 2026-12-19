@@ -270,7 +270,7 @@ fn accept(state: &Value, commands: &[Value], seed: u64) -> Value {
         .enumerate()
         .map(|(index, command)| js::spread(command, json!({ "server_authoritative": true, "campaign_id": "N1", "command_id": format!("n1:{}", index + 1) })))
         .collect();
-    let resolved = engine.resolve_plan(&proposed, state, &json!({ "isAdmin": true, "isNpcScheduler": true, "serverAuthoritativeCombat": true, "actor_ids": [] }));
+    let resolved = engine.resolve_plan(&proposed, state, &json!({ "isAdmin": true, "isNpcScheduler": true, "metricCombat": true, "serverAuthoritativeCombat": true, "actor_ids": [] }));
     outcome(resolved.map(|resolved| {
         let events = resolved["events"].as_array().cloned().unwrap_or_default();
         json!({
@@ -285,7 +285,7 @@ fn accept(state: &Value, commands: &[Value], seed: u64) -> Value {
 
 fn validate_first(state: &Value, command: &Value) -> Value {
     let input = js::spread(command, json!({ "command_id": "n1-validate", "server_authoritative": true }));
-    let context = Context::from_json(&json!({ "serverAuthoritativeCombat": true, "isNpcScheduler": true, "allowedActorIds": [js::string(command.get("actor_id"))] }));
+    let context = Context::from_json(&json!({ "serverAuthoritativeCombat": true, "isNpcScheduler": true, "metricCombat": true, "allowedActorIds": [js::string(command.get("actor_id"))] }));
     let mut uuid = || "uuid".to_string();
     outcome(sk_rules::validate::validate_command(&input, state, &context, &mut uuid).map(|_| Value::Bool(true)))
 }
@@ -800,3 +800,46 @@ fn scheduler_runs_match() {
     tally.finish("прогоны");
 }
 
+#[test]
+fn metric_npc_plans_respect_reach_and_real_target_distance() {
+    // Клетки (3,2) и (2,3) разделены диагональю в 5√2 футов.
+    let raw = state(&FIXTURE.plans[600]["s"]);
+    let plan = plan_npc_turn(&raw, "enemy").unwrap();
+    assert_eq!(plan[0]["command_type"], "MoveActor");
+    assert_eq!(plan[0]["to"], json!({"x":3,"y":3}));
+    assert_eq!(plan[1]["target_id"], "ally");
+    let mut close = raw;
+    close["mechanics"]["positions"]["enemy"] = json!({"x":3,"y":3});
+    let direct = plan_npc_turn(&close, "enemy").unwrap();
+    assert_eq!(direct[0]["command_type"], "MakeAttack");
+    assert_eq!(direct[0]["target_id"], "ally");
+
+    // У лучника в тумане нет пути. Расстояния до целей теперь 4 и √20.
+    let fog = state(&FIXTURE.plans[2789]["s"]);
+    let targets = probe::target_candidates_json(&fog, "m-hobgoblin").unwrap();
+    assert_eq!(targets[0]["actor_id"], "hero");
+    assert_eq!(targets[0]["distance"].as_f64(), Some(4.0));
+    assert_eq!(targets[1]["actor_id"], "archer");
+    assert!((targets[1]["distance"].as_f64().unwrap() - 20_f64.sqrt()).abs() < 1e-9);
+}
+
+#[test]
+fn scout_can_withdraw_on_the_same_metric_budget_as_the_scheduler() {
+    let case = &FIXTURE.plans[2492];
+    let raw = state(&case["s"]);
+    let plan = plan_npc_turn(&raw, "scout").unwrap();
+    assert_eq!(plan[0]["monster_ability"], "bloodied-withdrawal");
+    let outcome = accept(&raw, &plan, case["seed"].as_u64().unwrap());
+    assert_eq!(outcome["ok"]["types"], json!(["ActorMoved"]), "{outcome}");
+}
+
+#[test]
+fn morale_retreat_uses_the_actual_path_cost() {
+    let (result, calls) = run_case(&FIXTURE.runs[128], 1);
+    let turn = &result["segments"][0]["turns"][0];
+    assert_eq!(turn["actor_id"], "weak");
+    assert_eq!(turn["creative_decision"]["disposition"], "flee");
+    assert!(turn["creative_decision"].get("rejected").is_none(), "{turn}");
+    assert_eq!(turn["commands"], json!(["MoveActor", "AddCondition"]));
+    assert_eq!(calls.len(), 1);
+}

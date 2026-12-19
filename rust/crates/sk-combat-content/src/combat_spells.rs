@@ -30,6 +30,8 @@ use sk_ruleset::character_progression::normalized_selected_feature_ids;
 use crate::jsv::{self, array, defined, is_num, is_str, nullish, num, prop, table_index};
 
 pub(crate) mod bard;
+mod multiclass;
+pub use multiclass::{advance_class_magic, class_spell_actor};
 
 const DEFAULT_PARTIAL_NOTE: &str = "Сервер исполняет формализованную часть карточки; полный набор исключений и взаимодействий ещё не подтверждён.";
 const DEFAULT_RULING_NOTE: &str = "Карточка известна каталогу, но для её эффекта ещё нет исполняемого серверного решения.";
@@ -500,6 +502,9 @@ fn fixed_slot_level(actor: Option<&Value>, spell: &SlotFields, profile: Option<O
         return Some(Value::from(6));
     }
     if resource == "pact_slots" {
+        if let Some(level) = actor.and_then(|a| a.pointer("/classLevels/warlock")).and_then(Value::as_u64) {
+            return WARLOCK_PACT.get(level as usize).copied().flatten().map(|(_, circle)| Value::from(circle));
+        }
         if profile.unwrap_or_else(|| caster_profile(actor)).is_some_and(|profile| profile.progression == Progression::Pact) {
             return match table_at(&WARLOCK_PACT, bounded_level(actor)).flatten() {
                 Some((_, slot)) => Some(Value::from(slot)),
@@ -559,6 +564,9 @@ impl SpellSelectionRules {
 
 /// Правила выбора заклинаний героя по классу и уровню; `None` — не заклинатель.
 pub fn spell_selection_rules_for(actor: Option<&Value>) -> Option<SpellSelectionRules> {
+    if let Some(view) = actor.and_then(multiclass::primary) {
+        return spell_selection_rules_for(Some(&view));
+    }
     let profile = caster_profile(actor)?;
     let level = bounded_level(actor);
     let score = jsv::number_or(prop(prop(actor, "abilities"), profile.ability), 10.0);
@@ -615,6 +623,10 @@ struct Selection {
 
 /// Для чтения свитка важен список класса, независимо от подготовки и ячеек.
 pub fn scroll_caster(actor: &Value, id: &str) -> Option<(&'static str, i64)> {
+    if let Some(levels) = actor["classLevels"].as_object() {
+        return levels.keys().filter_map(|key| class_spell_actor(actor, key))
+            .filter_map(|view| scroll_caster(&view, id)).max_by_key(|(_, circle)| *circle);
+    }
     let profile = caster_profile(Some(actor))?;
     let spell = &SPELLS[spell_index(id)?];
     class_spell_available(spell, profile, Some(actor))
@@ -707,6 +719,9 @@ fn bounded_selection(actor: Option<&Value>, profile: CasterProfile, rules: &Spel
 /// Нормализованный выбор заклинаний героя: `{ knownSpellIds?, preparedSpellIds? }`.
 /// Поле отсутствует, если у героя нет соответствующего выбора (`undefined` в JS).
 pub fn normalized_spell_selections_for(actor: Option<&Value>) -> Value {
+    if let Some(view) = actor.and_then(multiclass::primary) {
+        return normalized_spell_selections_for(Some(&view));
+    }
     let Some(profile) = caster_profile(actor) else {
         return json!({ "knownSpellIds": [], "preparedSpellIds": [] });
     };
@@ -791,6 +806,9 @@ pub fn hero_spell_attack_modifier(actor: Option<&Value>, ability: &str) -> i64 {
 /// Сводка заклинателя класса для листа героя:
 /// `{ ability, attack_bonus, save_dc }`; у класса без заклинаний — `None`.
 pub fn hero_spellcasting_summary_for(actor: Option<&Value>) -> Option<Value> {
+    if let Some(hero) = actor.filter(|a| a["classLevels"].is_object()) {
+        return multiclass::summary(hero);
+    }
     let profile = caster_profile(actor)?;
     let attack_bonus = hero_spell_attack_modifier(actor, profile.ability);
     Some(json!({ "ability": profile.ability, "attack_bonus": attack_bonus, "save_dc": 8 + attack_bonus }))
@@ -799,6 +817,9 @@ pub fn hero_spellcasting_summary_for(actor: Option<&Value>) -> Option<Value> {
 /// Карточки заклинаний героя: классовые с подготовкой и ресурсом ячейки,
 /// затем врождённые заклинания вида и черт.
 pub fn combat_spells_for(actor: Option<&Value>, options: Option<&Value>) -> Vec<Value> {
+    if let Some(hero) = actor.filter(|a| a["classLevels"].is_object()) {
+        return multiclass::cards(hero, options);
+    }
     let ruleset_id = ruleset_id_of(options);
     let profile = caster_profile(actor);
     let level = bounded_level(actor);
@@ -1182,6 +1203,9 @@ pub fn monster_spellcasting_issues(actor: Option<&Value>) -> Vec<String> {
 /// Максимумы ресурсов заклинаний: общие ячейки существа, договор колдуна или
 /// ячейки заклинателя класса — `{ spell_slots_N | pact_slots | mystic_arcanum_6: max }`.
 pub fn spell_slot_maximums_for(actor: Option<&Value>) -> Value {
+    if let Some(hero) = actor.filter(|a| a["classLevels"].is_object()) {
+        return multiclass::slots(hero);
+    }
     if let Some(slots) = monster_spellcasting_for(actor).and_then(|monster| monster.slot_maximums) {
         return Value::Object(slots.into_iter().map(|(level, maximum)| (format!("spell_slots_{level}"), num(maximum))).collect());
     }

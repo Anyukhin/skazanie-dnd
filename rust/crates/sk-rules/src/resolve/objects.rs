@@ -3,6 +3,7 @@
 //! JS: `server/rules-engine.mjs`, 15306–15316, 19280–19723. Диспетчер — `resolve/dispatch.rs`
 //! (Р0); ветка дописывает события в `r.events` и броски в `r.rolls`.
 
+mod strike;
 use serde_json::{json, Map, Value};
 use sk_core::indexmap::IndexSet;
 use sk_core::{game, js};
@@ -188,6 +189,9 @@ pub fn operate_scene_object(r: &mut Resolve<'_>) -> Flow {
     };
     if matches!(r.command["intent"].as_str(), Some("sit" | "stand")) {
         return super::seating::operate(r, &map);
+    }
+    if r.command["intent"] == "strike" {
+        return strike::operate(r, &map, &map.props[index]);
     }
     let tactical_prop = map.props[index].clone();
     if matches!(tactical_prop.state.as_str(), "burning-object" | "burning-intact") {

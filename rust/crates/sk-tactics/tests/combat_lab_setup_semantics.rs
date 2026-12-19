@@ -57,6 +57,12 @@ fn catalog_and_builder_use_2014_only() {
         "enemies": [{ "monsterId": "dnd_5e_2014:monster:goblin", "x": 8, "y": 5 }],
     });
     let state = build_combat_lab_state(Some(&config), &sources).expect("сборка");
+    assert_eq!(state["scene"]["map"]["generator"]["id"], "combat-lab-library");
+    assert_eq!(state["scene"]["map"]["locationId"], "combat-lab:open-courtyard");
+    let props = state["scene"]["map"]["props"].as_array().unwrap();
+    for id in ["yard-oak-cask", "yard-stone-crate", "yard-granite"] {
+        assert!(props.iter().any(|prop| prop["id"] == id), "потерян предмет {id}");
+    }
     assert_eq!(state["ruleset_id"], "dnd_5e_2014");
     assert_eq!(state["ruleset_version"], "2014.1.0");
     assert_eq!(state["enabled_rule_packs"], json!(["dnd_5e_2014"]));

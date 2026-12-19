@@ -43,6 +43,21 @@ fn entries(state: &Value, actor: &str) -> Value {
 }
 
 #[test]
+fn inspection_links_only_recognised_species_and_the_readers_own_defense_observations() {
+    use sk_rules::bestiary::inspected_page;
+    let mut event = hit();
+    event["payload"] = json!({"field_observation_version":1,"damage_observation_version":2,
+        "hp_before":8,"hp_after":4,"raw_amount":8,"applied_amount":4,"resistant":true,"damage_type":"fire"});
+    let mut next = apply_game_event(&battle(), &event).unwrap();
+    assert_eq!(inspected_page(&next, "a", "a", "e").as_deref(), Some("wolf"));
+    assert!(inspected_page(&next, "a", "b", "e").is_none());
+    assert!(entries(&next,"a")[0]["observations"][0].as_str().unwrap().contains("сопротивление"));
+    assert_eq!(entries(&next,"b")[0]["observations"], json!([]));
+    next["enemies"][0]["masked"] = json!(true);
+    assert!(inspected_page(&next, "a", "a", "e").is_none());
+}
+
+#[test]
 fn purchase_rechecks_the_desk_and_never_charges_on_refusal() {
     let valid = state();
     let after = buy(&valid, "a").unwrap();

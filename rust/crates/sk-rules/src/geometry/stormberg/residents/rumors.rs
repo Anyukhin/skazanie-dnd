@@ -153,6 +153,18 @@ fn reaction(state: &Value, actor: &str, group: Circle) -> Option<String> {
 }
 
 pub fn reply(state: &Value, actor: &str, r: &Resident) -> Option<(String, bool)> {
+    if state["world_deeds"]["deeds"].as_array().into_iter().flatten().rev().any(|deed| {
+        deed["kind"] == "theft"
+            && deed["location_id"] == state["scene"]["location_id"]
+            && matches!(deed["actor_ids"].as_array().map(Vec::as_slice), Some([id]) if id == actor)
+            && deed["witness_ids"].as_array().is_some_and(|ids| ids.iter().any(|id| id == &r.id))
+            && deed["id"].as_str().is_some_and(|id| !law_and_order::deed_cleared(state, id))
+    }) {
+        return Some((match circle(r) {
+            Circle::Watch => "Вижу, как вы шарите по карманам. Сдавайтесь или платите штраф.",
+            _ => "Уберите руки! На моих глазах по чужим карманам шарите. Стража!",
+        }.into(), true));
+    }
     // Свидетелю не нужно ждать, пока молва обойдёт квартал. Он узнаёт
     // только того героя, которого сам видел при нападении.
     if state["world_deeds"]["deeds"].as_array().into_iter().flatten().rev().any(|deed| {

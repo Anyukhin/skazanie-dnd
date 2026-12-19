@@ -17,6 +17,7 @@ pub(super) const MARKER: &str = "world-assault";
 fn intent(c: &Value) -> Option<Value> {
     let mut result = json!({"actor_id":c["actor_id"],"command_type":c["command_type"]});
     let keys: &[&str] = match c["command_type"].as_str()? {
+        "PickpocketNpc" if c["npc_id"].is_string() => &["npc_id"],
         "MakeAttack" if c["resident_id"].is_string() => {
             &["resident_id", "item_id", "attack_ability", "attack_mode"]
         }
@@ -176,6 +177,13 @@ pub(super) fn request(
     } else {
         "Нападение может привести к гибели мирных жителей и бою для всего отряда. Нужно согласие каждого игрока."
     });
+    if command["command_type"] == "PickpocketNpc" {
+        payload["interaction"]["title"] = json!("Обчистить карман жителя?");
+        payload["interaction"]["description"] = json!("Если кражу заметят, пострадавший и очевидцы сообщат страже. Вора объявят в розыск. Нужно согласие каждого игрока.");
+        for option in payload["interaction"]["options"].as_array_mut().into_iter().flatten() {
+            option["label"] = json!(if option["id"] == "accept" { "Разрешить попытку" } else { "Отказаться" });
+        }
+    }
     payload["request_command_type"] = r.command["command_type"].clone();
     payload["request_fingerprint"] = r.command["request_fingerprint"].clone();
     payload["world_assault_request"] = json!({"schema_version":1,"interaction_id":id,"command":command,
@@ -217,8 +225,11 @@ pub(super) fn finish(r: &mut Resolve<'_>) -> Flow {
     let decision = &r.state["agentInteraction"];
     let accepted = scenario_hostility_approved(decision);
     let source = command_with(&r.command, "visibility", json!("party"));
-    let payload =
+    let mut payload =
         json!({"interaction_id":decision["id"],"resolved_option_id":decision["resolvedOptionId"]});
+    if r.state["world_assault_request"]["command"]["command_type"] == "PickpocketNpc" {
+        payload["request_command_type"] = json!("PickpocketNpc");
+    }
     r.events.push(event_from(
         &source,
         "PartyDecisionConsumed",

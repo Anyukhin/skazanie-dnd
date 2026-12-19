@@ -134,6 +134,7 @@ export function createCaravanScene(scene:Scene,ground:(x:number,z:number)=>numbe
         merchant.update(dt)
       }
     }
+    let closest=50, moving: {cart:Object3D['position'],horse:Object3D['position']}|undefined
     for(const train of trains){
       const {route,offset}=train
       const clock=seconds+offset-train.delay
@@ -170,6 +171,10 @@ export function createCaravanScene(scene:Scene,ground:(x:number,z:number)=>numbe
       place(horse,a+3*sin(angle),b+3*cos(angle),ahead.yaw,.55,.214)
       for(const wheel of wheels)wheel.rotation.x=(p.travelled-wheel.position.x*p.heading)/.44
       const walk=p.speed>.01||turning
+      if(walk && d<closest){
+        closest=d
+        moving={cart:cart.position,horse:horse.position}
+      }
       action.setEffectiveWeight(turning?Math.min(1,Math.sqrt(Math.min(p.turn,1-p.turn)*24)):Math.min(1,p.speed/.8))
       mixer.setTime((p.travelled+3*p.heading)/1.52)
       function escort(h:Human,role:string,along:number,side:number){
@@ -183,6 +188,7 @@ export function createCaravanScene(scene:Scene,ground:(x:number,z:number)=>numbe
       escort(train.guide,'возчик обоза',3.65,-.88)
       escort(train.porter,'портовая работница',-2.44,.45)
     }
+    return moving
   }
   function dispose(){
     disposed=true

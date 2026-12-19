@@ -620,6 +620,9 @@ pub fn combat_class_catalog_info() -> Value {
 
 /// Уровень 1–12; дробный уровень JS сохраняет.
 fn bounded_level(actor: Option<&Value>) -> f64 {
+    if let Some(hero) = actor.filter(|a| a["classLevels"].is_object()) {
+        return sk_ruleset::character_progression::class_level(hero, actor_class(actor).unwrap_or_default()) as f64;
+    }
     jsv::max2(1.0, jsv::min2(12.0, jsv::number_or(prop(actor, "level"), 1.0)))
 }
 
@@ -666,6 +669,20 @@ fn breath_weapon_action(actor: Option<&Value>) -> Option<Value> {
 
 /// Боевые действия героя: общие, класса и подкласса, вида.
 pub fn combat_actions_for(actor: Option<&Value>) -> Vec<Value> {
+    if let Some(hero) = actor.filter(|a| a["classLevels"].is_object()) {
+        let mut seen = IndexSet::new();
+        return hero["classLevels"].as_object().unwrap().keys()
+            .flat_map(|key| {
+                let view = sk_ruleset::character_progression::class_view(hero, key);
+                combat_actions_for(Some(&view)).into_iter().map(move |mut action| {
+                    if !COMMON_ACTIONS.iter().any(|base| base["id"] == action["id"]) {
+                        action["classKey"] = json!(key);
+                    }
+                    action
+                })
+            })
+            .filter(|card| seen.insert(card["id"].clone())).collect();
+    }
     let level = bounded_level(actor);
     let class_key = actor_class(actor);
     let subclass = actor_subclass(actor, class_key);
@@ -762,6 +779,11 @@ pub fn combat_action_for(actor: Option<&Value>, action_id: Option<&Value>) -> Op
 /// Сколько атак оружием стоит одно действие «Атака»: «Дополнительная атака» —
 /// свойство действия, число берётся из той же карточки.
 pub fn weapon_attacks_per_action_for(actor: Option<&Value>) -> f64 {
+    if let Some(hero) = actor.filter(|a| a["classLevels"].is_object()) {
+        return hero["classLevels"].as_object().unwrap().keys()
+            .map(|key| weapon_attacks_per_action_for(Some(&sk_ruleset::character_progression::class_view(hero, key))))
+            .fold(1.0, f64::max);
+    }
     // Только дух из версионированного события призыва 2014. Число атак
     // зависит от ячейки, без заимствования классовых особенностей героя.
     if let Some(spirit) = actor.filter(|a| crate::combat_spells::is_party_summon(Some(a)) && a["spirit_form"].is_string()) {
@@ -828,13 +850,28 @@ fn innate_spell_entries(actor: Option<&Value>) -> Vec<Value> {
 
 /// Максимумы запасов класса, умений каталога, врождённых заклинаний и оружия
 /// дыхания: `{ ресурс: максимум }`.
+fn combined_resources(actor: Option<&Value>, options: ClassResourceOptions, compute: fn(Option<&Value>, ClassResourceOptions) -> Value) -> Option<Value> {
+    let hero = actor?;
+    let mut combined = Map::new();
+    for key in hero.get("classLevels")?.as_object()?.keys() {
+        let view = sk_ruleset::character_progression::class_view(hero, key);
+        for (resource, value) in compute(Some(&view), options).as_object()? {
+            if combined.get(resource).is_none_or(|old| js::number(Some(old)) < js::number(Some(value))) {
+                combined.insert(resource.clone(), value.clone());
+            }
+        }
+    }
+    Some(Value::Object(combined))
+}
+
 pub fn combat_resource_maximums_for(actor: Option<&Value>, options: ClassResourceOptions) -> Value {
+    if let Some(all) = combined_resources(actor, options, combat_resource_maximums_for) { return all; }
     let modern = options.class_resources_2024;
     let level = bounded_level(actor);
     let class_key = actor_class(actor);
     let subclass = actor_subclass(actor, class_key);
     let curated_names = curated_action_names_for(&curated_actions_for(actor, class_key, subclass.as_deref()));
-    let proficiency = 2.0 + ((level - 1.0) / 4.0).floor();
+    let proficiency = 2.0 + ((jsv::number_or(prop(actor, "characterLevel"), level) - 1.0) / 4.0).floor();
     let mut resources = Map::new();
     let mut set = |key: &str, value: f64| {
         resources.insert(key.into(), num(value));
@@ -936,6 +973,7 @@ pub fn combat_resource_maximums_for(actor: Option<&Value>, options: ClassResourc
 /// Серверное расписание восстановления запасов: максимумы и сроки живут
 /// вместе, чтобы отдых не вернул пул только потому, что клиент его назвал.
 pub fn combat_resource_recovery_for(actor: Option<&Value>, options: ClassResourceOptions) -> Value {
+    if let Some(all) = combined_resources(actor, options, combat_resource_recovery_for) { return all; }
     let modern = options.class_resources_2024;
     let level = bounded_level(actor);
     let class_key = actor_class(actor);

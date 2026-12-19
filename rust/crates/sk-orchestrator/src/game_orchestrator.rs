@@ -629,6 +629,9 @@ fn empty_effects() -> Value {
 /// Авторская улика не должна уезжать в общий маршрут `ability_check`: текст
 /// выбирает тот же `OperateSceneObject`, что и кнопка на карте.
 fn authored_scene_object_command_for(state: &Value, actor_id: &str, message: &str) -> Option<Value> {
+    if let Some(command) = sk_rules::scene::breakables::from_words(state, actor_id, message) {
+        return Some(command);
+    }
     if state["scene"]["location_id"] == "astohan-stormberg" {
         // Только самостоятельное намерение. Просьба «скажи Орену сесть»
         // и отрицания не должны менять позу говорящего.

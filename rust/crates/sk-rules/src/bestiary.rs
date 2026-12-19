@@ -331,16 +331,46 @@ pub(crate) fn observe(state: &mut Value, event: &Event) {
                 .iter().any(|line| !line.blocked)
         }).collect::<Vec<_>>();
         for actor in witnesses {
+            let saw_response = actor == source && !attacking && event.event_type == "DamageApplied"
+                && event.payload["damage_observation_version"] == 2 && !crate::spells::visibility::unseen(state, actor, enemy);
             let entry = &mut state["mechanics"][STATE_KEY][actor]["entries"][&slug];
             if entry.is_null() { *entry = json!({"victories":0,"observations":[]}); }
             if entry["encountered"] == false { entry["encountered"] = json!(true); }
             if victory { entry["victories"] = json!(js::safe_int(entry.get("victories"), 0).saturating_add(1)); }
-            let fact = if actor == source { personal } else { observed };
+            let response = if saw_response {
+                crate::combat::observations::observed_response(event).and_then(|response| {
+                    let kind = event.payload["damage_type"].as_str()?;
+                    let damage = match kind {
+                        "acid" => "кислота", "bludgeoning" => "дробящий урон", "cold" => "холод",
+                        "fire" => "огонь", "force" => "силовое поле", "lightning" => "молния",
+                        "necrotic" => "некротический урон", "piercing" => "колющий урон", "poison" => "яд",
+                        "psychic" => "психический урон", "radiant" => "излучение", "slashing" => "рубящий урон",
+                        "thunder" => "звук", _ => return None,
+                    };
+                    let effect = if response == "resistant" { "сопротивление" } else { "уязвимость" };
+                    Some(format!("При попадании — {effect} ({damage})."))
+                })
+            } else { None };
+            let fact = if actor == source { personal.or(response.as_deref()) } else { observed };
             if let (Some(text), Some(facts)) = (fact, entry["observations"].as_array_mut()) {
                 if !facts.iter().any(|known| known == text) { facts.push(json!(text)); }
             }
         }
     }
+}
+
+/// Связь со страницей доступна только владельцу уже известной записи.
+pub fn inspected_page(state: &Value, actor: &str, owner: &str, target: &str) -> Option<String> {
+    let mine = book(state, actor).filter(|b| b["owner"] == owner)?;
+    if !game::is_enemy_actor(state, target) || concealed(state, target) || !can_act(state, hero(state, actor).ok()?)
+        || (game::uses_2014(state) && crate::spells::visibility::unseen(state, actor, target)) { return None; }
+    let slug = species::identify(state, game::find_actor(state, target)?)?;
+    let (from, to) = (actor_point(state, actor)?, actor_point(state, target)?);
+    let scene = Scene::new(state);
+    (mine["entries"][&slug].is_object()
+        && crate::geometry::footprint::actor_footprint_visible_in(&scene, target, Some(to))
+        && crate::tactical_geometry::actor_trajectory_details_in(&scene, actor, target, Some(from), Some(to), false)
+            .iter().any(|line| !line.blocked)).then_some(slug)
 }
 
 /// Текст заметки остаётся в закрытом событии. В общей проекции, материалах

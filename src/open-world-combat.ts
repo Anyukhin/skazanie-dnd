@@ -1,4 +1,5 @@
 import { visibleGroundItems, type GroundItem } from './ground-items'
+import { guardYaw, sightTiles, type SightTile } from './stealth-sight'
 import { visibleGuides, type CombatGuides } from './combat-guides'
 import { combatAnimationCuesFromBattleLog, combatAnimationCuesFromEvents, type CombatAnimationCue } from './combat-animation'
 import type { CombatVisualBatch } from './types'
@@ -38,6 +39,7 @@ export const WorldCombatContext = createContext<{
   hud: WorldCombatHud
   onThreatAlt?: (held: boolean) => void
   onPick: (pick: WorldCombatPick) => void
+  onInspect?: (actorId: string) => void
   onHover?: (point: CombatPoint | null, actorId?: string) => void
 } | null>(null)
 
@@ -49,6 +51,7 @@ export type WorldCombatActor = Cell & {
   alive: boolean
   prone?: boolean
   crouched?: boolean
+  sight?: { yaw: number; tiles: SightTile[] }
   altitudeMeters?: number
   point?: CombatPoint
   side: number
@@ -160,6 +163,13 @@ export function projectWorldCombat(state: GameState, player: Player, party: Play
     if (position && matchesCell(actor, position)) actor.point = localPoint(position)
   }
   const actorIds = new Set(actors.map(actor => actor.id))
+  if (actors.some(actor => actor.alive && actor.crouched)) {
+    for (const enemy of actors) {
+      if (enemy.kind !== 'enemy' || !enemy.alive) continue
+      const tiles = sightTiles(map, enemy, state.mechanics?.conditions?.[enemy.id])
+      if (tiles.length) enemy.sight = { yaw: guardYaw(map, enemy), tiles }
+    }
+  }
   const scouts = state.scouts?.filter(o => visible(o) && actorIds.has(o.ownerId))
     .map(({spellId,ownerId,x,y,form,away}) => ({spellId,ownerId,x,y,form,away}))
   const impressions = state.scene.impressions?.filter(item => visible(item.point))

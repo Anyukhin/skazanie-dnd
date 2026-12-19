@@ -363,9 +363,11 @@ fn hostility_decision_chronicle_entry(event: &Value) -> Option<Value> {
     let text = if let Some(reason) = payload["unavailable"].as_str() {
         reason
     } else if payload["reason"] == "quorum_not_reached" {
-        "Не все участники подтвердили нападение. Отряд не вступил в бой."
+        if payload["request_command_type"] == "PickpocketNpc" { "Отряд не подтвердил кражу." }
+        else { "Не все участники подтвердили нападение. Отряд не вступил в бой." }
     } else if payload["resolved_option_id"] == "decline" {
-        "Отряд решил не нападать."
+        if payload["request_command_type"] == "PickpocketNpc" { "Отряд отказался от кражи." }
+        else { "Отряд решил не нападать." }
     } else {
         return None;
     };
@@ -450,6 +452,20 @@ pub(crate) fn street_outcomes(state: &Value, events: &[Value]) -> Result<Vec<Val
             && p["unavailable"].is_null()
             && p["interaction_id"].as_str().is_some_and(|id| id.starts_with("scenario-hostility-"))
     }) else { return Ok(Vec::new()) };
+    if decision["payload"]["request_command_type"] == "PickpocketNpc" {
+        let Some(outcome) = events.iter().find(|e| matches!(e["event_type"].as_str(), Some("NpcPocketPicked" | "NpcPickpocketNoticed"))) else { return Ok(vec![]) };
+        let Some(hero) = outcome["actor_id"].as_str().filter(|hero| sk_core::game::player_actor(state,hero).is_some()) else { return Ok(vec![]) };
+        let text = if outcome["event_type"] == "NpcPocketPicked" {
+            "Кража удалась. Добыча у вас."
+        } else {
+            "Кражу заметили. Вас разыскивает стража."
+        };
+        return Ok(vec![json!({
+            "id":format!("street-outcome:{}:{hero}",js::s(decision["payload"].get("interaction_id"))),
+            "speaker":"system","author":"Решение отряда","text":text,"turnConsumed":false,
+            "knowledge_gate":{"visibility":"specific_player","player_ids":[hero],"fact_ids":[],"source_event_ids":[]}
+        })]);
+    }
     if !events.iter().any(street_assault) { return Ok(Vec::new()); }
     let relevant = Value::Array(events.iter().filter(|e| street_assault(e)
         || e["event_type"] == "CombatStarted"

@@ -538,6 +538,29 @@ export async function createInteriors(scene: T.Scene, renderer?: T.WebGLRenderer
   }
   return {
     update,
+    hearthAt(id:string){
+      const room=cameraRooms.get(id)
+      const fire=room?.props.find(p=>p.key==='sk_hearth_fire'||p.key==='copper_hearth'||p.key==='sk_fireplace')
+      if(!room||!fire)return
+      const {group,c,s}=room
+      return {x:group.position.x+fire.x*c+fire.z*s,z:group.position.z-fire.x*s+fire.z*c}
+    },
+    clearLine,
+    observers(x:number,z:number) {
+      const floor=getFloor(), room=floor===1?innRoom:inside(x,z)
+      const result:(WorldSpellPoint & {yaw:number; patrol:boolean})[]=[]
+      for (const {b,group,people,c,s} of rooms) {
+        if(!group.visible || (b===innRoom)!==(floor===1))continue
+        for(const p of people){
+          const a=p.actor
+          if(!a?.visible||!a.parent?.visible||!present(p)||p.outside===!!room||reactions.hidden(p.info.speaker!.id))continue
+          const u=b.x+a.position.x*c+a.position.z*s,v=b.z-a.position.x*s+a.position.z*c
+          if(Math.hypot(u-x,v-z)>16||!clearLine({x,z,floor},{x:u,z:v,floor},false))continue
+          result.push({x:u,z:v,floor,yaw:b.yaw+a.rotation.y,patrol:!!p.patrol})
+        }
+      }
+      return result
+    },
     syncStreet(residents:GameState['worldResidents'],events:BattleEvent[],combat:WorldCombat|null,impact?:StreetImpact,unavailable?:string[]) {
       const ids=combat?.actors.flatMap(a=>a.residentId?[a.residentId]:[])??[]
       reactions.sync(residents,events,ids,time,globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches,

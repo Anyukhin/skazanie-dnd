@@ -565,6 +565,21 @@ pub fn event_summary(event: &Value, resolve_name: &dyn Fn(Option<&Value>) -> Opt
         "HeroResurrected" => format!("{} возвращается к жизни", or_text(target0(), "Герой")),
         "CharacterImported" => format!("{} присоединяется к отряду", or_text(or(at(&p("character"), "character"), target0()), "Герой")),
         "HeroReplaced" => format!("{} присоединяется к группе", or_text(p("replacement_name"), "Новый герой")),
+        "CampChanged" => {
+            let action = p("action");
+            let verb = match action.as_ref().and_then(Value::as_str) {
+                Some("short" | "long") => "собирает отряд у костра",
+                Some("listen") => "прислушивается к звукам вокруг лагеря",
+                Some("inspect") => "осматривается у костра",
+                Some("ready") => "соглашается на общий отдых",
+                Some("wait") => "просит повременить с отдыхом",
+                Some("say") => "берёт слово у костра",
+                Some("support") => "поддерживает спутника",
+                Some("cancel") => "сворачивает лагерь без отдыха",
+                _ => "завершает сборы у костра",
+            };
+            format!("{} {verb}", or_text(actor(), "Герой"))
+        }
         "RestStarted" => format!("{} начинает {} отдых", or_text(actor(), "Герой"), if p("kind").as_ref().and_then(Value::as_str) == Some("long") { "продолжительный" } else { "короткий" }),
         "RestCompleted" => format!("{} завершает {} отдых", or_text(actor(), "Герой"), if p("kind").as_ref().and_then(Value::as_str) == Some("long") { "продолжительный" } else { "короткий" }),
         "RulingRecorded" => "Для действия сохранён ограниченный следующий шаг.".into(),

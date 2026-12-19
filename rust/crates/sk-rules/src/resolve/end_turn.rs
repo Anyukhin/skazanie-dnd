@@ -631,7 +631,11 @@ pub fn end_turn(r: &mut Resolve<'_>) -> Flow {
                     ("recurring", Some(Value::Bool(true))),
                     ("trigger", Some(Value::String("turn-start".into()))),
                     // Урон горящей травы помечен источником: рассказчик и строка хода узнают его по полю.
-                    ("source", (condition.get("id").and_then(Value::as_str) == Some(crate::burning_surface::CONDITION_ID)).then(|| Value::String(crate::burning_surface::SOURCE.into()))),
+                    ("source", match condition.get("id").and_then(Value::as_str) {
+                        Some(crate::burning_surface::CONDITION_ID) => Some(json!(crate::burning_surface::SOURCE)),
+                        Some("surface-charge") => Some(json!("charged-water")),
+                        _ => None,
+                    }),
                 ],
             )),
             Some(&next_targets),

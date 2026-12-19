@@ -461,11 +461,15 @@ async fn execute(core: &Rc<GameCore>, state: &Arc<AppState>, admitted: &Admitted
         let throw_action = kind == "UseCombatAction" && (matches!(action.as_str(), Some("throw-item" | "throw-creature" | "accept-throw" | "withdraw-throw"))
             || action == "decline-reaction" && (command["reaction_window_id"].as_str().is_some_and(|id| id.starts_with("throw:"))
                 || before["mechanics"]["combat"]["reaction_window"]["trigger"] == "throw-consent"));
+        if kind == "CampAction" && (!admitted.hero_ids.contains(&Value::String(actor_of(command)))
+            || admitted.memberships.campaign_has_memberships(campaign_id)? && crate::access::campaign_membership(user, campaign_id).is_none()) {
+            return Err(policy_error("У костра можно говорить и решать только за своего героя", "ACTOR_FORBIDDEN").into());
+        }
         if throw_action && (commands.len() != 1 || !admitted.hero_ids.contains(&Value::String(actor_of(command)))
             || admitted.memberships.campaign_has_memberships(campaign_id)? && crate::access::campaign_membership(user, campaign_id).is_none()) {
             return Err(policy_error("Бросок и ответ на запрос выполняются отдельной командой своего героя", "ACTOR_FORBIDDEN").into());
         }
-        let street_action = (kind == "MakeAttack" && command.get("resident_id").is_some())
+        let street_action = kind == "PickpocketNpc" || (kind == "MakeAttack" && command.get("resident_id").is_some())
             || (kind == "CastSpell" && command.get("world_to").is_some());
         if street_action && !admitted.hero_ids.contains(&command["actor_id"]) {
             return Err(policy_error("Действовать на улице можно только своим героем", "ACTOR_FORBIDDEN").into());
@@ -555,8 +559,41 @@ async fn execute(core: &Rc<GameCore>, state: &Arc<AppState>, admitted: &Admitted
     // серверных дополнений ниже (5628–5632).
     let request_commands = commands.clone();
     let mut rest_command = commands.iter().find(|command| has(PLAYER_REST_COMMANDS, &command_type(command))).cloned();
-    if let Some(rest) = &rest_command {
+    let mut camp_rest = None;
+    if let Some(rest) = rest_command.as_mut() {
         commands = expand_player_rest_command(rest);
+        if rest["command_type"] == "CampAction" {
+            let accounts = state.accounts.clone();
+            let code = campaign_id.to_string();
+            let owners = blocking(move || -> Result<Vec<Value>, Failure> {
+                let members = accounts.list_campaign_memberships(&code)?;
+                Ok(if members.is_empty() { accounts.list_users()? } else { members })
+            }).await??;
+            let mut ids = crate::access::claimed_party_heroes(&owners, &crate::access::party_hero_ids(&before));
+            ids.retain(|id| sk_core::game::player_actor(&before, id).is_some_and(sk_core::game::is_living_actor));
+            rest["camp_members"] = json!(ids);
+            if rest["camp_action"] == "depart" {
+                let camp = &before["mechanics"]["party_camp"];
+                // Допуск касается только этого серверного пакета. Первая команда
+                // перепроверяет согласие, состав и место на состоянии журнала.
+                if camp["active"] == true && camp["id"] == rest["camp_id"] && camp["members"] == json!(ids)
+                    && camp["ready"].as_array().is_some_and(|votes| ids.iter().all(|id| votes.contains(&json!(id)))) {
+                    let mut finish = Vec::new();
+                    let mut advance = None;
+                    for hero in &ids {
+                        let start = json!({"command_type":"StartRest","actor_id":hero,"kind":camp["kind"],
+                            "server_authoritative":true,"request_fingerprint":rest["request_fingerprint"]});
+                        let mut parts = expand_player_rest_command(&start).into_iter();
+                        commands.extend(parts.next());
+                        advance = parts.next();
+                        finish.extend(parts);
+                    }
+                    commands.extend(advance);
+                    commands.extend(finish);
+                    camp_rest = Some(ids);
+                }
+            }
+        }
     }
     let law_count = of_type(&commands, PLAYER_LAW_COMMANDS).len();
     if law_count > 0 && commands.len() != 1 {
@@ -751,6 +788,9 @@ async fn execute(core: &Rc<GameCore>, state: &Arc<AppState>, admitted: &Admitted
         "manualRoll": manual_roll,
         "verifiedRoll": verified_roll,
     });
+    if let Some(ids) = camp_rest {
+        input["allowedActorIds"] = json!(ids);
+    }
     if commands.iter().any(|c| c["action_id"] == "throw-creature") {
         // В старой партии без членства запрашивать ответ можно только у
         // героя с привязкой к профилю. Пустое место ответить не сможет.
@@ -792,6 +832,7 @@ async fn execute(core: &Rc<GameCore>, state: &Arc<AppState>, admitted: &Admitted
     }
     let street_attack = commands.iter().any(|command| {
         (command["command_type"] == "MakeAttack" && command["resident_id"].is_string())
+            || (command["command_type"] == "PickpocketNpc" && command["npc_id"].as_str().is_some_and(|id| sk_rules::geometry::stormberg::residents::vitals::by_id(&before,id).is_some()))
             || (command["command_type"] == "CastSpell" && command["world_to"].is_object())
     });
     // В бою новая область может задеть мирного жителя и при реакции,
@@ -960,7 +1001,9 @@ async fn respond(
     });
     let tactical = match committed_state.filter(|_| !quiet_walk) {
         Some(_) if street_vote => sk_narration::combat_narration::NarrationParts {
-            main: "Нападение на мирных жителей вынесли на голосование.".to_owned(),
+            main: if mechanics.iter().any(|e| e["event_type"] == "PartyDecisionOpened" && e["payload"]["request_command_type"] == "PickpocketNpc") {
+                "Отряд решает, разрешить ли карманную кражу.".to_owned()
+            } else { "Нападение на мирных жителей вынесли на голосование.".to_owned() },
             sky: String::new(),
         },
         Some(state) if street => {

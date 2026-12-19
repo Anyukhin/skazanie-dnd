@@ -29,7 +29,12 @@ pub(super) static ARENAS: [ArenaSpec; 4] = [
                 "...wCCwww~~www.b....",
                 ".L.wwww~~~~~~~~w..b.",
                 "wwww~~~~~~~~~~~~wwww",
-            ])
+            ])?;
+            tm::add_prop(map, &json!({"id":"wharf-cargo","assetId":"crate","state":"suspended","x":3.5,"y":6.5,
+                "footprint":[{"x":3,"y":6}],"destructible":true,"hp":4}))?;
+            tm::add_prop(map, &json!({"id":"wharf-deck","assetId":"woodpile","state":"bridge-deck","x":7.5,"y":2.,
+                "footprint":[{"x":7,"y":1},{"x":7,"y":2}],"destructible":true,"hp":12}))?;
+            Ok(())
         },
         party: &[(2,6),(2,8),(1,4),(1,7),(0,5),(0,8)],
         enemies: &[(16,4),(17,8),(18,2),(15,6),(18,6),(16,8),(19,7),(17,3),(18,10),(19,4),(16,5),(18,8)],

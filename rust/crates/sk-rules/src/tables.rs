@@ -132,6 +132,16 @@ pub fn character_class_key(actor: &Value) -> Option<String> {
     sk_ruleset::character_progression::character_class_key(Some(actor))
 }
 
+/// Для старых событий сохраняется прежний расчёт по уровню героя.
+pub fn feature_level(actor: Option<&Value>, class: &str) -> i64 {
+    match actor {
+        Some(a) if a["classLevels"].is_object() => sk_ruleset::character_progression::class_level(a, class),
+        _ => sk_core::js::safe_int(actor.and_then(|a| a.get("level")), 1),
+    }
+}
+
+pub use sk_ruleset::character_progression::class_level;
+
 #[cfg(test)]
 mod tests {
     use super::*;

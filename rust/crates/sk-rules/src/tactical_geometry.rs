@@ -408,7 +408,7 @@ pub fn downed_hero_positions(state: &Value, except_actor_id: Option<&str>) -> Ke
 }
 
 /// `movementSide(state, actor)`: отряд, противники или неизвестная сторона.
-fn movement_side(state: &Value, actor: &Value) -> Option<&'static str> {
+pub(crate) fn movement_side(state: &Value, actor: &Value) -> Option<&'static str> {
     let id = game::actor_id(actor);
     if players(state).iter().any(|player| game::actor_id(player) == id) {
         return Some("party");

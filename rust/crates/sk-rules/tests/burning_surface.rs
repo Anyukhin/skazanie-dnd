@@ -334,3 +334,28 @@ fn a_healing_potion_puts_the_flames_out() {
     assert_eq!(removed[0]["payload"]["trigger"], "potion");
     assert!(burning_of(&after, "hero").is_none());
 }
+
+#[path = "burning_surface/weapon_dip.rs"]
+mod weapon_dip;
+
+#[test]
+fn charged_water_applies_one_delayed_tick_after_reentry_and_replay() {
+    let mut state = field(&meadow(&[(3, 3), (4, 3)]), &[]);
+    state["mechanics"]["terrain_marks"] = json!([{
+        "id":"charge", "kind":"scorch", "damage_type":"lightning", "location_id":LOCATION,
+        "round":1, "minute":600, "cells":[{"x":3,"y":3,"surface":"charged"},{"x":4,"y":3,"surface":"charged"}]
+    }]);
+    let (entry, after) = run(&state, move_to("hero", 4, 3), 3);
+    assert_eq!(of_type(&entry, "ConditionAdded").len(), 1);
+    let (again, returned) = run(&after, move_to("hero", 3, 3), 3);
+    assert!(of_type(&again, "ConditionAdded").is_empty());
+    let mut serial = 0;
+    let (tick, next) = round_back_to(&returned, "hero", &mut serial);
+    let damage = of_type(&tick, "DamageApplied");
+    assert_eq!(damage.len(), 1);
+    assert_eq!(damage[0]["payload"]["source"], "charged-water");
+    assert_eq!(damage[0]["payload"]["applied_amount"], 3);
+    assert!(sk_core::game::conditions(&next, "hero").iter().all(|c| c["id"] != "surface-charge"));
+    let (expired, _) = round_back_to(&next, "hero", &mut serial);
+    assert!(of_type(&expired, "DamageApplied").is_empty());
+}

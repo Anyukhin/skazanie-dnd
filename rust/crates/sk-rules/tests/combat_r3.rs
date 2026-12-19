@@ -527,3 +527,14 @@ fn only_hunter_gets_colossus_slayer() {
         assert_eq!(cf::colossus_slayer_ready(&state, Some(&ranger), Some(&target)), expected);
     }
 }
+
+#[test]
+fn sneak_attack_support_requires_five_feet_in_metric_combat() {
+    let mut state = DATA["states"][40].clone();
+    let ally = |state: &Value| cf::sneak_attack_supporting_ally(state, "foe-40-2", "hero-40-0").map(sk_core::game::actor_id);
+    assert_eq!(state["mechanics"]["positions"]["hero-40-0"], json!({"x":7,"y":2}));
+    assert_eq!(state["mechanics"]["positions"]["foe-40-1"], json!({"x":8,"y":3}));
+    assert_eq!(ally(&state), None, "диагональ длиннее пяти футов");
+    state["mechanics"]["positions"]["foe-40-1"]["y"] = json!(2);
+    assert_eq!(ally(&state).as_deref(), Some("foe-40-1"), "ровно пять футов");
+}

@@ -8,6 +8,9 @@ import { toWorld, toAtlas } from './world-space'
 
 const capital = places.find(p => p.id === 'astohan-stormberg')!
 const forges = buildings.filter(b => b.kind === 'forge')
+const mill = buildings.find(b => b.model === 'Mill')
+type WorldPoint = { x: number, z: number }
+type SceneSounds = { caravan?: { cart: WorldPoint, horse: WorldPoint }, fire?: WorldPoint, upstairs?: boolean }
 const markets = [-45, 0, 45].map(dx => ({ x: capital.x + dx, z: capital.z }))
 const surfaces = { stone: 4, wood: 4, earth: 3, grass: 4 }
 
@@ -73,12 +76,12 @@ function mixer(ctx: AudioContext) {
   master.gain.value = 0
   master.connect(ctx.destination)
   const clips = new Map<string, AudioBuffer>()
-  async function load(key: string) {
+  async function load(key: string, signal = pending.signal) {
     try {
-      const file = await fetch('/assets/audio/' + key + '.ogg', { signal: pending.signal })
+      const file = await fetch('/assets/audio/' + key + '.ogg', { signal })
       if (!file.ok) return
       const buffer = await ctx.decodeAudioData(await file.arrayBuffer())
-      if (!pending.signal.aborted) return buffer
+      if (!signal.aborted) return buffer
     } catch { /* Отсутствие одной записи не мешает остальным. */ }
   }
   function cache(key: string) {
@@ -87,9 +90,77 @@ function mixer(ctx: AudioContext) {
   for (const [kind, count] of Object.entries(surfaces)) {
     for (let i = 1; i <= count; i++) cache('actions/action-step-' + kind + '-' + i)
   }
-  const water = ['combat/spell-water-cast', 'combat/spell-water-impact']
-  const iron = 'combat/attack-blunt-impact', latch = 'actions/action-door-unlock-1'
-  for (const key of [...water, iron, latch]) cache(key)
+  // Огибающая самой записи независима от перемещения слушателя.
+  let nearby = new AbortController()
+  const stops: Array<() => void> = []
+  function local(key: string, gap: number, spread: number) {
+    const gain = ctx.createGain(), pan = ctx.createStereoPanner()
+    gain.gain.value = 0
+    gain.connect(pan).connect(master)
+    let buffer: AudioBuffer | undefined, source: AudioBufferSourceNode | undefined
+    let level = 0, side = 0, next = 0, loading = false, last = -Infinity
+    stops.push(() => {
+      level = 0
+      gain.gain.setTargetAtTime(0, ctx.currentTime, .02)
+      buffer = undefined
+      source?.stop(ctx.currentTime + .15)
+      source = undefined
+      next = 0
+    })
+    return (volume: number, position: number) => {
+      const now = ctx.currentTime
+      if (volume < .002) volume = 0
+      if (level !== volume) {
+        level = volume
+        gain.gain.setTargetAtTime(level, now, .16)
+      }
+      if (!level) {
+        if (now - last > 12) buffer = undefined
+        return
+      }
+      last = now
+      if (Math.abs(side - position) > .015) {
+        side = position
+        pan.pan.setTargetAtTime(side, now, .12)
+      }
+      if (loading || now < next) return
+      if (!buffer) {
+        loading = true
+        const {signal} = nearby
+        void load('places/' + key, signal).then(clip => {
+          loading = false
+          if (signal.aborted) return
+          if (!clip) next = ctx.currentTime + 60
+          else if (level && !pending.signal.aborted) buffer = clip
+        })
+        return
+      }
+      const player = ctx.createBufferSource(), envelope = ctx.createGain()
+      player.buffer = buffer
+      const rate = .97 + Math.random() * .06
+      player.playbackRate.value = rate
+      const end = now + buffer.duration / rate, fade = Math.min(.25, (end - now) / 3)
+      envelope.gain.setValueAtTime(0, now)
+      envelope.gain.linearRampToValueAtTime(1, now + fade)
+      envelope.gain.setValueAtTime(1, end - fade)
+      envelope.gain.linearRampToValueAtTime(0, end)
+      player.connect(envelope).connect(gain)
+      player.onended = () => {
+        envelope.disconnect()
+        if (source === player) source = undefined
+      }
+      source = player
+      player.start(now)
+      next = end + gap + Math.random() * spread
+    }
+  }
+  const hammer = local('hammer', 6, 11)
+  const lake = local('lake', .2, 1), shore = local('shore', 3, 5)
+  const gears = local('347628', .4, 1.8), stream = local('156653', .3, 1)
+  const cart = local('437092', .5, 1), carriage = local('479797', 1, 2)
+  const trot = local('479730', .4, 1), hooves = local('549882', .5, 1)
+  const hearth = local('717579', .4, 1), camp = local('220786', .4, 1)
+  const guests = local('539811', 1, 3), kitchen = local('707262', .4, 1)
 
   function layer(key: string) {
     const gain = ctx.createGain()
@@ -146,8 +217,8 @@ function mixer(ctx: AudioContext) {
   }
 
   let weather: ReturnType<typeof weatherAudio> | undefined
-  let nextWave = 0, nextHit = 0, blows = 0, lastMix = -1
-  function update(atlasX: number, atlasZ: number, yaw: number, interior?: Building) {
+  let lastMix = -1
+  function update(atlasX: number, atlasZ: number, yaw: number, interior: Building | undefined, scene: SceneSounds) {
     const now = ctx.currentTime
     if (now - lastMix < .08) return
     lastMix = now
@@ -167,28 +238,47 @@ function mixer(ctx: AudioContext) {
     outdoors((.12 * (1 - city) + .04 * quay) * outside)
     room(interior ? .19 : 0)
 
-    // Борта лодок попеременно слева и справа от настила. Разные длины
-    // пауз и скорость записи не дают плеску совпадать с ритмом шагов.
-    if (quay > .02 && now >= nextWave) {
-      const dx = 1200 + Math.random() * 18 - x
-      const dz = capital.z + Math.random() * 22 - 11 - z
-      play(water[Math.floor(Math.random() * 2)], (.075 + .06 * Math.random()) * quay * outside,
-        pan(dx, dz), .57 + .22 * Math.random())
-      nextWave = now + 1.65 + Math.random() * 2.45
+    const [u,v] = toWorld(atlasX, atlasZ)
+    function point(at: WorldPoint | undefined, radius: number) {
+      if (!at) return { strength: 0, side: 0 }
+      const dx = at.x - u, dz = at.z - v
+      return { strength: near(Math.hypot(dx,dz), radius), side: pan(dx,dz) }
     }
-    if (now < nextHit || !forges.length) return
+    const sea = pan(1216 - x, Math.min(216, Math.max(164,z)) - z)
+    lake(.095 * quay * outside, sea * .45)
+    shore(.055 * quay * outside, sea)
+
     const forge = forges.reduce((a, b) => distance(a) < distance(b) ? a : b)
-    const strength = near(distance(forge), 23) * (interior === forge ? 1 : outside)
-    if (strength < .025) { blows = 0; return }
-    // Наковальня стоит у левой стены мастерской.
-    const side = forge.width / 2 - 1.6
-    const [fx,fz]=toWorld(forge.x,forge.z),[u,v]=toWorld(atlasX,atlasZ)
-    const direction = pan(fx - u - side * Math.cos(forge.yaw), fz - v + side * Math.sin(forge.yaw))
-    if (!blows) blows = 2 + Math.floor(Math.random() * 3)
-    const rate = .89 + Math.random() * .13
-    play(iron, .052 * strength, direction, rate)
-    play(latch, .048 * strength, direction, rate * 1.13)
-    nextHit = now + (--blows ? .67 + Math.random() * .21 : 4 + Math.random() * 5)
+    const offset = forge.width / 2 - 1.6
+    const [fx,fz] = toWorld(forge.x,forge.z)
+    const anvil = point({x:fx-offset*Math.cos(forge.yaw), z:fz+offset*Math.sin(forge.yaw)}, 22)
+    hammer(.105 * anvil.strength * (interior === forge ? 1 : outside), anvil.side)
+
+    if (mill) {
+      const [mx,mz] = toWorld(mill.x,mill.z)
+      const wheel = point({x:mx,z:mz}, 21)
+      gears(.12 * wheel.strength * (interior === mill ? 1 : outside), wheel.side)
+      stream(.089 * wheel.strength * outside, pan(mx-u,mz-v-10))
+    }
+    const tavern = interior?.kind === 'tavern' && !scene.upstairs
+    const fire = point(scene.upstairs ? undefined : scene.fire, 10)
+    hearth(interior && !tavern ? .09 * fire.strength : 0, fire.side)
+    camp(!interior ? .1 * fire.strength : 0, fire.side)
+    kitchen(tavern ? .095 * fire.strength : 0, fire.side)
+    if (tavern) {
+      const [tx,tz] = toWorld(interior.x,interior.z)
+      const hall = point({x:tx,z:tz}, 15)
+      guests(.08 * hall.strength, hall.side)
+    } else guests(0,0)
+
+    // Ближайшая движущаяся упряжка. На брусчатке меняется звук копыт.
+    const wagon = point(scene.caravan?.cart, 46), horse = point(scene.caravan?.horse, 24)
+    const close = point(scene.caravan?.cart, 23).strength
+    const paved = scene.caravan && stepSurface(scene.caravan.horse.x, scene.caravan.horse.z) === 'stone'
+    cart(.1 * close * outside, wagon.side)
+    carriage(.07 * wagon.strength * (1-close) * outside, wagon.side)
+    trot(paved ? 0 : .072 * horse.strength * outside, horse.side)
+    hooves(paved ? .072 * horse.strength * outside : 0, horse.side)
   }
 
   let pause: number | undefined
@@ -196,11 +286,17 @@ function mixer(ctx: AudioContext) {
     window.clearTimeout(pause)
     if (level) void ctx.resume().catch(() => {})
     master.gain.setTargetAtTime(level, ctx.currentTime, level ? .12 : .025)
-    if (!level) pause = window.setTimeout(() => { void ctx.suspend().catch(() => {}) }, 200)
+    if (!level) {
+      nearby.abort()
+      nearby = new AbortController()
+      for (const stop of stops) stop()
+      pause = window.setTimeout(() => { void ctx.suspend().catch(() => {}) }, 200)
+    }
   }
   function dispose() {
     window.clearTimeout(pause)
     pending.abort()
+    nearby.abort()
     clips.clear()
     void ctx.close().catch(() => {})
   }
@@ -220,9 +316,9 @@ export function createCitySound() {
     enabled = on
     sync()
   }
-  function update(x: number, z: number, yaw: number, room: Building | undefined, muted: boolean) {
+  function update(x: number, z: number, yaw: number, room: Building | undefined, muted: boolean, scene: SceneSounds = {}) {
     if (quiet !== muted) { quiet = muted; sync() }
-    if (enabled && !document.hidden) audio?.update(x, z, yaw, room)
+    if (enabled && !document.hidden) audio?.update(x, z, yaw, room, scene)
   }
   function step(x: number, z: number, run: number, foot: number) {
     if (enabled && !quiet && !document.hidden) audio?.step(x, z, run, foot)

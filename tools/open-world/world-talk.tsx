@@ -175,6 +175,14 @@ function WorldTalk({person,link,close,point,openClerk,renew}:{renew?:(pause?:Res
     }catch(e){setError(e instanceof Error?e.message:'Сверьтесь с задачами отряда.')}
     finally{lock.current=false;setWaiting('')}
   }
+  const [confirmTheft,setConfirmTheft]=useState(false)
+  async function pickPocket(){
+    if(lock.current||!ready||!hero)return
+    lock.current=true;setWaiting('Обчистить карман');setError('')
+    try{await link.residentPocket(guest.id);close()}
+    catch(e){setError(e instanceof Error?e.message:'Не удалось подобраться к карману.')}
+    finally{lock.current=false;setWaiting('');setConfirmTheft(false)}
+  }
   const entryLines={
     map:'Показать карту с печатью Ареса',
     duty:'Предложить помощь портовой страже',
@@ -208,6 +216,13 @@ function WorldTalk({person,link,close,point,openClerk,renew}:{renew?:(pause?:Res
           ...lines.map(({line,reply},i)=>({id:String(i),speaker:'Вы',question:line,answer:reply}))]}
         playback={hero?(id,text)=><VoiceButtons player={voicePlayer} id={id} text={text} voice={chosenVoice(voices,'narrator')}/>:undefined}/>}
       actions={<div className="world-choices">
+        {hero&&(confirmTheft?<section className="world-errand" aria-label="Карманная кража">
+          <small>Нужно подойти на 5 футов. Ловкость рук против внимания жителя и очевидцев. Если заметят, вас объявят в розыск.</small>
+          <button type="button" className="world-choice" disabled={busy} onClick={()=>void pickPocket()}>Попытаться украсть</button>
+          <button type="button" className="world-choice" disabled={busy} onClick={()=>setConfirmTheft(false)}>Отказаться</button>
+        </section>:<button type="button" className="world-choice" disabled={busy} onClick={()=>setConfirmTheft(true)}>
+          <span>◆</span>Обчистить карман
+        </button>)}
         {hero&&magic&&<MindsSpellFields link={link} resident={guest.id} spells={magic.minds} disabled={busy} />}
         {hero&&magic&&<ResidentSpells world magic={magic} name={person.name} targetId={guest.id}
           disabled={busy} cast={choice=>link.residentCast(guest.id,choice)}/>}

@@ -87,7 +87,7 @@ pub(crate) fn validate(state: &Value, command: &Value) -> Step {
         "search" | "bribe" if contact.is_none() || super::city_justice::held_at(state,id)==Some("court") => return Err(unavailable()),
         "search" if case["searched"] == true => return Err(rule("Обыск уже проведён", "GUARD_SEARCH_ALREADY_DONE")),
         "bribe" if case["bribe_attempted"] == true => return Err(rule("Повторно предложить деньги нельзя", "GUARD_BRIBE_ALREADY_ATTEMPTED")),
-        "fine" | "surrender" if contact.is_none() && nearby_guard(state,id).is_none() => return Err(unavailable()),
+        "fine" | "surrender" if contact.is_none() && nearby_guard(state,id).is_none() && crate::geometry::stormberg::residents::nearby_watch(state,id).is_none() => return Err(unavailable()),
         _ => {}
     }
     if matches!(action, "fine" | "bribe") {

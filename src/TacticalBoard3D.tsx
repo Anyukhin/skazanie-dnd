@@ -1,4 +1,5 @@
 import { createAlarmBell } from './alarmBell'
+import { guardYaw, paintSight, sightTiles } from './stealth-sight'
 import { markGuides, paintGuides, visibleGuides } from './combat-guides'
 import { PartyMarker, useBoardSurvey } from './BoardSurveyOverlay'
 import { Maximize } from 'lucide-react'
@@ -1034,6 +1035,12 @@ export default function TacticalBoard3D(props: Props) {
       context.clearRect(0, 0, overlay.canvas.width, overlay.canvas.height)
       context.save()
       clipVisible(context, board)
+      if (current.animationActors?.some(a => a.crouched && !a.defeated)) {
+        for (const actor of current.animationActors) {
+          if (actor.kind !== 'enemy' || actor.defeated) continue
+          paintSight(context, size, sightTiles(board.map, actor, current.conditions?.[actor.id]))
+        }
+      }
       if (!current.walk?.enabled && !current.freeCombat) drawBoardOverlay(context, board, current.overlayCells)
       const presentedActors = presentedSpellActors(board.map)
       for (const renderer of current.effectRenderers ?? []) {
@@ -1262,7 +1269,9 @@ export default function TacticalBoard3D(props: Props) {
       view.placement.body.rotation.set(0, 0, 0)
       view.reactionX = 0; view.reactionZ = 0
       view.root.rotation.x = 0; view.root.rotation.z = 0
-      if (!latest.current.passClickThroughAnimation && !(latest.current.walk?.enabled && latest.current.walk.hero?.id === actor.id)) {
+      if (map && actor.kind === 'enemy' && latest.current.animationActors?.some(a => a.crouched && !a.defeated)) {
+        view.root.rotation.y = guardYaw(map, actor)
+      } else if (!latest.current.passClickThroughAnimation && !(latest.current.walk?.enabled && latest.current.walk.hero?.id === actor.id)) {
         const facing = councilFacing(map, actor, !!latest.current.royalAudience)
         if (facing != null) view.root.rotation.y = facing
       }
@@ -2576,6 +2585,7 @@ export default function TacticalBoard3D(props: Props) {
        а его подсказка переходит холсту. */
     let hoveredToken: HTMLElement | null = null
     const markHoveredActor = (actorId: string | null) => {
+      latest.current.onFigureHover?.(actorId)
       const next = actorId
         ? [...element.querySelectorAll<HTMLElement>('[data-actor-id]')].find((candidate) => candidate.dataset.actorId === actorId) ?? null
         : null
@@ -2755,6 +2765,11 @@ export default function TacticalBoard3D(props: Props) {
       if (event instanceof MouseEvent && event.altKey && latest.current.survey?.party) {
         if (!down?.moved) surveyTools.current.send(pointerCell(event))
         return
+      }
+      if (!down?.moved && !latest.current.onCancelAiming && event instanceof MouseEvent) {
+        pointerRay(event)
+        const id = actorAtPointer()
+        if (id && latest.current.onInspectEnemy?.(id)) return
       }
       if (!down?.moved) latest.current.onCancelAiming?.()
     }

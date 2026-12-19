@@ -315,7 +315,7 @@ pub fn assert_make_attack_result_fingerprint(result: &Value, commands: &[Value])
 /// События, чей `payload.request_fingerprint` подтверждает вход в бой с NPC.
 pub const NPC_COMBAT_PRIMARY_EVENT_TYPES: &[&str] = &["EncounterCreated", "PartyDecisionOpened"];
 /// События отдыха с отпечатком запроса.
-pub const REST_PRIMARY_EVENT_TYPES: &[&str] = &["RestStarted", "HitPointDieSpent", "RestCompleted"];
+pub const REST_PRIMARY_EVENT_TYPES: &[&str] = &["CampChanged", "RestStarted", "HitPointDieSpent", "RestCompleted"];
 /// События действий с предметом с отпечатком запроса.
 pub const ITEM_PRIMARY_EVENT_TYPES: &[&str] = &["SpellScrollScribed", "ItemEquipped", "ItemUnequipped", "ItemTransferred", "ItemAttunementChanged", "ItemUsed", "MagicItemActivationChanged"];
 /// Событие обыска с отпечатком запроса.
@@ -387,7 +387,11 @@ pub fn rest_command_fingerprint(command: &Value) -> String {
     let mut semantic = Map::new();
     semantic.insert("type".into(), Value::String(kind.clone()));
     semantic.insert("actor_id".into(), Value::String(field(command, "actor_id")));
-    if kind == "StartRest" {
+    if kind == "CampAction" {
+        for key in ["camp_action", "camp_id", "speech", "companion"] {
+            semantic.insert(key.into(), Value::String(field(command, key)));
+        }
+    } else if kind == "StartRest" {
         let long = get(Some(command), "kind").and_then(Value::as_str) == Some("long");
         semantic.insert("kind".into(), json!(if long { "long" } else { "short" }));
     } else {
@@ -405,7 +409,7 @@ pub fn assert_rest_idempotency(journal: &dyn DuplicateLookup, campaign_id: &str,
         return Ok(());
     };
     let primary = primary_events(&duplicate, REST_PRIMARY_EVENT_TYPES);
-    if command_type(command) != "StartRest" && !js::truthy(get(Some(command), "rest_id")) {
+    if !matches!(command_type(command).as_str(), "StartRest" | "CampAction") && !js::truthy(get(Some(command), "rest_id")) {
         let rest_ids: IndexSet<String> = primary.iter().map(|event| get(get(Some(event), "payload"), "rest_id")).filter(|value| js::truthy(*value)).map(js::string).collect();
         if rest_ids.len() == 1 {
             if let Some(rest_id) = rest_ids.first() {
@@ -507,12 +511,16 @@ pub fn character_build_fingerprint(command: &Value) -> String {
             },
         })
     } else {
-        json!({
+        let mut selection = json!({
             "command_type": "SetSpellSelections",
             "actor_id": field(command, "actor_id"),
             "known_spell_ids": sorted_unique_strings(get(source, "known_spell_ids")),
             "prepared_spell_ids": sorted_unique_strings(get(source, "prepared_spell_ids")),
-        })
+        });
+        if let Some(class) = get(source, "spell_class") {
+            selection["spell_class"] = class.clone();
+        }
+        selection
     };
     digest(&semantic)
 }

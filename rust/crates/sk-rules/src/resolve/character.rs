@@ -30,7 +30,8 @@ fn push_draft(r: &mut Resolve<'_>, draft: &Value) {
 /// нет ни привилегии, ни требования заполнять дополнительные места.
 fn open_bard_secrets(actor: Option<&Value>, payload: &mut Value) {
     let Some(hero) = actor.filter(|hero| hero["characterClass"] == "bard" && !hero["bardSecrets"].is_object()) else { return };
-    let level = js::safe_int(payload.get("level_after").or_else(|| hero.get("level")), 1);
+    let level = js::safe_int(payload.pointer("/multiclass/patch/classLevels/bard").or_else(|| hero.pointer("/classLevels/bard"))
+        .or_else(|| payload.get("level_after")).or_else(|| hero.get("level")), 1);
     let subclass = payload.get("subclass").or_else(|| hero.get("subclass")).and_then(Value::as_str);
     if level >= 10 || (level >= 6 && subclass == Some("Коллегия знаний")) {
         payload["bard_secrets_version"] = json!(1);

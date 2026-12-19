@@ -8,6 +8,22 @@ const wolf = { id: 'wolf', name: 'Волк', encountered: true, victories: 1, ob
 const common = { id: 'owl', name: 'Сова', encountered: false }
 const book = { version: 1, actorId: reader.actorId, owned: true, library: { accessible: true }, entries: [common, wolf] }
 
+test('Осмотр выбирает только личные результаты по этой цели и спрашивает страницу у сервера', async t => {
+  const hit = { actor_id: reader.actorId, target_id: 'enemy&1', damage_type: 'cold', response: 'resistant' }
+  const combat = {
+    observed_defenses: [hit, { ...hit, response: 'vulnerable', actor_id: 'ally' }, { ...hit, response: 'vulnerable', target_id: 'other' }],
+    observed_immunities: [{ ...hit, actor_id: 'ally' }],
+  }
+  const facts = actor => client.personalDefenses(combat, actor, hit.target_id).map(([, list]) => list.length)
+  assert.deepEqual(facts(reader.actorId), [1, 0, 0])
+  assert.deepEqual(facts('ally'), [0, 1, 1])
+  t.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(url, '/api/campaigns/A%2FB/bestiary?actorId=hero%232&inspect=enemy%261')
+    return Response.json({ ...book, inspectedPage: wolf.id })
+  })
+  assert.equal((await client.readBestiary(reader, new AbortController().signal, hit.target_id)).inspectedPage, wolf.id)
+})
+
 test('Полевой бестиарий показывает только личные встречи. Библиотека добавляет открытые статьи', () => {
   assert.deepEqual(client.visiblePages(book, false, ''), [wolf])
   assert.deepEqual(client.visiblePages(book, true, ' СОВ '), [common])

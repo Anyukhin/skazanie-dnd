@@ -90,7 +90,7 @@ function findSubclass(option: PhbClassCatalogEntry | null, raw: unknown) {
   return subclassOptionsFor(option).find((entry) => [entry.id, entry.label, ...(entry.aliases ?? [])].some((value) => token(value) === needle)) ?? null
 }
 
-function classToolOptions(option: PhbClassCatalogEntry | null, catalog: PhbCharacterOptionsCatalog) {
+export function classToolOptions(option: PhbClassCatalogEntry | null, catalog: PhbCharacterOptionsCatalog) {
   return list(option?.tool_choice?.options).map((entry) => {
     const id = idOf(entry)
     return { id, label: optionLabel(id, catalog.tools) }

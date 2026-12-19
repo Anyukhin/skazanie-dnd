@@ -15,6 +15,8 @@
 //! и спрашивают `validateCommand` (мягкую проверку сверки — через
 //! [`crate::resolve::api::validate`]), как JS.
 
+pub mod approach;
+
 use serde_json::{json, Map, Value};
 use sk_core::{game, js, text};
 use sk_geometry::Point;
@@ -449,9 +451,14 @@ pub fn preview_approach_attack(raw_state: &Value, actor_id: &str, target_id: &st
     let attack = Value::Object(attack);
     let mut attack_refusal: Option<Halt> = None;
     let step = |point: Point, path_map: Option<&sk_tactical::tactical_map::TacticalMap>| cost.step_cost_on(point, path_map);
-    let mut candidates: Vec<(Point, Vec<Point>, f64)> = Vec::new();
-    for dx in -radius..=radius {
-        for dy in -radius..=radius {
+    // Якорь стоит в углу тела. Досягаемость проверяем с каждой стороны,
+    // в том числе у дальней грани большой цели.
+    let low = 1 - sk_geometry::actor_footprint::footprint_size_for(actor) - radius;
+    let high = sk_geometry::actor_footprint::footprint_size_for(target) - 1 + radius;
+    let reach = js::safe_int(profile.get("range_feet"), 5) as f64;
+    let mut candidates: Vec<(Point, Vec<Point>, f64, Option<Value>)> = Vec::new();
+    for dx in low..=high {
+        for dy in low..=high {
             let to = Point::new(target_at.x + dx as f64, target_at.y + dy as f64);
             if !actor_footprint_fits(&state, actor_id, to, FitOptions { map: Some(map), cells: Some(&cells), occupied: Some(&occupied), ..FitOptions::default() }) {
                 continue;
@@ -463,11 +470,23 @@ pub fn preview_approach_attack(raw_state: &Value, actor_id: &str, target_id: &st
             if !path.is_empty() && assert_voluntary_movement_path(&state, actor_id, from, to, &path).is_err() {
                 continue;
             }
-            let total: f64 = path.iter().map(|cell| cost.step_cost_on(*cell, map)).sum();
+            let mut at_destination = state_at(&state, actor_id, to);
+            let mut exact = None;
+            let total = if path.is_empty() && forecast_in_range(&state, actor_id, target_id, weapon_item.as_ref())? {
+                at_destination = state.as_ref().clone();
+                0.0
+            } else if let Some(point) = approach::melee_point(&state, actor_id, target_id, to, reach) {
+                let Some(total) = crate::geometry::walk::combat::planned_cost_to(&state, actor_id, &path, &point) else { continue };
+                at_destination["mechanics"]["positions"][actor_id]["combat_point"] = point.clone();
+                exact = Some(point);
+                total
+            } else {
+                if path.is_empty() { continue; }
+                path.iter().map(|cell| cost.step_cost_on(*cell, map)).sum()
+            };
             if total > budget {
                 continue;
             }
-            let at_destination = state_at(&state, actor_id, to);
             if !forecast_in_range(&at_destination, actor_id, target_id, weapon_item.as_ref())? {
                 continue;
             }
@@ -481,20 +500,20 @@ pub fn preview_approach_attack(raw_state: &Value, actor_id: &str, target_id: &st
                 }
                 Err(error) => return Err(error),
             }
-            candidates.push((to, path, total));
+            candidates.push((to, path, total, exact));
         }
     }
-    // `dx`/`dy` от `-radius` — тот же порядок, что `x`/`y` от `target - radius` в JS.
     candidates.sort_by(|a, b| by_cost_then_cell((a.2, a.0), (b.2, b.0)));
-    let Some((to, path, total)) = candidates.into_iter().next() else {
+    let Some((to, path, total, exact)) = candidates.into_iter().next() else {
         return Err(attack_refusal.unwrap_or_else(|| rule("Не хватает свободного пути или скорости, чтобы подойти и атаковать", "APPROACH_UNREACHABLE")));
     };
-    let movement = json!({ "command_type": "MoveActor", "actor_id": actor_id, "to": point_json(to), "server_authoritative": true });
-    if !path.is_empty() {
-        validate_from(&movement, &state, actor_id)?;
-    }
+    let mut movement = json!({ "command_type": "MoveActor", "actor_id": actor_id, "to": point_json(to), "server_authoritative": true });
     let mut commands = Vec::new();
-    if !path.is_empty() {
+    if !path.is_empty() || exact.is_some() {
+        if let Some(point) = exact {
+            movement["combat_point"] = point;
+        }
+        validate_from(&movement, &state, actor_id)?;
         commands.push(movement);
     }
     commands.push(attack);

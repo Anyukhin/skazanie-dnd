@@ -3570,7 +3570,7 @@ impl AutonomousCampaignOrchestrator {
     pub fn run_combat(&self, campaign_id: &str, idempotency_prefix: &str, max_turns: i64) -> OrchestratorResult<Value> {
         let mut turns: Vec<Value> = Vec::new();
         let mut iteration = 0;
-        while iteration < max_turns {
+        loop {
             let loaded = self.load(campaign_id)?;
             let state = &loaded.state;
             let combat = at(Some(state), &["mechanics", "combat"]);
@@ -3581,13 +3581,20 @@ impl AutonomousCampaignOrchestrator {
             let actor = game::find_actor(state, &actor_id);
             let living_enemies: Vec<&Value> = list(state.get("enemies")).iter().filter(|enemy| game::is_living_actor(enemy)).collect();
             let living_heroes: Vec<&Value> = list(state.get("players")).iter().filter(|hero| game::is_living_actor(hero) && !game::world_bystander(state, &game::actor_id(hero))).collect();
+            // Последний разрешённый ход мог вывести из боя всю сторону.
+            // Разрешаем только служебный EndCombat, без нового хода или реакции.
+            let finishing = living_enemies.is_empty() || living_heroes.is_empty();
+            let reaction = get(combat, "reaction_window").filter(|window| js::truthy(Some(window)));
+            if iteration > max_turns || (iteration == max_turns && (!finishing || reaction.is_some())) {
+                return Err(OrchestratorError::plain(format!("Autonomous combat exceeded {max_turns} turns")));
+            }
             let mut hero_rule = String::new();
-            let commands: Vec<Value> = if let Some(window) = get(combat, "reaction_window").filter(|window| js::truthy(Some(window))) {
+            let commands: Vec<Value> = if let Some(window) = reaction {
                 // Выбор реакции — такая же серверная политика, как и выбор хода.
                 let plan = plan_hero_reaction(state, Some(window));
                 hero_rule = plan.rule;
                 plan.commands
-            } else if living_enemies.is_empty() || living_heroes.is_empty() {
+            } else if finishing {
                 let mut command = Map::new();
                 command.insert("command_type".into(), str_value("EndCombat"));
                 let actor_value = str_value(actor_id.clone());
@@ -3607,7 +3614,8 @@ impl AutonomousCampaignOrchestrator {
                 plan.commands
             };
             let key = format!("{idempotency_prefix}:{}:v{}", iteration + 1, loaded.state_version);
-            let committed = self.run_commands(campaign_id, &key, &commands, &json!({ "isNpcScheduler": game::is_enemy_actor(state, &actor_id) }), None)?;
+            // Планировщики героя и NPC проверяют путь в метрических координатах.
+            let committed = self.run_commands(campaign_id, &key, &commands, &json!({ "metricCombat": true, "isNpcScheduler": game::is_enemy_actor(state, &actor_id) }), None)?;
             let mut turn = Map::new();
             turn.insert("actor_id".into(), str_value(actor_id.clone()));
             turn.insert("commands".into(), Value::Array(commands.iter().map(|command| command.get("command_type").cloned().unwrap_or(Value::Null)).collect()));
@@ -3618,7 +3626,6 @@ impl AutonomousCampaignOrchestrator {
             turns.push(object(turn));
             iteration += 1;
         }
-        Err(OrchestratorError::plain(format!("Autonomous combat exceeded {max_turns} turns")))
     }
 
     /// `completeEncounter({ campaignId, outcome })`: итог встречи, награды по

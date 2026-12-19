@@ -47,15 +47,24 @@ fn every_counter_sells_its_catalogue_at_the_displayed_price() {
     let shops = data["vendors"].as_array().unwrap();
     assert_eq!(shops.len(), 19);
     for shop in shops {
-        let state = scene(shop);
         for item in shop["stock"].as_array().unwrap() {
+            let mut state = scene(shop);
             let cmd = order(shop, item);
+            let price = item["price_cp"].as_i64().unwrap();
+            if price > 8000 {
+                assert_eq!(
+                    execute(&state, &cmd, "hero").unwrap_err(),
+                    "INSUFFICIENT_FUNDS"
+                );
+            }
+            let gold = 80.max((price + 99) / 100);
+            state["players"][0]["currency"] = json!({"gold":gold});
             let events = execute(&state, &cmd, "hero").unwrap_or_else(|e| panic!("{cmd}: {e}"));
             let after = replay_events(&state, &events).unwrap();
             let hero = &after["players"][0];
             assert_eq!(
                 currency_to_copper(hero.get("currency")),
-                8000 - item["price_cp"].as_i64().unwrap(),
+                gold * 100 - price,
                 "{cmd}"
             );
             assert!(
@@ -133,4 +142,53 @@ fn rejects_remote_foreign_stale_and_unaffordable_orders() {
         execute(&state, &cmd, "hero").unwrap_err(),
         "MERCHANT_NOT_PRESENT"
     );
+}
+
+#[test]
+fn alchemist_scrolls_require_2014_and_keep_their_stock_after_replay() {
+    let data: Value = serde_json::from_str(SHOPS).unwrap();
+    let shop = data["vendors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|shop| shop["id"] == "astohan-stormberg-shop-38")
+        .unwrap();
+    for (spell, price) in [("magic-missile", 2500), ("misty-step", 7500)] {
+        let mut state = scene(shop);
+        let id = format!("spell-scroll-{spell}");
+        let cmd = order(shop, &json!({"stock_id":id}));
+        assert_eq!(
+            execute(&state, &cmd, "hero").unwrap_err(),
+            "STOCK_NOT_FOUND"
+        );
+        state["ruleset_id"] = json!("dnd_5e_2014");
+        state["ruleset_version"] = json!("2014.1.0");
+        state["enabled_house_rules"] = json!(["skazanie:2014-preview-legacy-catalogs-v1"]);
+        let view = merchant_view_for(&state, shop.get("id"), Some(&json!("hero"))).unwrap();
+        let quote = view["buy_quotes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|q| q["stock_id"] == id)
+            .unwrap();
+        assert_eq!(quote["unit_price_cp"], price);
+        assert_eq!(quote["available_quantity"], 3);
+        let events = execute(&state, &cmd, "hero").unwrap();
+        let after = replay_events(&state, &events).unwrap();
+        let hero = &after["players"][0];
+        assert_eq!(currency_to_copper(hero.get("currency")), 8000 - price);
+        let item = &hero["inventory"][0];
+        assert_eq!(item["catalog_id"], format!("dnd_5e_2014:{id}"));
+        let capabilities =
+            sk_items::item_catalog::item_viewer_capabilities(Some(item), "dnd_5e_2014").unwrap();
+        assert_eq!(capabilities["use"]["spell_id"], spell);
+        let view = merchant_view_for(&after, shop.get("id"), Some(&json!("hero"))).unwrap();
+        let quote = view["buy_quotes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|q| q["stock_id"] == id)
+            .unwrap();
+        assert_eq!(quote["available_quantity"], 2);
+    }
 }

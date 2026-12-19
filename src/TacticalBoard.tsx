@@ -242,6 +242,8 @@ export type TacticalBoardProps = {
   onCellHover?: (point: BoardPoint | null) => void
   onCarryObject?: import('./board3d-telekinesis').CarryObject
   onCancelAiming?: () => void
+  onInspectEnemy?: (id: string) => boolean
+  onFigureHover?: (id: string | null) => void
   /** Enter подтверждает уже собранный список целей; пробел продолжает выбор. */
   onConfirmAiming?: () => void
   /** Короткое предупреждение возле прицела, без перекрывающего карту меню. */

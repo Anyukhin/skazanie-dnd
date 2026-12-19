@@ -174,6 +174,29 @@ fn adjudicator_plans_match() {
     check_source("plan");
 }
 
+#[test]
+fn even_sized_target_can_be_reached_and_attacked() {
+    // Сова 2×2 за двумя лежащими героями. Из центра любой свободной
+    // клетки удар не достаёт даже при свободном подходе к телу.
+    let args = args_of(&FIXTURE.cases[10]);
+    let mut state = args[0].clone();
+    assert_eq!(state["mechanics"]["positions"]["owl"], json!({"x":4,"y":4}));
+    let step = party_tactics::plan_hero_combat_command(&state, "fighter").unwrap();
+    assert_eq!(step.command["command_type"], "MoveActor", "{:?}", step.command);
+    assert!(step.command["combat_point"].is_object());
+    assert!(engine_acceptance("planHeroCombatCommand", &state, &step.to_json())["ok"].is_number());
+    let mut position = step.command["to"].clone();
+    position["combat_point"] = step.command["combat_point"].clone();
+    state["mechanics"]["positions"]["fighter"] = position;
+    let attack = party_tactics::plan_hero_combat_command(&state, "fighter").unwrap();
+    assert_eq!(attack.command["command_type"], "MakeAttack");
+    assert_eq!(attack.command["target_id"], "owl");
+    // В проекции противника нет ОЗ. При исполнении сервер их знает.
+    assert!(state["enemies"][0].get("hp").is_none());
+    let resolved = engine_acceptance("planHeroCombatCommand", &technical_copy(&state), &attack.to_json());
+    assert!(resolved["ok"].is_number(), "{resolved}");
+}
+
 fn dice() -> ServiceDice<DiceService<FixedRng>> {
     ServiceDice::new(DiceService::deterministic(FixedRng(10), "test-roll"))
 }
@@ -286,7 +309,8 @@ fn check_plan(index: usize, case: &Value, tally: &mut Tally) {
         if !fallback {
             let actor_id = js::s(command.get("actor_id"));
             let technical = technical_copy(state);
-            let context = Context::from_json(&json!({ "serverAuthoritativeCombat": true, "allowedActorIds": [actor_id] }));
+            // Стенд исполняет эти шаги с metricCombat (combat_lab/runner.rs).
+            let context = Context::from_json(&json!({ "serverAuthoritativeCombat": true, "metricCombat": true, "allowedActorIds": [actor_id] }));
             let mut uuid = sk_rules::context::sequence_uuids("t2");
             match validate(&command, &technical, &context, &mut uuid) {
                 Ok(_) => tally.validated += 1,
@@ -365,7 +389,7 @@ fn engine_acceptance(f: &str, state: &Value, ok: &Value) -> Value {
     }
     let command = js::spread(ok.get("command").unwrap_or(&Value::Null), json!({ "campaign_id": "T2", "command_id": "t2:1" }));
     let actor_id = js::string(command.get("actor_id"));
-    let context = Context::from_json(&json!({ "serverAuthoritativeCombat": true, "allowedActorIds": [actor_id] }));
+    let context = Context::from_json(&json!({ "serverAuthoritativeCombat": true, "metricCombat": true, "allowedActorIds": [actor_id] }));
     let mut dice = dice();
     let mut uuid = sk_rules::context::sequence_uuids("t2");
     accepted(resolve_command(&command, state, &mut dice, &context, &mut uuid).map(|outcome| outcome.resolved().events.len()))

@@ -1,3 +1,4 @@
+import { terrainMarkCells } from './terrain-marks'
 import { cellAt, movementStepBlocked, revealedAt, spellBarrierMap } from './tactical-map-client'
 import {
   footprintCellsFor as serverFootprintCellsFor,
@@ -181,13 +182,21 @@ export function pointInAreaEffect(effect: AreaEffectWithCells, point: { x: numbe
   return Math.max(Math.abs(point.x - effect.center.x), Math.abs(point.y - effect.center.y)) <= radiusCells
 }
 
+function frozenCells(state: GameState, map?: TacticalMap | null) {
+  return terrainMarkCells(state.mechanics?.terrain_marks, {
+    combatActive: state.mechanics?.combat?.active === true,
+    round: Number(state.mechanics?.combat?.round ?? 0),
+    minute: Number(state.mechanics?.world_time?.elapsed_minutes ?? 0),
+  }, map?.locationId).filter(cell => cell.kind === 'ice')
+}
+
 /**
  * Активные области и `moveCost` карты зеркалят единую доплату Rules Engine
  * перед MoveActor. Совпавшие источники не складываются.
  */
 export function isDifficultTerrain(state: GameState, point: { x: number; y: number }, map?: TacticalMap | null) {
   const mapCost = map ? Number(cellAt(map, point.x, point.y)?.moveCost) || 1 : 1
-  if (mapCost > 1) return true
+  if (mapCost > 1 || frozenCells(state, map).some(cell => cell.x === point.x && cell.y === point.y)) return true
   return (state.mechanics?.active_effects ?? []).some((effect) => (
     effect.difficult_terrain === true && pointInAreaEffect(effect as AreaEffectWithCells, point)
   ))
@@ -197,6 +206,7 @@ export function isDifficultTerrain(state: GameState, point: { x: number; y: numb
  * скрытые клетки. Индекс нужен, чтобы не обходить все заросли на каждом шаге. */
 export function terrainMultiplierAt(state: GameState, map: TacticalMap | null | undefined, waterWalk: boolean) {
   const cells = new Map<string, number>()
+  for (const cell of frozenCells(state, map)) cells.set(boardPositionKey(cell.x, cell.y), 2)
   const templates: Array<[AreaEffectWithCells, number]> = []
   for (const effect of state.mechanics?.active_effects ?? []) {
     if (!effect.difficult_terrain) continue
@@ -775,6 +785,7 @@ const CONDITION_LABELS: Record<string, string> = {
   'weapon-coated': 'Клинок смазан чем-то тёмным',
   // Горящая трава, правило дома «как в BG3» (`rust/crates/sk-rules/src/burning_surface.rs`).
   ablaze: 'Горит',
+  'surface-charge': 'Под напряжением',
 }
 
 const IMPLEMENTED_CONDITIONS = new Set([
@@ -996,7 +1007,7 @@ function enabledContractCondition(id: string) {
   return null
 }
 
-export function conditionPresentation(condition: { id: string; duration?: string | null; effect_id?: string | null } | string) {
+export function conditionPresentation(condition: { rider_damage_type?: string | null; id: string; duration?: string | null; effect_id?: string | null } | string) {
   const id = String(typeof condition === 'string' ? condition : condition.id)
   const duration = typeof condition === 'string' ? null : condition.duration
   const isAbsorbingElement = id.startsWith('absorbing-element:') || id.startsWith('absorbing-element-rider:')
@@ -1005,12 +1016,17 @@ export function conditionPresentation(condition: { id: string; duration?: string
     ? 'implemented'
     : contract || PARTIAL_CONDITIONS.has(id) ? 'partial' : 'marker'
   const statusLabel = status === 'implemented' ? 'эффект работает' : status === 'partial' ? 'эффект частичный' : 'только маркер'
-  const explanation = contract?.explanation ?? (id === 'hidden'
+  const fireCoating = typeof condition !== 'string' && condition.rider_damage_type === 'fire'
+  const explanation = contract?.explanation ?? (id.startsWith('weapon-coated:')
+    ? `Следующее попадание этим оружием нанесёт дополнительно 1к4 урона ${fireCoating ? 'огнём' : 'ядом'}. Промах сохраняет покрытие.`
+    : id === 'hidden'
     ? 'Герой спрятался. Атака оружием выдаст его местоположение.'
     : id === 'resistance-d4'
     ? 'Добавляет 1к4 к одному спасброску — до или после броска.'
+    : id === 'surface-charge'
+      ? 'Разряд от воды наносит 1к4 урона электричеством в начале хода. Повторный вход до разряда не усиливает урон.'
     : id === 'ablaze'
-      ? 'Горящая трава подожгла существо: 1к4 урона огнём в начале каждого его хода, три хода. Тушат союзник рядом действием, вода и зелье лечения.'
+      ? 'Горящая поверхность подожгла существо: 1к4 урона огнём в начале каждого его хода, три хода. Тушат союзник рядом действием, вода и зелье лечения.'
     : id.startsWith('absorbing-element-rider:')
       ? `Следующая собственная ближняя атака может израсходовать ${absorbingElementLabel(id).replace('Стихийный заряд: ', 'заряд ')}; заряд действует до конца следующего собственного хода.`
       : id.startsWith('absorbing-element:')
@@ -1024,7 +1040,7 @@ export function conditionPresentation(condition: { id: string; duration?: string
     id,
     instanceKey: typeof condition === 'string' || !condition.effect_id ? id : `${id}:${condition.effect_id}`,
     label: CONDITION_LABELS[id] ?? contract?.label
-      ?? (id.startsWith('weapon-coated:') ? 'Оружие смазано ядом'
+      ?? (id.startsWith('weapon-coated:') ? (fireCoating ? 'Оружие в огне · +1к4' : 'Оружие смазано ядом')
         : isAbsorbingElement ? absorbingElementLabel(id)
           : id.startsWith('resistance-') ? `Бонус спасброска: ${humanizeConditionId(id.slice('resistance-'.length))}`
           : humanizeConditionId(id)),

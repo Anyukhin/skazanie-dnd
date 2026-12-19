@@ -1,4 +1,6 @@
 import { useSaleMarks } from './SaleMarksProvider'
+import { LevelClassPicker } from './LevelClassPicker'
+import { classSheet, classIncreases, improvementLevels, levelClassPlan, setClassSpells, type LevelClassChoice } from './multiclass'
 import { Tag as SaleTag } from 'lucide-react'
 import { canMark } from './sale-marks'
 import { TipTerms } from './TipTerms'
@@ -211,7 +213,7 @@ function CharacterDevelopmentWizard({
         </div>
       </header>
       <div className="hf-body" data-advancement={inGame || undefined}>
-        {inGame && <AdvancementHistory table={panel.table} />}
+        {inGame && <AdvancementHistory key={panel.label} table={panel.table} />}
         <main className="hf-options" ref={mainRef} inert={saving} aria-busy={saving}>{children}</main>
         {!inGame && preview}
         <aside className="hf-summary" aria-label="Итог развития">
@@ -242,8 +244,11 @@ function CharacterDevelopmentWizard({
 /** Свой портрет героя (этап В5): есть только у того, кому сервер его разрешит. */
 export type CustomImageControls = { upload: (blob: Blob, key: string) => Promise<void>; reset: (key: string) => Promise<void> }
 
-export function CharacterEditor({ player, status, resources, appearance, combatActive = false, progression, rulesetId, phbCatalog, catalogPolicy, targetLevel = player.level, initialTab = 'sheet', requestLevelUp = false, onClose, onSave, onImport, onLevelUp, portraitControls }: { player: Player; status?: HeroStatus; resources?: NonNullable<GameMechanics['resources']>[string]; appearance?: ActorAppearance; progression?: GameMechanics['progression']; rulesetId?: string; phbCatalog?: PhbCharacterOptionsCatalog; catalogPolicy?: CatalogPolicy; targetLevel?: number; combatActive?: boolean; initialTab?: 'sheet' | 'story' | 'advancement' | 'preparation' | 'spells'; requestLevelUp?: boolean; onClose: () => void; onSave: (patch: Partial<Player>) => void | Promise<void>; onImport?: (source: string) => Promise<void>; onLevelUp: () => void | Promise<{ ok?: boolean; error?: string } | void>; portraitControls?: CustomImageControls }) {
+export function CharacterEditor({ player, status, resources, appearance, combatActive = false, progression, rulesetId, phbCatalog, catalogPolicy, targetLevel = player.level, initialTab = 'sheet', requestLevelUp = false, onClose, onSave, onImport, onLevelUp, portraitControls }: { player: Player; status?: HeroStatus; resources?: NonNullable<GameMechanics['resources']>[string]; appearance?: ActorAppearance; progression?: GameMechanics['progression']; rulesetId?: string; phbCatalog?: PhbCharacterOptionsCatalog; catalogPolicy?: CatalogPolicy; targetLevel?: number; combatActive?: boolean; initialTab?: 'sheet' | 'story' | 'advancement' | 'preparation' | 'spells'; requestLevelUp?: boolean; onClose: () => void; onSave: (patch: Partial<Player>) => void | Promise<void>; onImport?: (source: string) => Promise<void>; onLevelUp: (choice?: LevelClassChoice) => void | Promise<{ ok?: boolean; error?: string } | void>; portraitControls?: CustomImageControls }) {
   const [draft, setDraft] = useState<Player>(() => structuredClone(player))
+  const [levelChoice, setLevelChoice] = useState<LevelClassChoice>()
+  const [spellClass, setSpellClass] = useState<Player['characterClass']>()
+  const [historyClass, setHistoryClass] = useState<Player['characterClass']>()
   const [tab, setTab] = useState<'sheet' | 'story' | 'advancement'>(() => player.characterSetupStage === 'leveling' || initialTab === 'preparation' || initialTab === 'spells' ? 'advancement' : initialTab)
   const [notice, setNotice] = useState('')
   const [saving, setSaving] = useState(false)
@@ -263,6 +268,9 @@ export function CharacterEditor({ player, status, resources, appearance, combatA
     latest.current = player
     const changedLevel = previous.level !== player.level || previous.id !== player.id
     if (changedLevel) {
+      setLevelChoice(undefined)
+      setSpellClass(undefined)
+      setHistoryClass(player.classHistory?.at(-1))
       setPreviousLevel(previous.id === player.id && previous.level + 1 === player.level ? previous : undefined)
       setTableOpen(false)
     }
@@ -276,14 +284,25 @@ export function CharacterEditor({ player, status, resources, appearance, combatA
   }, [player])
   const patch = <K extends keyof Player>(key: K, value: Player[K]) => setDraft((current) => ({ ...current, [key]: value }))
   const classKey = playerClassKey(draft)
+  const primary = classSheet(draft)
+  const nextChoice = rulesetId === 'dnd_5e_2014' && !player.characterSetupRequired && !player.characterSetupStage && player.level < 12 && classKey
+    ? levelChoice ?? { class_id: classKey } : undefined
+  const plan = nextChoice && levelClassPlan(draft, nextChoice, catalogPolicy)
+  const classes = DND_CLASS_OPTIONS.filter(entry => draft.classLevels?.[entry.key])
+  const casters = classes.filter(entry => {
+    const rules = spellSelectionRules(classSheet(draft, entry.key), rulesetId)
+    return rules?.maximumSpellLevel || rules?.cantrips
+  })
+  const spellKey = casters.find(entry => entry.key === (spellClass ?? classKey))?.key ?? casters[0]?.key ?? classKey
+  const spellSheet = classSheet(draft, spellKey)
   const classOption = DND_CLASS_OPTIONS.find((entry) => entry.key === classKey)
   const subclassLevel = draft.subclassCatalogVersion === 'phb-2024-v1' ? 3 : classOption?.subclassLevel
   const milestones = classMilestones(classKey ?? '', subclassLevel, rulesetId)
   const fixedSubclass = rulesetId === 'dnd_5e_2014' && subclassLevel === 1
     && Boolean(player.phbCreation?.classChoices?.subclass && player.subclass)
   const subclasses = subclassOptionsFor(draft, catalogPolicy).filter((entry) => !fixedSubclass || entry.name === player.subclass)
-  const subclassUnlocked = Boolean(subclassLevel && draft.level >= subclassLevel)
-  const selection = spellSelectionRules(draft, rulesetId)
+  const subclassUnlocked = Boolean(subclassLevel && primary.level >= subclassLevel)
+  const selection = spellSelectionRules(spellSheet, rulesetId)
   const spellRules = selection?.maximumSpellLevel || selection?.cantrips ? selection : null
   const spellbookMaximum = spellRules?.spellbookMinimum ?? 0
   const classSkillRules = classSkillRulesFor(draft)
@@ -294,11 +313,11 @@ export function CharacterEditor({ player, status, resources, appearance, combatA
   ]
   const grantedSkills = skillGrants.flatMap(({ ids }) => ids.map((id) => id.replaceAll('-', '_')))
   const selectedClassSkills = draft.classSkillProficiencies ?? []
-  const featureChoiceGroups = featureChoiceGroupsFor(draft, catalogPolicy)
+  const featureChoiceGroups = featureChoiceGroupsFor(primary, catalogPolicy)
   const selectedFeatureIds = draft.selectedFeatureIds ?? []
-  const developmentSpells = fallbackCombatSpells(draft, rulesetId, catalogPolicy)
-  const knownSpellIds = draft.knownSpellIds ?? []
-  const preparedSpellIds = draft.preparedSpellIds ?? []
+  const developmentSpells = fallbackCombatSpells(spellSheet, rulesetId, catalogPolicy)
+  const knownSpellIds = spellSheet.knownSpellIds ?? []
+  const preparedSpellIds = spellSheet.preparedSpellIds ?? []
   const availableSpellIds = new Set(developmentSpells.map((spell) => spell.id))
   const unavailableSpellIds = [...new Set([...knownSpellIds, ...preparedSpellIds])].filter((id) => !availableSpellIds.has(id))
   const knownCantrips = developmentSpells.filter((spell) => spell.level === 0 && knownSpellIds.includes(spell.id)).length
@@ -320,7 +339,7 @@ export function CharacterEditor({ player, status, resources, appearance, combatA
   const featureChoicesRequired = Object.hasOwn(draft, 'selectedFeatureIds') || draft.level > player.level
   const featureChoicesValid = !featureChoicesRequired || featureChoiceGroups.every((group) => group.options.filter((option) => selectedFeatureIds.includes(option.id)).length === group.choiceCount)
   const subclassValid = !subclassUnlocked || (catalogPolicy ? subclasses.some((option) => option.name === draft.subclass) : Boolean(draft.subclass))
-  const abilityScoreChoiceLevels = classKey === 'fighter' ? [4, 6, 8, 12] : classKey === 'rogue' ? [4, 8, 10, 12] : [4, 8, 12]
+  const abilityScoreChoiceLevels = improvementLevels(draft)
   const stagedSetup = player.characterSetupStage === 'leveling'
   // Сервер закрывает поэтапное создание сразу после повышения до стартового
   // уровня: подготовка заклинаний не обязательна, и мастер прыгал на «Герой
@@ -358,7 +377,7 @@ export function CharacterEditor({ player, status, resources, appearance, combatA
   const abilityScoreChoicesValid = stagedAbilityScoreLevel == null || (improvementMode === 'feat' ? featResult?.ok === true : points.length === 2)
   const abilityScoreChoiceSaved = stagedAbilityScoreLevel == null
     || JSON.stringify(player.abilityScoreIncreases?.[String(stagedAbilityScoreLevel)] ?? []) === JSON.stringify(abilityScoreChoice)
-  const subclassSpellHint = spellRules?.schools && classKey === 'rogue' && !knownSpellIds.includes('mage-hand')
+  const subclassSpellHint = spellRules?.schools && spellKey === 'rogue' && !knownSpellIds.includes('mage-hand')
     ? 'Изучите обязательный заговор «Волшебная рука».'
     : spellRules?.schools && developmentSpells.filter((spell) => spell.level > 0 && knownSpellIds.includes(spell.id)
       && !spellRules.schools?.includes(spell.school ?? '')).length > (spellRules.unrestricted ?? 0)
@@ -416,13 +435,13 @@ export function CharacterEditor({ player, status, resources, appearance, combatA
   }, [developmentStage, draft.level])
 
   const toggleSpellId = (key: 'knownSpellIds' | 'preparedSpellIds', spellId: string, maximum: number, categoryIds: string[]) => {
-    const current = draft[key] ?? []
+    const current = spellSheet[key] ?? []
     const selected = current.includes(spellId)
     if (!selected && categoryIds.length >= maximum) {
       setNotice(`Достигнут лимит по правилам класса: ${maximum}. Сначала снимите другой выбор.`)
       return
     }
-    patch(key, selected ? current.filter((id) => id !== spellId) : [...current, spellId])
+    setDraft(value => setClassSpells(value, spellKey, { [key]: selected ? current.filter((id) => id !== spellId) : [...current, spellId] }))
     setNotice('')
   }
 
@@ -445,7 +464,7 @@ export function CharacterEditor({ player, status, resources, appearance, combatA
       }
       const maximum = spellbookMaximum
       toggleSpellId('knownSpellIds', spellId, maximum, developmentSpells.filter((entry) => entry.level > 0 && knownSpellIds.includes(entry.id)).map((entry) => entry.id))
-      if (knownSpellIds.includes(spellId)) patch('preparedSpellIds', preparedSpellIds.filter((id) => id !== spellId))
+      if (knownSpellIds.includes(spellId)) setDraft(value => setClassSpells(value, spellKey, { preparedSpellIds: preparedSpellIds.filter((id) => id !== spellId) }))
       return
     }
     if (spellRules.mode === 'spellbook' && !knownSpellIds.includes(spellId)) {
@@ -511,6 +530,11 @@ export function CharacterEditor({ player, status, resources, appearance, combatA
 
   const saveCharacter = async (advance = false) => {
     if (saving) return { ok: false, error: 'Сохранение уже выполняется' }
+    if (advance && plan?.error) {
+      setDevelopmentStage('class')
+      setNotice(plan.error)
+      return { ok: false, error: plan.error }
+    }
     if (!developmentValid) {
       setTab('advancement')
       setNotice(developmentHint)
@@ -518,7 +542,7 @@ export function CharacterEditor({ player, status, resources, appearance, combatA
     }
     const sanitized = {
       ...draft,
-      selectedFeatureIds: normalizedSelectedFeatures(draft, catalogPolicy),
+      selectedFeatureIds: normalizedSelectedFeatures(primary, catalogPolicy),
       ...(stagedAbilityScoreLevel != null ? improvementMode === 'feat' && featChoice.feat
         ? { levelFeats: { ...(draft.levelFeats ?? {}), [String(stagedAbilityScoreLevel)]: featChoice.feat } }
         : { abilityScoreIncreases: { ...(draft.abilityScoreIncreases ?? {}), [String(stagedAbilityScoreLevel)]: abilityScoreChoice } } : {}),
@@ -529,7 +553,8 @@ export function CharacterEditor({ player, status, resources, appearance, combatA
       await Promise.resolve(onSave(sanitized))
       const shouldAdvance = advance && (!stagedSetup || draft.level < setupTargetLevel)
       if (shouldAdvance) {
-        const result = await Promise.resolve(onLevelUp())
+        const command = draft.classLevels || nextChoice?.class_id !== classKey ? plan?.command : undefined
+        const result = await Promise.resolve(onLevelUp(command))
         if (result && result.ok === false) throw new Error(result.error || 'Не удалось перейти к следующему уровню')
         if (!stagedSetup) {
           setLevelUpRequested(false)
@@ -552,7 +577,12 @@ export function CharacterEditor({ player, status, resources, appearance, combatA
   const developmentSummary = [
     ...(takenFeats.length > 0 ? [{ label: 'Черты', value: takenFeats.map((feat) => phbCatalog?.feats.find((entry) => entry.id === feat.id)?.name ?? feat.id).join(', ') }] : []),
     ...(improvementMode === 'feat' && featChoice.feat ? [{ label: 'Выбрана черта', value: phbCatalog?.feats.find((entry) => entry.id === featChoice.feat?.id)?.name ?? featChoice.feat.id }] : []),
-    { label: 'Класс', value: classOption?.label ?? '' },
+    { label: 'Класс', value: draft.classLevels ? playerRoleLabel(draft) : classOption?.label ?? '' },
+    ...(plan ? [{ label: 'При повышении', value: [plan.option.label + ' ' + plan.current.level + ' → ' + plan.next.level,
+      nextChoice?.multiclass_subclass, plan.skills.find(skill => skill.id === nextChoice?.multiclass_skill)?.name,
+      ...plan.groups.flatMap(group => group.options.filter(item => plan.selected.includes(item.id)).map(item => item.name)),
+    ].filter(Boolean).join(' · ') }] : []),
+    ...(casters.length ? [{ label: 'Магия класса', value: casters.find(entry => entry.key === spellKey)?.label ?? '' }] : []),
     { label: 'Уровень', value: stagedSetup ? `${draft.level} из ${setupTargetLevel}` : `${draft.level}` },
     { label: milestones.title, value: draft.subclass || (subclassUnlocked ? 'нужно выбрать' : milestones.choice) },
     { label: 'Навыки класса', value: classSkillRules ? `${selectedClassSkills.length}/${classSkillRules.choiceCount}` : 'не требуется' },
@@ -564,24 +594,32 @@ export function CharacterEditor({ player, status, resources, appearance, combatA
       : { label: 'Подготовлено', value: `${preparedLeveled} из ${spellRules.preparedLimit}` }] : []),
     ...(preparedLeveled ? [{ label: 'Заклинания', value: preparedNames }] : []),
   ]
+  const viewedClass = classes.find(entry => entry.key === historyClass) ?? classOption
   const panel = {
-    table: { player: draft, policy: catalogPolicy, rulesetId, catalog: phbCatalog, increases: abilityScoreChoiceLevels, subclassLevel },
-    label: classOption?.label ?? draft.role, appearance, previous: previousLevel, saved: player,
+    table: { player: classSheet(draft, viewedClass?.key), policy: catalogPolicy, rulesetId, catalog: phbCatalog,
+      increases: classIncreases(viewedClass?.key), subclassLevel: viewedClass === classOption ? subclassLevel : viewedClass?.subclassLevel },
+    label: viewedClass?.label ?? draft.role, appearance, previous: previousLevel && classSheet(previousLevel, viewedClass?.key), saved: classSheet(player, viewedClass?.key),
     points: improvementMode === 'abilities' ? points : [], open: tableOpen, setOpen: setTableOpen,
   }
   const developmentContent = <div className="development-stage-content">
     {developmentStage === 'class' && <section className="advancement-block development-stage-intro">
-      <LevelChanges key={draft.level} table={panel.table} label={panel.label} />
-      {milestones.magic && <p>Магия {milestones.magic}. {classKey === 'paladin' ? 'У паладина нет классовых заговоров. На шаге «Магия» подготовьте заклинания до боя.' : 'На шаге «Магия» выберите известные заклинания.'}</p>}
-      {milestones.difference && <p>{milestones.difference}</p>}
+      {plan && nextChoice && <LevelClassPicker player={draft} plan={plan} choice={nextChoice} catalog={phbCatalog} policy={catalogPolicy}
+        onChange={choice => { setLevelChoice(choice); setNotice('') }} />}
+      {classes.length > 1 && <nav className="advancement-level-filter" aria-label="Полученные уровни классов">
+        {classes.map(entry => <button key={entry.key} type="button" className={entry === viewedClass ? 'active' : ''} aria-pressed={entry === viewedClass}
+          onClick={() => setHistoryClass(entry.key)}>{entry.label} {draft.classLevels?.[entry.key]}</button>)}
+      </nav>}
+      <LevelChanges key={panel.label + draft.level} table={panel.table} label={panel.label} />
+      {viewedClass === classOption && milestones.magic && <p>Магия {milestones.magic}. {classKey === 'paladin' ? 'У паладина нет классовых заговоров. На шаге «Магия» подготовьте заклинания до боя.' : 'На шаге «Магия» выберите известные заклинания.'}</p>}
+      {viewedClass === classOption && milestones.difference && <p>{milestones.difference}</p>}
     </section>}
     {developmentStage === 'subclass' && <section className="advancement-block development-stage-panel">
       <SubclassBook options={subclasses} value={draft.subclass}
-        classId={classKey ?? ''} classNameRu={panel.label} level={subclassLevel} locked={fixedSubclass}
-        player={draft} policy={catalogPolicy} rulesetId={rulesetId} onChange={nextSubclass => {
+        classId={classKey ?? ''} classNameRu={classOption?.label ?? draft.role} level={subclassLevel} locked={fixedSubclass}
+        player={primary} policy={catalogPolicy} rulesetId={rulesetId} onChange={nextSubclass => {
         setDraft((current) => {
           const next = { ...current, subclass: nextSubclass }
-          return { ...next, selectedFeatureIds: normalizedSelectedFeatures(next, catalogPolicy) }
+          return { ...next, selectedFeatureIds: normalizedSelectedFeatures(classSheet(next), catalogPolicy) }
         })
       }} />
     </section>}
@@ -621,9 +659,14 @@ export function CharacterEditor({ player, status, resources, appearance, combatA
       <p>{draft.inventory.filter(item => item.equipped).map(item => item.name).join(', ') || 'Ничего не надето'}</p>
     </section>}
     {developmentStage === 'spells' && <section className="advancement-block spell-development">
+      {casters.length > 0 && <nav className="advancement-level-filter" aria-label="Заклинания по классам">
+        {casters.map(entry => <button key={entry.key} type="button" className={entry.key === spellKey ? 'active' : ''} aria-pressed={entry.key === spellKey}
+          onClick={() => { setSpellClass(entry.key); setHistoryClass(entry.key); setDevelopmentSearch(''); setSpellLevelFilter('combat'); setNotice('') }}>
+          {entry.label} {draft.classLevels?.[entry.key]}</button>)}
+      </nav>}
       <header><div><Sparkles size={17} /><span><strong>Заклинания</strong><small>{spellRules ? spellRules.mode === 'known' ? 'Известные заклинания' : spellRules.mode === 'spellbook' ? 'Книга и подготовка' : 'Подготовьте заклинания до боя' : 'Этот класс не использует заклинания'}</small></span></div>{spellRules && <b>до {spellRules.maximumSpellLevel} круга</b>}</header>
       {unavailableSpellIds.length > 0 && <div className="development-unavailable-spells" role="alert"><p>Эти заклинания недоступны для текущего класса, уровня или набора правил. Уберите их из выбора, чтобы продолжить.</p>{unavailableSpellIds.map((id) => <button className="game-action is-compact" key={id} type="button" onClick={() => {
-        setDraft((current) => ({ ...current, knownSpellIds: (current.knownSpellIds ?? []).filter((spellId) => spellId !== id), preparedSpellIds: (current.preparedSpellIds ?? []).filter((spellId) => spellId !== id) }))
+        setDraft(current => setClassSpells(current, spellKey, { knownSpellIds: knownSpellIds.filter(spellId => spellId !== id), preparedSpellIds: preparedSpellIds.filter(spellId => spellId !== id) }))
         setNotice('')
       }}><X size={14} />Убрать «{spellNameById(id) ?? id}»</button>)}</div>}
       {spellRules ? <>
@@ -760,7 +803,7 @@ export function CharacterEditor({ player, status, resources, appearance, combatA
                   const nextSubclass = event.target.value || undefined
                   setDraft((current) => {
                     const next = { ...current, subclass: nextSubclass }
-                    return { ...next, selectedFeatureIds: normalizedSelectedFeatures(next, catalogPolicy) }
+                    return { ...next, selectedFeatureIds: normalizedSelectedFeatures(classSheet(next), catalogPolicy) }
                   })
                 }}><option value="">{subclassUnlocked ? 'Выберите подкласс' : 'Ещё не открыт'}</option>{subclasses.map((entry) => <option key={entry.id} value={entry.name}>{entry.name}</option>)}</select></label>
                 <Field label="Раса / вид" value={draft.species} onChange={(value) => patch('species', value)} />

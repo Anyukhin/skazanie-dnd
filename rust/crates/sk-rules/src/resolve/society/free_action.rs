@@ -153,8 +153,8 @@ pub fn read_carried_thing(r: &mut Resolve<'_>) -> Flow {
     Ok(())
 }
 
-/// Шаг, слово, заклинание или нападение героя снимают скрытность исхода
-/// свободного действия (`REVEALING_COMMAND_TYPES`). Смена места, отдых и
+/// Шаг под наблюдением, слово, заклинание или нападение снимают
+/// скрытность. Смена места, отдых и
 /// переход уровня снимают её у всех героев ([`SCENE_RESET_COMMAND_TYPES`]).
 /// Начало боя (`CombatStarted` в событиях команды) приводит её к боевой
 /// `until-next-turn` с тем же итогом Скрытности: внезапность прочла его при
@@ -176,7 +176,8 @@ pub fn reveal_hidden_actor(r: &mut Resolve<'_>) {
             let id = js::s(hero.get("id"));
             let condition = sk_core::game::conditions(&r.state, &id)
                 .iter()
-                .find(|condition| sk_core::game::condition_id(condition) == "hidden" && js::s(condition.get("duration")) == HIDDEN_DURATION)?
+                .find(|condition| sk_core::game::condition_id(condition) == "hidden" &&
+                    (js::s(condition.get("duration")) == HIDDEN_DURATION || condition["duration"] == "until-next-turn"))?
                 .clone();
             Some((id, condition))
         })
@@ -200,7 +201,12 @@ pub fn reveal_hidden_actor(r: &mut Resolve<'_>) {
         if touched(&r.events, &id) {
             continue;
         }
-        if combat_started && !scene_reset {
+        let exploration = condition["duration"] == HIDDEN_DURATION;
+        if crate::stealth::revealed_on_path(&r.state, &id, &r.events, &r.command) {
+            // Не называем заметившего героя противника в публичном событии.
+            let source = command_with(&r.command, "actor_id", json!(id));
+            pushed.push(reveal_event(&source, &id));
+        } else if exploration && combat_started && !scene_reset {
             let source = command_with_rules(&with_visibility(&r.command, "party"), &[rule_ids::CONDITIONS]);
             let payload = json!({
                 "condition": "hidden",
@@ -209,7 +215,8 @@ pub fn reveal_hidden_actor(r: &mut Resolve<'_>) {
                 "check_total": condition.get("check_total").cloned().unwrap_or(Value::Null),
             });
             pushed.push(event_from(&source, "ConditionAdded", Some(payload), Some(&json!([id]))));
-        } else if scene_reset || (id == actor_id && REVEALING_COMMAND_TYPES.contains(&command_type.as_str())) {
+        } else if scene_reset || (id == actor_id && (exploration || command_type != "MoveActor") &&
+            REVEALING_COMMAND_TYPES.contains(&command_type.as_str())) {
             pushed.push(reveal_event(&r.command, &id));
         }
     }

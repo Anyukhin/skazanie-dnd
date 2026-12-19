@@ -208,7 +208,7 @@ fn initiative_entry(r: &mut Resolve<'_>, state: &Value, id: &str) -> Result<Valu
             Value::Object(source)
         })
         .collect();
-    let feral_instinct = !game::is_enemy_actor(state, id) && crate::tables::character_class_key(&actor).as_deref() == Some("barbarian") && js::safe_int(actor.get("level"), 1) >= 7;
+    let feral_instinct = !game::is_enemy_actor(state, id) && crate::tables::class_level(&actor, "barbarian") >= 7;
     let advantage = !item_sources.is_empty() || feral_instinct;
     // `Number(initiative_bonus)` бывает NaN: JS отдаёт его костям, и `rollD20`
     // отказывает до броска. В JSON NaN не записать — отказ тот же, здесь.

@@ -455,7 +455,9 @@ fn witch_bolt_repeats_on_the_same_target_without_attack_or_upcast() {
 #[test]
 fn vampiric_touch_can_retry_a_miss_change_target_and_respects_healing_blocks() {
     for slot in 3..=6 {
-        let state = scene("vampiric-touch", 12, 5);
+        let mut state = scene("vampiric-touch", 12, 5);
+        // Вторая доступная цель в соседней клетке к югу от героя.
+        state["enemies"][2]["x"] = json!(1);
         let (after, _) = cast(&state, slot, json!({}), &[1]).unwrap();
         assert_eq!(after["players"][0]["hp"], 20);
         let later = next(&after);
@@ -463,7 +465,7 @@ fn vampiric_touch_can_retry_a_miss_change_target_and_respects_healing_blocks() {
         assert_eq!(hp(&again, 2), 150 - 6 * slot);
         assert_eq!(again["players"][0]["hp"], 20 + 3 * slot);
         assert!(events.iter().all(|e| e["event_type"] != "ResourceSpent"));
-        assert!(execute(&later, repeat("vampiric-touch", "b"), &[]).is_err());
+        assert_eq!(execute(&later, repeat("vampiric-touch", "b"), &[]).unwrap_err().code(), Some("TARGET_OUT_OF_RANGE"));
         let mut blocked = state.clone();
         blocked["mechanics"]["conditions"]["hero"] = json!([{"id":"healing-blocked"}]);
         let (hit, _) = cast(&blocked, slot, json!({}), &[16]).unwrap();

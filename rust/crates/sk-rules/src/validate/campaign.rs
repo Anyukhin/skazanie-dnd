@@ -117,6 +117,10 @@ pub fn check_character_lifecycle(v: &mut Validation<'_>) -> Step {
     if !CHARACTER_LIFECYCLE_COMMAND_TYPES.contains(&kind.as_str()) {
         return Ok(());
     }
+    if kind == "LevelUp" {
+        // Готовую правку героя в событие записывает исключительно сервер.
+        if let Some(fields) = v.command.as_object_mut() { fields.shift_remove("multiclass"); }
+    }
     let context = v.context.json();
     let command = Some(&v.command);
     let state = Some(v.state);

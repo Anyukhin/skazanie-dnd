@@ -680,3 +680,27 @@ fn weighted_path_prefers_cheap_cells_and_counts_them_like_move_actor() {
     assert_eq!(straight.len(), 4);
     assert_eq!(terrain::movement_cost_of_path(&state, "hero", &straight, None), 35.0);
 }
+#[test]
+fn metric_walk_crosses_allies_at_extra_cost_but_keeps_stops_clear() {
+    use sk_rules::geometry::walk::combat::planned_cost;
+    let mut state = field(&open_map(8, 3), json!([{"id":"hero","hp":20}]),
+        json!([{"id":"wolf","hp":10},{"id":"guard","hp":12}]), "phb_2014");
+    state["mechanics"]["positions"] = json!({
+        "wolf":{"x":1,"y":1}, "guard":{"x":2,"y":1}, "hero":{"x":6,"y":1}
+    });
+    let cost = |state: &Value, x| planned_cost(state, "wolf", &[p(x, 1.)]);
+    assert_eq!(cost(&state, 2.), None);
+    assert_eq!(cost(&state, 4.), Some(20.));
+    // Тот же якорь, но точная фигура не касается пути.
+    state["mechanics"]["positions"]["guard"]["combat_point"] = json!({"x":3.048,"z":2.21});
+    assert_eq!(cost(&state, 4.), Some(15.));
+    state["mechanics"]["positions"]["guard"] = json!({"x":2,"y":1});
+    state["enemies"][1] = json!({"id":"guard","hp":12,"kind":"summon","owner_id":"hero","faction":"hostile"});
+    assert_eq!(cost(&state, 4.), None);
+    state["enemies"].as_array_mut().unwrap().pop();
+    state["mechanics"]["positions"]["hero"] = json!({"x":2,"y":1});
+    assert_eq!(cost(&state, 4.), None);
+    state["players"][0]["hp"] = json!(0);
+    assert_eq!(cost(&state, 4.), Some(20.));
+    assert_eq!(cost(&state, 2.), None);
+}

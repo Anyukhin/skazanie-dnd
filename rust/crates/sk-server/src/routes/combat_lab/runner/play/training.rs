@@ -12,6 +12,21 @@ fn item(id: &str, equipped: bool) -> Value {
 }
 
 pub(super) fn arena(id: &str) -> ApiResult<Value> {
+    if id == "surfaces" {
+        let mut state = fixture_state(id).map_err(rule)?;
+        let hero = &mut state["players"][0];
+        hero["inventory"] = json!([item("arcane-focus-crystal", true)]);
+        hero["character"] = json!("Чародей");
+        hero["characterClass"] = json!("sorcerer");
+        hero["level"] = json!(5);
+        hero["abilities"]["cha"] = json!(18);
+        hero["knownSpellIds"] = json!(["ray-of-frost","fire-bolt","shocking-grasp","light","mage-hand",
+            "burning-hands","shield","sleep","misty-step","fireball","lightning-bolt"]);
+        state["enemies"][0]["speed"] = json!(5);
+        state["enemies"][0]["hp"] = json!(90);
+        state["enemies"][0]["maxHp"] = json!(90);
+        return sk_rules::normalize::normalize_campaign_state(&state).map_err(|halt| rule(Thrown::halt(&halt)));
+    }
     let inventory = match id {
         "great-weapon-master" => json!([item("greatsword", true)]),
         "polearm-master" => json!([item("glaive", true)]),
@@ -56,4 +71,19 @@ pub(super) fn arena(id: &str) -> ApiResult<Value> {
         state["enemies"] = json!([first, second]);
     }
     sk_rules::normalize::normalize_campaign_state(&state).map_err(|halt| rule(Thrown::halt(&halt)))
+}
+
+#[cfg(test)]
+#[test]
+fn manual_surfaces_ignite_oil_and_conduct_lightning() {
+    for (spell, key, surface) in [("burning-hands", "burning_cells", None), ("lightning-bolt", "cells", Some("charged"))] {
+        let mut battle = super::Battle::new(1, arena("surfaces").unwrap()).unwrap();
+        let request = json!({"version":battle.version,"command":{
+            "command_type":"CastSpell","actor_id":"hero","spell_id":spell,"to":{"x":4,"y":2}
+        }});
+        let after = battle.step(request.clone()).unwrap();
+        assert_eq!(battle.step(request).unwrap(), after);
+        let marks = list(after["view"]["mechanics"].get("terrain_marks"));
+        assert!(marks.iter().any(|m| list(m.get(key)).iter().any(|c| c["surface"].as_str() == surface)));
+    }
 }

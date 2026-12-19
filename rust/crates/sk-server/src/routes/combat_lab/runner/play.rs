@@ -153,7 +153,7 @@ impl Battle {
             id: sk_core::hash::uuid_v4(),
             campaign: campaign.clone(),
             store,
-            engine: engine(seed, Rc::default()),
+            engine: RefCell::new(engine(seed, Rc::default()).into_inner().with_terrain_marks()),
             public_frames,
             consent_actors: list(initial.get("players")).iter().map(|hero| hero["id"].clone()).collect(),
             history: vec![if public_frames { shared::public_frame(&initial, &[], 0).map_err(rule)? } else { combat_frame(&initial, &[], 0) }],

@@ -243,3 +243,59 @@ fn third_casters_choose_wizard_spells_with_limits_and_replay() {
         assert_eq!(replayed["players"], state["players"]);
     }
 }
+
+#[test]
+fn multiclass_replay_preserves_wounds_proficiencies_class_resources_and_asi() {
+    let mut initial = campaign("fighter");
+    initial["players"][0]["experience"] = json!(100000);
+    initial["players"][0]["hp"] = json!(7);
+    initial["mechanics"]["resources"]["hero"]["second_wind"] = json!({"current":0,"max":1});
+    let mut state = initial.clone();
+    let mut journal = vec![];
+    for (index, class) in ["barbarian","fighter","fighter","fighter","fighter","fighter","fighter","fighter","fighter","fighter","fighter"].iter().enumerate() {
+        let events = resolve(&state,json!({"command_type":"LevelUp","expected_level":index + 1,"class_id":class})).unwrap();
+        state = replay_events(&state, &events).unwrap();
+        journal.extend(events);
+        let hero = &state["players"][0];
+        let rank = index + 1;
+        assert_eq!(hero["classLevels"], json!({"fighter":rank,"barbarian":1}));
+        assert_eq!(hero["hp"],7);
+        assert_eq!(hero["maxHp"],21 + 8 * index);
+        assert_eq!(hero["armor"],14);
+        assert_eq!(hero["proficiency"],2+(index+1)/4);
+        let resources = &state["mechanics"]["resources"]["hero"];
+        assert_eq!(resources["second_wind"]["current"],0);
+        assert_eq!(resources["rage"]["max"],2);
+        assert_eq!(resources["action_surge"].is_object(),rank >= 2);
+        assert_eq!(sk_combat_content::combat_actions::weapon_attacks_per_action_for(Some(hero)),if rank >= 11 {3.0} else if rank >= 5 {2.0} else {1.0});
+    }
+    let hero = &state["players"][0];
+    assert_eq!(sk_ruleset::character_progression::ability_score_choice_levels_for(Some(hero)),vec![5,7,9]);
+    assert_eq!(resolve(&state,json!({"command_type":"LevelUp","class_id":"fighter"})).unwrap_err(),"LEVEL_CAP_REACHED");
+    let replayed = replay_events(&initial, &journal).unwrap();
+    assert_eq!(replayed["players"],state["players"]);
+    assert_eq!(replayed["mechanics"]["resources"],state["mechanics"]["resources"]);
+}
+
+#[test]
+fn multiclass_requires_both_scores_and_one_new_skill() {
+    let mut state = campaign("fighter");
+    state["players"][0]["experience"] = json!(900);
+    let command = json!({"command_type":"LevelUp","class_id":"rogue","multiclass_skill":"stealth"});
+    for (key,code) in [("wizard","MULTICLASS_PREREQUISITE"),("missing","MULTICLASS_CLASS_INVALID"),("rogue","MULTICLASS_SKILL_REQUIRED")] {
+        assert_eq!(resolve(&state,json!({"command_type":"LevelUp","class_id":key,"multiclass_skill":"perception"})).unwrap_err(),code);
+    }
+    let mut weak = state.clone();
+    weak["players"][0]["abilities"]["str"] = json!(10);
+    weak["players"][0]["abilities"]["dex"] = json!(10);
+    weak["players"][0]["abilities"]["int"] = json!(14);
+    assert_eq!(resolve(&weak,json!({"command_type":"LevelUp","class_id":"wizard"})).unwrap_err(),"MULTICLASS_PREREQUISITE");
+    let events = resolve(&state,command).unwrap();
+    let next = replay_events(&state,&events).unwrap();
+    let hero = &next["players"][0];
+    assert_eq!(hero["creationSkillProficiencies"],json!(["stealth"]));
+    assert_eq!(hero["creationBenefits"]["tool_proficiencies"],json!(["thieves_tools"]));
+    assert_eq!(hero["classHistory"],json!(["fighter","rogue"]));
+    assert_eq!(hero["hitPointIncreases"],json!([5]));
+    assert_eq!(hero["maxHp"],19);
+}

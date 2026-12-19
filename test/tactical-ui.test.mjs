@@ -31,6 +31,7 @@ const moduleFile = join(buildDir, 'tactical-ui.mjs')
 // точности под него.
 renameSync(join(buildDir, 'tactical-map-client.js'), join(buildDir, 'tactical-map-client'))
 renameSync(join(buildDir, 'area-geometry.js'), join(buildDir, 'area-geometry'))
+renameSync(join(buildDir, 'terrain-marks.js'), join(buildDir, 'terrain-marks'))
 renameSync(jsFile, moduleFile)
 const tacticalUi = await import(pathToFileURL(moduleFile).href)
 const mapClient = await import(pathToFileURL(join(buildDir, 'tactical-map-client')).href)
@@ -601,6 +602,10 @@ test('смазанный клинок читается в обеих форма�
   assert.equal(foe.status, 'implemented')
   const own = tacticalUi.conditionPresentation({ id: 'weapon-coated:hero-blade' })
   assert.equal(own.label, 'Оружие смазано ядом')
+  const fire = tacticalUi.conditionPresentation({ id: 'weapon-coated:hero-blade', rider_damage_type: 'fire', duration: 'rounds:3' })
+  assert.equal(fire.label, 'Оружие в огне · +1к4')
+  assert.match(fire.explanation, /огнём/)
+  assert.match(fire.duration, /3/)
   assert.equal(own.status, 'implemented')
 
   // Знак под фишкой — та же развилка: точный ключ в словаре знаков не стоит и
@@ -969,4 +974,19 @@ test('закрытые двойники каталога не показываю
   assert.deepEqual(tacticalUi.withoutCatalogDuplicates(tiles).map((tile) => tile.id), ['font-of-magic', 'use-item'])
   // Если сервер однажды сделает запись исполнимой, клиент её не спрячет.
   assert.deepEqual(tacticalUi.withoutCatalogDuplicates([{ id: 'rogue-hitroe-deystvie', mechanicsSupport: 'verified' }]).length, 1)
+})
+
+test('цена льда не складывается с другой трудной местностью и уходит при оттепели', () => {
+  const point = { x: 2, y: 1 }
+  const current = { mechanics: {
+    combat: { active: true, round: 4 },
+    terrain_marks: [{ kind: 'frost', round: 2, minute: 0, cells: [{ ...point, surface: 'ice' }] }],
+    active_effects: [{ difficult_terrain: true, cells: [point] }],
+  } }
+  const price = () => tacticalUi.terrainMultiplierAt(current, null, false)(point)
+  assert.equal(price(), 2)
+  current.mechanics.active_effects = []
+  assert.equal(price(), 2)
+  current.mechanics.combat.round++
+  assert.equal(price(), 1)
 })

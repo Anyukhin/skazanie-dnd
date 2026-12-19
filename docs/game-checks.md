@@ -1,5 +1,16 @@
 # Игровые правила и проверки по темам
 
+## Действия отряда и окружение
+
+Сценарии для игрока и ограничения собраны в [руководстве](world-actions.md).
+Команда `pnpm test:contract` включает проверки лагеря, мультикласса,
+осмотра, обмакивания оружия, кражи с тремя владельцами и взаимодействия
+трёх стихий на учебной арене.
+
+- Из `rust/` запустите `cargo test --release --locked -p sk-rules --test party_camp --test burning_surface --test terrain_marks --test world_vote --test guard_inquiry --test phb_field --test free_action_outcome --test observed_immunity`.
+- Для развития героя проверьте `cargo test --release --locked -p sk-character --test multiclass -p sk-rules --test phb_advancement --test multiclass_magic -p sk-combat-content -p sk-projection --test multiclass_visibility`.
+- Для клиента запустите `node --test test/stealth-sight.test.mjs test/multiclass-ui.test.mjs tools/open-world/world-effects.test.mjs`. При проверке на двух аккаунтах отдельно сравните осмотр одной цели до и после личного наблюдения, а также согласие на отдых и отзыв голоса.
+
 ## Лента, заклинания и вещи
 
 - `node --test test/ribbon-glyphs.test.mjs test/ribbon-upcast.test.mjs test/ui-ribbon-items.test.mjs test/item-stats.test.mjs test/inventory-pouches.test.mjs` проверяет рисунки, усиление, расходники и разбор стопок.
