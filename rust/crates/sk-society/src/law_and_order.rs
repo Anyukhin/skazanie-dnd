@@ -11,15 +11,46 @@
 //!    снимают очко.
 //! 2. Юрисдикция — край карты мира, а не клетка.
 //! 3. Без свидетелей преступления нет: тайный поступок ступень не двигает.
-//! 4. Снятие — только событием `WantedCleared` со списком прощённых записей.
+//! 4. До перехода к личным делам розыск был общим. Новые события
+//!    связывают долг с героем, погашение со списком его записей.
 
 use serde_json::{json, Map, Value};
 use sk_core::{js, text as sk_text};
 
 use crate::common::{array, coalesce, digest, get, integer, is_str, js_order, js_string, object_entries, pick, prop, s, spread_any, strict_eq, text_squash};
 
+mod justice;
+pub use justice::{
+    custody_for, pending_crime_ids_for_actor, personal_case, wanted_here_for_actor, wanted_level_for_actor,
+    JUSTICE_EVENT, JUSTICE_POLICY_ID,
+};
+
 pub const LAW_SCHEMA_VERSION: i64 = 1;
 pub const LAW_POLICY_ID: &str = "skazanie:law-and-order-v1";
+pub const INQUIRY_POLICY_ID: &str = "skazanie:guard-inquiry-v1";
+pub const INQUIRY_EVENT: &str = "GuardInquiryResolved";
+
+// Достаточно хранить ключи для горизонта летописи поступков. Объяснение
+// не является преступлением и не должно сдвигать начало затухания розыска.
+const INQUIRY_LIMIT: usize = 200;
+
+fn inquiry_key(value: &Value) -> Option<&str> {
+    value.as_str().filter(|s| s.len() == 24 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)))
+}
+
+pub fn inquiry_resolved(state: &Value, key: &str) -> bool {
+    array(state["law"].get("inquiries_v1")).iter().any(|entry| inquiry_key(entry) == Some(key))
+}
+
+fn crime_id_for_deed(deed_id: &str) -> String {
+    format!("crime:{}", &digest(&[deed_id.to_owned()])[..24])
+}
+
+/// Амнистия или погашение дела прекращает дознание по этому же поступку.
+pub fn deed_cleared(state: &Value, deed_id: &str) -> bool {
+    let id = crime_id_for_deed(deed_id);
+    array(state["law"].get("crimes")).iter().any(|crime| crime["id"] == id && crime["cleared_at_minutes"].is_number())
+}
 
 /// Что закон считает преступлением и сколько это стоит в очках розыска.
 /// Таблица закрытая и серверная. `defiance` — сопротивление аресту: его вес
@@ -187,7 +218,7 @@ fn safe_crime(value: Option<&Value>) -> Option<Value> {
         None | Some(Value::Null) => Value::Null,
         some => json!(integer(some, 0).max(0)),
     };
-    Some(json!({
+    let mut crime = json!({
         "id": id,
         "kind": kind,
         "points": clamp(integer(get(value, "points"), default_points), 0, 12),
@@ -200,7 +231,9 @@ fn safe_crime(value: Option<&Value>) -> Option<Value> {
         "summary": text(get(value, "summary"), 400),
         "cleared_at_minutes": cleared_at,
         "cleared_reason": clear_reason(get(value, "cleared_reason")),
-    }))
+    });
+    justice::crime_fields(value?, &mut crime);
+    Some(crime)
 }
 
 fn safe_encounter(value: Option<&Value>) -> Option<Value> {
@@ -212,7 +245,7 @@ fn safe_encounter(value: Option<&Value>) -> Option<Value> {
     if id.is_empty() || region_id.is_empty() {
         return None;
     }
-    Some(json!({
+    let mut encounter = json!({
         "id": id,
         "region_id": region_id,
         "region_name": text(get(value, "region_name"), 180),
@@ -227,7 +260,11 @@ fn safe_encounter(value: Option<&Value>) -> Option<Value> {
         "escape_attempts": integer(get(value, "escape_attempts"), 0).max(0),
         "started_at_minutes": integer(get(value, "started_at_minutes"), 0).max(0),
         "policy_id": LAW_POLICY_ID,
-    }))
+    });
+    if let Some(owner) = justice::owner(value?) {
+        encounter["actor_id"] = json!(owner);
+    }
+    Some(encounter)
 }
 
 /// Нормализованный реестр закона (`normalizeLawState`). `None` — `undefined`.
@@ -237,17 +274,15 @@ pub fn normalize_law_state(input: Option<&Value>) -> Value {
         _ => None,
     };
     let mut crimes: Vec<Value> = Vec::new();
-    let mut seen: Vec<String> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for raw in array(get(source, "crimes")) {
         let Some(crime) = safe_crime(Some(raw)) else {
             continue;
         };
         let id = s(crime.get("id"));
-        if seen.contains(&id) {
-            continue;
+        if seen.insert(id) {
+            crimes.push(crime);
         }
-        seen.push(id);
-        crimes.push(crime);
     }
     let cleared_source = match get(source, "cleared") {
         Some(value @ Value::Object(_)) => Some(value),
@@ -265,13 +300,23 @@ pub fn normalize_law_state(input: Option<&Value>) -> Value {
         let reason = clear_reason(get(Some(&entry), "reason")).unwrap_or_else(|| "amnesty".into());
         cleared.insert(key, json!({ "at_minutes": integer(get(Some(&entry), "at_minutes"), 0).max(0), "reason": reason }));
     }
-    let skip = crimes.len().saturating_sub(MAX_CRIMES);
-    json!({
+    // Старые общие записи и каждый герой имеют свой хвост. Чужая
+    // история не должна вытеснять даже единственную запись об аресте.
+    let mut normalized = json!({
         "schema_version": LAW_SCHEMA_VERSION,
-        "crimes": crimes.into_iter().skip(skip).collect::<Vec<_>>(),
+        "crimes": justice::retain_histories(crimes),
         "cleared": Value::Object(js_order(cleared)),
         "encounter": safe_encounter(get(source, "encounter")),
-    })
+    });
+    justice::normalize_custody(source, &mut normalized);
+    let receipts = array(get(source, "inquiries_v1"));
+    if !receipts.is_empty() {
+        let keys: Vec<_> = receipts.iter().skip(receipts.len().saturating_sub(INQUIRY_LIMIT)).filter_map(inquiry_key).collect();
+        if !keys.is_empty() {
+            normalized["inquiries_v1"] = json!(keys);
+        }
+    }
+    normalized
 }
 
 // ---------------------------------------------------------------------------
@@ -302,11 +347,15 @@ fn crime_int(crime: &Value, key: &str) -> i64 {
 }
 
 fn wanted_for_region(state: &Value, region: &str) -> Value {
+    wanted_scoped(state, region, |_| true)
+}
+
+fn wanted_scoped(state: &Value, region: &str, include: impl Fn(&Value) -> bool) -> Value {
     let law = normalize_law_state(get(Some(state), "law"));
     let minute = elapsed_minutes(state);
     let crimes: Vec<&Value> = array(law.get("crimes"))
         .iter()
-        .filter(|crime| is_str(crime.get("region_id"), region) && !js::present(crime.get("cleared_at_minutes")))
+        .filter(|crime| include(crime) && is_str(crime.get("region_id"), region) && !js::present(crime.get("cleared_at_minutes")))
         .collect();
     let raw: i64 = crimes.iter().map(|crime| crime_int(crime, "points")).sum();
     let last_crime_at = crimes.iter().fold(0, |latest, crime| latest.max(crime_int(crime, "at_minutes")));
@@ -390,7 +439,13 @@ pub fn wanted_feed(state: &Value) -> Vec<Value> {
             let mut entry = wanted_for_region(state, region);
             let in_region: Vec<&Value> = crimes.iter().filter(|crime| is_str(crime.get("region_id"), region)).collect();
             let skip = in_region.len().saturating_sub(12);
-            let recent: Vec<Value> = in_region.into_iter().skip(skip).rev().cloned().collect();
+            let recent: Vec<Value> = in_region.into_iter().skip(skip).rev().cloned().map(|mut row| {
+                // Наименования вещей относятся к результату личного обыска.
+                if let Some(fields) = row.as_object_mut() {
+                    fields.shift_remove("evidence_names");
+                }
+                row
+            }).collect();
             // Последнее снятие едет в ленте рядом со ступенью.
             let cleared = prop(law.get("cleared"), region).cloned().unwrap_or(Value::Null);
             js::assign(&mut entry, json!({ "here": *region == here, "cleared": cleared, "crimes": recent }));
@@ -461,9 +516,9 @@ pub fn crime_from_deed_ledger(state: &Value, event: &Value) -> Option<Value> {
     if place_name.is_empty() {
         place_name = text(get(node, "name"), 180);
     }
-    let id = digest(&[s(get(Some(deed), "id"))]);
+    let id = crime_id_for_deed(&s(get(Some(deed), "id")));
     let mut crime = Map::new();
-    crime.insert("id".into(), Value::String(format!("crime:{}", &id[..24])));
+    crime.insert("id".into(), Value::String(id));
     if let Some(kind) = get(Some(deed), "kind") {
         crime.insert("kind".into(), kind.clone());
     }
@@ -475,6 +530,17 @@ pub fn crime_from_deed_ledger(state: &Value, event: &Value) -> Option<Value> {
     crime.insert("at_minutes".into(), json!(integer(get(Some(deed), "at_minutes"), 0).max(0)));
     crime.insert("witnesses".into(), json!(array(get(Some(deed), "witness_ids")).len()));
     crime.insert("summary".into(), Value::String(text(get(Some(deed), "summary"), 400)));
+    // В старом журнале даже присутствие actor_id в событии не означало
+    // личную ответственность. Новую метку ставит эмитент до записи события.
+    if let Some(actor) = event["payload"]["law_actor_id"].as_str() {
+        let [offender] = array(deed.get("actor_ids")) else { return None };
+        if actor.is_empty() || offender != actor || !array(state.get("players")).iter().any(|p| p["id"] == actor) {
+            return None;
+        }
+        let key = sk_core::hash::sha256_hex(format!("guard-call:{}", deed["id"].as_str()?));
+        crime.insert("actor_id".into(), json!(actor));
+        crime.insert("case_key".into(), json!(&key[..24]));
+    }
     safe_crime(Some(&Value::Object(crime)))
 }
 
@@ -570,7 +636,12 @@ pub fn guard_encounter_trigger_for(state: &Value, options: &Value) -> Option<Val
     }
     let settlement = current_settlement(state)?;
     let region_id = s(settlement.get("region_id"));
-    let wanted = wanted_for_region(state, &region_id);
+    let actor = options["actor_id"].as_str().filter(|s| !s.is_empty());
+    let personal = actor.map(|id| wanted_scoped(state, &region_id, |c| justice::owner(c) == Some(id)));
+    let (wanted, owner) = match personal {
+        Some(wanted) if level_of(&wanted) > 0 => (wanted, actor),
+        _ => (wanted_scoped(state, &region_id, |c| justice::owner(c).is_none()), None),
+    };
     let level = level_of(&wanted);
     if level <= 0 {
         return None;
@@ -581,6 +652,7 @@ pub fn guard_encounter_trigger_for(state: &Value, options: &Value) -> Option<Val
     let place = s(settlement.get("name"));
     safe_encounter(Some(&json!({
         "id": format!("guard-encounter:{}", &hash[..24]),
+        "actor_id": owner,
         "region_id": region_id,
         "region_name": settlement.get("region_name"),
         "node_id": settlement.get("node_id"),
@@ -708,10 +780,13 @@ pub fn law_for_viewer(state: &Value, viewer: &Value) -> Value {
     if js::is_true(get(Some(viewer), "isAdmin")) {
         return json!({ "schema_version": LAW_SCHEMA_VERSION, "encounter": law["encounter"], "regions": wanted_feed(state) });
     }
+    let actor = viewer["actor_id"].as_str().unwrap_or_default();
+    let level = wanted_level_for_actor(state, actor);
+    let encounter = law.get("encounter").filter(|e| justice::owner(e).is_none_or(|id| id == actor));
     json!({
         "schema_version": LAW_SCHEMA_VERSION,
-        "signs": wanted_signs_for(state),
-        "encounter": public_guard_encounter_for(law.get("encounter")),
+        "signs": WANTED_SIGNS[level as usize],
+        "encounter": public_guard_encounter_for(encounter),
     })
 }
 
@@ -761,11 +836,29 @@ pub fn apply_law_event(input: Option<&Value>, event: &Value, state: &Value) -> V
     let normalized = normalize_law_state(input);
     let payload = coalesce(get(Some(event), "payload"), None);
     match kind.as_str() {
+        JUSTICE_EVENT => justice::apply(normalized, event, state),
+        "TimeAdvanced" if normalized.get("custody_v1").is_some() => justice::expire(normalized, elapsed_minutes(state)),
+        INQUIRY_EVENT => {
+            let Some(data) = payload.filter(|p| p["schema_version"] == 1 && p["policy_id"] == INQUIRY_POLICY_ID) else {
+                return normalized;
+            };
+            let Some(key) = inquiry_key(&data["case_key"]) else { return normalized };
+            let mut keys = array(normalized.get("inquiries_v1")).to_vec();
+            if keys.iter().any(|seen| seen == key) {
+                return normalized;
+            }
+            keys.push(json!(key));
+            let skip = keys.len().saturating_sub(INQUIRY_LIMIT);
+            with_field(&normalized, "inquiries_v1", Value::Array(keys.split_off(skip)))
+        }
         "GuardEncounterStarted" => match safe_encounter(get(payload, "encounter")) {
             Some(encounter) => with_field(&normalized, "encounter", encounter),
             None => normalized,
         },
         "GuardEncounterResolved" => {
+            if justice::owner(&normalized["encounter"]).is_some_and(|id| !is_str(get(payload, "hero_id"), id)) {
+                return normalized;
+            }
             let escaped = text(get(payload, "resolution"), 30) == "flee" && !js::is_true(get(payload, "success"));
             // Провал побега встречу не закрывает: стража на месте.
             if escaped {
@@ -780,7 +873,9 @@ pub fn apply_law_event(input: Option<&Value>, event: &Value, state: &Value) -> V
             with_field(&normalized, "encounter", Value::Null)
         }
         "WantedLevelRaised" => {
-            let crime = safe_crime(get(payload, "crime"));
+            let crime = safe_crime(get(payload, "crime")).filter(|c| {
+                justice::owner(c).is_none_or(|actor| array(state.get("players")).iter().any(|p| p["id"] == actor))
+            });
             add_crime(normalized, crime)
         }
         "WantedCleared" => {
@@ -791,9 +886,12 @@ pub fn apply_law_event(input: Option<&Value>, event: &Value, state: &Value) -> V
             let forgiven: Vec<String> = array(get(payload, "crime_ids")).iter().map(|entry| text(Some(entry), 140)).collect();
             let minute = integer(get(payload, "at_minutes"), 0).max(0);
             let reason = clear_reason(get(payload, "reason")).unwrap_or_else(|| "amnesty".into());
-            // Снятый розыск распускает и стражу этого края.
+            let actor = payload.and_then(justice::owner);
+            let amnesty = reason == "amnesty" && actor.is_none();
+            // Снятый розыск распускает только стражу соответствующего дела.
             let current = normalized.get("encounter");
-            let encounter = if js::truthy(current) && strict_eq(get(current, "region_id"), Some(&Value::String(region_id.clone()))) {
+            let encounter = if js::truthy(current) && (amnesty || current.and_then(justice::owner) == actor)
+                && strict_eq(get(current, "region_id"), Some(&Value::String(region_id.clone()))) {
                 Some(Value::Null)
             } else {
                 current.cloned()
@@ -803,7 +901,11 @@ pub fn apply_law_event(input: Option<&Value>, event: &Value, state: &Value) -> V
                 .map(|crime| {
                     let id = get(Some(crime), "id");
                     let is_forgiven = id.is_some_and(|id| forgiven.iter().any(|entry| strict_eq(Some(id), Some(&Value::String(entry.clone())))));
-                    if is_forgiven && !js::present(get(Some(crime), "cleared_at_minutes")) {
+                    let personal = justice::owner(crime);
+                    let covered = if personal.is_some() {
+                        (amnesty || personal == actor) && crime["region_id"] == region_id
+                    } else { actor.is_none() };
+                    if covered && is_forgiven && !js::present(get(Some(crime), "cleared_at_minutes")) {
                         let mut next = spread_any(Some(crime));
                         next.insert("cleared_at_minutes".into(), json!(minute));
                         next.insert("cleared_reason".into(), json!(reason));
@@ -814,7 +916,9 @@ pub fn apply_law_event(input: Option<&Value>, event: &Value, state: &Value) -> V
                 })
                 .collect();
             let mut cleared = spread_any(normalized.get("cleared"));
-            cleared.insert(region_id, json!({ "at_minutes": minute, "reason": reason }));
+            if actor.is_none() {
+                cleared.insert(region_id, json!({ "at_minutes": minute, "reason": reason }));
+            }
             let mut next = spread_any(Some(&normalized));
             match encounter {
                 Some(encounter) => {

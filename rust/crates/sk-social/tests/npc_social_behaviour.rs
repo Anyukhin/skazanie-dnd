@@ -286,6 +286,73 @@ fn players_cannot_forge_npc_turns_and_unknown_facts_are_refused() {
 }
 
 #[test]
+fn claim_holder_and_current_truth_gate_new_turns_and_old_dialogue() {
+    let mut state = campaign();
+    let command = social_command(json!({ "disclosed_claim_ids": ["claim:bridge"] }));
+    let dossier = json!({ "disclosed_claims": [{ "id": "claim:bridge", "truth_status": "unknown" }] });
+    for kind in ["belief", "rumor"] {
+        for holder in ["marta", "other"] {
+            for status in ["unknown", "confirmed", "refuted"] {
+                state["worldMemory"]["epistemic_claims"] = json!([{
+                    "id": "claim:bridge", "kind": kind, "holder_entity_id": holder, "truth_status": status,
+                    "claim": "На мосту берут пошлину.", "visibility": "gm_only"
+                }]);
+                let allowed = holder == "marta" && status != "refuted";
+                let result = resolve(&command, &state, json!({ "isSocialController": true }));
+                if allowed {
+                    result.expect("собственное действующее свидетельство");
+                } else {
+                    assert_eq!(code(result), "NPC_SOCIAL_CLAIM_FORBIDDEN");
+                }
+                for entry in [&command["conversation"], &dossier] {
+                    assert_eq!(dialogue_sources_current(&state, "marta", entry), allowed, "{kind} {holder} {status}");
+                }
+            }
+        }
+    }
+    state["worldMemory"]["epistemic_claims"] = json!([]);
+    assert!(!dialogue_sources_current(&state, "marta", &dossier));
+}
+
+#[test]
+fn party_knowledge_does_not_make_an_absent_npc_a_witness() {
+    let mut state = campaign();
+    let command = social_command(json!({ "disclosed_fact_ids": ["fact:bridge"] }));
+    for visibility in ["public", "party", "gm_only"] {
+        for known in [false, true] {
+            state["social"]["npcs"][0]["known_fact_ids"] = if known { json!(["fact:bridge"]) } else { json!([]) };
+            for status in ["active", "superseded"] {
+                state["worldMemory"]["facts"] = json!([{
+                    "id": "fact:bridge", "subject_id": "loc:elsewhere", "predicate": "discovery",
+                    "visibility": visibility, "status": status, "summary": "Мост разобран."
+                }]);
+                let result = resolve(&command, &state, json!({ "isSocialController": true }));
+                if status == "active" && (known || visibility == "public") {
+                    result.expect("действующий известный факт");
+                } else {
+                    assert_eq!(code(result), "NPC_SOCIAL_FACT_FORBIDDEN");
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn a_single_withdrawn_source_invalidates_the_entire_old_reply() {
+    let mut state = campaign();
+    state["worldMemory"]["facts"] = json!([{ "id": "old", "status": "active" }, { "id": "other", "status": "active" }]);
+    state["worldMemory"]["epistemic_claims"] = json!([{ "id": "toll", "holder_entity_id": "marta", "truth_status": "unknown" }]);
+    let entry = json!({ "disclosed_fact_ids": ["other", "old"], "disclosed_claim_ids": ["toll"] });
+    assert!(dialogue_sources_current(&state, "marta", &entry));
+    state["worldMemory"]["facts"][0]["status"] = json!("superseded");
+    assert!(!dialogue_sources_current(&state, "marta", &entry));
+    state["worldMemory"]["facts"][0]["status"] = json!("active");
+    state["worldMemory"]["epistemic_claims"][0]["truth_status"] = json!("refuted");
+    assert!(!dialogue_sources_current(&state, "marta", &entry));
+    assert!(dialogue_sources_current(&state, "marta", &json!({ "npc_reply": "Привет!" })));
+}
+
+#[test]
 fn disclosed_npc_fact_becomes_personal_knowledge_event() {
     let mut initial = campaign();
     initial["worldMemory"] = json!({
@@ -627,12 +694,33 @@ fn a_place_secret_without_holder_goes_to_one_resident() {
     assert!(npc_known_fact_ids(&state, &state["social"]["npcs"][1]).contains("fact:secret:pier"), "рыбачка — единственная на пирсе");
     assert!(!npc_known_fact_ids(&state, &state["social"]["npcs"][0]).contains("fact:secret:pier"));
     assert_eq!(implicit_secret_holder_ids(&state, None).get("fact:secret:pier").map(String::as_str), Some("npc:helga"));
+    // У носильщика лучше совпадение с темой, но он не может раскрыть тайну.
+    let porter = json!({
+        "id": "resident-bor", "name": "Бор", "location": "Пирс Серого Причала", "location_id": "loc:pier", "available": true,
+        "role": "носильщик", "public_summary": "Таскает ящики с сетями под настилом пирса.", "tags": ["resident", "resident-walk"]
+    });
+    state["social"]["npcs"].as_array_mut().expect("жители").push(porter.clone());
+    assert_eq!(implicit_secret_holder_ids(&state, None).get("fact:secret:pier").map(String::as_str), Some("npc:helga"));
+    assert!(!npc_known_fact_ids(&state, &porter).contains("fact:secret:pier"));
+    assert!(npc_known_fact_ids(&state, &state["social"]["npcs"][1]).contains("fact:secret:pier"));
     let command = json!({
         "command_type": "RecordNpcSocialTurn", "command_id": "cmd-pier", "actor_id": "fighter",
         "conversation": { "id": "conversation:pier", "npc_id": "npc:helga", "hero_id": "fighter", "player_message": "Что спрятано под пирсом?", "npc_reply": "Под настилом ящик чужаков лежит.", "disclosed_fact_ids": ["fact:secret:pier"] },
     });
     let events = resolve(&command, &state, json!({ "isSocialController": true })).expect("хранитель может сказать свою тайну");
     assert!(events.iter().any(|event| event["event_type"] == "KnowledgeRevealed" && event["payload"]["fact_id"] == "fact:secret:pier"));
+}
+
+#[test]
+fn resident_post_and_floor_are_not_public_profile_tags() {
+    let npc = json!({
+        "id": "resident-bor", "name": "Бор", "role": "матрос",
+        "tags": ["resident", "activity:idle", "station:9,8", "landing:astohan-landing:seven-knots:v1", "anchor:desk"]
+    });
+    let party = npc_profile_for_viewer_at(&npc, &json!({ "isPartyMember": true }));
+    assert_eq!(party["tags"], json!(["resident", "activity:idle"]));
+    let admin = npc_profile_for_viewer_at(&npc, &json!({ "isAdmin": true }));
+    assert_eq!(admin["tags"], npc["tags"]);
 }
 
 #[test]

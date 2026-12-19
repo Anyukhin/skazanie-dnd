@@ -355,14 +355,159 @@ fn is_scenario_line_decision(payload: &Value) -> bool {
     payload["interaction_id"].as_str().is_some_and(|id| id.starts_with("scenario-line-"))
 }
 
+fn hostility_decision_chronicle_entry(event: &Value) -> Option<Value> {
+    let payload = &event["payload"];
+    if event["event_type"] != "PartyDecisionConsumed" || !payload["interaction_id"].as_str()?.starts_with("scenario-hostility-") {
+        return None;
+    }
+    let text = if let Some(reason) = payload["unavailable"].as_str() {
+        reason
+    } else if payload["reason"] == "quorum_not_reached" {
+        "Не все участники подтвердили нападение. Отряд не вступил в бой."
+    } else if payload["resolved_option_id"] == "decline" {
+        "Отряд решил не нападать."
+    } else {
+        return None;
+    };
+    Some(json!({ "id": format!("hostility-decision:{}", js::s(event.get("event_id"))), "speaker": "system", "author": "Решение отряда", "text": text, "turnConsumed": false }))
+}
+
+fn street_assault(event: &Value) -> bool {
+    event["event_type"] == "NpcAssaulted" && event["payload"]["schema_version"] == 2
+        && matches!(event["payload"]["cause"].as_str(), Some("world_spell" | "world_weapon"))
+}
+
+fn names(items: &[String]) -> String {
+    match items.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} и {last}", rest.join(", ")),
+        _ => items.join(", "),
+    }
+}
+
+/// На входе только видимые события. Для одной цели не угадываем род по имени.
+pub(crate) fn street_summary(seen: &[Value], approved: bool) -> String {
+    let mut lines = Vec::new();
+    if approved {
+        lines.push("Отряд одобрил нападение.".to_owned());
+    }
+    let assaults: Vec<_> = seen.iter().filter(|e| street_assault(e)).map(|e| &e["payload"]).collect();
+    let cast = seen.iter().find(|e| e["event_type"] == "SpellCast"
+        && (e["payload"]["world_cast"] == true || assaults.iter().any(|p| p["cause"] == "world_spell" && p["hero_id"] == e["actor_id"])));
+    if let Some(name) = cast.and_then(|e| e["payload"]["name"].as_str()).map(str::trim).filter(|s| !s.is_empty()) {
+        lines.push(format!("«{name}»."));
+    }
+    let mut dead = std::collections::BTreeMap::<i64, Vec<String>>::new();
+    let mut wounded = std::collections::BTreeMap::<i64, Vec<String>>::new();
+    for event in seen.iter().filter(|e| street_assault(e) && e["payload"]["cause"] == "world_weapon") {
+        lines.push(format!("{}.", sk_rules::summary::event_summary_plain(event)));
+    }
+    for p in assaults.into_iter().filter(|p| p["cause"] == "world_spell") {
+        let name = p["npc_name"].as_str().unwrap_or("Мирный житель");
+        let damage = p["damage"].as_i64().unwrap_or_default();
+        if p["hit"] == false {
+            lines.push(format!("{name} — промах."));
+        } else if damage <= 0 {
+            lines.push(format!("{name} — без урона."));
+        } else {
+            let group = if p["dead"] == true { &mut dead } else { &mut wounded };
+            group.entry(damage).or_default().push(name.to_owned());
+        }
+    }
+    for (groups, plural, single) in [(dead, "Погибли", "смертельное ранение"), (wounded, "Ранены", "ранение")] {
+        let count = groups.values().map(Vec::len).sum::<usize>();
+        let mut parts = Vec::new();
+        for (damage, group) in groups.into_iter().rev() {
+            if count == 1 {
+                lines.push(format!("{} — {single} ({damage} урона).", group[0]));
+            } else {
+                let quantity = if group.len() > 1 { "по " } else { "" };
+                let group = names(&group);
+                parts.push(format!("{group} ({quantity}{damage} урона)"));
+            }
+        }
+        if !parts.is_empty() {
+            let list = if let Some((last, rest)) = parts.split_last().filter(|(_, rest)| !rest.is_empty()) {
+                format!("{}, а также {last}", rest.join(", "))
+            } else {
+                parts.join(", ")
+            };
+            lines.push(format!("{plural} {list}."));
+        }
+    }
+    if seen.iter().any(|e| e["event_type"] == "CombatStarted") {
+        lines.push("Начался бой.".to_owned());
+    }
+    lines.join(" ")
+}
+
+/// После последнего голоса атаку исполняет сервер, минуя маршрут команды.
+/// Личную запись строим из проекции событий для каждого участника голосования.
+/// Список зрителей фиксируется в момент действия и не расширяется при входе.
+pub(crate) fn street_outcomes(state: &Value, events: &[Value]) -> Result<Vec<Value>, Failure> {
+    let Some(decision) = events.iter().find(|event| {
+        let p = &event["payload"];
+        event["event_type"] == "PartyDecisionConsumed" && p["resolved_option_id"] == "accept"
+            && p["unavailable"].is_null()
+            && p["interaction_id"].as_str().is_some_and(|id| id.starts_with("scenario-hostility-"))
+    }) else { return Ok(Vec::new()) };
+    if !events.iter().any(street_assault) { return Ok(Vec::new()); }
+    let relevant = Value::Array(events.iter().filter(|e| street_assault(e)
+        || e["event_type"] == "CombatStarted"
+        || e["event_type"] == "SpellCast"
+        || (e["event_type"] == "AttackResolved" && e["payload"]["world_weapon"] == true)
+    ).cloned().collect());
+    let interaction = js::s(decision["payload"].get("interaction_id"));
+    let mut entries = Vec::new();
+    for hero in decision["target_ids"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+        if sk_core::game::player_actor(state, hero).is_none() { continue; }
+        let visible = sk_projection::viewer_projection::mechanics_for_viewer(
+            Some(&relevant), None, Some(&json!(hero)), Some(state),
+        ).map_err(Failure::from)?.unwrap_or(Value::Null);
+        let Some(seen) = visible.as_array().filter(|rows| !rows.is_empty()) else { continue };
+        if seen.iter().all(|e| e["event_type"] == "SpellCast" && e["payload"]["world_cast"] != true) {
+            continue;
+        }
+        entries.push(json!({
+            "id":format!("street-outcome:{interaction}:{hero}"),"speaker":"system","author":"Решение отряда",
+            "text":street_summary(seen, true),"turnConsumed":false,
+            "knowledge_gate":{"visibility":"specific_player","player_ids":[hero],"fact_ids":[],"source_event_ids":[]}
+        }));
+    }
+    Ok(entries)
+}
+
+fn court_chronicle_entry(event: &Value) -> Option<Value> {
+    let payload = &event["payload"];
+    let text = match event["event_type"].as_str()? {
+        "CrownCustodyChanged" if event["visibility"] == "party" => {
+            let summary = payload["summary"].as_str()?;
+            match payload["statement"].as_str().filter(|s| !s.is_empty()) {
+                Some(plea) => format!("Слова защиты — «{plea}» {summary}"),
+                None => summary.to_owned(),
+            }
+        }
+        "PartyDecisionConsumed" if payload["interaction_id"].as_str()?.starts_with("crown-trial-")
+            && payload["resolved_option_id"] != "accept" => "Отряд не договорился. Можно предложить другой ответ суду.".to_owned(),
+        _ => return None,
+    };
+    Some(json!({
+        "id": format!("crown-trial:{}", event["event_id"].as_str()?),
+        "speaker":"system", "author":"Королевский суд", "text":text, "turnConsumed":false,
+    }))
+}
+
 fn travel_decision_chronicle_entry(event: &Value) -> Option<Value> {
-    if event["event_type"] != "PartyDecisionConsumed" || is_scenario_line_decision(&event["payload"]) {
+    let payload = &event["payload"];
+    if event["event_type"] != "PartyDecisionConsumed" || payload["interaction_id"].as_str().is_some_and(|id| id.starts_with("crown-trial-")) || is_scenario_line_decision(payload) || payload.get("quest_id").is_some() || payload.get("npc_id").is_some() {
         return None;
     }
     let text = match event["payload"]["reason"].as_str()? {
         "quorum_not_reached" | "travel_legacy_no_quorum" => "Переход отменён: отряд не набрал кворум.",
         "travel_invalid_choice" => "Переход отменён: выбранный вариант исчез из решения отряда.",
         "travel_route_unavailable" => "Переход отменён: путь к выбранной точке закрыт.",
+        "travel_combat" => "Переход отменён. Путь прервал бой. После боя выберите маршрут заново.",
+        "travel_guards" => "Переход отменён. Ответьте страже и выберите маршрут заново.",
+        "travel_quest_confirmation" => "Переход отменён. Отказ от задания нужно подтвердить отдельно в журнале.",
         "travel_roster_unavailable" => "Переход отменён: участники решения больше не могут его исполнить.",
         "travel_stayed" => "Отряд решил остаться.",
         _ => return None,
@@ -396,6 +541,8 @@ pub fn journal_candidates_for(events: &[Value], journal_message: Option<&Value>)
     candidates.extend(events.iter().filter_map(sk_character::quest_decisions::quest_decision_chronicle_entry));
     candidates.extend(events.iter().filter_map(scenario_treaty_chronicle_entry));
     candidates.extend(events.iter().filter_map(scenario_line_chronicle_entry));
+    candidates.extend(events.iter().filter_map(hostility_decision_chronicle_entry));
+    candidates.extend(events.iter().filter_map(court_chronicle_entry));
     candidates.extend(events.iter().filter_map(npc_no_target_chronicle_entry));
     candidates.extend(events.iter().filter_map(travel_decision_chronicle_entry));
     candidates.extend(events.iter().filter_map(sk_society::campaign_stories::campaign_story_chronicle_entry));
@@ -412,6 +559,61 @@ pub fn journal_candidates_for(events: &[Value], journal_message: Option<&Value>)
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn street_chronicle_groups_equal_damage_and_separates_wounds() {
+        let hit = |name: &str, damage: i64, dead: bool| json!({"event_type":"NpcAssaulted",
+            "payload":{"schema_version":2,"cause":"world_spell","npc_name":name,"damage":damage,"dead":dead}});
+        let seen = vec![
+            json!({"event_type":"SpellCast","payload":{"name":"Огненный шар","world_cast":true}}),
+            hit("Инга",29,true),hit("Фрида",14,true),hit("Нильс",29,true),
+            hit("Густав",8,false),hit("Эльза",8,false),json!({"event_type":"CombatStarted"}),
+        ];
+        assert_eq!(street_summary(&seen, true), "Отряд одобрил нападение. «Огненный шар». Погибли Инга и Нильс (по 29 урона), а также Фрида (14 урона). Ранены Густав и Эльза (по 8 урона). Начался бой.");
+        assert_eq!(street_summary(&[hit("Инга", 2, false)], false), "Инга — ранение (2 урона).");
+        let miss = json!({"event_type":"NpcAssaulted","payload":{"schema_version":2,"cause":"world_weapon","npc_name":"Нильс","hit":false}});
+        assert_eq!(street_summary(&[miss], false), "Атака оружием — Нильс, промах.");
+    }
+
+    #[test]
+    fn accepted_street_vote_records_only_observed_results_once_per_hero() {
+        let city = "astohan-stormberg";
+        let point = json!({"x":1104,"z":224,"floor":0,"location_id":city});
+        let state = json!({
+            "scene":{"location_id":city,"cells":[]},"partyMemberIds":["mage","friend","far"],
+            "players":[{"id":"mage","hp":30},{"id":"friend","hp":30},{"id":"far","hp":30}],
+            "world_assault":{"site":point},
+            "mechanics":{"positions":{"mage":{"x":24,"y":24},"friend":{"x":24,"y":25}}}
+        });
+        let mut events = vec![
+            json!({"event_type":"PartyDecisionConsumed","target_ids":["mage","friend","far"],
+                "payload":{"interaction_id":"scenario-hostility-abc","resolved_option_id":"accept"}}),
+            json!({"event_type":"SpellCast","actor_id":"mage","payload":{"name":"Огненный шар","world_cast":true,"world_from":point,"world_to":point}}),
+            json!({"event_type":"NpcAssaulted","actor_id":"mage","visibility":"specific_player","target_ids":["mage"],
+                "payload":{"schema_version":2,"cause":"world_spell","npc_id":"a","npc_name":"Нильс","damage":8,"dead":true}}),
+            json!({"event_type":"NpcAssaulted","actor_id":"mage","visibility":"gm_only",
+                "payload":{"schema_version":2,"cause":"world_spell","npc_id":"b","npc_name":"Скрытая цель","damage":5}}),
+            json!({"event_type":"CombatStarted","actor_id":"mage",
+                "payload":{"world_origin":{"center":point,"world_assault":true},"initiative":[{"actor_id":"friend"}]}}),
+        ];
+        let lines = street_outcomes(&state, &events).unwrap();
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines, street_outcomes(&state, &events).unwrap());
+        assert_eq!(lines[0]["knowledge_gate"]["player_ids"], json!(["mage"]));
+        assert!(lines[0]["text"].as_str().unwrap().contains("8 урона"));
+        assert!(lines[0]["text"].as_str().unwrap().contains("Огненный шар"));
+        assert!(!lines[0].to_string().contains("Скрытая цель"));
+        assert_eq!(lines[1]["knowledge_gate"]["player_ids"], json!(["friend"]));
+        assert!(lines[1]["text"].as_str().unwrap().contains("Начался бой"));
+        assert!(!lines[1].to_string().contains("Нильс"));
+        events[0]["payload"]["unavailable"] = json!("Обстоятельства изменились.");
+        assert!(street_outcomes(&state, &events).unwrap().is_empty());
+        assert_eq!(hostility_decision_chronicle_entry(&events[0]).unwrap()["text"], "Обстоятельства изменились.");
+        events[0]["payload"]["unavailable"] = Value::Null;
+        events[0]["payload"]["resolved_option_id"] = json!("decline");
+        assert!(street_outcomes(&state, &events).unwrap().is_empty());
+        assert_eq!(hostility_decision_chronicle_entry(&events[0]).unwrap()["text"], "Отряд решил не нападать.");
+    }
 
     #[test]
     fn message_ids_are_sha256_prefixes() {

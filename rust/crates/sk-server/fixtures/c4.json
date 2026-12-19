@@ -98,6 +98,104 @@
                 ]
               }
             ],
+            "choice_catalogs": {
+              "sizes": [
+                {
+                  "id": "medium",
+                  "label": "Средний"
+                },
+                {
+                  "id": "small",
+                  "label": "Маленький"
+                }
+              ],
+              "skills": [
+                {
+                  "id": "acrobatics",
+                  "label": "Акробатика"
+                },
+                {
+                  "id": "animal_handling",
+                  "label": "Уход за животными"
+                },
+                {
+                  "id": "arcana",
+                  "label": "Магия"
+                },
+                {
+                  "id": "athletics",
+                  "label": "Атлетика"
+                },
+                {
+                  "id": "deception",
+                  "label": "Обман"
+                },
+                {
+                  "id": "history",
+                  "label": "История"
+                },
+                {
+                  "id": "insight",
+                  "label": "Проницательность"
+                },
+                {
+                  "id": "intimidation",
+                  "label": "Запугивание"
+                },
+                {
+                  "id": "investigation",
+                  "label": "Расследование"
+                },
+                {
+                  "id": "medicine",
+                  "label": "Медицина"
+                },
+                {
+                  "id": "nature",
+                  "label": "Природа"
+                },
+                {
+                  "id": "perception",
+                  "label": "Восприятие"
+                },
+                {
+                  "id": "performance",
+                  "label": "Выступление"
+                },
+                {
+                  "id": "persuasion",
+                  "label": "Убеждение"
+                },
+                {
+                  "id": "religion",
+                  "label": "Религия"
+                },
+                {
+                  "id": "sleight_of_hand",
+                  "label": "Ловкость рук"
+                },
+                {
+                  "id": "stealth",
+                  "label": "Скрытность"
+                },
+                {
+                  "id": "survival",
+                  "label": "Выживание"
+                }
+              ]
+            },
+            "legacy_species_ids": [
+              "human",
+              "elf",
+              "dwarf",
+              "halfling",
+              "gnome",
+              "half-orc",
+              "half-elf",
+              "tiefling",
+              "dragonborn",
+              "custom"
+            ],
             "species_options": [
               {
                 "id": "human",
@@ -157,6 +255,1116 @@
                 "id": "custom",
                 "label": "Авторский вид",
                 "base_speed": 30,
+                "choice_groups": []
+              },
+              {
+                "id": "human-2024",
+                "label": "Человек",
+                "race_id": "human",
+                "base_speed": 30,
+                "size": "medium",
+                "choice_groups": [
+                  {
+                    "id": "size",
+                    "label": "Размер героя",
+                    "kind": "size",
+                    "count": 1,
+                    "catalog": "sizes",
+                    "options": [
+                      {
+                        "id": "medium",
+                        "label": "Средний"
+                      },
+                      {
+                        "id": "small",
+                        "label": "Маленький"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "skill",
+                    "label": "Навык вида",
+                    "kind": "skill",
+                    "count": 1,
+                    "catalog": "skills",
+                    "options": [
+                      {
+                        "id": "acrobatics",
+                        "label": "Акробатика"
+                      },
+                      {
+                        "id": "animal_handling",
+                        "label": "Уход за животными"
+                      },
+                      {
+                        "id": "arcana",
+                        "label": "Магия"
+                      },
+                      {
+                        "id": "athletics",
+                        "label": "Атлетика"
+                      },
+                      {
+                        "id": "deception",
+                        "label": "Обман"
+                      },
+                      {
+                        "id": "history",
+                        "label": "История"
+                      },
+                      {
+                        "id": "insight",
+                        "label": "Проницательность"
+                      },
+                      {
+                        "id": "intimidation",
+                        "label": "Запугивание"
+                      },
+                      {
+                        "id": "investigation",
+                        "label": "Расследование"
+                      },
+                      {
+                        "id": "medicine",
+                        "label": "Медицина"
+                      },
+                      {
+                        "id": "nature",
+                        "label": "Природа"
+                      },
+                      {
+                        "id": "perception",
+                        "label": "Восприятие"
+                      },
+                      {
+                        "id": "performance",
+                        "label": "Выступление"
+                      },
+                      {
+                        "id": "persuasion",
+                        "label": "Убеждение"
+                      },
+                      {
+                        "id": "religion",
+                        "label": "Религия"
+                      },
+                      {
+                        "id": "sleight_of_hand",
+                        "label": "Ловкость рук"
+                      },
+                      {
+                        "id": "stealth",
+                        "label": "Скрытность"
+                      },
+                      {
+                        "id": "survival",
+                        "label": "Выживание"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {},
+                "source_book": "Player’s Handbook 2024",
+                "source_url": "https://www.dndbeyond.com/sources/dnd/br-2024/character-origins",
+                "trait_summaries": [
+                  "Навык на выбор, находчивость и дополнительная черта происхождения."
+                ]
+              },
+              {
+                "id": "aasimar",
+                "label": "Аасимар",
+                "base_speed": 30,
+                "size": "medium",
+                "choice_groups": [
+                  {
+                    "id": "size",
+                    "label": "Размер героя",
+                    "kind": "size",
+                    "count": 1,
+                    "catalog": "sizes",
+                    "options": [
+                      {
+                        "id": "medium",
+                        "label": "Средний"
+                      },
+                      {
+                        "id": "small",
+                        "label": "Маленький"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {
+                  "darkvision_feet": 60,
+                  "damage_resistances": [
+                    "radiant",
+                    "necrotic"
+                  ]
+                },
+                "source_book": "Player’s Handbook 2024",
+                "source_url": "https://www.dndbeyond.com/sources/dnd/br-2024/character-origins",
+                "trait_summaries": [
+                  "Целительные руки и небесное откровение. Сопротивление излучению и некротическому урону.",
+                  "Тёмное зрение 60 фт."
+                ]
+              },
+              {
+                "id": "dragonborn-2024",
+                "label": "Драконорождённый",
+                "race_id": "dragonborn",
+                "base_speed": 30,
+                "size": "medium",
+                "choice_groups": [
+                  {
+                    "id": "resistance",
+                    "label": "Наследие дракона",
+                    "kind": "resistance",
+                    "count": 1,
+                    "options": [
+                      {
+                        "id": "black",
+                        "label": "Чёрный · кислота",
+                        "resistance": "acid"
+                      },
+                      {
+                        "id": "blue",
+                        "label": "Синий · электричество",
+                        "resistance": "lightning"
+                      },
+                      {
+                        "id": "brass",
+                        "label": "Латунный · огонь",
+                        "resistance": "fire"
+                      },
+                      {
+                        "id": "bronze",
+                        "label": "Бронзовый · электричество",
+                        "resistance": "lightning"
+                      },
+                      {
+                        "id": "copper",
+                        "label": "Медный · кислота",
+                        "resistance": "acid"
+                      },
+                      {
+                        "id": "gold",
+                        "label": "Золотой · огонь",
+                        "resistance": "fire"
+                      },
+                      {
+                        "id": "green",
+                        "label": "Зелёный · яд",
+                        "resistance": "poison"
+                      },
+                      {
+                        "id": "red",
+                        "label": "Красный · огонь",
+                        "resistance": "fire"
+                      },
+                      {
+                        "id": "silver",
+                        "label": "Серебряный · холод",
+                        "resistance": "cold"
+                      },
+                      {
+                        "id": "white",
+                        "label": "Белый · холод",
+                        "resistance": "cold"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {
+                  "darkvision_feet": 60
+                },
+                "source_book": "Player’s Handbook 2024",
+                "source_url": "https://www.dndbeyond.com/sources/dnd/br-2024/character-origins",
+                "trait_summaries": [
+                  "Наследие дракона определяет сопротивление урону и стихию дыхания.",
+                  "Тёмное зрение 60 фт."
+                ]
+              },
+              {
+                "id": "dwarf-2024",
+                "label": "Дварф",
+                "race_id": "dwarf",
+                "base_speed": 30,
+                "size": "medium",
+                "mechanics": {
+                  "damage_resistances": [
+                    "poison"
+                  ],
+                  "save_advantage_conditions": [
+                    "poisoned"
+                  ],
+                  "darkvision_feet": 120,
+                  "extra_hit_points_per_level": 1
+                },
+                "source_book": "Player’s Handbook 2024",
+                "source_url": "https://www.dndbeyond.com/sources/dnd/br-2024/character-origins",
+                "trait_summaries": [
+                  "Сопротивление яду и дополнительный хит за каждый уровень.",
+                  "Тёмное зрение 120 фт."
+                ],
+                "choice_groups": []
+              },
+              {
+                "id": "elf-high-2024",
+                "label": "Высший эльф",
+                "race_id": "elf",
+                "subrace_id": "high",
+                "subrace_label": "Высший",
+                "race_label": "Эльф",
+                "base_speed": 30,
+                "size": "medium",
+                "choice_groups": [
+                  {
+                    "id": "skill",
+                    "label": "Навык вида",
+                    "kind": "skill",
+                    "count": 1,
+                    "options": [
+                      {
+                        "id": "insight",
+                        "label": "Проницательность"
+                      },
+                      {
+                        "id": "perception",
+                        "label": "Восприятие"
+                      },
+                      {
+                        "id": "survival",
+                        "label": "Выживание"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {
+                  "darkvision_feet": 60,
+                  "save_advantage_conditions": [
+                    "charmed"
+                  ],
+                  "condition_immunities": [
+                    "magical-sleep"
+                  ],
+                  "long_rest_hours": 4
+                },
+                "source_book": "Player’s Handbook 2024",
+                "source_url": "https://www.dndbeyond.com/sources/dnd/br-2024/character-origins",
+                "trait_summaries": [
+                  "Хранит традиции эльфийской магии. Транс и навык на выбор.",
+                  "Тёмное зрение 60 фт."
+                ]
+              },
+              {
+                "id": "elf-wood-2024",
+                "label": "Лесной эльф",
+                "race_id": "elf",
+                "subrace_id": "wood",
+                "subrace_label": "Лесной",
+                "race_label": "Эльф",
+                "base_speed": 35,
+                "size": "medium",
+                "choice_groups": [
+                  {
+                    "id": "skill",
+                    "label": "Навык вида",
+                    "kind": "skill",
+                    "count": 1,
+                    "options": [
+                      {
+                        "id": "insight",
+                        "label": "Проницательность"
+                      },
+                      {
+                        "id": "perception",
+                        "label": "Восприятие"
+                      },
+                      {
+                        "id": "survival",
+                        "label": "Выживание"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {
+                  "darkvision_feet": 60,
+                  "save_advantage_conditions": [
+                    "charmed"
+                  ],
+                  "condition_immunities": [
+                    "magical-sleep"
+                  ],
+                  "long_rest_hours": 4
+                },
+                "source_book": "Player’s Handbook 2024",
+                "source_url": "https://www.dndbeyond.com/sources/dnd/br-2024/character-origins",
+                "trait_summaries": [
+                  "Быстро проходит через лес. Транс и навык на выбор.",
+                  "Тёмное зрение 60 фт."
+                ]
+              },
+              {
+                "id": "elf-drow-2024",
+                "label": "Дроу",
+                "race_id": "elf",
+                "subrace_id": "drow",
+                "subrace_label": "Дроу",
+                "race_label": "Эльф",
+                "base_speed": 30,
+                "size": "medium",
+                "choice_groups": [
+                  {
+                    "id": "skill",
+                    "label": "Навык вида",
+                    "kind": "skill",
+                    "count": 1,
+                    "options": [
+                      {
+                        "id": "insight",
+                        "label": "Проницательность"
+                      },
+                      {
+                        "id": "perception",
+                        "label": "Восприятие"
+                      },
+                      {
+                        "id": "survival",
+                        "label": "Выживание"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {
+                  "darkvision_feet": 120,
+                  "save_advantage_conditions": [
+                    "charmed"
+                  ],
+                  "condition_immunities": [
+                    "magical-sleep"
+                  ],
+                  "long_rest_hours": 4
+                },
+                "source_book": "Player’s Handbook 2024",
+                "source_url": "https://www.dndbeyond.com/sources/dnd/br-2024/character-origins",
+                "trait_summaries": [
+                  "Видит глубже во тьме Подземья. Транс и навык на выбор.",
+                  "Тёмное зрение 120 фт."
+                ]
+              },
+              {
+                "id": "gnome-2024",
+                "label": "Гном",
+                "race_id": "gnome",
+                "base_speed": 30,
+                "size": "small",
+                "choice_groups": [
+                  {
+                    "id": "lineage",
+                    "label": "Наследие гномов",
+                    "kind": "lineage",
+                    "count": 1,
+                    "options": [
+                      {
+                        "id": "forest",
+                        "label": "Лесной"
+                      },
+                      {
+                        "id": "rock",
+                        "label": "Скальный"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {
+                  "darkvision_feet": 60
+                },
+                "source_book": "Player’s Handbook 2024",
+                "source_url": "https://www.dndbeyond.com/sources/dnd/br-2024/character-origins",
+                "trait_summaries": [
+                  "Гномья хитрость и наследие лесных или скальных гномов.",
+                  "Тёмное зрение 60 фт."
+                ]
+              },
+              {
+                "id": "goliath",
+                "label": "Голиаф",
+                "base_speed": 35,
+                "size": "medium",
+                "choice_groups": [
+                  {
+                    "id": "lineage",
+                    "label": "Наследие великанов",
+                    "kind": "lineage",
+                    "count": 1,
+                    "options": [
+                      {
+                        "id": "cloud",
+                        "label": "Облачный"
+                      },
+                      {
+                        "id": "fire",
+                        "label": "Огненный"
+                      },
+                      {
+                        "id": "frost",
+                        "label": "Ледяной"
+                      },
+                      {
+                        "id": "hill",
+                        "label": "Холмовой"
+                      },
+                      {
+                        "id": "stone",
+                        "label": "Каменный"
+                      },
+                      {
+                        "id": "storm",
+                        "label": "Штормовой"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {},
+                "source_book": "Player’s Handbook 2024",
+                "source_url": "https://www.dndbeyond.com/sources/dnd/br-2024/character-origins",
+                "trait_summaries": [
+                  "Наследие великанов и могучее телосложение. Может вырасти с 5-го уровня."
+                ]
+              },
+              {
+                "id": "halfling-2024",
+                "label": "Полурослик",
+                "race_id": "halfling",
+                "base_speed": 30,
+                "size": "small",
+                "mechanics": {
+                  "reroll_natural_one": true,
+                  "save_advantage_conditions": [
+                    "frightened"
+                  ],
+                  "move_through_larger": true
+                },
+                "source_book": "Player’s Handbook 2024",
+                "source_url": "https://www.dndbeyond.com/sources/dnd/br-2024/character-origins",
+                "trait_summaries": [
+                  "Везение, проворство и преимущество против испуга."
+                ],
+                "choice_groups": []
+              },
+              {
+                "id": "orc",
+                "label": "Орк",
+                "base_speed": 30,
+                "size": "medium",
+                "mechanics": {
+                  "darkvision_feet": 120,
+                  "relentless_endurance": true
+                },
+                "source_book": "Player’s Handbook 2024",
+                "source_url": "https://www.dndbeyond.com/sources/dnd/br-2024/character-origins",
+                "trait_summaries": [
+                  "Всплеск адреналина и непоколебимая стойкость.",
+                  "Тёмное зрение 120 фт."
+                ],
+                "choice_groups": []
+              },
+              {
+                "id": "tiefling-2024",
+                "label": "Тифлинг",
+                "race_id": "tiefling",
+                "base_speed": 30,
+                "size": "medium",
+                "choice_groups": [
+                  {
+                    "id": "size",
+                    "label": "Размер героя",
+                    "kind": "size",
+                    "count": 1,
+                    "catalog": "sizes",
+                    "options": [
+                      {
+                        "id": "medium",
+                        "label": "Средний"
+                      },
+                      {
+                        "id": "small",
+                        "label": "Маленький"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "resistance",
+                    "label": "Наследие Нижних планов",
+                    "kind": "resistance",
+                    "count": 1,
+                    "options": [
+                      {
+                        "id": "abyssal",
+                        "label": "Бездны · яд",
+                        "resistance": "poison"
+                      },
+                      {
+                        "id": "chthonic",
+                        "label": "Хтоническое · некротический урон",
+                        "resistance": "necrotic"
+                      },
+                      {
+                        "id": "infernal",
+                        "label": "Инфернальное · огонь",
+                        "resistance": "fire"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {
+                  "darkvision_feet": 60
+                },
+                "source_book": "Player’s Handbook 2024",
+                "source_url": "https://www.dndbeyond.com/sources/dnd/br-2024/character-origins",
+                "trait_summaries": [
+                  "Наследие Нижних планов определяет сопротивление урону и врождённую магию.",
+                  "Тёмное зрение 60 фт."
+                ]
+              },
+              {
+                "id": "changeling",
+                "label": "Подменыш",
+                "base_speed": 30,
+                "size": "medium",
+                "creature_type": "fey",
+                "choice_groups": [
+                  {
+                    "id": "size",
+                    "label": "Размер героя",
+                    "kind": "size",
+                    "count": 1,
+                    "catalog": "sizes",
+                    "options": [
+                      {
+                        "id": "medium",
+                        "label": "Средний"
+                      },
+                      {
+                        "id": "small",
+                        "label": "Маленький"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {},
+                "source_book": "Eberron: Forge of the Artificer",
+                "source_url": "https://www.dndbeyond.com/species",
+                "trait_summaries": [
+                  "Меняет облик и распознаёт намерения окружающих."
+                ]
+              },
+              {
+                "id": "kalashtar",
+                "label": "Калаштар",
+                "base_speed": 30,
+                "size": "medium",
+                "creature_type": "aberration",
+                "mechanics": {
+                  "damage_resistances": [
+                    "psychic"
+                  ]
+                },
+                "source_book": "Eberron: Forge of the Artificer",
+                "source_url": "https://www.dndbeyond.com/species",
+                "trait_summaries": [
+                  "Второй разум, мысленная связь и сопротивление психическому урону."
+                ],
+                "choice_groups": []
+              },
+              {
+                "id": "khoravar",
+                "label": "Хоравар",
+                "base_speed": 30,
+                "size": "medium",
+                "choice_groups": [
+                  {
+                    "id": "size",
+                    "label": "Размер героя",
+                    "kind": "size",
+                    "count": 1,
+                    "catalog": "sizes",
+                    "options": [
+                      {
+                        "id": "medium",
+                        "label": "Средний"
+                      },
+                      {
+                        "id": "small",
+                        "label": "Маленький"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {
+                  "darkvision_feet": 60,
+                  "save_advantage_conditions": [
+                    "charmed"
+                  ]
+                },
+                "source_book": "Eberron: Forge of the Artificer",
+                "source_url": "https://www.dndbeyond.com/species",
+                "trait_summaries": [
+                  "Эльфийские корни помогают противостоять очарованию.",
+                  "Тёмное зрение 60 фт."
+                ]
+              },
+              {
+                "id": "shifter-2024",
+                "label": "Шифтер",
+                "race_id": "shifter",
+                "base_speed": 30,
+                "size": "medium",
+                "choice_groups": [
+                  {
+                    "id": "size",
+                    "label": "Размер героя",
+                    "kind": "size",
+                    "count": 1,
+                    "catalog": "sizes",
+                    "options": [
+                      {
+                        "id": "medium",
+                        "label": "Средний"
+                      },
+                      {
+                        "id": "small",
+                        "label": "Маленький"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {
+                  "darkvision_feet": 60
+                },
+                "source_book": "Eberron: Forge of the Artificer",
+                "source_url": "https://www.dndbeyond.com/species",
+                "trait_summaries": [
+                  "Временно проявляет звериные черты и полагается на инстинкты.",
+                  "Тёмное зрение 60 фт."
+                ]
+              },
+              {
+                "id": "warforged-2024",
+                "label": "Кованый",
+                "race_id": "warforged",
+                "base_speed": 30,
+                "size": "medium",
+                "creature_type": "construct",
+                "choice_groups": [
+                  {
+                    "id": "size",
+                    "label": "Размер героя",
+                    "kind": "size",
+                    "count": 1,
+                    "catalog": "sizes",
+                    "options": [
+                      {
+                        "id": "medium",
+                        "label": "Средний"
+                      },
+                      {
+                        "id": "small",
+                        "label": "Маленький"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {
+                  "damage_resistances": [
+                    "poison"
+                  ],
+                  "save_advantage_conditions": [
+                    "poisoned"
+                  ]
+                },
+                "source_book": "Eberron: Forge of the Artificer",
+                "source_url": "https://www.dndbeyond.com/species",
+                "trait_summaries": [
+                  "Неустанный страж с доспехом, встроенным в тело."
+                ]
+              },
+              {
+                "id": "dhampir",
+                "label": "Дампир",
+                "base_speed": 35,
+                "size": "medium",
+                "choice_groups": [
+                  {
+                    "id": "size",
+                    "label": "Размер героя",
+                    "kind": "size",
+                    "count": 1,
+                    "catalog": "sizes",
+                    "options": [
+                      {
+                        "id": "medium",
+                        "label": "Средний"
+                      },
+                      {
+                        "id": "small",
+                        "label": "Маленький"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {
+                  "darkvision_feet": 60
+                },
+                "source_book": "Ravenloft: The Horrors Within",
+                "source_url": "https://www.dndbeyond.com/species",
+                "trait_summaries": [
+                  "Привычки вампира помогают цепляться за стены и питаться чужой силой.",
+                  "Тёмное зрение 60 фт."
+                ]
+              },
+              {
+                "id": "hexblood",
+                "label": "Ведьмокровный",
+                "base_speed": 30,
+                "size": "medium",
+                "creature_type": "fey",
+                "choice_groups": [
+                  {
+                    "id": "size",
+                    "label": "Размер героя",
+                    "kind": "size",
+                    "count": 1,
+                    "catalog": "sizes",
+                    "options": [
+                      {
+                        "id": "medium",
+                        "label": "Средний"
+                      },
+                      {
+                        "id": "small",
+                        "label": "Маленький"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {
+                  "darkvision_feet": 60
+                },
+                "source_book": "Ravenloft: The Horrors Within",
+                "source_url": "https://www.dndbeyond.com/species",
+                "trait_summaries": [
+                  "Создаёт волшебный оберег для общения и наблюдения.",
+                  "Тёмное зрение 60 фт."
+                ]
+              },
+              {
+                "id": "lupin",
+                "label": "Люпин",
+                "base_speed": 30,
+                "size": "medium",
+                "choice_groups": [
+                  {
+                    "id": "size",
+                    "label": "Размер героя",
+                    "kind": "size",
+                    "count": 1,
+                    "catalog": "sizes",
+                    "options": [
+                      {
+                        "id": "medium",
+                        "label": "Средний"
+                      },
+                      {
+                        "id": "small",
+                        "label": "Маленький"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {
+                  "darkvision_feet": 60
+                },
+                "source_book": "Ravenloft: The Horrors Within",
+                "source_url": "https://www.dndbeyond.com/species",
+                "trait_summaries": [
+                  "Волчьи инстинкты, пугающий вой и стремительный прыжок.",
+                  "Тёмное зрение 60 фт."
+                ]
+              },
+              {
+                "id": "reborn",
+                "label": "Возрождённый",
+                "base_speed": 30,
+                "size": "medium",
+                "choice_groups": [
+                  {
+                    "id": "size",
+                    "label": "Размер героя",
+                    "kind": "size",
+                    "count": 1,
+                    "catalog": "sizes",
+                    "options": [
+                      {
+                        "id": "medium",
+                        "label": "Средний"
+                      },
+                      {
+                        "id": "small",
+                        "label": "Маленький"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {
+                  "condition_immunities": [
+                    "magical-sleep"
+                  ],
+                  "long_rest_hours": 4
+                },
+                "source_book": "Ravenloft: The Horrors Within",
+                "source_url": "https://www.dndbeyond.com/species",
+                "trait_summaries": [
+                  "Помнит отрывки прошлой жизни. Не нуждается во сне."
+                ]
+              },
+              {
+                "id": "boggart",
+                "label": "Боггарт",
+                "base_speed": 30,
+                "size": "small",
+                "mechanics": {
+                  "darkvision_feet": 60,
+                  "save_advantage_conditions": [
+                    "charmed"
+                  ]
+                },
+                "source_book": "Lorwyn: First Light",
+                "source_url": "https://www.dndbeyond.com/species",
+                "trait_summaries": [
+                  "Гоблиноид с наследием фей. Проворно ускользает от врага.",
+                  "Тёмное зрение 60 фт."
+                ],
+                "choice_groups": []
+              },
+              {
+                "id": "faerie",
+                "label": "Фейри",
+                "base_speed": 30,
+                "size": "small",
+                "creature_type": "fey",
+                "mechanics": {},
+                "source_book": "Lorwyn: First Light",
+                "source_url": "https://www.dndbeyond.com/species",
+                "trait_summaries": [
+                  "Владеет волшебством фей и умеет летать."
+                ],
+                "choice_groups": []
+              },
+              {
+                "id": "flamekin",
+                "label": "Пламенник",
+                "base_speed": 30,
+                "size": "medium",
+                "choice_groups": [
+                  {
+                    "id": "size",
+                    "label": "Размер героя",
+                    "kind": "size",
+                    "count": 1,
+                    "catalog": "sizes",
+                    "options": [
+                      {
+                        "id": "medium",
+                        "label": "Средний"
+                      },
+                      {
+                        "id": "small",
+                        "label": "Маленький"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {
+                  "darkvision_feet": 60,
+                  "damage_resistances": [
+                    "fire"
+                  ]
+                },
+                "source_book": "Lorwyn: First Light",
+                "source_url": "https://www.dndbeyond.com/species",
+                "trait_summaries": [
+                  "Черпает магию из внутреннего пламени. Сопротивление огню.",
+                  "Тёмное зрение 60 фт."
+                ]
+              },
+              {
+                "id": "kithkin",
+                "label": "Киткин",
+                "base_speed": 30,
+                "size": "small",
+                "mechanics": {
+                  "reroll_natural_one": true,
+                  "save_advantage_conditions": [
+                    "frightened"
+                  ],
+                  "move_through_larger": true
+                },
+                "source_book": "Lorwyn: First Light",
+                "source_url": "https://www.dndbeyond.com/species",
+                "trait_summaries": [
+                  "Чувствует эмоции сородичей. Храбр и удачлив."
+                ],
+                "choice_groups": []
+              },
+              {
+                "id": "lorwyn-changeling",
+                "label": "Подменыш Лорвина",
+                "base_speed": 30,
+                "size": "medium",
+                "creature_type": "fey",
+                "choice_groups": [
+                  {
+                    "id": "size",
+                    "label": "Размер героя",
+                    "kind": "size",
+                    "count": 1,
+                    "catalog": "sizes",
+                    "options": [
+                      {
+                        "id": "medium",
+                        "label": "Средний"
+                      },
+                      {
+                        "id": "small",
+                        "label": "Маленький"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {
+                  "darkvision_feet": 60
+                },
+                "source_book": "Lorwyn: First Light",
+                "source_url": "https://www.dndbeyond.com/species",
+                "trait_summaries": [
+                  "Копирует формы существ и растений, двигается непредсказуемо.",
+                  "Тёмное зрение 60 фт."
+                ]
+              },
+              {
+                "id": "lorwyn-elf",
+                "label": "Эльф Лорвина и Шэдоумура",
+                "base_speed": 30,
+                "size": "medium",
+                "choice_groups": [
+                  {
+                    "id": "skill",
+                    "label": "Навык вида",
+                    "kind": "skill",
+                    "count": 1,
+                    "options": [
+                      {
+                        "id": "insight",
+                        "label": "Проницательность"
+                      },
+                      {
+                        "id": "perception",
+                        "label": "Восприятие"
+                      },
+                      {
+                        "id": "survival",
+                        "label": "Выживание"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {
+                  "darkvision_feet": 60,
+                  "save_advantage_conditions": [
+                    "charmed"
+                  ],
+                  "condition_immunities": [
+                    "magical-sleep"
+                  ],
+                  "long_rest_hours": 4
+                },
+                "source_book": "Lorwyn: First Light",
+                "source_url": "https://www.dndbeyond.com/species",
+                "trait_summaries": [
+                  "Наследие фей, чуткость и Транс.",
+                  "Тёмное зрение 60 фт."
+                ]
+              },
+              {
+                "id": "rimekin",
+                "label": "Инейник",
+                "base_speed": 30,
+                "size": "medium",
+                "choice_groups": [
+                  {
+                    "id": "size",
+                    "label": "Размер героя",
+                    "kind": "size",
+                    "count": 1,
+                    "catalog": "sizes",
+                    "options": [
+                      {
+                        "id": "medium",
+                        "label": "Средний"
+                      },
+                      {
+                        "id": "small",
+                        "label": "Маленький"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {
+                  "darkvision_feet": 60,
+                  "damage_resistances": [
+                    "cold"
+                  ]
+                },
+                "source_book": "Lorwyn: First Light",
+                "source_url": "https://www.dndbeyond.com/species",
+                "trait_summaries": [
+                  "Внутри горит холодное пламя. Сопротивление холоду.",
+                  "Тёмное зрение 60 фт."
+                ]
+              },
+              {
+                "id": "bariaur",
+                "label": "Бариавр",
+                "base_speed": 35,
+                "size": "medium",
+                "creature_type": "celestial",
+                "mechanics": {
+                  "darkvision_feet": 60
+                },
+                "source_book": "D&D Beyond Drops",
+                "source_url": "https://www.dndbeyond.com/species",
+                "trait_summaries": [
+                  "Небожитель с бараньими рогами. Уверенно стоит на ногах.",
+                  "Тёмное зрение 60 фт."
+                ],
+                "choice_groups": []
+              },
+              {
+                "id": "duskling",
+                "label": "Сумеречник",
+                "base_speed": 30,
+                "size": "medium",
+                "creature_type": "fey",
+                "mechanics": {
+                  "darkvision_feet": 60
+                },
+                "source_book": "D&D Beyond Drops",
+                "source_url": "https://www.dndbeyond.com/species",
+                "trait_summaries": [
+                  "Использует внутреннюю магию и далеко прыгает.",
+                  "Тёмное зрение 60 фт."
+                ],
                 "choice_groups": []
               }
             ]
@@ -749,7 +1957,8 @@
             "background_features_supported": false
           },
           "starter_equipment": null,
-          "classes": "<sha256:760542b98f7f516dc3f525caf5f0d565030c971ab3127d6240581aa231aac6fe:122258>"
+          "classes": "<sha256:3e9a8b828ad39583e25662a4c3e1bed48d86805b5b18300c177033531ccc1415:127568>",
+          "appearanceVersion": 1
         },
         "tools": []
       },
@@ -851,6 +2060,104 @@
                 ]
               }
             ],
+            "choice_catalogs": {
+              "sizes": [
+                {
+                  "id": "medium",
+                  "label": "Средний"
+                },
+                {
+                  "id": "small",
+                  "label": "Маленький"
+                }
+              ],
+              "skills": [
+                {
+                  "id": "acrobatics",
+                  "label": "Акробатика"
+                },
+                {
+                  "id": "animal_handling",
+                  "label": "Уход за животными"
+                },
+                {
+                  "id": "arcana",
+                  "label": "Магия"
+                },
+                {
+                  "id": "athletics",
+                  "label": "Атлетика"
+                },
+                {
+                  "id": "deception",
+                  "label": "Обман"
+                },
+                {
+                  "id": "history",
+                  "label": "История"
+                },
+                {
+                  "id": "insight",
+                  "label": "Проницательность"
+                },
+                {
+                  "id": "intimidation",
+                  "label": "Запугивание"
+                },
+                {
+                  "id": "investigation",
+                  "label": "Расследование"
+                },
+                {
+                  "id": "medicine",
+                  "label": "Медицина"
+                },
+                {
+                  "id": "nature",
+                  "label": "Природа"
+                },
+                {
+                  "id": "perception",
+                  "label": "Восприятие"
+                },
+                {
+                  "id": "performance",
+                  "label": "Выступление"
+                },
+                {
+                  "id": "persuasion",
+                  "label": "Убеждение"
+                },
+                {
+                  "id": "religion",
+                  "label": "Религия"
+                },
+                {
+                  "id": "sleight_of_hand",
+                  "label": "Ловкость рук"
+                },
+                {
+                  "id": "stealth",
+                  "label": "Скрытность"
+                },
+                {
+                  "id": "survival",
+                  "label": "Выживание"
+                }
+              ]
+            },
+            "legacy_species_ids": [
+              "human",
+              "elf",
+              "dwarf",
+              "halfling",
+              "gnome",
+              "half-orc",
+              "half-elf",
+              "tiefling",
+              "dragonborn",
+              "custom"
+            ],
             "species_options": [
               {
                 "id": "human",
@@ -910,6 +2217,1116 @@
                 "id": "custom",
                 "label": "Авторский вид",
                 "base_speed": 30,
+                "choice_groups": []
+              },
+              {
+                "id": "human-2024",
+                "label": "Человек",
+                "race_id": "human",
+                "base_speed": 30,
+                "size": "medium",
+                "choice_groups": [
+                  {
+                    "id": "size",
+                    "label": "Размер героя",
+                    "kind": "size",
+                    "count": 1,
+                    "catalog": "sizes",
+                    "options": [
+                      {
+                        "id": "medium",
+                        "label": "Средний"
+                      },
+                      {
+                        "id": "small",
+                        "label": "Маленький"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "skill",
+                    "label": "Навык вида",
+                    "kind": "skill",
+                    "count": 1,
+                    "catalog": "skills",
+                    "options": [
+                      {
+                        "id": "acrobatics",
+                        "label": "Акробатика"
+                      },
+                      {
+                        "id": "animal_handling",
+                        "label": "Уход за животными"
+                      },
+                      {
+                        "id": "arcana",
+                        "label": "Магия"
+                      },
+                      {
+                        "id": "athletics",
+                        "label": "Атлетика"
+                      },
+                      {
+                        "id": "deception",
+                        "label": "Обман"
+                      },
+                      {
+                        "id": "history",
+                        "label": "История"
+                      },
+                      {
+                        "id": "insight",
+                        "label": "Проницательность"
+                      },
+                      {
+                        "id": "intimidation",
+                        "label": "Запугивание"
+                      },
+                      {
+                        "id": "investigation",
+                        "label": "Расследование"
+                      },
+                      {
+                        "id": "medicine",
+                        "label": "Медицина"
+                      },
+                      {
+                        "id": "nature",
+                        "label": "Природа"
+                      },
+                      {
+                        "id": "perception",
+                        "label": "Восприятие"
+                      },
+                      {
+                        "id": "performance",
+                        "label": "Выступление"
+                      },
+                      {
+                        "id": "persuasion",
+                        "label": "Убеждение"
+                      },
+                      {
+                        "id": "religion",
+                        "label": "Религия"
+                      },
+                      {
+                        "id": "sleight_of_hand",
+                        "label": "Ловкость рук"
+                      },
+                      {
+                        "id": "stealth",
+                        "label": "Скрытность"
+                      },
+                      {
+                        "id": "survival",
+                        "label": "Выживание"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {},
+                "source_book": "Player’s Handbook 2024",
+                "source_url": "https://www.dndbeyond.com/sources/dnd/br-2024/character-origins",
+                "trait_summaries": [
+                  "Навык на выбор, находчивость и дополнительная черта происхождения."
+                ]
+              },
+              {
+                "id": "aasimar",
+                "label": "Аасимар",
+                "base_speed": 30,
+                "size": "medium",
+                "choice_groups": [
+                  {
+                    "id": "size",
+                    "label": "Размер героя",
+                    "kind": "size",
+                    "count": 1,
+                    "catalog": "sizes",
+                    "options": [
+                      {
+                        "id": "medium",
+                        "label": "Средний"
+                      },
+                      {
+                        "id": "small",
+                        "label": "Маленький"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {
+                  "darkvision_feet": 60,
+                  "damage_resistances": [
+                    "radiant",
+                    "necrotic"
+                  ]
+                },
+                "source_book": "Player’s Handbook 2024",
+                "source_url": "https://www.dndbeyond.com/sources/dnd/br-2024/character-origins",
+                "trait_summaries": [
+                  "Целительные руки и небесное откровение. Сопротивление излучению и некротическому урону.",
+                  "Тёмное зрение 60 фт."
+                ]
+              },
+              {
+                "id": "dragonborn-2024",
+                "label": "Драконорождённый",
+                "race_id": "dragonborn",
+                "base_speed": 30,
+                "size": "medium",
+                "choice_groups": [
+                  {
+                    "id": "resistance",
+                    "label": "Наследие дракона",
+                    "kind": "resistance",
+                    "count": 1,
+                    "options": [
+                      {
+                        "id": "black",
+                        "label": "Чёрный · кислота",
+                        "resistance": "acid"
+                      },
+                      {
+                        "id": "blue",
+                        "label": "Синий · электричество",
+                        "resistance": "lightning"
+                      },
+                      {
+                        "id": "brass",
+                        "label": "Латунный · огонь",
+                        "resistance": "fire"
+                      },
+                      {
+                        "id": "bronze",
+                        "label": "Бронзовый · электричество",
+                        "resistance": "lightning"
+                      },
+                      {
+                        "id": "copper",
+                        "label": "Медный · кислота",
+                        "resistance": "acid"
+                      },
+                      {
+                        "id": "gold",
+                        "label": "Золотой · огонь",
+                        "resistance": "fire"
+                      },
+                      {
+                        "id": "green",
+                        "label": "Зелёный · яд",
+                        "resistance": "poison"
+                      },
+                      {
+                        "id": "red",
+                        "label": "Красный · огонь",
+                        "resistance": "fire"
+                      },
+                      {
+                        "id": "silver",
+                        "label": "Серебряный · холод",
+                        "resistance": "cold"
+                      },
+                      {
+                        "id": "white",
+                        "label": "Белый · холод",
+                        "resistance": "cold"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {
+                  "darkvision_feet": 60
+                },
+                "source_book": "Player’s Handbook 2024",
+                "source_url": "https://www.dndbeyond.com/sources/dnd/br-2024/character-origins",
+                "trait_summaries": [
+                  "Наследие дракона определяет сопротивление урону и стихию дыхания.",
+                  "Тёмное зрение 60 фт."
+                ]
+              },
+              {
+                "id": "dwarf-2024",
+                "label": "Дварф",
+                "race_id": "dwarf",
+                "base_speed": 30,
+                "size": "medium",
+                "mechanics": {
+                  "damage_resistances": [
+                    "poison"
+                  ],
+                  "save_advantage_conditions": [
+                    "poisoned"
+                  ],
+                  "darkvision_feet": 120,
+                  "extra_hit_points_per_level": 1
+                },
+                "source_book": "Player’s Handbook 2024",
+                "source_url": "https://www.dndbeyond.com/sources/dnd/br-2024/character-origins",
+                "trait_summaries": [
+                  "Сопротивление яду и дополнительный хит за каждый уровень.",
+                  "Тёмное зрение 120 фт."
+                ],
+                "choice_groups": []
+              },
+              {
+                "id": "elf-high-2024",
+                "label": "Высший эльф",
+                "race_id": "elf",
+                "subrace_id": "high",
+                "subrace_label": "Высший",
+                "race_label": "Эльф",
+                "base_speed": 30,
+                "size": "medium",
+                "choice_groups": [
+                  {
+                    "id": "skill",
+                    "label": "Навык вида",
+                    "kind": "skill",
+                    "count": 1,
+                    "options": [
+                      {
+                        "id": "insight",
+                        "label": "Проницательность"
+                      },
+                      {
+                        "id": "perception",
+                        "label": "Восприятие"
+                      },
+                      {
+                        "id": "survival",
+                        "label": "Выживание"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {
+                  "darkvision_feet": 60,
+                  "save_advantage_conditions": [
+                    "charmed"
+                  ],
+                  "condition_immunities": [
+                    "magical-sleep"
+                  ],
+                  "long_rest_hours": 4
+                },
+                "source_book": "Player’s Handbook 2024",
+                "source_url": "https://www.dndbeyond.com/sources/dnd/br-2024/character-origins",
+                "trait_summaries": [
+                  "Хранит традиции эльфийской магии. Транс и навык на выбор.",
+                  "Тёмное зрение 60 фт."
+                ]
+              },
+              {
+                "id": "elf-wood-2024",
+                "label": "Лесной эльф",
+                "race_id": "elf",
+                "subrace_id": "wood",
+                "subrace_label": "Лесной",
+                "race_label": "Эльф",
+                "base_speed": 35,
+                "size": "medium",
+                "choice_groups": [
+                  {
+                    "id": "skill",
+                    "label": "Навык вида",
+                    "kind": "skill",
+                    "count": 1,
+                    "options": [
+                      {
+                        "id": "insight",
+                        "label": "Проницательность"
+                      },
+                      {
+                        "id": "perception",
+                        "label": "Восприятие"
+                      },
+                      {
+                        "id": "survival",
+                        "label": "Выживание"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {
+                  "darkvision_feet": 60,
+                  "save_advantage_conditions": [
+                    "charmed"
+                  ],
+                  "condition_immunities": [
+                    "magical-sleep"
+                  ],
+                  "long_rest_hours": 4
+                },
+                "source_book": "Player’s Handbook 2024",
+                "source_url": "https://www.dndbeyond.com/sources/dnd/br-2024/character-origins",
+                "trait_summaries": [
+                  "Быстро проходит через лес. Транс и навык на выбор.",
+                  "Тёмное зрение 60 фт."
+                ]
+              },
+              {
+                "id": "elf-drow-2024",
+                "label": "Дроу",
+                "race_id": "elf",
+                "subrace_id": "drow",
+                "subrace_label": "Дроу",
+                "race_label": "Эльф",
+                "base_speed": 30,
+                "size": "medium",
+                "choice_groups": [
+                  {
+                    "id": "skill",
+                    "label": "Навык вида",
+                    "kind": "skill",
+                    "count": 1,
+                    "options": [
+                      {
+                        "id": "insight",
+                        "label": "Проницательность"
+                      },
+                      {
+                        "id": "perception",
+                        "label": "Восприятие"
+                      },
+                      {
+                        "id": "survival",
+                        "label": "Выживание"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {
+                  "darkvision_feet": 120,
+                  "save_advantage_conditions": [
+                    "charmed"
+                  ],
+                  "condition_immunities": [
+                    "magical-sleep"
+                  ],
+                  "long_rest_hours": 4
+                },
+                "source_book": "Player’s Handbook 2024",
+                "source_url": "https://www.dndbeyond.com/sources/dnd/br-2024/character-origins",
+                "trait_summaries": [
+                  "Видит глубже во тьме Подземья. Транс и навык на выбор.",
+                  "Тёмное зрение 120 фт."
+                ]
+              },
+              {
+                "id": "gnome-2024",
+                "label": "Гном",
+                "race_id": "gnome",
+                "base_speed": 30,
+                "size": "small",
+                "choice_groups": [
+                  {
+                    "id": "lineage",
+                    "label": "Наследие гномов",
+                    "kind": "lineage",
+                    "count": 1,
+                    "options": [
+                      {
+                        "id": "forest",
+                        "label": "Лесной"
+                      },
+                      {
+                        "id": "rock",
+                        "label": "Скальный"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {
+                  "darkvision_feet": 60
+                },
+                "source_book": "Player’s Handbook 2024",
+                "source_url": "https://www.dndbeyond.com/sources/dnd/br-2024/character-origins",
+                "trait_summaries": [
+                  "Гномья хитрость и наследие лесных или скальных гномов.",
+                  "Тёмное зрение 60 фт."
+                ]
+              },
+              {
+                "id": "goliath",
+                "label": "Голиаф",
+                "base_speed": 35,
+                "size": "medium",
+                "choice_groups": [
+                  {
+                    "id": "lineage",
+                    "label": "Наследие великанов",
+                    "kind": "lineage",
+                    "count": 1,
+                    "options": [
+                      {
+                        "id": "cloud",
+                        "label": "Облачный"
+                      },
+                      {
+                        "id": "fire",
+                        "label": "Огненный"
+                      },
+                      {
+                        "id": "frost",
+                        "label": "Ледяной"
+                      },
+                      {
+                        "id": "hill",
+                        "label": "Холмовой"
+                      },
+                      {
+                        "id": "stone",
+                        "label": "Каменный"
+                      },
+                      {
+                        "id": "storm",
+                        "label": "Штормовой"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {},
+                "source_book": "Player’s Handbook 2024",
+                "source_url": "https://www.dndbeyond.com/sources/dnd/br-2024/character-origins",
+                "trait_summaries": [
+                  "Наследие великанов и могучее телосложение. Может вырасти с 5-го уровня."
+                ]
+              },
+              {
+                "id": "halfling-2024",
+                "label": "Полурослик",
+                "race_id": "halfling",
+                "base_speed": 30,
+                "size": "small",
+                "mechanics": {
+                  "reroll_natural_one": true,
+                  "save_advantage_conditions": [
+                    "frightened"
+                  ],
+                  "move_through_larger": true
+                },
+                "source_book": "Player’s Handbook 2024",
+                "source_url": "https://www.dndbeyond.com/sources/dnd/br-2024/character-origins",
+                "trait_summaries": [
+                  "Везение, проворство и преимущество против испуга."
+                ],
+                "choice_groups": []
+              },
+              {
+                "id": "orc",
+                "label": "Орк",
+                "base_speed": 30,
+                "size": "medium",
+                "mechanics": {
+                  "darkvision_feet": 120,
+                  "relentless_endurance": true
+                },
+                "source_book": "Player’s Handbook 2024",
+                "source_url": "https://www.dndbeyond.com/sources/dnd/br-2024/character-origins",
+                "trait_summaries": [
+                  "Всплеск адреналина и непоколебимая стойкость.",
+                  "Тёмное зрение 120 фт."
+                ],
+                "choice_groups": []
+              },
+              {
+                "id": "tiefling-2024",
+                "label": "Тифлинг",
+                "race_id": "tiefling",
+                "base_speed": 30,
+                "size": "medium",
+                "choice_groups": [
+                  {
+                    "id": "size",
+                    "label": "Размер героя",
+                    "kind": "size",
+                    "count": 1,
+                    "catalog": "sizes",
+                    "options": [
+                      {
+                        "id": "medium",
+                        "label": "Средний"
+                      },
+                      {
+                        "id": "small",
+                        "label": "Маленький"
+                      }
+                    ]
+                  },
+                  {
+                    "id": "resistance",
+                    "label": "Наследие Нижних планов",
+                    "kind": "resistance",
+                    "count": 1,
+                    "options": [
+                      {
+                        "id": "abyssal",
+                        "label": "Бездны · яд",
+                        "resistance": "poison"
+                      },
+                      {
+                        "id": "chthonic",
+                        "label": "Хтоническое · некротический урон",
+                        "resistance": "necrotic"
+                      },
+                      {
+                        "id": "infernal",
+                        "label": "Инфернальное · огонь",
+                        "resistance": "fire"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {
+                  "darkvision_feet": 60
+                },
+                "source_book": "Player’s Handbook 2024",
+                "source_url": "https://www.dndbeyond.com/sources/dnd/br-2024/character-origins",
+                "trait_summaries": [
+                  "Наследие Нижних планов определяет сопротивление урону и врождённую магию.",
+                  "Тёмное зрение 60 фт."
+                ]
+              },
+              {
+                "id": "changeling",
+                "label": "Подменыш",
+                "base_speed": 30,
+                "size": "medium",
+                "creature_type": "fey",
+                "choice_groups": [
+                  {
+                    "id": "size",
+                    "label": "Размер героя",
+                    "kind": "size",
+                    "count": 1,
+                    "catalog": "sizes",
+                    "options": [
+                      {
+                        "id": "medium",
+                        "label": "Средний"
+                      },
+                      {
+                        "id": "small",
+                        "label": "Маленький"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {},
+                "source_book": "Eberron: Forge of the Artificer",
+                "source_url": "https://www.dndbeyond.com/species",
+                "trait_summaries": [
+                  "Меняет облик и распознаёт намерения окружающих."
+                ]
+              },
+              {
+                "id": "kalashtar",
+                "label": "Калаштар",
+                "base_speed": 30,
+                "size": "medium",
+                "creature_type": "aberration",
+                "mechanics": {
+                  "damage_resistances": [
+                    "psychic"
+                  ]
+                },
+                "source_book": "Eberron: Forge of the Artificer",
+                "source_url": "https://www.dndbeyond.com/species",
+                "trait_summaries": [
+                  "Второй разум, мысленная связь и сопротивление психическому урону."
+                ],
+                "choice_groups": []
+              },
+              {
+                "id": "khoravar",
+                "label": "Хоравар",
+                "base_speed": 30,
+                "size": "medium",
+                "choice_groups": [
+                  {
+                    "id": "size",
+                    "label": "Размер героя",
+                    "kind": "size",
+                    "count": 1,
+                    "catalog": "sizes",
+                    "options": [
+                      {
+                        "id": "medium",
+                        "label": "Средний"
+                      },
+                      {
+                        "id": "small",
+                        "label": "Маленький"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {
+                  "darkvision_feet": 60,
+                  "save_advantage_conditions": [
+                    "charmed"
+                  ]
+                },
+                "source_book": "Eberron: Forge of the Artificer",
+                "source_url": "https://www.dndbeyond.com/species",
+                "trait_summaries": [
+                  "Эльфийские корни помогают противостоять очарованию.",
+                  "Тёмное зрение 60 фт."
+                ]
+              },
+              {
+                "id": "shifter-2024",
+                "label": "Шифтер",
+                "race_id": "shifter",
+                "base_speed": 30,
+                "size": "medium",
+                "choice_groups": [
+                  {
+                    "id": "size",
+                    "label": "Размер героя",
+                    "kind": "size",
+                    "count": 1,
+                    "catalog": "sizes",
+                    "options": [
+                      {
+                        "id": "medium",
+                        "label": "Средний"
+                      },
+                      {
+                        "id": "small",
+                        "label": "Маленький"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {
+                  "darkvision_feet": 60
+                },
+                "source_book": "Eberron: Forge of the Artificer",
+                "source_url": "https://www.dndbeyond.com/species",
+                "trait_summaries": [
+                  "Временно проявляет звериные черты и полагается на инстинкты.",
+                  "Тёмное зрение 60 фт."
+                ]
+              },
+              {
+                "id": "warforged-2024",
+                "label": "Кованый",
+                "race_id": "warforged",
+                "base_speed": 30,
+                "size": "medium",
+                "creature_type": "construct",
+                "choice_groups": [
+                  {
+                    "id": "size",
+                    "label": "Размер героя",
+                    "kind": "size",
+                    "count": 1,
+                    "catalog": "sizes",
+                    "options": [
+                      {
+                        "id": "medium",
+                        "label": "Средний"
+                      },
+                      {
+                        "id": "small",
+                        "label": "Маленький"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {
+                  "damage_resistances": [
+                    "poison"
+                  ],
+                  "save_advantage_conditions": [
+                    "poisoned"
+                  ]
+                },
+                "source_book": "Eberron: Forge of the Artificer",
+                "source_url": "https://www.dndbeyond.com/species",
+                "trait_summaries": [
+                  "Неустанный страж с доспехом, встроенным в тело."
+                ]
+              },
+              {
+                "id": "dhampir",
+                "label": "Дампир",
+                "base_speed": 35,
+                "size": "medium",
+                "choice_groups": [
+                  {
+                    "id": "size",
+                    "label": "Размер героя",
+                    "kind": "size",
+                    "count": 1,
+                    "catalog": "sizes",
+                    "options": [
+                      {
+                        "id": "medium",
+                        "label": "Средний"
+                      },
+                      {
+                        "id": "small",
+                        "label": "Маленький"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {
+                  "darkvision_feet": 60
+                },
+                "source_book": "Ravenloft: The Horrors Within",
+                "source_url": "https://www.dndbeyond.com/species",
+                "trait_summaries": [
+                  "Привычки вампира помогают цепляться за стены и питаться чужой силой.",
+                  "Тёмное зрение 60 фт."
+                ]
+              },
+              {
+                "id": "hexblood",
+                "label": "Ведьмокровный",
+                "base_speed": 30,
+                "size": "medium",
+                "creature_type": "fey",
+                "choice_groups": [
+                  {
+                    "id": "size",
+                    "label": "Размер героя",
+                    "kind": "size",
+                    "count": 1,
+                    "catalog": "sizes",
+                    "options": [
+                      {
+                        "id": "medium",
+                        "label": "Средний"
+                      },
+                      {
+                        "id": "small",
+                        "label": "Маленький"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {
+                  "darkvision_feet": 60
+                },
+                "source_book": "Ravenloft: The Horrors Within",
+                "source_url": "https://www.dndbeyond.com/species",
+                "trait_summaries": [
+                  "Создаёт волшебный оберег для общения и наблюдения.",
+                  "Тёмное зрение 60 фт."
+                ]
+              },
+              {
+                "id": "lupin",
+                "label": "Люпин",
+                "base_speed": 30,
+                "size": "medium",
+                "choice_groups": [
+                  {
+                    "id": "size",
+                    "label": "Размер героя",
+                    "kind": "size",
+                    "count": 1,
+                    "catalog": "sizes",
+                    "options": [
+                      {
+                        "id": "medium",
+                        "label": "Средний"
+                      },
+                      {
+                        "id": "small",
+                        "label": "Маленький"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {
+                  "darkvision_feet": 60
+                },
+                "source_book": "Ravenloft: The Horrors Within",
+                "source_url": "https://www.dndbeyond.com/species",
+                "trait_summaries": [
+                  "Волчьи инстинкты, пугающий вой и стремительный прыжок.",
+                  "Тёмное зрение 60 фт."
+                ]
+              },
+              {
+                "id": "reborn",
+                "label": "Возрождённый",
+                "base_speed": 30,
+                "size": "medium",
+                "choice_groups": [
+                  {
+                    "id": "size",
+                    "label": "Размер героя",
+                    "kind": "size",
+                    "count": 1,
+                    "catalog": "sizes",
+                    "options": [
+                      {
+                        "id": "medium",
+                        "label": "Средний"
+                      },
+                      {
+                        "id": "small",
+                        "label": "Маленький"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {
+                  "condition_immunities": [
+                    "magical-sleep"
+                  ],
+                  "long_rest_hours": 4
+                },
+                "source_book": "Ravenloft: The Horrors Within",
+                "source_url": "https://www.dndbeyond.com/species",
+                "trait_summaries": [
+                  "Помнит отрывки прошлой жизни. Не нуждается во сне."
+                ]
+              },
+              {
+                "id": "boggart",
+                "label": "Боггарт",
+                "base_speed": 30,
+                "size": "small",
+                "mechanics": {
+                  "darkvision_feet": 60,
+                  "save_advantage_conditions": [
+                    "charmed"
+                  ]
+                },
+                "source_book": "Lorwyn: First Light",
+                "source_url": "https://www.dndbeyond.com/species",
+                "trait_summaries": [
+                  "Гоблиноид с наследием фей. Проворно ускользает от врага.",
+                  "Тёмное зрение 60 фт."
+                ],
+                "choice_groups": []
+              },
+              {
+                "id": "faerie",
+                "label": "Фейри",
+                "base_speed": 30,
+                "size": "small",
+                "creature_type": "fey",
+                "mechanics": {},
+                "source_book": "Lorwyn: First Light",
+                "source_url": "https://www.dndbeyond.com/species",
+                "trait_summaries": [
+                  "Владеет волшебством фей и умеет летать."
+                ],
+                "choice_groups": []
+              },
+              {
+                "id": "flamekin",
+                "label": "Пламенник",
+                "base_speed": 30,
+                "size": "medium",
+                "choice_groups": [
+                  {
+                    "id": "size",
+                    "label": "Размер героя",
+                    "kind": "size",
+                    "count": 1,
+                    "catalog": "sizes",
+                    "options": [
+                      {
+                        "id": "medium",
+                        "label": "Средний"
+                      },
+                      {
+                        "id": "small",
+                        "label": "Маленький"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {
+                  "darkvision_feet": 60,
+                  "damage_resistances": [
+                    "fire"
+                  ]
+                },
+                "source_book": "Lorwyn: First Light",
+                "source_url": "https://www.dndbeyond.com/species",
+                "trait_summaries": [
+                  "Черпает магию из внутреннего пламени. Сопротивление огню.",
+                  "Тёмное зрение 60 фт."
+                ]
+              },
+              {
+                "id": "kithkin",
+                "label": "Киткин",
+                "base_speed": 30,
+                "size": "small",
+                "mechanics": {
+                  "reroll_natural_one": true,
+                  "save_advantage_conditions": [
+                    "frightened"
+                  ],
+                  "move_through_larger": true
+                },
+                "source_book": "Lorwyn: First Light",
+                "source_url": "https://www.dndbeyond.com/species",
+                "trait_summaries": [
+                  "Чувствует эмоции сородичей. Храбр и удачлив."
+                ],
+                "choice_groups": []
+              },
+              {
+                "id": "lorwyn-changeling",
+                "label": "Подменыш Лорвина",
+                "base_speed": 30,
+                "size": "medium",
+                "creature_type": "fey",
+                "choice_groups": [
+                  {
+                    "id": "size",
+                    "label": "Размер героя",
+                    "kind": "size",
+                    "count": 1,
+                    "catalog": "sizes",
+                    "options": [
+                      {
+                        "id": "medium",
+                        "label": "Средний"
+                      },
+                      {
+                        "id": "small",
+                        "label": "Маленький"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {
+                  "darkvision_feet": 60
+                },
+                "source_book": "Lorwyn: First Light",
+                "source_url": "https://www.dndbeyond.com/species",
+                "trait_summaries": [
+                  "Копирует формы существ и растений, двигается непредсказуемо.",
+                  "Тёмное зрение 60 фт."
+                ]
+              },
+              {
+                "id": "lorwyn-elf",
+                "label": "Эльф Лорвина и Шэдоумура",
+                "base_speed": 30,
+                "size": "medium",
+                "choice_groups": [
+                  {
+                    "id": "skill",
+                    "label": "Навык вида",
+                    "kind": "skill",
+                    "count": 1,
+                    "options": [
+                      {
+                        "id": "insight",
+                        "label": "Проницательность"
+                      },
+                      {
+                        "id": "perception",
+                        "label": "Восприятие"
+                      },
+                      {
+                        "id": "survival",
+                        "label": "Выживание"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {
+                  "darkvision_feet": 60,
+                  "save_advantage_conditions": [
+                    "charmed"
+                  ],
+                  "condition_immunities": [
+                    "magical-sleep"
+                  ],
+                  "long_rest_hours": 4
+                },
+                "source_book": "Lorwyn: First Light",
+                "source_url": "https://www.dndbeyond.com/species",
+                "trait_summaries": [
+                  "Наследие фей, чуткость и Транс.",
+                  "Тёмное зрение 60 фт."
+                ]
+              },
+              {
+                "id": "rimekin",
+                "label": "Инейник",
+                "base_speed": 30,
+                "size": "medium",
+                "choice_groups": [
+                  {
+                    "id": "size",
+                    "label": "Размер героя",
+                    "kind": "size",
+                    "count": 1,
+                    "catalog": "sizes",
+                    "options": [
+                      {
+                        "id": "medium",
+                        "label": "Средний"
+                      },
+                      {
+                        "id": "small",
+                        "label": "Маленький"
+                      }
+                    ]
+                  }
+                ],
+                "mechanics": {
+                  "darkvision_feet": 60,
+                  "damage_resistances": [
+                    "cold"
+                  ]
+                },
+                "source_book": "Lorwyn: First Light",
+                "source_url": "https://www.dndbeyond.com/species",
+                "trait_summaries": [
+                  "Внутри горит холодное пламя. Сопротивление холоду.",
+                  "Тёмное зрение 60 фт."
+                ]
+              },
+              {
+                "id": "bariaur",
+                "label": "Бариавр",
+                "base_speed": 35,
+                "size": "medium",
+                "creature_type": "celestial",
+                "mechanics": {
+                  "darkvision_feet": 60
+                },
+                "source_book": "D&D Beyond Drops",
+                "source_url": "https://www.dndbeyond.com/species",
+                "trait_summaries": [
+                  "Небожитель с бараньими рогами. Уверенно стоит на ногах.",
+                  "Тёмное зрение 60 фт."
+                ],
+                "choice_groups": []
+              },
+              {
+                "id": "duskling",
+                "label": "Сумеречник",
+                "base_speed": 30,
+                "size": "medium",
+                "creature_type": "fey",
+                "mechanics": {
+                  "darkvision_feet": 60
+                },
+                "source_book": "D&D Beyond Drops",
+                "source_url": "https://www.dndbeyond.com/species",
+                "trait_summaries": [
+                  "Использует внутреннюю магию и далеко прыгает.",
+                  "Тёмное зрение 60 фт."
+                ],
                 "choice_groups": []
               }
             ]
@@ -1502,7 +3919,8 @@
             "background_features_supported": false
           },
           "starter_equipment": null,
-          "classes": "<sha256:760542b98f7f516dc3f525caf5f0d565030c971ab3127d6240581aa231aac6fe:122258>"
+          "classes": "<sha256:3e9a8b828ad39583e25662a4c3e1bed48d86805b5b18300c177033531ccc1415:127568>",
+          "appearanceVersion": 1
         },
         "tools": []
       },
@@ -1526,7 +3944,7 @@
       "headers": {},
       "body": null,
       "status": 200,
-      "body_norm": "<sha256:3d51e09b44f5d4e5fc6dd9d6de333dd6a109a04eefb2725c0ee2716f5c5c6933:819577>"
+      "body_norm": "<sha256:4cbd831bc867592871b07738c74c17c1a34cf1104f9905fa9b4e52d05fb5010e:908617>"
     },
     {
       "as": "anon",
@@ -1580,6 +3998,104 @@
                 1
               ]
             }
+          ],
+          "choice_catalogs": {
+            "sizes": [
+              {
+                "id": "medium",
+                "label": "Средний"
+              },
+              {
+                "id": "small",
+                "label": "Маленький"
+              }
+            ],
+            "skills": [
+              {
+                "id": "acrobatics",
+                "label": "Акробатика"
+              },
+              {
+                "id": "animal_handling",
+                "label": "Уход за животными"
+              },
+              {
+                "id": "arcana",
+                "label": "Магия"
+              },
+              {
+                "id": "athletics",
+                "label": "Атлетика"
+              },
+              {
+                "id": "deception",
+                "label": "Обман"
+              },
+              {
+                "id": "history",
+                "label": "История"
+              },
+              {
+                "id": "insight",
+                "label": "Проницательность"
+              },
+              {
+                "id": "intimidation",
+                "label": "Запугивание"
+              },
+              {
+                "id": "investigation",
+                "label": "Расследование"
+              },
+              {
+                "id": "medicine",
+                "label": "Медицина"
+              },
+              {
+                "id": "nature",
+                "label": "Природа"
+              },
+              {
+                "id": "perception",
+                "label": "Восприятие"
+              },
+              {
+                "id": "performance",
+                "label": "Выступление"
+              },
+              {
+                "id": "persuasion",
+                "label": "Убеждение"
+              },
+              {
+                "id": "religion",
+                "label": "Религия"
+              },
+              {
+                "id": "sleight_of_hand",
+                "label": "Ловкость рук"
+              },
+              {
+                "id": "stealth",
+                "label": "Скрытность"
+              },
+              {
+                "id": "survival",
+                "label": "Выживание"
+              }
+            ]
+          },
+          "legacy_species_ids": [
+            "human",
+            "elf",
+            "dwarf",
+            "halfling",
+            "gnome",
+            "half-orc",
+            "half-elf",
+            "tiefling",
+            "dragonborn",
+            "custom"
           ],
           "species_options": [
             {
@@ -1640,6 +4156,1116 @@
               "id": "custom",
               "label": "Авторский вид",
               "base_speed": 30,
+              "choice_groups": []
+            },
+            {
+              "id": "human-2024",
+              "label": "Человек",
+              "race_id": "human",
+              "base_speed": 30,
+              "size": "medium",
+              "choice_groups": [
+                {
+                  "id": "size",
+                  "label": "Размер героя",
+                  "kind": "size",
+                  "count": 1,
+                  "catalog": "sizes",
+                  "options": [
+                    {
+                      "id": "medium",
+                      "label": "Средний"
+                    },
+                    {
+                      "id": "small",
+                      "label": "Маленький"
+                    }
+                  ]
+                },
+                {
+                  "id": "skill",
+                  "label": "Навык вида",
+                  "kind": "skill",
+                  "count": 1,
+                  "catalog": "skills",
+                  "options": [
+                    {
+                      "id": "acrobatics",
+                      "label": "Акробатика"
+                    },
+                    {
+                      "id": "animal_handling",
+                      "label": "Уход за животными"
+                    },
+                    {
+                      "id": "arcana",
+                      "label": "Магия"
+                    },
+                    {
+                      "id": "athletics",
+                      "label": "Атлетика"
+                    },
+                    {
+                      "id": "deception",
+                      "label": "Обман"
+                    },
+                    {
+                      "id": "history",
+                      "label": "История"
+                    },
+                    {
+                      "id": "insight",
+                      "label": "Проницательность"
+                    },
+                    {
+                      "id": "intimidation",
+                      "label": "Запугивание"
+                    },
+                    {
+                      "id": "investigation",
+                      "label": "Расследование"
+                    },
+                    {
+                      "id": "medicine",
+                      "label": "Медицина"
+                    },
+                    {
+                      "id": "nature",
+                      "label": "Природа"
+                    },
+                    {
+                      "id": "perception",
+                      "label": "Восприятие"
+                    },
+                    {
+                      "id": "performance",
+                      "label": "Выступление"
+                    },
+                    {
+                      "id": "persuasion",
+                      "label": "Убеждение"
+                    },
+                    {
+                      "id": "religion",
+                      "label": "Религия"
+                    },
+                    {
+                      "id": "sleight_of_hand",
+                      "label": "Ловкость рук"
+                    },
+                    {
+                      "id": "stealth",
+                      "label": "Скрытность"
+                    },
+                    {
+                      "id": "survival",
+                      "label": "Выживание"
+                    }
+                  ]
+                }
+              ],
+              "mechanics": {},
+              "source_book": "Player’s Handbook 2024",
+              "source_url": "https://www.dndbeyond.com/sources/dnd/br-2024/character-origins",
+              "trait_summaries": [
+                "Навык на выбор, находчивость и дополнительная черта происхождения."
+              ]
+            },
+            {
+              "id": "aasimar",
+              "label": "Аасимар",
+              "base_speed": 30,
+              "size": "medium",
+              "choice_groups": [
+                {
+                  "id": "size",
+                  "label": "Размер героя",
+                  "kind": "size",
+                  "count": 1,
+                  "catalog": "sizes",
+                  "options": [
+                    {
+                      "id": "medium",
+                      "label": "Средний"
+                    },
+                    {
+                      "id": "small",
+                      "label": "Маленький"
+                    }
+                  ]
+                }
+              ],
+              "mechanics": {
+                "darkvision_feet": 60,
+                "damage_resistances": [
+                  "radiant",
+                  "necrotic"
+                ]
+              },
+              "source_book": "Player’s Handbook 2024",
+              "source_url": "https://www.dndbeyond.com/sources/dnd/br-2024/character-origins",
+              "trait_summaries": [
+                "Целительные руки и небесное откровение. Сопротивление излучению и некротическому урону.",
+                "Тёмное зрение 60 фт."
+              ]
+            },
+            {
+              "id": "dragonborn-2024",
+              "label": "Драконорождённый",
+              "race_id": "dragonborn",
+              "base_speed": 30,
+              "size": "medium",
+              "choice_groups": [
+                {
+                  "id": "resistance",
+                  "label": "Наследие дракона",
+                  "kind": "resistance",
+                  "count": 1,
+                  "options": [
+                    {
+                      "id": "black",
+                      "label": "Чёрный · кислота",
+                      "resistance": "acid"
+                    },
+                    {
+                      "id": "blue",
+                      "label": "Синий · электричество",
+                      "resistance": "lightning"
+                    },
+                    {
+                      "id": "brass",
+                      "label": "Латунный · огонь",
+                      "resistance": "fire"
+                    },
+                    {
+                      "id": "bronze",
+                      "label": "Бронзовый · электричество",
+                      "resistance": "lightning"
+                    },
+                    {
+                      "id": "copper",
+                      "label": "Медный · кислота",
+                      "resistance": "acid"
+                    },
+                    {
+                      "id": "gold",
+                      "label": "Золотой · огонь",
+                      "resistance": "fire"
+                    },
+                    {
+                      "id": "green",
+                      "label": "Зелёный · яд",
+                      "resistance": "poison"
+                    },
+                    {
+                      "id": "red",
+                      "label": "Красный · огонь",
+                      "resistance": "fire"
+                    },
+                    {
+                      "id": "silver",
+                      "label": "Серебряный · холод",
+                      "resistance": "cold"
+                    },
+                    {
+                      "id": "white",
+                      "label": "Белый · холод",
+                      "resistance": "cold"
+                    }
+                  ]
+                }
+              ],
+              "mechanics": {
+                "darkvision_feet": 60
+              },
+              "source_book": "Player’s Handbook 2024",
+              "source_url": "https://www.dndbeyond.com/sources/dnd/br-2024/character-origins",
+              "trait_summaries": [
+                "Наследие дракона определяет сопротивление урону и стихию дыхания.",
+                "Тёмное зрение 60 фт."
+              ]
+            },
+            {
+              "id": "dwarf-2024",
+              "label": "Дварф",
+              "race_id": "dwarf",
+              "base_speed": 30,
+              "size": "medium",
+              "mechanics": {
+                "damage_resistances": [
+                  "poison"
+                ],
+                "save_advantage_conditions": [
+                  "poisoned"
+                ],
+                "darkvision_feet": 120,
+                "extra_hit_points_per_level": 1
+              },
+              "source_book": "Player’s Handbook 2024",
+              "source_url": "https://www.dndbeyond.com/sources/dnd/br-2024/character-origins",
+              "trait_summaries": [
+                "Сопротивление яду и дополнительный хит за каждый уровень.",
+                "Тёмное зрение 120 фт."
+              ],
+              "choice_groups": []
+            },
+            {
+              "id": "elf-high-2024",
+              "label": "Высший эльф",
+              "race_id": "elf",
+              "subrace_id": "high",
+              "subrace_label": "Высший",
+              "race_label": "Эльф",
+              "base_speed": 30,
+              "size": "medium",
+              "choice_groups": [
+                {
+                  "id": "skill",
+                  "label": "Навык вида",
+                  "kind": "skill",
+                  "count": 1,
+                  "options": [
+                    {
+                      "id": "insight",
+                      "label": "Проницательность"
+                    },
+                    {
+                      "id": "perception",
+                      "label": "Восприятие"
+                    },
+                    {
+                      "id": "survival",
+                      "label": "Выживание"
+                    }
+                  ]
+                }
+              ],
+              "mechanics": {
+                "darkvision_feet": 60,
+                "save_advantage_conditions": [
+                  "charmed"
+                ],
+                "condition_immunities": [
+                  "magical-sleep"
+                ],
+                "long_rest_hours": 4
+              },
+              "source_book": "Player’s Handbook 2024",
+              "source_url": "https://www.dndbeyond.com/sources/dnd/br-2024/character-origins",
+              "trait_summaries": [
+                "Хранит традиции эльфийской магии. Транс и навык на выбор.",
+                "Тёмное зрение 60 фт."
+              ]
+            },
+            {
+              "id": "elf-wood-2024",
+              "label": "Лесной эльф",
+              "race_id": "elf",
+              "subrace_id": "wood",
+              "subrace_label": "Лесной",
+              "race_label": "Эльф",
+              "base_speed": 35,
+              "size": "medium",
+              "choice_groups": [
+                {
+                  "id": "skill",
+                  "label": "Навык вида",
+                  "kind": "skill",
+                  "count": 1,
+                  "options": [
+                    {
+                      "id": "insight",
+                      "label": "Проницательность"
+                    },
+                    {
+                      "id": "perception",
+                      "label": "Восприятие"
+                    },
+                    {
+                      "id": "survival",
+                      "label": "Выживание"
+                    }
+                  ]
+                }
+              ],
+              "mechanics": {
+                "darkvision_feet": 60,
+                "save_advantage_conditions": [
+                  "charmed"
+                ],
+                "condition_immunities": [
+                  "magical-sleep"
+                ],
+                "long_rest_hours": 4
+              },
+              "source_book": "Player’s Handbook 2024",
+              "source_url": "https://www.dndbeyond.com/sources/dnd/br-2024/character-origins",
+              "trait_summaries": [
+                "Быстро проходит через лес. Транс и навык на выбор.",
+                "Тёмное зрение 60 фт."
+              ]
+            },
+            {
+              "id": "elf-drow-2024",
+              "label": "Дроу",
+              "race_id": "elf",
+              "subrace_id": "drow",
+              "subrace_label": "Дроу",
+              "race_label": "Эльф",
+              "base_speed": 30,
+              "size": "medium",
+              "choice_groups": [
+                {
+                  "id": "skill",
+                  "label": "Навык вида",
+                  "kind": "skill",
+                  "count": 1,
+                  "options": [
+                    {
+                      "id": "insight",
+                      "label": "Проницательность"
+                    },
+                    {
+                      "id": "perception",
+                      "label": "Восприятие"
+                    },
+                    {
+                      "id": "survival",
+                      "label": "Выживание"
+                    }
+                  ]
+                }
+              ],
+              "mechanics": {
+                "darkvision_feet": 120,
+                "save_advantage_conditions": [
+                  "charmed"
+                ],
+                "condition_immunities": [
+                  "magical-sleep"
+                ],
+                "long_rest_hours": 4
+              },
+              "source_book": "Player’s Handbook 2024",
+              "source_url": "https://www.dndbeyond.com/sources/dnd/br-2024/character-origins",
+              "trait_summaries": [
+                "Видит глубже во тьме Подземья. Транс и навык на выбор.",
+                "Тёмное зрение 120 фт."
+              ]
+            },
+            {
+              "id": "gnome-2024",
+              "label": "Гном",
+              "race_id": "gnome",
+              "base_speed": 30,
+              "size": "small",
+              "choice_groups": [
+                {
+                  "id": "lineage",
+                  "label": "Наследие гномов",
+                  "kind": "lineage",
+                  "count": 1,
+                  "options": [
+                    {
+                      "id": "forest",
+                      "label": "Лесной"
+                    },
+                    {
+                      "id": "rock",
+                      "label": "Скальный"
+                    }
+                  ]
+                }
+              ],
+              "mechanics": {
+                "darkvision_feet": 60
+              },
+              "source_book": "Player’s Handbook 2024",
+              "source_url": "https://www.dndbeyond.com/sources/dnd/br-2024/character-origins",
+              "trait_summaries": [
+                "Гномья хитрость и наследие лесных или скальных гномов.",
+                "Тёмное зрение 60 фт."
+              ]
+            },
+            {
+              "id": "goliath",
+              "label": "Голиаф",
+              "base_speed": 35,
+              "size": "medium",
+              "choice_groups": [
+                {
+                  "id": "lineage",
+                  "label": "Наследие великанов",
+                  "kind": "lineage",
+                  "count": 1,
+                  "options": [
+                    {
+                      "id": "cloud",
+                      "label": "Облачный"
+                    },
+                    {
+                      "id": "fire",
+                      "label": "Огненный"
+                    },
+                    {
+                      "id": "frost",
+                      "label": "Ледяной"
+                    },
+                    {
+                      "id": "hill",
+                      "label": "Холмовой"
+                    },
+                    {
+                      "id": "stone",
+                      "label": "Каменный"
+                    },
+                    {
+                      "id": "storm",
+                      "label": "Штормовой"
+                    }
+                  ]
+                }
+              ],
+              "mechanics": {},
+              "source_book": "Player’s Handbook 2024",
+              "source_url": "https://www.dndbeyond.com/sources/dnd/br-2024/character-origins",
+              "trait_summaries": [
+                "Наследие великанов и могучее телосложение. Может вырасти с 5-го уровня."
+              ]
+            },
+            {
+              "id": "halfling-2024",
+              "label": "Полурослик",
+              "race_id": "halfling",
+              "base_speed": 30,
+              "size": "small",
+              "mechanics": {
+                "reroll_natural_one": true,
+                "save_advantage_conditions": [
+                  "frightened"
+                ],
+                "move_through_larger": true
+              },
+              "source_book": "Player’s Handbook 2024",
+              "source_url": "https://www.dndbeyond.com/sources/dnd/br-2024/character-origins",
+              "trait_summaries": [
+                "Везение, проворство и преимущество против испуга."
+              ],
+              "choice_groups": []
+            },
+            {
+              "id": "orc",
+              "label": "Орк",
+              "base_speed": 30,
+              "size": "medium",
+              "mechanics": {
+                "darkvision_feet": 120,
+                "relentless_endurance": true
+              },
+              "source_book": "Player’s Handbook 2024",
+              "source_url": "https://www.dndbeyond.com/sources/dnd/br-2024/character-origins",
+              "trait_summaries": [
+                "Всплеск адреналина и непоколебимая стойкость.",
+                "Тёмное зрение 120 фт."
+              ],
+              "choice_groups": []
+            },
+            {
+              "id": "tiefling-2024",
+              "label": "Тифлинг",
+              "race_id": "tiefling",
+              "base_speed": 30,
+              "size": "medium",
+              "choice_groups": [
+                {
+                  "id": "size",
+                  "label": "Размер героя",
+                  "kind": "size",
+                  "count": 1,
+                  "catalog": "sizes",
+                  "options": [
+                    {
+                      "id": "medium",
+                      "label": "Средний"
+                    },
+                    {
+                      "id": "small",
+                      "label": "Маленький"
+                    }
+                  ]
+                },
+                {
+                  "id": "resistance",
+                  "label": "Наследие Нижних планов",
+                  "kind": "resistance",
+                  "count": 1,
+                  "options": [
+                    {
+                      "id": "abyssal",
+                      "label": "Бездны · яд",
+                      "resistance": "poison"
+                    },
+                    {
+                      "id": "chthonic",
+                      "label": "Хтоническое · некротический урон",
+                      "resistance": "necrotic"
+                    },
+                    {
+                      "id": "infernal",
+                      "label": "Инфернальное · огонь",
+                      "resistance": "fire"
+                    }
+                  ]
+                }
+              ],
+              "mechanics": {
+                "darkvision_feet": 60
+              },
+              "source_book": "Player’s Handbook 2024",
+              "source_url": "https://www.dndbeyond.com/sources/dnd/br-2024/character-origins",
+              "trait_summaries": [
+                "Наследие Нижних планов определяет сопротивление урону и врождённую магию.",
+                "Тёмное зрение 60 фт."
+              ]
+            },
+            {
+              "id": "changeling",
+              "label": "Подменыш",
+              "base_speed": 30,
+              "size": "medium",
+              "creature_type": "fey",
+              "choice_groups": [
+                {
+                  "id": "size",
+                  "label": "Размер героя",
+                  "kind": "size",
+                  "count": 1,
+                  "catalog": "sizes",
+                  "options": [
+                    {
+                      "id": "medium",
+                      "label": "Средний"
+                    },
+                    {
+                      "id": "small",
+                      "label": "Маленький"
+                    }
+                  ]
+                }
+              ],
+              "mechanics": {},
+              "source_book": "Eberron: Forge of the Artificer",
+              "source_url": "https://www.dndbeyond.com/species",
+              "trait_summaries": [
+                "Меняет облик и распознаёт намерения окружающих."
+              ]
+            },
+            {
+              "id": "kalashtar",
+              "label": "Калаштар",
+              "base_speed": 30,
+              "size": "medium",
+              "creature_type": "aberration",
+              "mechanics": {
+                "damage_resistances": [
+                  "psychic"
+                ]
+              },
+              "source_book": "Eberron: Forge of the Artificer",
+              "source_url": "https://www.dndbeyond.com/species",
+              "trait_summaries": [
+                "Второй разум, мысленная связь и сопротивление психическому урону."
+              ],
+              "choice_groups": []
+            },
+            {
+              "id": "khoravar",
+              "label": "Хоравар",
+              "base_speed": 30,
+              "size": "medium",
+              "choice_groups": [
+                {
+                  "id": "size",
+                  "label": "Размер героя",
+                  "kind": "size",
+                  "count": 1,
+                  "catalog": "sizes",
+                  "options": [
+                    {
+                      "id": "medium",
+                      "label": "Средний"
+                    },
+                    {
+                      "id": "small",
+                      "label": "Маленький"
+                    }
+                  ]
+                }
+              ],
+              "mechanics": {
+                "darkvision_feet": 60,
+                "save_advantage_conditions": [
+                  "charmed"
+                ]
+              },
+              "source_book": "Eberron: Forge of the Artificer",
+              "source_url": "https://www.dndbeyond.com/species",
+              "trait_summaries": [
+                "Эльфийские корни помогают противостоять очарованию.",
+                "Тёмное зрение 60 фт."
+              ]
+            },
+            {
+              "id": "shifter-2024",
+              "label": "Шифтер",
+              "race_id": "shifter",
+              "base_speed": 30,
+              "size": "medium",
+              "choice_groups": [
+                {
+                  "id": "size",
+                  "label": "Размер героя",
+                  "kind": "size",
+                  "count": 1,
+                  "catalog": "sizes",
+                  "options": [
+                    {
+                      "id": "medium",
+                      "label": "Средний"
+                    },
+                    {
+                      "id": "small",
+                      "label": "Маленький"
+                    }
+                  ]
+                }
+              ],
+              "mechanics": {
+                "darkvision_feet": 60
+              },
+              "source_book": "Eberron: Forge of the Artificer",
+              "source_url": "https://www.dndbeyond.com/species",
+              "trait_summaries": [
+                "Временно проявляет звериные черты и полагается на инстинкты.",
+                "Тёмное зрение 60 фт."
+              ]
+            },
+            {
+              "id": "warforged-2024",
+              "label": "Кованый",
+              "race_id": "warforged",
+              "base_speed": 30,
+              "size": "medium",
+              "creature_type": "construct",
+              "choice_groups": [
+                {
+                  "id": "size",
+                  "label": "Размер героя",
+                  "kind": "size",
+                  "count": 1,
+                  "catalog": "sizes",
+                  "options": [
+                    {
+                      "id": "medium",
+                      "label": "Средний"
+                    },
+                    {
+                      "id": "small",
+                      "label": "Маленький"
+                    }
+                  ]
+                }
+              ],
+              "mechanics": {
+                "damage_resistances": [
+                  "poison"
+                ],
+                "save_advantage_conditions": [
+                  "poisoned"
+                ]
+              },
+              "source_book": "Eberron: Forge of the Artificer",
+              "source_url": "https://www.dndbeyond.com/species",
+              "trait_summaries": [
+                "Неустанный страж с доспехом, встроенным в тело."
+              ]
+            },
+            {
+              "id": "dhampir",
+              "label": "Дампир",
+              "base_speed": 35,
+              "size": "medium",
+              "choice_groups": [
+                {
+                  "id": "size",
+                  "label": "Размер героя",
+                  "kind": "size",
+                  "count": 1,
+                  "catalog": "sizes",
+                  "options": [
+                    {
+                      "id": "medium",
+                      "label": "Средний"
+                    },
+                    {
+                      "id": "small",
+                      "label": "Маленький"
+                    }
+                  ]
+                }
+              ],
+              "mechanics": {
+                "darkvision_feet": 60
+              },
+              "source_book": "Ravenloft: The Horrors Within",
+              "source_url": "https://www.dndbeyond.com/species",
+              "trait_summaries": [
+                "Привычки вампира помогают цепляться за стены и питаться чужой силой.",
+                "Тёмное зрение 60 фт."
+              ]
+            },
+            {
+              "id": "hexblood",
+              "label": "Ведьмокровный",
+              "base_speed": 30,
+              "size": "medium",
+              "creature_type": "fey",
+              "choice_groups": [
+                {
+                  "id": "size",
+                  "label": "Размер героя",
+                  "kind": "size",
+                  "count": 1,
+                  "catalog": "sizes",
+                  "options": [
+                    {
+                      "id": "medium",
+                      "label": "Средний"
+                    },
+                    {
+                      "id": "small",
+                      "label": "Маленький"
+                    }
+                  ]
+                }
+              ],
+              "mechanics": {
+                "darkvision_feet": 60
+              },
+              "source_book": "Ravenloft: The Horrors Within",
+              "source_url": "https://www.dndbeyond.com/species",
+              "trait_summaries": [
+                "Создаёт волшебный оберег для общения и наблюдения.",
+                "Тёмное зрение 60 фт."
+              ]
+            },
+            {
+              "id": "lupin",
+              "label": "Люпин",
+              "base_speed": 30,
+              "size": "medium",
+              "choice_groups": [
+                {
+                  "id": "size",
+                  "label": "Размер героя",
+                  "kind": "size",
+                  "count": 1,
+                  "catalog": "sizes",
+                  "options": [
+                    {
+                      "id": "medium",
+                      "label": "Средний"
+                    },
+                    {
+                      "id": "small",
+                      "label": "Маленький"
+                    }
+                  ]
+                }
+              ],
+              "mechanics": {
+                "darkvision_feet": 60
+              },
+              "source_book": "Ravenloft: The Horrors Within",
+              "source_url": "https://www.dndbeyond.com/species",
+              "trait_summaries": [
+                "Волчьи инстинкты, пугающий вой и стремительный прыжок.",
+                "Тёмное зрение 60 фт."
+              ]
+            },
+            {
+              "id": "reborn",
+              "label": "Возрождённый",
+              "base_speed": 30,
+              "size": "medium",
+              "choice_groups": [
+                {
+                  "id": "size",
+                  "label": "Размер героя",
+                  "kind": "size",
+                  "count": 1,
+                  "catalog": "sizes",
+                  "options": [
+                    {
+                      "id": "medium",
+                      "label": "Средний"
+                    },
+                    {
+                      "id": "small",
+                      "label": "Маленький"
+                    }
+                  ]
+                }
+              ],
+              "mechanics": {
+                "condition_immunities": [
+                  "magical-sleep"
+                ],
+                "long_rest_hours": 4
+              },
+              "source_book": "Ravenloft: The Horrors Within",
+              "source_url": "https://www.dndbeyond.com/species",
+              "trait_summaries": [
+                "Помнит отрывки прошлой жизни. Не нуждается во сне."
+              ]
+            },
+            {
+              "id": "boggart",
+              "label": "Боггарт",
+              "base_speed": 30,
+              "size": "small",
+              "mechanics": {
+                "darkvision_feet": 60,
+                "save_advantage_conditions": [
+                  "charmed"
+                ]
+              },
+              "source_book": "Lorwyn: First Light",
+              "source_url": "https://www.dndbeyond.com/species",
+              "trait_summaries": [
+                "Гоблиноид с наследием фей. Проворно ускользает от врага.",
+                "Тёмное зрение 60 фт."
+              ],
+              "choice_groups": []
+            },
+            {
+              "id": "faerie",
+              "label": "Фейри",
+              "base_speed": 30,
+              "size": "small",
+              "creature_type": "fey",
+              "mechanics": {},
+              "source_book": "Lorwyn: First Light",
+              "source_url": "https://www.dndbeyond.com/species",
+              "trait_summaries": [
+                "Владеет волшебством фей и умеет летать."
+              ],
+              "choice_groups": []
+            },
+            {
+              "id": "flamekin",
+              "label": "Пламенник",
+              "base_speed": 30,
+              "size": "medium",
+              "choice_groups": [
+                {
+                  "id": "size",
+                  "label": "Размер героя",
+                  "kind": "size",
+                  "count": 1,
+                  "catalog": "sizes",
+                  "options": [
+                    {
+                      "id": "medium",
+                      "label": "Средний"
+                    },
+                    {
+                      "id": "small",
+                      "label": "Маленький"
+                    }
+                  ]
+                }
+              ],
+              "mechanics": {
+                "darkvision_feet": 60,
+                "damage_resistances": [
+                  "fire"
+                ]
+              },
+              "source_book": "Lorwyn: First Light",
+              "source_url": "https://www.dndbeyond.com/species",
+              "trait_summaries": [
+                "Черпает магию из внутреннего пламени. Сопротивление огню.",
+                "Тёмное зрение 60 фт."
+              ]
+            },
+            {
+              "id": "kithkin",
+              "label": "Киткин",
+              "base_speed": 30,
+              "size": "small",
+              "mechanics": {
+                "reroll_natural_one": true,
+                "save_advantage_conditions": [
+                  "frightened"
+                ],
+                "move_through_larger": true
+              },
+              "source_book": "Lorwyn: First Light",
+              "source_url": "https://www.dndbeyond.com/species",
+              "trait_summaries": [
+                "Чувствует эмоции сородичей. Храбр и удачлив."
+              ],
+              "choice_groups": []
+            },
+            {
+              "id": "lorwyn-changeling",
+              "label": "Подменыш Лорвина",
+              "base_speed": 30,
+              "size": "medium",
+              "creature_type": "fey",
+              "choice_groups": [
+                {
+                  "id": "size",
+                  "label": "Размер героя",
+                  "kind": "size",
+                  "count": 1,
+                  "catalog": "sizes",
+                  "options": [
+                    {
+                      "id": "medium",
+                      "label": "Средний"
+                    },
+                    {
+                      "id": "small",
+                      "label": "Маленький"
+                    }
+                  ]
+                }
+              ],
+              "mechanics": {
+                "darkvision_feet": 60
+              },
+              "source_book": "Lorwyn: First Light",
+              "source_url": "https://www.dndbeyond.com/species",
+              "trait_summaries": [
+                "Копирует формы существ и растений, двигается непредсказуемо.",
+                "Тёмное зрение 60 фт."
+              ]
+            },
+            {
+              "id": "lorwyn-elf",
+              "label": "Эльф Лорвина и Шэдоумура",
+              "base_speed": 30,
+              "size": "medium",
+              "choice_groups": [
+                {
+                  "id": "skill",
+                  "label": "Навык вида",
+                  "kind": "skill",
+                  "count": 1,
+                  "options": [
+                    {
+                      "id": "insight",
+                      "label": "Проницательность"
+                    },
+                    {
+                      "id": "perception",
+                      "label": "Восприятие"
+                    },
+                    {
+                      "id": "survival",
+                      "label": "Выживание"
+                    }
+                  ]
+                }
+              ],
+              "mechanics": {
+                "darkvision_feet": 60,
+                "save_advantage_conditions": [
+                  "charmed"
+                ],
+                "condition_immunities": [
+                  "magical-sleep"
+                ],
+                "long_rest_hours": 4
+              },
+              "source_book": "Lorwyn: First Light",
+              "source_url": "https://www.dndbeyond.com/species",
+              "trait_summaries": [
+                "Наследие фей, чуткость и Транс.",
+                "Тёмное зрение 60 фт."
+              ]
+            },
+            {
+              "id": "rimekin",
+              "label": "Инейник",
+              "base_speed": 30,
+              "size": "medium",
+              "choice_groups": [
+                {
+                  "id": "size",
+                  "label": "Размер героя",
+                  "kind": "size",
+                  "count": 1,
+                  "catalog": "sizes",
+                  "options": [
+                    {
+                      "id": "medium",
+                      "label": "Средний"
+                    },
+                    {
+                      "id": "small",
+                      "label": "Маленький"
+                    }
+                  ]
+                }
+              ],
+              "mechanics": {
+                "darkvision_feet": 60,
+                "damage_resistances": [
+                  "cold"
+                ]
+              },
+              "source_book": "Lorwyn: First Light",
+              "source_url": "https://www.dndbeyond.com/species",
+              "trait_summaries": [
+                "Внутри горит холодное пламя. Сопротивление холоду.",
+                "Тёмное зрение 60 фт."
+              ]
+            },
+            {
+              "id": "bariaur",
+              "label": "Бариавр",
+              "base_speed": 35,
+              "size": "medium",
+              "creature_type": "celestial",
+              "mechanics": {
+                "darkvision_feet": 60
+              },
+              "source_book": "D&D Beyond Drops",
+              "source_url": "https://www.dndbeyond.com/species",
+              "trait_summaries": [
+                "Небожитель с бараньими рогами. Уверенно стоит на ногах.",
+                "Тёмное зрение 60 фт."
+              ],
+              "choice_groups": []
+            },
+            {
+              "id": "duskling",
+              "label": "Сумеречник",
+              "base_speed": 30,
+              "size": "medium",
+              "creature_type": "fey",
+              "mechanics": {
+                "darkvision_feet": 60
+              },
+              "source_book": "D&D Beyond Drops",
+              "source_url": "https://www.dndbeyond.com/species",
+              "trait_summaries": [
+                "Использует внутреннюю магию и далеко прыгает.",
+                "Тёмное зрение 60 фт."
+              ],
               "choice_groups": []
             }
           ]
@@ -2232,7 +5858,8 @@
           "background_features_supported": false
         },
         "starter_equipment": null,
-        "classes": "<sha256:760542b98f7f516dc3f525caf5f0d565030c971ab3127d6240581aa231aac6fe:122258>"
+        "classes": "<sha256:3e9a8b828ad39583e25662a4c3e1bed48d86805b5b18300c177033531ccc1415:127568>",
+        "appearanceVersion": 1
       }
     },
     {

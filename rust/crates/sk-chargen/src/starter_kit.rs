@@ -771,7 +771,7 @@ fn phb_weapon_option(weapon_id: &str, quantity: i64, equipped: bool, option_id: 
         }
         return Some(json!({
             "id": option_id,
-            "label": entry.get("name").cloned().unwrap_or(Value::Null),
+            "label": phb_item_name(&catalog_id, &string(entry.get("name"))),
             "summary": format!("Обычное оружие PHB 2014 · {} фнт за единицу", template(entry.get("weight"))),
             "items": [stack],
         }));
@@ -922,6 +922,8 @@ fn effective_starter_option_signature(option: &Value) -> String {
             let quantity = raw.get("quantity").cloned().unwrap_or_else(|| json!(1));
             let mut identity = raw.clone();
             identity.shift_remove("quantity");
+            // Вариант определяет состав. Ношение в руке не создаёт ещё одну покупку.
+            identity.shift_remove("equipped");
             let sorted = sorted_value(&Value::Object(identity));
             let key = stringify(&sorted);
             let previous = by_identity.get(&key).and_then(|entry| entry.get("quantity")).map_or(0.0, |value| js::number(Some(value)));
@@ -985,13 +987,79 @@ fn merge_complete_class_profile_as(profile: Option<&Value>, public_catalog: bool
     Some(spread(profile, json!({ "complete": true, "choice_groups": groups })))
 }
 
+fn quiver() -> Value {
+    json!({ "name": "Колчан", "type": "container", "quantity": 1, "weight": 1, "description": "Вмещает 20 стрел." })
+}
+
+pub(crate) fn phb_item_name(id: &str, name: &str) -> String {
+    if id == "srd_5_2_1:javelin" { "Метательное копьё" } else { name }.to_owned()
+}
+
+/// Новая выдача PHB 2014. Для старых событий остаются исходные веса и состав.
+pub(crate) fn complete_phb_item(item: &mut Value) {
+    if item["catalog_id"] == "srd_5_2_1:javelin" {
+        item["name"] = json!(phb_item_name("srd_5_2_1:javelin", ""));
+    }
+    let name = item["name"].as_str().unwrap_or_default();
+    let mut contents = match name {
+        "Набор взломщика" => json!([
+            { "name": "Рюкзак", "quantity": 1, "weight": 5 }, { "name": "Мешочек с 1000 шариками", "quantity": 1, "weight": 2 },
+            { "name": "Бечёвка, 10 футов", "quantity": 1, "weight": 0 }, { "name": "Колокольчик", "quantity": 1, "weight": 0 },
+            { "name": "Свеча", "quantity": 5, "weight": 0 }, { "name": "Лом", "quantity": 1, "weight": 5 },
+            { "name": "Молоток", "quantity": 1, "weight": 3 }, { "name": "Скальный крюк", "quantity": 10, "weight": 2.5 },
+            { "name": "Закрытый фонарь", "quantity": 1, "weight": 2 }, { "name": "Масло", "quantity": 2, "weight": 2 },
+            { "name": "Сухой паёк, 1 день", "quantity": 5, "weight": 10 }, { "name": "Огниво", "quantity": 1, "weight": 1 },
+            { "name": "Бурдюк", "quantity": 1, "weight": 5 }, { "name": "Пеньковая верёвка, 50 футов", "quantity": 1, "weight": 10 },
+        ]),
+        "Набор путешественника" => phb_pack_contents("srd_5_2_1:explorers-pack").unwrap_or_default(),
+        _ => match NARRATIVE_ITEM_DEFAULTS.get(name).and_then(|entry| entry.get("contents")) {
+            Some(parts) => parts.clone(),
+            None => return,
+        },
+    };
+    let Some(parts) = contents.as_array_mut() else { return };
+    for part in parts.iter_mut() {
+        if part["name"] == "Пеньковая верёвка, 50 футов" {
+            part["weight"] = json!(10);
+        }
+        if part["name"] == "Питон" {
+            part["name"] = json!("Скальный крюк");
+        }
+    }
+    let total: f64 = parts.iter().map(|part| js::number(part.get("weight"))).sum();
+    item["weight"] = js::num(total);
+    item["contents"] = contents;
+    if item["type"] == "other" {
+        item["type"] = json!("pack");
+    }
+}
+
+/// Только для нового комплекта класса. Покупки и импортированные вещи сюда не попадают.
+pub fn complete_phb_inventory(hero: &mut Value) {
+    let with_quiver = hero["characterClass"] == "ranger" || (hero["characterClass"] == "rogue" && hero["starterEquipmentChoices"]["secondary"][0] == "shortbow");
+    let id = hero_id_of(Some(hero));
+    if let Some(items) = hero.get_mut("inventory").and_then(Value::as_array_mut) {
+        for item in items.iter_mut() {
+            complete_phb_item(item);
+        }
+        if with_quiver {
+            items.push(narrative_starter_item(&id, &quiver(), 0, "quiver", true));
+        }
+    }
+}
+
 fn label_item(item: &Value) -> Value {
     let catalog_id = item.get("catalog_id");
     if !js::truthy(catalog_id) {
         return spread(Some(item), json!({}));
     }
     let name = catalog_item(&string(catalog_id)).and_then(|entry| entry.get("name")).filter(|name| js::present(Some(name))).or(catalog_id).cloned().unwrap_or(Value::Null);
-    spread(Some(item), json!({ "name": name }))
+    let name = phb_item_name(&string(catalog_id), &string(Some(&name)));
+    let mut labelled = spread(Some(item), json!({ "name": name }));
+    if let Some(requirement) = catalog_item(&string(catalog_id)).and_then(|entry| entry.pointer("/equip/armor/strengthRequirement")).and_then(Value::as_u64).filter(|n| *n > 0) {
+        labelled["strength_requirement"] = json!(requirement);
+    }
+    labelled
 }
 
 /// `starterEquipmentCatalogFor(rulesetId, { complete })`: каталог стартового
@@ -1015,14 +1083,19 @@ pub fn starter_equipment_catalog_for(ruleset_id: &str, complete: bool) -> Option
         .iter()
         .map(|profile| {
             let profile = profile.as_ref();
+            let class_id = field(profile, "class_id").and_then(Value::as_str);
             let groups: Vec<Value> = array(field(profile, "choice_groups"))
                 .iter()
                 .map(|group| {
                     let options: Vec<Value> = array(group.get("options"))
                         .iter()
+                        .filter(|option| !(class_id == Some("bard") && group["id"] == "weapon" && option["id"] == "shortsword"))
                         .map(|option| {
                             let items: Vec<Value> = array(option.get("items")).iter().map(label_item).collect();
-                            let narrative: Vec<Value> = array(option.get("narrative_items")).iter().map(label_item).collect();
+                            let mut narrative: Vec<Value> = array(option.get("narrative_items")).iter().map(label_item).collect();
+                            if complete && class_id == Some("rogue") && option["id"] == "shortbow" {
+                                narrative.push(quiver());
+                            }
                             spread(Some(option), json!({ "items": items, "narrative_items": narrative }))
                         })
                         .collect();
@@ -1030,7 +1103,10 @@ pub fn starter_equipment_catalog_for(ruleset_id: &str, complete: bool) -> Option
                 })
                 .collect();
             let fixed: Vec<Value> = array(field(profile, "fixed_items")).iter().map(label_item).collect();
-            let fixed_narrative: Vec<Value> = array(field(profile, "fixed_narrative_items")).iter().map(label_item).collect();
+            let mut fixed_narrative: Vec<Value> = array(field(profile, "fixed_narrative_items")).iter().map(label_item).collect();
+            if complete && class_id == Some("ranger") {
+                fixed_narrative.push(quiver());
+            }
             spread(profile, json!({ "fixed_items": fixed, "fixed_narrative_items": fixed_narrative, "choice_groups": groups }))
         })
         .collect();
@@ -1142,6 +1218,11 @@ fn resolve_starter_equipment_choices_as(class_id: Option<&Value>, choices: Optio
     let Some(profile) = (if complete { merge_complete_class_profile_as(raw, false, recorded) } else { raw.cloned() }) else {
         return refusal("Для класса нет стартового набора 2014".into());
     };
+    if !recorded && class_id.and_then(Value::as_str) == Some("bard")
+        && array(field(choices, "weapon")).iter().any(|id| template(Some(id)) == "shortsword")
+    {
+        return refusal("Бард выбирает рапиру, длинный меч или простое оружие".into());
+    }
     resolve_group_choices(&profile, choices, "starterEquipmentChoices должен быть объектом", |key| format!("Группа снаряжения {key} не принадлежит классу"))
 }
 

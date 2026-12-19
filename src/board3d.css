@@ -1,3 +1,4 @@
+@import './combat-floating-result.css';
 /* Тот же игровой интерфейс; объём и свет принадлежат только полю боя. */
 .board-view-controls {
   position: absolute;
@@ -12,7 +13,6 @@
   background: #242119;
 }
 .board-view-controls button,
-.board3d-tools > button,
 .board3d-models summary,
 .board3d-skip {
   min-height: 32px;
@@ -32,9 +32,9 @@
 .board3d select:focus-visible,
 .board3d-canvas:focus-visible { outline: 2px solid #e1ba74; outline-offset: 2px; }
 .board-view-controls button:hover,
-.board3d-tools > button:hover,
 .board3d-models summary:hover { background: #4b4030; }
-.board-view-error { position: absolute; z-index: 31; top: 52px; left: 12px; max-width: min(380px, 85%); margin: 0; padding: 8px 10px; background: #30281f; border: 1px solid #a98655; color: #eeddbd; font-size: 12px; }
+.board-view-error { position: absolute; z-index: 7; bottom: 20px; left: 72px; max-width: min(380px, calc(100% - 225px)); margin: 0; padding: 8px 10px; background: #30281f; border: 1px solid #a98655; color: #eeddbd; font-size: 12px; pointer-events: none; }
+.board-view-error .board3d-recover { display: block; color: inherit; pointer-events: auto; }
 .board3d-loading { color: #e7dcc8; padding: 24px; }
 .board3d {
   position: absolute;
@@ -46,21 +46,160 @@
   --cell: 48px;
 }
 .board3d-canvas { display: block; width: 100%; height: 100%; touch-action: none; }
-.board3d-tools { position: absolute; z-index: 12; bottom: 64px; right: 12px; display: flex; flex-wrap: wrap; justify-content: flex-end; max-width: calc(100% - 24px); align-items: flex-start; gap: 3px; }
-.board3d-tools > button { border-color: #675940; }
+.board3d-tools { position: absolute; z-index: 12; bottom: 18px; right: 12px; display: flex; flex-wrap: wrap; justify-content: flex-end; max-width: calc(100% - 24px); align-items: flex-start; gap: 3px; }
 .board3d-quality, .board3d-roof-mode, .board3d-backdrop { min-height: 32px; max-width: 130px; padding: 4px 7px; border: 1px solid #675940; border-radius: 3px; background: #242119; color: #e7dcc8; font: inherit; font-size: 12px; }
-.board3d-tools > button[aria-pressed="true"] { background: #675437; color: #fff0ce; }
 .board3d-fps { position: absolute; z-index: 10; top: 64px; right: 16px; padding: 4px 7px; border: 1px solid #675940; border-radius: 3px; background: #242119; color: #eadcc1; font-size: 12px; font-variant-numeric: tabular-nums; pointer-events: none; }
-.board3d-models { position: relative; font-size: 12px; }
+.board3d-view { position: relative; font: 14px/1.35 var(--f-ui); }
+.board3d-prop-pin, .board3d[data-highlight] .board3d-door-pin {
+  border: 1px solid #977b4c;
+  border-radius: 4px;
+  padding: 4px 7px;
+  color: #ffe2a4;
+  background: #19150ef5;
+  box-shadow: 0 2px 6px #0008;
+  font: 500 12px/1.3 var(--f-ui);
+  white-space: nowrap;
+}
+.board3d-prop-pin {
+  position: absolute;
+  transform: translate(-50%, calc(-100% + var(--nameplate-shift, 0px)));
+  max-width: 158px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.board3d-prop-pin[data-prop-pin="east-books"],
+.board3d[data-highlight] .board3d-prop-pin {
+  pointer-events: auto;
+  cursor: pointer;
+}
+.board3d-prop-pin[data-passage] { color: #ccedc7; border-color: #8db680; }
+.board3d-prop-pin:is(.is-hovered, :hover, :focus-visible) { background: #47321c; border-color: #f9d895; }
+.board3d-door-pin { display: none; }
+.board3d[data-highlight] .board3d-door-pin {
+  display: block;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, calc(-50% + var(--nameplate-shift, 0px)));
+}
+.board3d[data-highlight] .board3d-cell .neutral-nameplate {
+  border: 1px solid #baa778 !important;
+  opacity: 1 !important;
+  visibility: inherit !important;
+  background: #19150ef5 !important;
+  pointer-events: auto;
+}
+.board3d-aim-cursor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 35;
+  pointer-events: none;
+  filter: drop-shadow(0 2px 3px #100900);
+}
+.board3d-aim-cursor .combat-icon {
+  display: block;
+  width: 32px;
+  height: 32px;
+  border: 1px solid #efcd87;
+  border-radius: 4px;
+  background-color: #21190f;
+}
+.board3d-aim-controls {
+  position: absolute;
+  z-index: 10;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 5px;
+  max-width: 90%;
+}
+.board3d-aim-controls button {
+  padding: 5px 10px;
+  color: #ffedc8;
+  background: #21190fef;
+  border: 1px solid #977545;
+  border-radius: 4px;
+  font: 14px/1.35 var(--f-ui);
+  cursor: pointer;
+}
+.board3d-aim-controls button:first-child:not(:only-child) { background: #e4be7e; color: #24170a; }
+.board3d-aim-controls button:hover { border-color: #efcd87; }
+.board3d-walk-hint {
+  position: absolute;
+  z-index: 9;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: calc(100% - 168px);
+  padding: 5px 9px;
+  color: #eadcc1;
+  background: #21190fe6;
+  border-radius: 3px;
+  font: 14px/1.35 var(--f-ui);
+  text-align: center;
+  pointer-events: none;
+}
+.board3d:has(.board3d-walk-hint) .board3d-cell .hero-token.active-turn:not(.pointer-hover, :focus-visible, .label-open) > .token-label {
+  display: none;
+}
+.board3d-view > summary { list-style: none; }
+.board3d-view > summary::-webkit-details-marker { display: none; }
+.board3d-view > div {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: 0;
+  width: min(292px, calc(100cqw - 24px));
+  max-height: calc(100cqh - 72px);
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  color: #e7dcc8;
+  background: #21190f;
+  border: 1px solid #79664a;
+  border-radius: 6px;
+  box-shadow: var(--shadow);
+}
+.board3d-view label { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); align-items: center; gap: 6px; }
+.board3d-recover { min-height: 34px; color: var(--acc2); border: 0; background: none; text-decoration: underline; cursor: pointer; }
+.board3d-models { min-width: 0; }
 .board3d-models summary { display: flex; align-items: center; list-style: none; border-color: #675940; }
 .board3d-models summary::after { content: '⌄'; margin-left: 8px; }
-.board3d-models > div { position: absolute; bottom: 39px; right: 0; width: 250px; display: grid; gap: 12px; padding: 14px; background: #242119; border: 1px solid #79664a; border-radius: 4px; }
-.board3d-models label { display: grid; gap: 5px; }
+.board3d-models > div { display: grid; gap: 10px; padding-top: 12px; }
 .board3d-view > div > button { min-height: 34px; }
 .board3d-view > div > button[aria-pressed="true"] { background: #675437; color: #fff0ce; }
-.board3d-models select { width: 100%; min-height: 34px; padding: 4px 7px; border: 1px solid #79664a; border-radius: 3px; background: #171711; color: #eee4d2; font: inherit; }
-.board3d-models p { margin: 0; color: #c1b49f; font-size: 11px; line-height: 1.5; }
+.board3d-view select { width: 100%; max-width: none; min-height: 34px; padding: 4px 7px; border: 1px solid #79664a; border-radius: 3px; background: #171711; color: #eee4d2; font: inherit; }
+.board3d-view p { margin: 0; color: #d3c3a9; font-size: 13px; line-height: 1.5; }
 .board3d-labels { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
+.board3d-resident-line {
+  position: absolute;
+  z-index: 4;
+  transform: translate(-50%, -100%);
+  width: max-content;
+  box-sizing: border-box;
+  max-width: min(284px, 85%);
+  overflow-wrap: anywhere;
+  padding: 4px 8px;
+  background: #21190fe6;
+  color: #f7eaca;
+  border-radius: 3px;
+  font: italic 15px/1.35 var(--f-ui);
+  text-align: center;
+  pointer-events: none;
+}
+.board3d-resident-line[data-speaker]:not([data-speaker=""])::before {
+  content: attr(data-speaker);
+  display: block;
+  font: 600 14px/1.4 var(--f-ui);
+  color: #ffd58a;
+}
+.board3d-resident-line:empty,
+body:has(dialog[open], [role="dialog"][aria-modal="true"], [role="menu"], .board3d-view[open]) .board3d-resident-line,
+.board3d:has(.neutral-token-menu) .board3d-resident-line { display: none; }
 .board3d-cell { position: absolute; display: block; transform: translate(-50%, -50%); pointer-events: none; border: 0; background: transparent; }
 .board3d-cell-action { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
 .board3d-cell button:not(.board3d-cell-action), .board3d-cell [role="button"] { pointer-events: auto; }
@@ -126,6 +265,26 @@
 .board3d-cell .neutral-token-menu,
 .board3d-cell .scene-object-menu,
 .board3d-cell .loot-cell-marker { pointer-events: auto; }
+.map-stage .board3d-labels .board3d-cell > .neutral-token-menu {
+  width: min(328px, calc(100cqw - 16px));
+  max-height: calc(100cqh - 24px);
+  right: auto;
+  bottom: auto;
+  transform: translate(-50%, -50%);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.board3d-cell .neutral-token-menu > * { flex-shrink: 0; }
+.board3d:has(.neutral-token-menu, .scene-object-menu) { isolation: auto; }
+.board3d-labels:has(.neutral-token-menu, .scene-object-menu) { z-index: 33; }
+.board3d .board3d-hotspot:has(.scene-object-menu) { inset: 0; }
+.board3d .board3d-hotspot .scene-object-menu {
+  transform: translate(-50%, -50%);
+  max-width: calc(100cqw - 16px);
+  max-height: min(360px, calc(100cqh - 24px));
+  overscroll-behavior: contain;
+}
+.board3d .scene-object-menu > header small { color: #c3b39f; }
 .board3d-hotspot { position: absolute; inset: 15%; pointer-events: none; }
 .board3d-hotspot :is(button, [role="button"]) { pointer-events: auto; }
 /* В 3D подписи клеток стоят над проекцией центра клетки. Для двери слой
@@ -190,6 +349,11 @@
   z-index: 0;
   cursor: not-allowed;
 }
+.board3d-hotspot > .door-hotspot[data-door-spell] {
+  border-color: #f1ce8e;
+  background: rgba(238, 187, 112, .16);
+  box-shadow: 0 0 8px rgba(238, 187, 112, .6);
+}
 .board3d-hotspot > .door-hotspot:disabled {
   cursor: not-allowed;
   opacity: .45;
@@ -199,40 +363,45 @@
 .board3d .move-preview-label { position: absolute; z-index: 4; transform: translate(0, -50%); }
 .board3d .move-preview-label.flip { transform: translate(-100%, -50%); }
 .board3d .move-risk-mark { position: absolute; z-index: 4; transform: translate(-50%, -50%); }
-.board3d .combat-lab-piece { border: 0; background: none; box-shadow: none; position: absolute; width: 100%; height: 100%; pointer-events: none; }
+.board3d .combat-lab-board-cell .combat-lab-piece { border: 0; background: none; box-shadow: none; outline: none; position: absolute; width: 100%; height: 100%; pointer-events: none; }
 .board3d .combat-lab-piece > img { display: none; }
 .board3d .combat-lab-piece > b { position: absolute; left: 50%; top: 70%; color: #f7e5bf; font-size: 11px; text-shadow: 0 1px 2px #000; }
 .board3d .combat-lab-piece-health { top: -80%; }
-.board3d-floating-result { position: absolute; z-index: 7; pointer-events: none; transform: translate(-50%, -100%); transform-origin: 50% 100%; color: #ffde9e; font: 700 23px/1.2 var(--f-serif); text-shadow: 0 2px 3px #000, 0 0 2px #000; white-space: nowrap; }
-.board3d-floating-result[data-tone="damage"] { color: #ff9b80; }
-.board3d-floating-result[data-tone="crit"] { color: #ffd34d; font-size: 34px; letter-spacing: .02em; text-shadow: 0 0 10px rgb(255 160 40 / 70%), 0 2px 3px #000, 0 0 2px #000; }
-.board3d-floating-result[data-tone="heal"] { color: #8ff0a4; }
-.board3d-floating-result[data-tone="miss"] { color: #c9c3b8; font-style: italic; font-size: 20px; }
-.board3d-floating-result[data-tone="condition"] { color: #d9c7ff; font-size: 18px; }
-.board3d-help { position: absolute; z-index: 6; bottom: 10px; right: 12px; width: max-content; max-width: calc(100% - 190px); padding: 4px 8px; margin: 0; pointer-events: none; background: #191913cf; color: #d5c8ae; border-radius: 3px; font-size: 11px; text-align: right; }
 .board3d-skip { position: absolute; z-index: 10; left: 50%; bottom: 42px; transform: translateX(-50%); border-color: #a58a5e; }
 .combat-lab-board-viewport { position: relative; }
 /* 3D-доска абсолютна и своей высоты не даёт: без опоры окно стенда схлопывается в 2px. */
 .combat-lab-page .combat-lab-board-viewport:has(> .board3d) { min-height: clamp(360px, 62vh, 680px); }
 /* Общее правило стенда растягивает каждый select на всю ширину — инструменты доски остаются компактными. */
 .combat-lab-page .board3d-tools :is(.board3d-quality, .board3d-roof-mode, .board3d-backdrop) { width: auto; max-width: 130px; padding: 4px 7px; border-radius: 3px; }
-.map-stage:has(.board-view-controls) .map-scale-plate { top: auto; bottom: 47px; left: auto; right: 12px; }
-.map-stage:has(.board3d) .map-scale-plate { bottom: 106px; }
-@container (max-width: 360px) {
-  .map-stage:has(.board3d) .map-scale-plate { bottom: 142px; }
+.map-stage .map-scale-plate { top: auto; bottom: 20px; left: auto; right: 84px; pointer-events: none; }
+.map-stage:has(.board-view-error) .map-scale-plate { right: 12px; }
+.map-stage .board3d-fps { top: auto; right: 12px; bottom: 64px; }
+.board3d:has(.board3d-view[open]) { isolation: auto; }
+.board3d-tools:has(.board3d-view[open]) { z-index: 32; }
+@container (max-width: 500px) {
+  .map-stage .map-mode-plate { display: none; }
+  .map-stage .board-view-error { left: 58px; bottom: 10px; max-width: calc(100% - 70px); }
+  .map-stage:has(.board-view-error) .map-scale-plate { display: none; }
+  .board3d-view > div { gap: 8px; padding: 10px; }
 }
 @media (max-width: 650px) {
   .board-view-controls { top: 6px; left: 6px; }
-  .board3d-tools { bottom: 60px; right: 6px; gap: 2px; }
-  .board3d-tools > button { padding: 4px 7px; }
+  .board3d-tools { bottom: 10px; right: 10px; gap: 2px; }
+  .map-stage .map-scale-plate { bottom: 12px; }
   .board3d-models summary { padding: 4px 7px; }
-  .board3d-help { font-size: 10px; bottom: 6px; }
   .board3d-cell :is(.token-label, .enemy-nameplate, .neutral-nameplate) { max-width: 95px; font-size: 10px !important; }
 }
 
 /* Сообщение об автоснижении качества 3D: рядом с меню качества, не перекрывает доску. */
 .board3d-quality-note {
-  max-width: 22rem;
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  width: min(22rem, 55cqw);
+  background: #19150ef5;
+  padding: 5px 8px;
+  border-radius: 3px;
+  pointer-events: none;
   font-size: .78rem;
   line-height: 1.3;
   color: var(--muted, #b9ab92);

@@ -48,3 +48,35 @@ fn audit_measures_corrections_against_generated_catalog() {
     assert!(report["correctionsByField"]["target"].as_u64().expect("число") > 0);
     assert!(report["catalog"].as_u64() > report["checked"].as_u64(), "в каталоге обязаны оставаться неразобранные карточки");
 }
+
+#[test]
+fn flight_ranges_remain_canonical_in_both_editions() {
+    use serde_json::json;
+    use sk_combat_content::combat_spells::canonical_combat_spell_for;
+    for ruleset in ["dnd_5e_2014", "srd_5_2_1"] {
+        for (id, range) in [("feather-fall", 60), ("fly", 5), ("levitate", 60)] {
+            let card = canonical_combat_spell_for(Some(&json!(id)), Some(&json!({"rulesetId":ruleset}))).unwrap();
+            assert_eq!(card["range"], range, "{id} {ruleset}");
+            assert!(card.get("rangeFeet").is_none(), "{id} {ruleset}");
+        }
+    }
+}
+
+#[test]
+fn beast_alias_requires_the_matching_2014_profile_and_canonical_type() {
+    use serde_json::json;
+    for (id, kinds, valid) in [
+        ("dominate-beast", json!(["beast","зверь"]), true),
+        ("dominate-beast", json!(["зверь"]), false),
+        ("dominate-person", json!(["beast","зверь"]), false),
+        ("dominate-beast", json!(["beast","звери"]), false),
+    ] {
+        let catalog = json!({"spells":[{"id":id,"kind":"save","target":"enemy"}]});
+        let source = json!({"spells":{(id):{"mechanics2014":{"requiredCreatureTypes":kinds}}}}).to_string();
+        let report = m::audit_spell_overrides_with(&source, &catalog, "spell.requiredCreatureTypes").unwrap();
+        assert_eq!(report["ok"], valid, "{report}");
+        if !valid {
+            assert_eq!(report["problems"][0]["code"], "UNKNOWN_CREATURE_TYPE");
+        }
+    }
+}

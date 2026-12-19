@@ -12,7 +12,7 @@ export function combatConditionLean(pose: CombatConditionPose, upright: boolean)
   switch (pose) {
     case 'surrendered': return [upright ? .05 : .22, 0]
     case 'fled': return [upright ? .34 : .14, .12]
-    case 'prone': return [upright ? 1.44 : .19, .03]
+    case 'prone': return [upright ? 1.52 : .19, .03]
     case 'unconscious': return [.13, 1.53]
   }
 }

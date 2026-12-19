@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties } from 'react'
 import { CircleAlert, X } from 'lucide-react'
 import type { CombatMechanics, GameState, Player, ReputationTier, SummonedCreature, TacticalMap } from './types'
-import { sceneTacticalMap, sightEdgeBlocked } from './tactical-map-client'
+import { sceneTacticalMap, sightEdgeBlocked, spellBarrierMap } from './tactical-map-client'
 import { concentrationEndReasonLabel } from '../server/concentration-end-reasons.mjs'
 import { isCustomImageUrl } from './custom-images'
 export { canonicalLocationKey, locationsMatch } from './player-experience'
@@ -240,6 +240,22 @@ const DAMAGE_TYPE_AMOUNT_LABELS: Record<string, string> = {
 /** Название вида урона для подписи. Пустая строка — вида нет или он незнаком. */
 export function damageTypeLabel(damageType: string | null | undefined): string {
   return DAMAGE_TYPE_LABELS[String(damageType ?? '').toLowerCase()] ?? ''
+}
+
+/** Числа для надетого оружия берём из сводки движка. Без неё известна только базовая кость. */
+export function hudWeaponHint(item: Player['inventory'][number]) {
+  const attack = item.attack_summary
+  const combat = item.combat
+  const damage = attack?.damage_expression ?? combat?.damage
+  const kind = damageTypeLabel(attack?.damage_type ?? combat?.damageType)
+  const range = attack?.normal_range_feet ?? combat?.normalRange
+  const modes = combat?.modes ?? []
+  return [
+    damage && `${attack ? 'Урон' : 'Базовый урон'} ${damage.replace(/(\d)d(?=\d)/gi, '$1к')}${kind ? ' · ' + kind.toLocaleLowerCase('ru') : ''}.`,
+    attack && `К атаке ${attack.attack_modifier >= 0 ? '+' : ''}${attack.attack_modifier}.`,
+    range && `Дальность ${range} фт.`,
+    modes.length > 1 && modes.some(mode => mode.id === 'two-handed') && 'Выберите оружие на панели, затем откройте «Параметры действия» → «Двумя руками».',
+  ].filter(Boolean).join(' ') || item.properties || item.description || 'Оружие в руках героя.'
 }
 
 /**
@@ -536,7 +552,7 @@ export const DIFFICULTY_LABELS: Record<string, string> = {
 /** Масштаб интерфейса: настройки его меняют, корень приложения применяет. */
 export const UI_SCALE_MIN = 80
 export const UI_SCALE_MAX = 150
-export const UI_SCALE_PRESETS = [80, 90, 100, 110, 115, 125, 150]
+export const UI_SCALE_DEFAULT = 100
 export const clampUiScale = (value: number) => Math.min(UI_SCALE_MAX, Math.max(UI_SCALE_MIN, Math.round(value / 5) * 5))
 
 /**
@@ -560,7 +576,7 @@ export function boardTrajectoryTrace(state: GameState, from: { x: number; y: num
   // Стена на ребре клетки (`server/thin-walls.mjs`) и закрытая дверь режут
   // линию так же, как на сервере (`sightEdgeBlocked` в tactical-geometry):
   // по обеим кромкам диагонального шага и на последнем шаге — в клетку цели.
-  const map = boardMapFor(state)
+  const map = spellBarrierMap(boardMapFor(state), state.mechanics?.active_effects)
   let previous = { x: from.x, y: from.y }
   let x = from.x
   let y = from.y

@@ -155,6 +155,71 @@ fn quest_decision_requires_the_server_and_a_resolved_decision() {
 }
 
 #[test]
+fn legacy_open_quest_keeps_votes_and_requires_majority_until_deadline() {
+    for (marker, proposed, unchanged) in [("questAbandonment", "abandon", "keep"), ("questAcceptance", "accept", "later")] {
+        let opened = party_decision_opened_event(&json!({
+            "id": "quest-legacy", "type": "vote", "createdAt": 100,
+            (marker): { "schemaVersion": 1, "questId": "quest:second" },
+            "options": [{ "id": unchanged, "label": "Оставить как есть" }, { "id": proposed, "label": "Подтвердить" }],
+        }), None, &json!({ "eligibleHeroIds": ["a", "b"], "policy": { "decisionTtlMs": 10_000 } })).expect("старое решение");
+        let mut state = json!({ "partyMemberIds": ["a", "b"], "agentInteraction": opened["payload"]["interaction"] });
+        assert_eq!(state["agentInteraction"]["policy"]["schemaVersion"], 1);
+        state["agentInteraction"]["votes"] = json!({ "a": proposed, "b": unchanged });
+        let presence = party_decision_presence_events(&state, &json!({ "activeVoterIds": ["hero:a"] })).expect("разрыв потока");
+        assert_eq!(presence["events"], json!([]));
+        state["agentInteraction"]["votes"] = json!({ "a": proposed });
+        let expired = party_decision_expiry_events(&state, Some(10_100.0)).expect("истечение срока");
+        assert_eq!(expired["events"][0]["payload"]["resolved_option_id"], unchanged);
+    }
+}
+
+#[test]
+fn irreversible_conflict_requires_an_explicit_vote_from_every_account() {
+    let mut state = json!({
+        "partyMemberIds": ["a", "ally", "b", "c"],
+        "partyDecisionPolicy": { "decisionTtlMs": 5000 },
+    });
+    let context = json!({
+        "scenarioHostilityNow": 1000,
+        "scenarioHostilityVoters": {
+            "eligibleHeroIds": ["a", "ally", "b", "c"],
+            "voterByHeroId": { "a": "account:1", "ally": "account:1", "b": "account:2", "c": "account:3" },
+        }
+    });
+    let command = json!({ "command_type": "AttackNpc", "actor_id": "a", "command_id": "attack" });
+    let event = scenario_hostility_opened_event(&state, &command, &context, "astohan-ares").expect("предложение");
+    let card = &event["payload"]["interaction"];
+    assert_eq!(card["requiredVotes"], 3);
+    assert_eq!(card["expiresAt"], 6000);
+    assert_eq!(card["votes"], json!({}));
+    assert_eq!(card["scenarioHostility"], json!({ "schemaVersion": 1, "actorId": "a", "npcId": "astohan-ares" }));
+    state["agentInteraction"] = normalize_party_decision(card, state.get("partyDecisionPolicy")).expect("восстановление");
+    assert_eq!(scenario_hostility_opened_event(&state, &command, &context, "astohan-ares").expect_err("решение уже открыто").code, "PARTY_DECISION_CONFLICT");
+    let vote = |state: &Value, hero: &str, choice: &str| resolve_party_vote(state, &json!({
+        "interactionId": card["id"], "heroId": hero, "optionId": choice,
+    })).expect("голос");
+    for (hero, choice) in [("a", "accept"), ("ally", "accept"), ("b", "accept"), ("c", "decline")] {
+        let result = vote(&state, hero, choice);
+        assert_eq!(result["resolvedOptionId"], Value::Null);
+        state["agentInteraction"]["votes"] = result["votes"].clone();
+    }
+    assert_eq!(state["agentInteraction"]["votes"], json!({ "ally": "accept", "b": "accept", "c": "decline" }));
+    let expiration = party_decision_expiry_events(&state, Some(6000.0)).expect("истечение срока");
+    assert_eq!(expiration["events"][1]["payload"]["reason"], "quorum_not_reached");
+    assert_eq!(expiration["events"][1]["payload"]["npc_id"], "astohan-ares");
+    let mut forged = state["agentInteraction"].clone();
+    forged["status"] = json!("resolved");
+    forged["resolvedOptionId"] = json!("accept");
+    forged["resolutionReason"] = json!("quorum");
+    forged["votes"]["a"] = json!("accept");
+    assert!(!scenario_hostility_approved(&forged), "два героя одного игрока не заменяют третий аккаунт");
+    let unanimous = vote(&state, "c", "accept");
+    assert_eq!(unanimous["resolvedOptionId"], "accept");
+    forged["votes"] = unanimous["votes"].clone();
+    assert!(scenario_hostility_approved(&forged));
+}
+
+#[test]
 fn roster_quorum_survives_disconnect_and_cancels_without_majority() {
     let policy = json!({ "policyVersion": "skazanie:party-decision-policy:v2" });
     let opened = party_decision_opened_event(&json!({

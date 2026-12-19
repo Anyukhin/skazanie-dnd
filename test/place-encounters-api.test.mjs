@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { createCampaignState, normalizeCampaignState, planScene, resolveCommands } from './kit/fixtures.mjs'
+import { createCampaignState, normalizeCampaignState, planScene, replayEvents, resolveCommands } from './kit/fixtures.mjs'
 import { addPlayer, createCampaign, expectStatus, setupAdmin, startTestServer } from './kit/http.mjs'
 import { readJournal } from './kit/journal.mjs'
 import { runnerTimeout } from './shared-runner-timeout.mjs'
@@ -90,8 +90,45 @@ function assertPlaceEncounter(encounter, types, label) {
   assert.ok(encounter.threat.spent_xp <= encounter.threat.budget_xp, `${label}: в бюджете`)
 }
 
+const soloPaladin = () => createCampaignState({
+    code: 'PLACE-SOLO', worldTemplateId: 'astohan-plains', campaignMode: 'adventure', rulesetId: 'dnd_5e_2014',
+    players: [{ ...PLAYERS[0], characterClass: 'paladin', hp: 60, maxHp: 60 }],
+})
+
+test('дневной обзор на входе к озеру записан отдельно и не меняет старый переход', { timeout: runnerTimeout(90_000) }, async () => {
+  const start = await soloPaladin()
+  start.mechanics.weather_pins = [{ day: 0, weather: 'clear' }]
+  start.mechanics.world_time = { elapsed_minutes: 240 }
+  const { sceneArgs } = await planScene({ state: start, decision: 'Идём к озеру', destinationLocationId: LAKE })
+  const advance = () => resolveCommands([{ command_type: 'AdvanceScene', command_id: 'day-lake', scene_args: sceneArgs }], start, { fixed: 10, context: { isAdmin: true } })
+  const { events, state } = await advance()
+  const open = (view, steps) => view.scene.cells.find(cell => cell.x === view.players[0].x && cell.y === view.players[0].y + steps)?.revealed
+  assert.equal(open(state, 12), true)
+  assert.equal(open(state, 13), false)
+  const old = await replayEvents(start, events.filter(event => event.event_type !== 'AreaRevealed'))
+  assert.equal(open(old, 12), false)
+  assert.deepEqual((await replayEvents(start, events)).scene.map.layers.revealed, state.scene.map.layers.revealed)
+  start.mechanics.weather_pins[0].weather = 'fog'
+  assert.equal(open((await advance()).state, 12), false)
+})
+
+test('один паладин 7-го уровня встречает у озера малую стаю из местной таблицы', { timeout: runnerTimeout(120_000) }, async (t) => {
+  const table = await astohanTable(await startTable(t), 'PLACE-SOLO', { at: arrivedAt(LAKE, soloPaladin()) })
+  await table.say('arrive-1', 'продолжим')
+  const events = await table.events()
+  const [encounter] = staged(events)
+  assertPlaceEncounter(encounter, LAKE_TYPES, 'озеро, один герой')
+  assert.equal(encounter.place_table.variant_id, 'lake-harpies')
+  assert.equal(encounter.enemies.length, 3)
+  assert.ok(encounter.enemies.every(enemy => enemy.stat_block_id === 'dnd_5e_2014:monster:harpy'))
+  assert.equal(count(events, 'CombatStarted'), 1)
+  assert.ok((await table.say('arrive-1', 'продолжим')).idempotent_replay)
+  assert.equal(count(await table.events(), 'EncounterCreated'), 1)
+})
+
 test('у озера по приходу выходит морской змей, повтор ключа и перезапуск сходятся', { timeout: runnerTimeout(120_000) }, async (t) => {
   const table = await astohanTable(await startTable(t), 'PLACE-LAKE', { at: arrivedAt(LAKE) })
+  const { client: gleb } = await addPlayer(table.server, table.owner, table.code, { heroIds: ['gleb'] })
   const first = await table.say('go-1', 'продолжим')
   assert.equal(first.intent?.type, 'request_encounter')
   assert.equal(first.intent?.reason, `scenario-arrival:${LAKE}`)
@@ -102,6 +139,13 @@ test('у озера по приходу выходит морской змей, 
   assert.equal(encounter.place_table.arrival, true)
   const view = await table.room()
   assert.ok(view.enemies.some((enemy) => enemy.name === 'Морской змей 1'), `игрок видит змея: ${view.enemies.map((enemy) => enemy.name)}`)
+  const second = expectStatus(await gleb.get(`/api/rooms/${table.code}`)).state
+  assert.deepEqual(second.scene.map.layers.revealed, view.scene.map.layers.revealed, 'разведанная местность общая для отряда')
+  assert.ok(second.enemies.some(enemy => enemy.name === 'Морской змей 1'))
+  for (const player of [view, second]) {
+    assert.ok(!JSON.stringify(player.worldMap).includes('lake-serpent'), 'карта не раскрывает таблицу встречи')
+    assert.ok(player.scene.cells.some(cell => !cell.revealed), 'неисследованный берег остаётся в тумане')
+  }
 
   const repeat = await table.say('go-1', 'продолжим')
   assert.equal(repeat.idempotent_replay, true, 'повтор ключа — прежний ход')

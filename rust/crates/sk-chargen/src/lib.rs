@@ -14,6 +14,7 @@
 //! байт в байт.
 
 pub mod character_creation_wealth;
+pub mod hero_appearance;
 pub mod location_illustrations;
 pub mod npc_portraits;
 pub mod starter_kit;

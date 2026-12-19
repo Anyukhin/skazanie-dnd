@@ -455,7 +455,9 @@ pub fn item_attack_profile(state: &Value, actor: Option<&Value>, item_id: Option
     let base_properties = unique_string_list(&base);
     let catalog_magical = base_properties.iter().any(|property| matches!(text::lower(property).as_str(), "magic" | "magical"));
     let passive = passive_magical(&[at(catalog_entry, "passive_effects"), if catalog_entry.is_some() { None } else { item.get("passive_effects") }]);
-    let magical = shillelagh_active || catalog_magical || passive || (catalog_entry.is_none() && js::is_true(item.get("magical"))) || magical_weapon_condition_for(state, &actor_key);
+    let enchantment = crate::spells::strikes::enchantment(state, &actor_key, Some(item));
+    let enhancement = enchantment.map_or(0, crate::spells::strikes::enhancement);
+    let magical = enchantment.is_some() || shillelagh_active || catalog_magical || passive || (catalog_entry.is_none() && js::is_true(item.get("magical"))) || magical_weapon_condition_for(state, &actor_key);
     let raw_abilities: Vec<String> = match (m("abilities"), combat.get("abilities")) {
         (Some(Value::Array(list)), _) => list.iter().map(string_of).collect(),
         (_, Some(Value::Array(list))) => list.iter().map(string_of).collect(),
@@ -493,7 +495,8 @@ pub fn item_attack_profile(state: &Value, actor: Option<&Value>, item_id: Option
     let two_weapon_style = sk_ruleset::character_progression::normalized_selected_feature_ids(actor).iter().any(|id| id == "fighting-style-two-weapon");
     let damage_ability_bonus = if options.off_hand && !two_weapon_style { ability_bonus.min(0) } else { ability_bonus };
     let damage_dice = if shillelagh_active { Some(Value::String("1d8".into())) } else { coalesce(&[m("damage"), combat.get("damage")]).cloned() };
-    let bonus_total = damage_ability_bonus + damage_bonus;
+    let bonus_total = damage_ability_bonus + damage_bonus
+        + if enchantment.is_some_and(|c| c["id"] == "enchanted-weapon") { enhancement } else { 0 };
     let damage = match dice_expression(damage_dice.as_ref(), Some(&Value::from(bonus_total)), 8) {
         Ok(expression) => expression,
         Err(_) => format!("1d8{}{bonus_total}", if bonus_total >= 0 { "+" } else { "" }),
@@ -506,7 +509,10 @@ pub fn item_attack_profile(state: &Value, actor: Option<&Value>, item_id: Option
     let ammunition = js::is_true(m("ammunition"));
     let mut out = Map::new();
     out.insert("item".into(), item.clone());
-    out.insert("modifier".into(), Value::from(ability_bonus + proficiency + attack_bonus));
+    out.insert("modifier".into(), Value::from(ability_bonus + proficiency + attack_bonus + enhancement));
+    if let Some(condition) = enchantment.filter(|c| c["id"] == "enchanted-elemental-weapon") {
+        out.insert("elemental_enchantment".into(), json!({"dice":enhancement, "damage_type":condition["spell_option"]}));
+    }
     if !style.ids.is_empty() {
         out.insert("fighting_styles".into(), js::strings_value(style.ids.iter().cloned()));
     }
@@ -675,7 +681,8 @@ pub fn swing_details_for(state: &Value, actor_id: &str, prop_id: Option<&Value>,
     if reach_distance > js::number(profile.get("reach_feet")) {
         return Err(rule("До люстры нужно подойти вплотную", "SWING_PROP_OUT_OF_REACH"));
     }
-    let high_jump = (3 + ability_modifier(at_path(Some(actor), &["abilities", "str"]))) as f64 * if running_start { 1.0 } else { 0.5 };
+    let high_jump = (3 + ability_modifier(at_path(Some(actor), &["abilities", "str"]))) as f64
+        * crate::geometry::movement::jump_multiplier(state, actor_id) * if running_start { 1.0 } else { 0.5 };
     let reach_height = 1.5 * creature_height_feet(Some(actor)) + high_jump;
     if reach_height < js::number(profile.get("height_feet")) {
         return Err(rule(format!("До опоры не достать: нужен рост и прыжок до {} фт", js::string(profile.get("height_feet"))), "SWING_HEIGHT_UNREACHABLE"));
@@ -727,6 +734,9 @@ pub struct OpportunityProfile {
 /// `opportunityAttackProfile(state, actor)` (4554): надетое оружие ближнего
 /// боя или собственная атака существа вплотную.
 pub fn opportunity_attack_profile(state: &Value, actor: Option<&Value>) -> Result<Option<OpportunityProfile>, Halt> {
+    if actor.is_some_and(|a| a["sourceSpellId"] == "spiritual-weapon" && sk_core::game::is_party_summon(a)) && sk_core::game::uses_2014(state) {
+        return Ok(None);
+    }
     let equipped_melee = inventory_of(actor)
         .iter()
         .find(|item| js::truthy(at(Some(item), "equipped")) && at_path(Some(item), &["combat", "kind"]).and_then(Value::as_str) == Some("melee") && quantity_positive(item));

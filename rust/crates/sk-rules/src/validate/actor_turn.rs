@@ -41,18 +41,24 @@ pub fn check_targets_exist(v: &mut Validation<'_>) -> Step {
     let command = &v.command;
     let spell_id = command.get("spell_id");
     let cast = kind == "CastSpell";
-    let creature_spell = cast && matches!(spell_id.and_then(Value::as_str), Some("longstrider" | "mass-cure-wounds"));
+    let creature_spell = cast && (matches!(spell_id.and_then(Value::as_str), Some("longstrider" | "mass-cure-wounds"))
+        || sk_core::game::uses_2014(state) && spell_id.and_then(Value::as_str).is_some_and(|id| {
+            crate::spells::charm::applies(id) || matches!(id, "modify-memory" | "remove-curse" | "greater-restoration")
+        }));
     for id in &ids {
         let id_text = js::string(Some(id));
         if kind == "TransferItem" && command.get("recipient_kind").and_then(Value::as_str) == Some("npc") && id_text == js::string(command.get("recipient_id")) {
             continue;
         }
+        if cast && sk_core::game::uses_2014(state) && spell_id.and_then(Value::as_str).is_some_and(crate::resolve::spell::minds::applies) && crate::geometry::stormberg::residents::nearby(state, &js::s(command.get("actor_id")), &id_text).is_ok() { continue; }
         let found = if creature_spell {
             let mut spell = serde_json::Map::new();
             if let Some(spell_id) = spell_id {
                 spell.insert("id".into(), spell_id.clone());
             }
-            crate::targets::spell_creature_for(state, &js::s(Some(id)), &Value::Object(spell)).is_some()
+            let spell = Value::Object(spell);
+            crate::targets::spell_creature_for(state, &id_text, &spell).is_some()
+                || crate::spells::modify_memory::resident(state, &js::s(command.get("actor_id")), &id_text, &spell, 60.).is_some()
         } else {
             sk_core::game::find_actor(state, &js::s(Some(id))).is_some()
         };
@@ -75,10 +81,18 @@ pub fn check_targets_exist(v: &mut Validation<'_>) -> Step {
 
 /// Блок 52 (6995): полномочия (`assertActorPermission`).
 pub fn check_actor_permission(v: &mut Validation<'_>) -> Step {
-    assert_actor_permission(&v.command, v.context, v.state)
+    assert_actor_permission(&v.command, v.context, v.state)?;
+    crate::spells::polymorph::check_command(v.state, &v.command)?;
+    // У некоторых команд герой появляется только после проверки вложенных полей.
+    crate::resolve::justice::check_custody(v.state, &v.command)
 }
 
 /// Блок 53 (6996): ход и экономика хода (`assertTurn`).
 pub fn check_turn(v: &mut Validation<'_>) -> Step {
+    // Выбор адресата проверен в check_pending_reaction и не требует хода.
+    if command_type(v) == "UseCombatAction" && matches!(sk_core::game::combat(v.state)["reaction_window"]["trigger"].as_str(), Some("spell-consent" | "throw-consent")) {
+        return Ok(());
+    }
+    crate::resolve::world_turns::validate(v)?;
     assert_turn(&v.command, v.state, v.context)
 }

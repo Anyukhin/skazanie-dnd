@@ -2,7 +2,7 @@
 //!
 //! Рассказчик не создаёт событий и не объявляет смерть: он получает уже
 //! спроецированный бриф (`NarrationBrief`, `sk_tactics::security`), строит
-//! запрос к модели (промпт `prompts/narrator/v15.txt` и отобранные примеры
+//! запрос к модели (промпт `prompts/narrator/v16.txt` и отобранные примеры
 //! стиля `few-shot-v2.json`), выпускает в поток только проверенные законченные
 //! предложения и принимает ответ, лишь если он прошёл синхронную проверку
 //! ([`verify_narrator_craft`] поверх `verify_narration`). Отклонённый черновик
@@ -36,9 +36,10 @@ use crate::free_action_adjudication::{ability_label_ru, skill_label_ru};
 use crate::living_narration;
 
 mod grounded_fallback;
+mod evidence;
 
 /// Версия контракта Рассказчика.
-pub const NARRATOR_PROMPT_VERSION: &str = "narrator/v15";
+pub const NARRATOR_PROMPT_VERSION: &str = "narrator/v16";
 /// Версия корпуса примеров стиля.
 pub const NARRATOR_FEW_SHOT_VERSION: &str = "narrator-few-shot/v2";
 pub const NARRATOR_RECENT_TEXT_LIMIT: usize = 3;
@@ -52,8 +53,8 @@ pub const NARRATOR_ARC_RECAP_MEMORY_LIMIT: usize = 128;
 pub const NARRATOR_STREAM_MAX_BYTES: usize = 12 * 1024;
 pub const NARRATOR_DEFAULT_TIMEOUT_MS: i64 = 12_000;
 
-/// `prompts/narrator/v15.txt`.
-pub const NARRATOR_PROMPT: &str = include_str!("../../../../prompts/narrator/v15.txt");
+/// `prompts/narrator/v16.txt`.
+pub const NARRATOR_PROMPT: &str = include_str!("../../../../prompts/narrator/v16.txt");
 const FEW_SHOT_SOURCE: &str = include_str!("../../../../prompts/narrator/few-shot-v2.json");
 
 /// `NARRATOR_FEW_SHOT_CORPUS`: примеры стиля в форме JS (`{ id, style,
@@ -647,7 +648,7 @@ pub fn narrator_response_plan(brief: &Value) -> Value {
     } else if discovered {
         "Не пересказывая заявку, сразу назвать находку из события WorldFactRecorded (predicate discovery) — то, что герой нашёл или узнал, своими словами и вещественно; добавить, как откликается место или люди рядом (только permitted_npc_reactions). Сверх находки сведений и согласия NPC не добавлять.".into()
     } else if free_outcome == Some("success") && permits("reacts_to_act") {
-        "Не пересказывая заявку, покажи самый выразительный момент поступка и сразу в ответ на него один разрешённый жест очевидца. Например, он поднимает бровь, отворачивается или вздрагивает. Остановись на реакции, без слов, выводов, уступок и описания обстановки.".into()
+        "Сначала ответь на вопрос или цель player_intent.goal. Что удалось сделать, что можно понять из видимых деталей и чего ещё нельзя определить? При осмотре остановись на этом. Если игрок добивался отклика, покажи один разрешённый жест очевидца, связанный с конкретным поступком. Без новых сведений, слов и уступок.".into()
     } else if free_outcome == Some("success") {
         "Не пересказывая заявку, показать, что из неё вышло: видимый результат и как откликается место или люди рядом (только permitted_npc_reactions); новых находок, сведений и согласия NPC не добавлять.".into()
     } else if !events.is_empty() || has_reactions {
@@ -1175,7 +1176,7 @@ pub fn narrator_memory_focus(brief: &Value) -> Option<Value> {
     let scene = prop(environment, "scene");
     let story = prop(environment, "story_context");
     let scene_values = [prop(scene, "title"), prop(scene, "location"), prop(scene, "objective")];
-    let fact_values: Vec<V<'_>> = arr(prop(prop(environment, "world_memory"), "facts")).iter().flat_map(|fact| [prop(Some(fact), "subject"), prop(Some(fact), "summary")]).collect();
+    let fact_values: Vec<V<'_>> = evidence::facts(brief).into_iter().flat_map(|fact| [prop(Some(fact), "subject"), prop(Some(fact), "summary")]).collect();
     let current_values: Vec<V<'_>> = scene_values.iter().copied().chain(fact_values.iter().copied()).collect();
     let scene_joined = joined(&scene_values);
     let fact_joined = joined(&fact_values);
@@ -1408,6 +1409,7 @@ fn brief_for_narrator_prompt(brief: &Value) -> Value {
     let focus = narrator_memory_focus(brief);
     let mut environment_map = object_or_empty(environment(brief));
     environment_map.shift_remove("scene_canon");
+    environment_map.shift_remove("knowledge_edges");
     let story = environment_map.get("story_context").filter(|value| js::present(Some(value))).cloned().unwrap_or_else(|| json!({}));
     let story = Some(&story);
     let mut prompt_story = object_or_empty(story);
@@ -1454,6 +1456,9 @@ fn brief_for_narrator_prompt(brief: &Value) -> Value {
                 },
                 "relationship": st(prop(npc, "relationship"), 40),
             });
+            if let Some(memories) = prop(npc, "subjective_memories").filter(|rows| has_items(Some(rows))) {
+                entry["subjective_memories"] = memories.clone();
+            }
             if js::is_false(prop(npc, "known_by_name")) {
                 entry["known_by_name"] = Value::Bool(false);
             }
@@ -1535,6 +1540,7 @@ fn brief_for_narrator_prompt(brief: &Value) -> Value {
         prompt_brief.insert("known_environment".into(), object(environment_map));
         return object(prompt_brief);
     }
+    evidence::project_memory(brief, &mut environment_map);
     compact_prompt_events(&mut narratable, prompt_brief.get_mut("visible_state_changes"));
     prompt_brief.insert("visible_events".into(), Value::Array(narratable));
     if let Some(focus) = focus {
@@ -2114,6 +2120,7 @@ fn verify_craft(narration: &str, brief: &Value, arc_override: Option<&Option<Val
     let story = prop(environment(brief), "story_context");
     let events = events_of(brief);
     let mut violations: Vec<Value> = arr(prop(Some(verification), "violations")).to_vec();
+    evidence::check(current, brief, &mut violations);
     if waiting_without_observation(brief) {
         let arrival = re!(r"(?<![а-яё])не\s+(?:показа(?:лся|лась|лось|лись)|появил(?:ся|ась|ось|ись)|(?:при|подо|вы)(?:ш[её]л|шла|шли)|при(?:ехал|ходил|был)[аои]?)(?![а-яё])", "iu");
         let unknown = re!(r"(?<![а-яё])(?:ли|неясно|неизвестно|непонятно|не\s+(?:видно|разобрать|понять|установить|разглядеть))(?![а-яё])", "iu");
@@ -2141,8 +2148,8 @@ fn verify_craft(narration: &str, brief: &Value, arc_override: Option<&Option<Val
             .flatten()
             .filter(|item| js::truthy(Some(item)))
             .collect();
-        let mut facts: Vec<V<'_>> = arr(prop(prop(environment(brief), "world_memory"), "facts")).iter().map(Some).collect();
-        facts.extend(events.iter().filter(|event| event_type(event) == Some("WorldFactRecorded")).map(|event| payload_field(event, "fact")));
+        let mut facts: Vec<V<'_>> = evidence::facts(brief).into_iter().map(Some).collect();
+        facts.extend(evidence::new_facts(brief).map(Some));
         let has_history = split_re(re!(r"[.!?]", "u"), current).into_iter().filter(|sentence| text::test(item_hiding(), sentence)).all(|sentence| {
             let named: Vec<&Value> = items.iter().copied().filter(|item| shared_roots(&js::s(prop(Some(item), "name")), sentence) >= 2).collect();
             let referenced: Vec<&Value> = if !named.is_empty() {
@@ -2270,6 +2277,19 @@ fn verify_craft(narration: &str, brief: &Value, arc_override: Option<&Option<Val
             let named = found.get(1).map_or("", |group| group.as_str());
             let words = split_re(re!(r"\s+", "u"), named);
             let known = (0..words.len()).any(|index| known_actors.contains(&normalized_name_str(&words[index..].join(" "))));
+            // «Вода достаёт до сапог» описывает уровень воды из исхода.
+            // Проверяем именно этот оборот, а не все действия в предложении.
+            if !known && named == "Вода" {
+                let from = found.get(0).expect("совпадение").start();
+                let level = re!(r"^вода\s+доста[её]т\s+до\s+[а-яё]+(?=\s*(?:[,.!?;…]|$))", "iu");
+                if let Some(phrase) = first_match(level, &current[from..]) {
+                    let detail = js::s(prop(player_intent(brief), "outcome_detail"));
+                    let levels = text::find_all(re!(r"(?<![а-яё])вода\s+доста[её]т\s+до\s+[а-яё]+", "giu"), &detail);
+                    if levels.iter().any(|level| folded(level) == folded(&phrase)) {
+                        continue;
+                    }
+                }
+            }
             if !known {
                 add_violation(&mut violations, "NPC_REACTION_NOT_PERMITTED", "Повествование добавило реакцию неподтверждённого персонажа", found.get(0).map_or("", |whole| whole.as_str()));
                 break;
@@ -3261,8 +3281,21 @@ fn deterministic_narration_candidate(brief: &Value, resolve: NameResolver<'_>, v
         vec![without_visible_numbers(&outcome_detail)]
     } else {
         let source = if ordered.len() > 4 && !essential.is_empty() { &essential } else { &ordered };
+        // Обе створки меняют коллизию своими событиями, но в рассказе
+        // одно открытие галереи не должно звучать дважды.
+        let mut gallery_changes = IndexSet::new();
         source
             .iter()
+            .filter(|event| {
+                if event_type(event) != Some("DoorStateChanged")
+                    || !matches!(payload_field(event, "door_id").and_then(Value::as_str),
+                        Some("ares-gallery-entrance-west" | "ares-gallery-entrance-east"))
+                {
+                    return true;
+                }
+                gallery_changes.insert((js::s(event.get("command_id")), js::s(event.get("actor_id")),
+                    js::s(payload_field(event, "state"))))
+            })
             .map(|event| {
                 let spoken = if living.is_some() && event_type(event) == Some("AbilityCheckResolved") { living_check_summary(event, resolve, variant) } else { None };
                 spoken.unwrap_or_else(|| without_visible_numbers(&qualitative_event_summary(event, resolve)))
@@ -3969,7 +4002,14 @@ impl Narrator {
         let avoid_cliches = recent_cliche_reminders(&recent);
         let generation = serde_json::to_value(current_narrator_generation_parameters()).unwrap_or_else(|_| json!({}));
         let mut sections = Map::new();
-        sections.insert("narration_brief".into(), brief_for_narrator_prompt(brief));
+        let mut prompt_brief = brief_for_narrator_prompt(brief);
+        let mut system = narrator_prompt_with_examples(&examples);
+        if arr(prompt_brief.pointer("/known_environment/story_context/present_npcs")).iter()
+            .any(|npc| npc.get("subjective_memories").is_some()) {
+            system.push_str(crate::subjective_memory::INSTRUCTION);
+            prompt_brief["known_environment"]["memory_contract"] = json!(crate::subjective_memory::CONTRACT);
+        }
+        sections.insert("narration_brief".into(), prompt_brief);
         sections.insert("response_plan".into(), response_plan.clone());
         if let Some(canon) = scene_canon.as_ref() {
             sections.insert("scene_canon".into(), scene_canon_for_prompt(canon));
@@ -4018,7 +4058,7 @@ impl Narrator {
         request.insert(
             "messages".into(),
             json!([
-                { "role": "system", "content": prompt_for_model_role(&narrator_prompt_with_examples(&examples), model.as_deref(), "narrator") },
+                { "role": "system", "content": prompt_for_model_role(&system, model.as_deref(), "narrator") },
                 { "role": "user", "content": build_data_only_context(Some(&object(sections))) },
             ]),
         );

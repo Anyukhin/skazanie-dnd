@@ -51,7 +51,7 @@ test('HTTP: обычный игрок получает Божественное 
   const imported = await player.post(`/api/campaigns/${SESSION}/commands`, commandBody('acquire-import', { command_type: 'ImportCharacter', actor_id: actorId, document: clericDocument('Жрец HTTP') }))
   assertStatus(imported, 200)
   const choices = await player.post(`/api/campaigns/${SESSION}/commands`, commandBody('acquire-choices', { command_type: 'SetCharacterChoices', actor_id: actorId,
-      subclass: cleric.subclasses[0]?.name ?? '', class_skill_proficiencies: ['insight', 'religion'], selected_feature_ids: [] }))
+      subclass: imported.body.authoritative_state.players.find((entry) => entry.id === actorId)?.subclass, class_skill_proficiencies: ['insight', 'religion'], selected_feature_ids: [] }))
   assertStatus(choices, 200)
   const firstSpells = await player.post(`/api/campaigns/${SESSION}/commands`, commandBody('acquire-spells-1', { command_type: 'SetSpellSelections', actor_id: actorId,
       known_spell_ids: cantrips, prepared_spell_ids: ['healing-word'] }))

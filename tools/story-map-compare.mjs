@@ -335,8 +335,12 @@ async function capture() {
           await shoot(join(out, view, `${job.name}.png`))
           await client.evaluate(`(() => {
             window.__stand.closeUp()
-            const zoom = document.querySelector('button[aria-label="Приблизить карту"]')
-            for (let step = 0; step < ${Number(values['zoom-steps'])}; step++) zoom?.click()
+            const canvas = document.querySelector('.board3d-canvas')
+            const legacyZoom = document.querySelector('button[aria-label="Приблизить карту"]')
+            for (let step = 0; step < ${Number(values['zoom-steps'])}; step++) {
+              if (legacyZoom) legacyZoom.click()
+              else canvas.dispatchEvent(new KeyboardEvent('keydown', { key: '+', bubbles: true }))
+            }
           })()`)
           await sleep(500)
           await waitFor(async () => networkIdle(1200), `${job.name} 3D крупно`)

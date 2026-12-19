@@ -22,25 +22,27 @@
  */
 export const CREATION_DRAFT_VERSION = 1
 
-const DRAFT_KEY_PREFIX = 'skazanie-hero-draft-v1'
+// У записей v1 в ключе было только отображаемое имя. Доказать, что их
+// оставил именно этот игрок, нельзя. Не читаем и не удаляем старые записи.
+const DRAFT_KEY_PREFIX = 'skazanie-hero-draft-v2'
 
 /**
- * Ключ черновика: кампания, аккаунт, место героя и редакция правил.
+ * Ключ черновика учитывает кампанию, аккаунт, место героя, редакцию и набор книг.
  *
  * Плейтест 2026-10-04, OB-01: черновик не должен переходить ни к другому
  * герою, ни в другую кампанию — `hero-slot-1` есть в каждой кампании, поэтому
- * одного идентификатора места мало. Аккаунт в ключе — на случай общего
- * браузера, редакция — потому что каталог классов и заклинаний у редакций
- * разный. Без кампании или места ключа нет, и черновик не сохраняется вовсе.
+ * одного идентификатора места мало. Нужен также уникальный id игрока, ведь
+ * отображаемые имена разных учётных записей могут совпадать.
  *
- * @param {{ campaignCode?: string | null, accountName?: string | null, playerId?: string | null, rulesetId?: string | null }} parts
+ * @param {{ campaignCode?: string | null, accountId?: string | null, playerId?: string | null, rulesetId?: string | null, catalogPolicyId?: string | null }} parts
  * @returns {string | null}
  */
-export function creationDraftKey({ campaignCode, accountName, playerId, rulesetId } = {}) {
+export function creationDraftKey({ campaignCode, accountId, playerId, rulesetId, catalogPolicyId } = {}) {
   const campaign = String(campaignCode ?? '').trim()
+  const account = String(accountId ?? '').trim()
   const player = String(playerId ?? '').trim()
-  if (!campaign || !player) return null
-  const parts = [campaign, String(accountName ?? '').trim(), player, String(rulesetId ?? '').trim() || 'default']
+  if (!campaign || !account || !player) return null
+  const parts = [campaign, account, player, String(rulesetId ?? '').trim() || 'default', catalogPolicyId ?? '']
   return `${DRAFT_KEY_PREFIX}:${parts.map((part) => encodeURIComponent(part)).join(':')}`
 }
 
@@ -371,7 +373,7 @@ export function dropDuplicateClassSkills(classSkillIds, grantedElsewhere) {
 export function creationSkillSources({ classSkillIds = [], species = null, speciesChoices = {}, backgroundSkillIds = [], replacementSkillIds = [], classChoices = {}, feat = null }) {
   const strings = (/** @type {unknown} */ value) => Array.isArray(value) ? value.map(String) : []
   const fixed = strings(species?.mechanics?.skill_proficiencies)
-  const chosen = (species?.choice_groups ?? []).filter((group) => group.kind === 'skill').flatMap((group) => speciesChoices[group.id] ?? [])
+  const chosen = chosenSpeciesSkills(species?.choice_groups, speciesChoices)
   return {
     class: classSkillIds.map(skillKey),
     species: [...fixed, ...chosen].map(skillKey),
@@ -537,4 +539,21 @@ export function alignBackgroundEquipmentWithTools(groups = [], choices = {}, pre
     if (automatic && current[0] !== owned) result[group.id] = [owned]
   }
   return result
+}
+
+
+/**
+ * При покупке вещи лежат в рюкзаке. В бесплатном наборе учитываем только
+ * надетые доспехи и присланный сервером порог Силы.
+ * @param {{base: number, strength: number, bonus?: number, ignorePenalty?: boolean, items?: Array<{equipped?: boolean, strength_requirement?: number}>}} input
+ */
+export function creationSpeed({ base, strength, bonus = 0, ignorePenalty = false, items = [] }) {
+  const slowed = !ignorePenalty && items.some(item => item.equipped && strength < (item.strength_requirement ?? 0))
+  return Math.max(0, base + bonus - (slowed ? 10 : 0))
+}
+
+/** У смешанного наследия вид владения определяет выбранный вариант. */
+export function chosenSpeciesSkills(groups = [], choices = {}) {
+  return groups.flatMap((group) => (choices[group.id] ?? []).filter((id) =>
+    (group.options?.find((option) => option.id === id)?.kind ?? group.kind) === 'skill'))
 }

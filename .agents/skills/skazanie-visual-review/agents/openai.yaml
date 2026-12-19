@@ -1,0 +1,6 @@
+interface:
+  display_name: "Сказание · Визуальная проверка"
+  short_description: "Сравни лица, сцену и свет в игре на одном маршруте"
+  default_prompt: "$skazanie-visual-review Сравни одну комнату в игровом свете, приложи промежуточный кадр и проходку."
+policy:
+  allow_implicit_invocation: false

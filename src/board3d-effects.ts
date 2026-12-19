@@ -1,3 +1,4 @@
+import { exactAnchor } from './board3d-metric'
 import * as THREE from 'three'
 import { attackOutcome, attackVisualStyleForActor, strikeImpactProgress, strikeLaunchProgress, strikeMotionProgress, type CombatAnimationCue, type BoardPoint, type AttackActorVisual, type AttackOutcome, type AttackVisualStyle } from './combat-animation'
 import type { TacticalMap } from './types'
@@ -8,7 +9,7 @@ import { actorPresentationCenter } from './tactical-ui'
 import { effectLightRig } from './board3d-spell-effects'
 import type { ActorFootprint } from './types'
 
-type CombatVisualActor = BoardPoint & AttackActorVisual & { id: string; footprint?: ActorFootprint }
+type CombatVisualActor = BoardPoint & AttackActorVisual & { id: string; combatPoint?: import('./world-combat-measures').CombatPoint; footprint?: ActorFootprint }
 type PhysicalProjectileKind = 'arrow' | 'bolt' | 'bullet' | 'stone' | 'dart' | 'thrown' | 'thrown-dagger' | 'thrown-spear' | 'thrown-axe' | 'thrown-net'
 const RANGED_MODEL_KEYS = new Set([
   'shortbow', 'longbow', 'light-crossbow', 'hand-crossbow', 'heavy-crossbow',
@@ -27,9 +28,10 @@ function thrownProjectileKind(modelKey: unknown): Extract<PhysicalProjectileKind
 
 /** Возвращает центр площади существа, сохраняя один клеточный якорь в тумане. */
 function visualCenter(map: TacticalMap, point: BoardPoint, actor?: CombatVisualActor | null) {
-  return actor
-    ? actorPresentationCenter(map, actor, { x: point.x, y: point.y })
-    : { x: point.x + .5, y: point.y + .5 }
+  if (!actor) return { x: point.x + .5, y: point.y + .5 }
+  const exact = exactAnchor(actor.combatPoint, point)
+  const center = actorPresentationCenter(map, actor, point)
+  return exact ? { x: center.x + exact.x - point.x - .5, y: center.y + exact.y - point.y - .5 } : center
 }
 
 const clamp01 = (value: number) => Math.max(0, Math.min(1, Number(value) || 0))

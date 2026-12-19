@@ -6,6 +6,14 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { ActorPose } from './actor-models'
 import { combatConditionLean, isCombatConditionPose, preparePoseGrounding, type CombatConditionPose } from './astohan-combat-poses'
 
+type FigurePose = (pose: ActorPose, progress: number, crawl?: number) => void
+const customRigs = new WeakMap<Group, () => FigurePose | undefined>()
+
+/** У фигур со своей кинематикой суставы по-прежнему задают границы склейки сеток. */
+export function registerAstohanRig(figure: Group, prepare: () => FigurePose | undefined) {
+  customRigs.set(figure, prepare)
+}
+
 export function addAstohanJoint(parent: Group, name: string, position: [number, number, number] = [0, 0, 0]): Group {
   const pivot = new Group()
   pivot.name = `rig-${name}`
@@ -28,7 +36,7 @@ function materialStyle(material: MeshStandardMaterial) {
     material.emissive.getHex(), material.emissiveIntensity, material.roughness, material.metalness].join(':')
 }
 
-function paintMesh(mesh: Mesh, material: MeshStandardMaterial, local: Matrix4): BufferGeometry {
+function paintMesh(mesh: Mesh, material: MeshStandardMaterial, local: Matrix4, keepUv: boolean): BufferGeometry {
   const geometry = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone()
   geometry.clearGroups()
   geometry.applyMatrix4(local)
@@ -43,7 +51,7 @@ function paintMesh(mesh: Mesh, material: MeshStandardMaterial, local: Matrix4): 
     colors[i * 3 + 2] = paint.b * (prior?.getZ(i) ?? 1)
   }
   for (const attr of Object.keys(geometry.attributes)) {
-    if (attr !== 'position' && attr !== 'normal') geometry.deleteAttribute(attr)
+    if (attr !== 'position' && attr !== 'normal' && !(keepUv && attr === 'uv')) geometry.deleteAttribute(attr)
   }
   geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
   return geometry
@@ -75,7 +83,8 @@ function batchPaintedParts(figure: Group, pivots: ReadonlySet<Object3D>) {
     const toPivot = pivot.matrixWorld.clone().invert()
     for (const sources of byStyle.values()) {
       if (sources.length < 2) continue
-      const parts = sources.map(({ mesh, material }) => paintMesh(mesh, material, new Matrix4().multiplyMatrices(toPivot, mesh.matrixWorld)))
+      const keepUv = customRigs.has(figure) && sources.every(({ mesh }) => mesh.geometry.hasAttribute('uv'))
+      const parts = sources.map(({ mesh, material }) => paintMesh(mesh, material, new Matrix4().multiplyMatrices(toPivot, mesh.matrixWorld), keepUv))
       const merged = mergeGeometries(parts, false)
       parts.forEach(part => part.dispose())
       if (!merged) continue
@@ -139,14 +148,14 @@ function applyConditionToJoint(joint: ReturnType<typeof buildJoint>, pose: Comba
     node.rotation.x += amount * (surrender ? .32 : unconscious ? .28 : prone ? upright ? -.15 : .42 : -.25)
   } else if (role === 'arm' || role === 'elbow') {
     const forearm = role === 'elbow'
-    node.rotation.x -= amount * (surrender ? forearm ? .92 : 1.05 : unconscious ? forearm ? 1.1 : .90 : prone ? forearm ? .35 : 1.95 : -.72 * side)
+    node.rotation.x -= amount * (surrender ? forearm ? .92 : 1.05 : unconscious ? forearm ? 1.1 : .90 : prone ? forearm ? .15 : 2.96 : -.72 * side)
     node.rotation.z += amount * side * (surrender ? forearm ? .1 : -.85 : unconscious ? forearm ? .35 : 1.05 : prone ? -.38 : -.1)
   } else if (role === 'leg') {
     if (!upright && (prone || surrender)) {
       node.rotation.x += amount * (name.endsWith('-rear') ? .85 : -.76)
       node.rotation.z -= amount * side * (prone ? 1.1 : .40)
     } else {
-      node.rotation.x += amount * (surrender ? side < 0 ? -.78 : .50 : unconscious ? -.86 + side * .27 : prone ? .15 : -.84 * stride)
+      node.rotation.x += amount * (surrender ? side < 0 ? -.78 : .50 : unconscious ? -.86 + side * .27 : prone ? -.13 : -.84 * stride)
     }
   } else if (role === 'wing') {
     node.rotation.z += side * amount * (pose === 'fled' ? -.48 : .65)
@@ -156,11 +165,13 @@ function applyConditionToJoint(joint: ReturnType<typeof buildJoint>, pose: Comba
 }
 
 /** Смещения задаются относительно исходной позы. Стенд и доска берут один и тот же кадр. */
-export function prepareAstohanFigureRig(motion: Group, figure: Group): ((pose: ActorPose, progress: number) => void) | undefined {
+export function prepareAstohanFigureRig(motion: Group, figure: Group): FigurePose | undefined {
   const pivots: Group[] = []
   figure.traverse(node => { if (node instanceof Group && node.name.startsWith('rig-')) pivots.push(node) })
   if (!pivots.length) return undefined
   batchPaintedParts(figure, new Set(pivots))
+  const custom = customRigs.get(figure)?.()
+  if (custom) return custom
   const joints = pivots.map(buildJoint)
   const standing = new Box3().setFromObject(figure, true)
   const dimensions = standing.getSize(new Vector3())
@@ -170,7 +181,7 @@ export function prepareAstohanFigureRig(motion: Group, figure: Group): ((pose: A
   const groundPose = preparePoseGrounding(motion, figure)
   let priming = false
 
-  const applyPose = (pose: ActorPose, progress: number) => {
+  const applyPose = (pose: ActorPose, progress: number, crawl = 0) => {
     const t = Math.min(1, Math.max(0, progress))
     if (isCombatConditionPose(pose)) {
       const [pitch, roll] = combatConditionLean(pose, upright)
@@ -181,6 +192,21 @@ export function prepareAstohanFigureRig(motion: Group, figure: Group): ((pose: A
         joint.node.rotation.copy(joint.rotation)
         joint.node.position.copy(joint.position)
         applyConditionToJoint(joint, pose, t, upright)
+        if (pose === 'prone') {
+          const brace = Math.sin(Math.PI * t)
+          const stroke = crawl * joint.stride
+          if (upright && joint.role === 'body') joint.node.rotation.x -= t * .24
+          if (joint.role === 'arm') {
+            joint.node.rotation.x -= stroke * .19 + brace * .34
+            joint.node.rotation.z -= t * joint.side * .28
+          }
+          if (joint.role === 'elbow') joint.node.rotation.x += stroke * .24 - brace * .44
+          if (joint.role === 'leg') {
+            joint.node.rotation.x += stroke * .28 - brace * .42
+            joint.node.rotation.z += joint.side * Math.max(0, -stroke) * .32
+          }
+          if (joint.role === 'head') joint.node.rotation.y += crawl * .13
+        }
       }
       if (!priming) {
         const key = `${pose}:condition`

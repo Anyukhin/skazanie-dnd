@@ -16,6 +16,7 @@ use sk_core::js::{self, is_true, s, safe_int, truthy};
 use sk_core::text::head;
 use sk_core::Event;
 use sk_geometry::actor_footprint::footprint_cells_for;
+use sk_geometry::Point;
 use sk_tactical::combat_bounds::{ensure_scene_tactical_map, grow_combat_bounds, scene_tactical_map, sync_combat_bounds, write_scene_tactical_map};
 use sk_tactical::tactical_map::{deserialize_tactical_map, legacy_cells_from_tactical_map, serialize_tactical_map, TacticalMap};
 
@@ -24,6 +25,118 @@ use super::spells::normalize_actor_footprint_fields;
 use super::world::{extra_coalesce, type_error};
 use super::{scene_turn_and_round, target_of, Reduced};
 use crate::constants::CREATURE_ENTITY_KINDS;
+
+pub(super) fn burning_objects(state: &Value, event: &Event) -> Vec<String> {
+    if !matches!(event.event_type.as_str(), "TurnStarted" | "SpellAreaRemoved") {
+        return vec![];
+    }
+    state["mechanics"]["active_effects"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|e| e["burning_prop_version"] == 1)
+        .filter_map(|e| e["burning_prop_id"].as_str().map(str::to_owned))
+        .collect()
+}
+
+pub(super) fn finish_object_fires(state: &mut Value, ids: &[String]) -> Reduced {
+    let expired: Vec<_> = ids
+        .iter()
+        .filter(|id| {
+            !state["mechanics"]["active_effects"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .any(|e| e["burning_prop_id"] == id.as_str())
+        })
+        .collect();
+    if expired.is_empty() {
+        return Ok(());
+    }
+    let Some(mut map) = scene_tactical_map(state) else { return Ok(()) };
+    for id in expired {
+        if let Some(prop) = map.prop_mut(id) {
+            match prop.state.as_str() {
+                "burning-object" => prop.state.clear(),
+                "burning-intact" => prop.state = "intact".into(),
+                _ => {}
+            }
+        }
+    }
+    write_scene_tactical_map(state, &map).map_err(map_error)
+}
+
+pub(super) fn spell_object_changed(state: &mut Value, event: &Event) -> Reduced {
+    let payload = &event.payload;
+    let invalid = || type_error("Не удалось восстановить повреждение предмета");
+    let mut map = scene_tactical_map(state).ok_or_else(invalid)?;
+    let id = payload["prop_id"].as_str().ok_or_else(invalid)?;
+    let prop = map.prop_mut(id).ok_or_else(invalid)?;
+    let hp = payload["hp"].as_i64().ok_or_else(invalid)?;
+    if payload["version"] != 1
+        || payload["before_hp"] != prop.hp
+        || prop.state != payload["before_state"].as_str().ok_or_else(invalid)?
+        || !(0..=prop.hp).contains(&hp)
+        || !prop.destructible
+    {
+        return Err(invalid());
+    }
+    if hp == 0 {
+        map.props.retain(|p| p.id != id);
+    } else {
+        prop.hp = hp;
+        prop.state = payload["state"].as_str().ok_or_else(invalid)?.to_owned();
+    }
+    write_scene_tactical_map(state, &map).map_err(map_error)
+}
+
+pub(super) fn spell_object_moved(state: &mut Value, event: &Event) -> Reduced {
+    let payload = &event.payload;
+    let invalid = || type_error("Не удалось восстановить перенос предмета");
+    let mut map = scene_tactical_map(state).ok_or_else(invalid)?;
+    let prop = map.prop_mut(payload["prop_id"].as_str().ok_or_else(invalid)?).ok_or_else(invalid)?;
+    if payload["version"] == 2 && payload["spell_id"] == "thunderwave" {
+        let dx = payload["dx"].as_i64().ok_or_else(invalid)?;
+        let dy = payload["dy"].as_i64().ok_or_else(invalid)?;
+        let before = payload["footprint"].as_array().ok_or_else(invalid)?;
+        if !matches!((dx, dy), (-2..=-1 | 1..=2, 0) | (0, -2..=-1 | 1..=2))
+            || before.is_empty() || before.len() != prop.footprint.len()
+            || before.iter().zip(&prop.footprint).any(|(p,c)| p["x"] != c.x || p["y"] != c.y) {
+            return Err(invalid());
+        }
+        prop.x += dx as f64;
+        prop.y += dy as f64;
+        for cell in &mut prop.footprint {
+            cell.x += dx;
+            cell.y += dy;
+        }
+        return write_scene_tactical_map(state, &map).map_err(map_error);
+    }
+    let from = Point::from_value(payload.get("from"));
+    let to = Point::from_value(payload.get("to"));
+    if payload["version"] != 1 || prop.footprint.as_slice() != [sk_core::Point::new(from.x as i64, from.y as i64)] {
+        return Err(invalid());
+    }
+    prop.x += to.x - from.x;
+    prop.y += to.y - from.y;
+    prop.footprint[0] = sk_core::Point::new(to.x as i64, to.y as i64);
+    write_scene_tactical_map(state, &map).map_err(map_error)
+}
+
+pub(super) fn spell_terrain_shaped(state: &mut Value, event: &Event) -> Reduced {
+    use sk_tactical::tactical_map::{set_cell, CellPatch};
+    let payload = &event.payload;
+    let invalid = || type_error("Не удалось восстановить рельеф");
+    let mut map = scene_tactical_map(state).ok_or_else(invalid)?;
+    let height = payload["to_ft"].as_i64().ok_or_else(invalid)?;
+    if payload["version"] != 1 || !(-100..=100).contains(&height) { return Err(invalid()); }
+    for cell in payload["cells"].as_array().ok_or_else(invalid)? {
+        let x = cell["x"].as_i64().ok_or_else(invalid)?;
+        let y = cell["y"].as_i64().ok_or_else(invalid)?;
+        set_cell(&mut map, x, y, &CellPatch { elevation: Some(height), ..Default::default() }).map_err(map_error)?;
+    }
+    write_scene_tactical_map(state, &map).map_err(map_error)
+}
 use crate::core::{battle_log_move_path, combat_actor_kind, plain_object, spread_value, unique_strings};
 use crate::journal::{append_battle_log, Entry};
 use crate::scene::levels::{normalized_npc_world, npc_world_placements, npc_world_with_placements, remember_known_level, remembered_level_map, restore_level_entities, restore_scene_level_transitions, scene_level_label, scene_npc_occupied_cells, stash_level_entities};
@@ -277,6 +390,7 @@ pub(super) fn location_map_imported(state: &mut Value, event: &Event) -> Reduced
         scene.insert("level".into(), json!({ "index": active, "label": label }));
     }
     write_scene_tactical_map(state, &ground).map_err(map_error)?;
+    center_walkers(state);
     if !preserve {
         let world = normalized_npc_world(state);
         let elsewhere: Vec<Value> = npc_world_placements(&world).into_iter().filter(|placement| s(placement.get("location_id")) != location_id).collect();
@@ -399,6 +513,7 @@ pub(super) fn map_level_changed(state: &mut Value, event: &Event) -> Reduced {
     let cells = state.get("scene").and_then(|scene| scene.get("cells")).cloned();
     let map = state.get("scene").and_then(|scene| scene.get("map")).cloned();
     remember_scene_map(state, Some(&Value::String(from_key.clone())), cells.as_ref(), map.as_ref());
+    center_walkers(state);
     stash_level_entities(state, &from_key);
     let requested_label = head(&s(payload.get("level_label")), 120);
     let label = if requested_label.is_empty() { scene_level_label(state, to_level, "") } else { requested_label };
@@ -510,6 +625,15 @@ pub(super) fn encounter_created(state: &mut Value, event: &Event) -> Reduced {
     Ok(())
 }
 
+/// При смене режима координаты тактики снова обозначают центр клетки.
+fn center_walkers(state: &mut Value) {
+    if let Some(positions) = state.pointer_mut("/mechanics/positions").and_then(Value::as_object_mut) {
+        for point in positions.values_mut().filter_map(Value::as_object_mut) {
+            point.shift_remove("walk");
+        }
+    }
+}
+
 /// `CombatStarted` (26112–26135).
 pub(super) fn combat_started(state: &mut Value, event: &Event) -> Reduced {
     let payload = event.payload.clone();
@@ -530,6 +654,12 @@ pub(super) fn combat_started(state: &mut Value, event: &Event) -> Reduced {
     if truthy(payload.get("combat_instance_id")) {
         combat.insert("combat_instance_id".into(), Value::String(js::string(payload.get("combat_instance_id"))));
     }
+    if payload["world_origin"]["version"] == 1 {
+        combat.insert("world_origin".into(), payload["world_origin"].clone());
+    }
+    if payload["alarm"]["rule_id"] == crate::resolve::alarm::RULE {
+        combat.insert("alarm".into(), payload["alarm"].clone());
+    }
     combat.insert("action_economy".into(), Value::Object(economy));
     combat.insert("reaction_window".into(), Value::Null);
     combat.insert("readied".into(), js::obj());
@@ -537,6 +667,7 @@ pub(super) fn combat_started(state: &mut Value, event: &Event) -> Reduced {
     combat.insert("turn_completed".into(), json!([]));
     combat.insert("truce".into(), Value::Null);
     combat.insert("parley_attempts".into(), json!(0));
+    center_walkers(state);
     mechanics_mut(state).insert("combat".into(), Value::Object(combat));
     let ids: Vec<String> = entries.iter().map(|entry| js::string(entry.get("actor_id"))).collect();
     sync_combat_bounds(state, &ids).map_err(map_error)?;
@@ -552,6 +683,30 @@ pub(super) fn combat_started(state: &mut Value, event: &Event) -> Reduced {
     Ok(())
 }
 
+/// Точная позиция в уже занятой клетке не тратит боевое движение
+/// и не создаёт ещё одну запись тактического журнала.
+pub(super) fn actor_walk_adjusted(state: &mut Value, event: &Event) -> Reduced {
+    if event.payload["world_walk_version"] == 1
+        && matches!(event.payload["policy_id"].as_str(), Some("skazanie:astohan-walk-v1" | "skazanie:stormberg-walk-v1"))
+    {
+        let id = target_of(event);
+        if let Some(point) = state["mechanics"]["positions"].get_mut(&id).and_then(Value::as_object_mut) {
+            point.insert("world".into(), event.payload["world"].clone());
+        }
+        return Ok(());
+    }
+    if event.payload["walk_version"] == 1 && !combat_active(state) {
+        let id = target_of(event);
+        if let Some(position) = sk_core::game::actor_position(state, &id) {
+            if let Some(walk) = event.payload.get("walk") {
+                let point = json!({ "x": position.x, "y": position.y, "walk": walk });
+                js::object_mut(mechanics_value(state), "positions").insert(id, point);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// `ActorMoved` (26480–26510).
 pub(super) fn actor_moved(state: &mut Value, event: &Event) -> Reduced {
     let target = target_of(event);
@@ -562,7 +717,19 @@ pub(super) fn actor_moved(state: &mut Value, event: &Event) -> Reduced {
         let positions = js::object_mut(mechanics_value(state), "positions");
         match &to {
             Some(to) => {
-                positions.insert(key, to.clone());
+                let mut position = to.clone();
+                if payload["altitude_version"] != 1 && position.is_object() {
+                    if let Some(height) = positions.get(&key).and_then(|old| old.get("altitude_ft")) {
+                        position["altitude_ft"] = height.clone();
+                    }
+                }
+                if matches!(payload["combat_point_version"].as_u64(), Some(1 | 2)) && payload["combat_point"].is_object() {
+                    position["combat_point"] = payload["combat_point"].clone();
+                    if let Some(world) = positions.get(&key).and_then(|old| old.get("world")) {
+                        position["world"] = world.clone();
+                    }
+                }
+                positions.insert(key, position);
             }
             None => {
                 positions.shift_remove(&key);
@@ -602,10 +769,26 @@ pub(super) fn actor_moved(state: &mut Value, event: &Event) -> Reduced {
             "movement_path": path,
             "movement": safe_int(payload.get("movement_remaining"), 0) > 0,
         });
+        if payload["run_up"].is_object() || economy.get("run_up").is_some() {
+            patch["run_up"] = payload["run_up"].clone();
+        }
+        if payload["altitude_version"] == 1 && payload["trigger"] == "levitate" {
+            patch["levitation_spent"] = json!(safe_int(economy.get("levitation_spent"), 0) + safe_int(payload.get("movement_cost"), 0));
+        }
+        if payload["combat_point_version"] == 2 {
+            if let Some(exact) = payload["movement_spent"].as_f64() {
+                patch["movement_spent"] = js::num(exact.ceil());
+                patch["movement_rounding_credit"] = js::num(exact.ceil() - exact);
+                patch["movement"] = json!(payload["movement_remaining"].as_f64().is_some_and(|v| v > 0.0));
+            }
+        }
         if payload.get("monster_ability").and_then(Value::as_str) == Some("aggressive") {
             patch["bonus_action"] = Value::Bool(false);
         }
         set_economy(state, actor, js::spread(&economy, patch));
+    }
+    if payload["walk_version"] == 1 && !combat_active(state) {
+        return actor_walk_adjusted(state, event);
     }
     let (scene_turn, round) = scene_turn_and_round(state);
     let kind = combat_actor_kind(state, event.actor_id.as_deref().unwrap_or_default());
@@ -618,6 +801,17 @@ pub(super) fn actor_moved(state: &mut Value, event: &Event) -> Reduced {
         .opt("from", payload.get("from").cloned())
         .opt("to", to)
         .set("distanceFeet", safe_int(payload.get("distance"), 0));
+    if payload["combat_point_version"] == 2 && payload["combat_path"].is_array() {
+        if payload["movement_mode"] == "long_jump" {
+            entry = entry.set("movementMode", "long_jump");
+        }
+        entry = entry.set("distanceFeet", payload["distance"].clone()).set("combatPath", payload["combat_path"].clone());
+    }
+    if payload["action_id"] == "throw-creature" && payload["house_rule_id"] == "throw-creature-v1" {
+        entry = entry.set("actorId", target.clone()).set("actorKind", combat_actor_kind(state, &target))
+            .set("actionId", "throw-creature").set("sourceActorId", payload["source_actor_id"].clone())
+            .set("ally", payload["ally"].clone());
+    }
     if let Some(path) = battle_log_move_path(Some(&payload)) {
         entry = entry.set("path", Value::Array(path));
     }

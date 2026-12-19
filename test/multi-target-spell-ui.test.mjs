@@ -15,7 +15,7 @@ const compiled = spawnSync(process.execPath, [compiler, '--ignoreConfig', '--noC
 assert.equal(compiled.status, 0, compiled.stderr || compiled.stdout)
 const output = readFileSync(join(buildDir, 'types.js'), 'utf8')
 writeFileSync(join(buildDir, 'types.mjs'), output)
-const { actorMovementPresentation, combatSpellTargetLimit, movementEffectTimeLabel, normalSpellSlotLevelsFor, spellCastingSourcesFor, spellSlotAvailabilityFor, toggleCombatSpellTargetIds, combatSpellTargetsWithinSeparation } = await import(pathToFileURL(join(buildDir, 'types.mjs')).href)
+const { actorMovementPresentation, combatSpellTargetLimit, spellProjectileKind, fillBeamTargets, spellTargetFields, movementEffectTimeLabel, normalSpellSlotLevelsFor, spellCastingSourcesFor, spellSlotAvailabilityFor, toggleCombatSpellTargetIds, combatSpellTargetsWithinSeparation } = await import(pathToFileURL(join(buildDir, 'types.mjs')).href)
 process.on('exit', () => rmSync(testRoot, { recursive: true, force: true }))
 
 test('multi-target spell UI uses the server profile limit and toggles without auto-selecting', () => {
@@ -43,6 +43,35 @@ test('beam-scaling cantrip uses caster level and ignores a fabricated slot upcas
   assert.equal(combatSpellTargetLimit(eldritchBlast, 0, 11), 3)
   assert.equal(combatSpellTargetLimit(eldritchBlast, 6, 5), 2, 'ячейка не добавляет лучи заговору')
   assert.equal(combatSpellTargetLimit(eldritchBlast), 1, 'без уровня заклинателя сохраняется безопасный предел')
+})
+
+test('распределение лучей учитывает профиль 2014, уровень героя и круг ячейки', () => {
+  const { spells } = JSON.parse(readFileSync(new URL('../data/dndsu-spell-mechanics-overrides.json', import.meta.url), 'utf8'))
+  const kind = (id, level, slot, hero, ruleset = 'dnd_5e_2014') => {
+    const spell = { id, level, ...spells[id], ...spells[id].mechanics2014 }
+    return spellProjectileKind(spell, ruleset, combatSpellTargetLimit(spell, slot, hero))
+  }
+  assert.equal(kind('eldritch-blast', 0, 0, 1), null)
+  for (const hero of [5, 11, 17]) assert.equal(kind('eldritch-blast', 0, 0, hero), 'beam')
+  for (const slot of [2, 3, 5]) assert.equal(kind('scorching-ray', 2, slot, 11), 'beam')
+  assert.equal(kind('scorching-ray', 2, 3, 11, 'srd_5_2_1'), null)
+  assert.equal(kind('steel-wind-strike', 5, 5, 11), null)
+  assert.equal(spellProjectileKind({ id: 'magic-missile' }, 'dnd_5e_2014', 3), 'missile')
+})
+
+test('команда сохраняет порядок и повторы лучей отдельно от уникальных целей и дротиков', () => {
+  const ids = ['a', 'b', 'a']
+  assert.deepEqual(spellTargetFields({ targetIds: ids, beamTargetIds: ids }), {
+    target_ids: ['a', 'b'], beam_target_ids: ['a', 'b', 'a'],
+  })
+  assert.deepEqual(spellTargetFields({ targetIds: ids, missileTargetIds: ids }), {
+    target_ids: ['a', 'b'], missile_target_ids: ids,
+  })
+  assert.deepEqual(spellTargetFields({ targetIds: ['b'] }), { target_ids: ['b'] })
+  assert.deepEqual(fillBeamTargets([], 3), [])
+  assert.deepEqual(fillBeamTargets(['b'], 3), ['b', 'b', 'b'])
+  assert.deepEqual(fillBeamTargets(['a', 'b'], 5), ['a', 'b', 'a', 'b', 'a'])
+  assert.deepEqual(fillBeamTargets(ids, 3), ids)
 })
 
 test('multi-target separation warning follows grid feet and allows one target', () => {

@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import test from 'node:test'
+import { canonicalCombatSpellFor } from '../server/combat-spells.mjs'
 
 const repositoryRoot = fileURLToPath(new URL('..', import.meta.url))
 const buildDir = mkdtempSync(join(tmpdir(), 'skazanie-combat-effects-lab-'))
@@ -18,7 +19,7 @@ const compiled = spawnSync(process.execPath, [
   compiler, '--ignoreConfig', '--target', 'ES2022', '--module', 'ESNext', '--moduleResolution', 'Bundler',
   '--lib', 'ES2022,DOM,DOM.Iterable', '--strict', '--skipLibCheck', '--resolveJsonModule', '--esModuleInterop',
   '--jsx', 'react-jsx', '--types', 'vite/client', '--rootDir', repositoryRoot, '--outDir', buildDir,
-  join(repositoryRoot, 'src', 'CombatEffectsLab.tsx'),
+  join(repositoryRoot, 'src', 'CombatEffectsLab.tsx'), join(repositoryRoot, 'src', 'combat-audio.ts'),
 ], { encoding: 'utf8' })
 assert.equal(compiled.status, 0, compiled.stderr || compiled.stdout)
 
@@ -45,6 +46,7 @@ for (const path of emittedFiles(buildDir).filter((candidate) => candidate.endsWi
 const lab = await import(pathToFileURL(join(buildDir, 'src', 'CombatEffectsLab.mjs')).href)
 const animation = await import(pathToFileURL(join(buildDir, 'src', 'combat-animation.mjs')).href)
 const effects = await import(pathToFileURL(join(buildDir, 'src', 'spell-effects.mjs')).href)
+const audio = await import(pathToFileURL(join(buildDir, 'src', 'combat-audio.mjs')).href)
 const sharedArea = await import(pathToFileURL(join(buildDir, 'src', 'area-geometry.mjs')).href)
 const equipmentVisuals = await import(pathToFileURL(join(buildDir, 'server', 'equipment-visuals.mjs')).href)
 const labSource = readFileSync(join(repositoryRoot, 'src', 'CombatEffectsLab.tsx'), 'utf8')
@@ -59,8 +61,10 @@ function assertPoint(point, label) {
 
 function auditCues(cues, label) {
   assert.ok(cues.length > 0, `${label}: cue не построен`)
+  assert.ok(cues.reduce((sum, cue) => sum + cue.durationMs, 0) <= animation.COMBAT_ANIMATION_BATCH_BUDGET_MS, label)
   for (const cue of cues) {
-    assert.ok(Number.isFinite(cue.durationMs) && cue.durationMs > 0 && cue.durationMs <= 2000, `${label}: bounded duration`)
+    const limit = effects.isSpellAnimationCue(cue) ? 2500 : 2000
+    assert.ok(Number.isFinite(cue.durationMs) && cue.durationMs > 0 && cue.durationMs <= limit, `${label}: bounded duration`)
     if (cue.kind === 'burst') {
       for (const point of cue.cells ?? []) assertPoint(point, `${label}: cell`)
       assert.ok((cue.cells?.length ?? 0) <= 96, `${label}: bounded area`)
@@ -113,8 +117,58 @@ test('галерея строит production cue и sound profile для все�
       soundFamily: palette.soundFamily,
     }
     const events = lab.buildPreviewEvents(entry, index + 1)
-    auditCues(animation.combatAnimationCuesFromEvents(events), spell.id)
+    const cues = animation.combatAnimationCuesFromEvents(events, { reducedMotion: false })
+    auditCues(cues, spell.id)
+    assert.ok(cues.find(effects.isSpellAnimationCue)?.durationMs >= 1500, spell.id)
+    const reduced = animation.combatAnimationCuesFromEvents(events, { reducedMotion: true })
+    assert.deepEqual(reduced.map(c => c.id), cues.map(c => c.id), spell.id)
+    assert.ok(reduced.every(c => c.motion === 'reduced' && c.durationMs <= 120), spell.id)
     assert.equal(lab.soundFamilyForSpell(spell.id, merged), palette.soundFamily, `${spell.id}: profile sound mapping`)
+  }
+})
+
+test('витрина разделяет статус D&D 2014 и демонстрацию всех 439 звуковых партий', () => {
+  const manifest = JSON.parse(readFileSync(join(repositoryRoot, 'public/assets/audio/combat/manifest.json'), 'utf8'))
+  const scores = new Map()
+  for (const entry of lab.COMBAT_EFFECTS_SPELL_ENTRIES) {
+    const { id } = entry.spell
+    const canonical = canonicalCombatSpellFor(id, { rulesetId: 'dnd_5e_2014' })
+    assert.equal(entry.support, canonical.mechanicsSupport, id)
+    assert.equal(entry.spell.target, canonical.target, id)
+    assert.equal(entry.spell.kind, canonical.kind, id)
+    const cues = animation.combatAnimationCuesFromEvents(lab.buildPreviewEvents(entry, 1)).filter(effects.isSpellAnimationCue)
+    const score = cues.flatMap(cue => {
+      const steps = audio.resolveCombatAudioPlan(cue, manifest, { castGesture: true }).filter(step => !step.duplicateOf)
+      assert.ok(steps.length >= 2 && steps.every(step => step.urls.length && step.atMs < cue.durationMs), id)
+      return steps.map(step => [...step.urls, ...step.layerUrls].sort())
+    })
+    const key = JSON.stringify(score)
+    assert.ok(!scores.has(key), `${id} повторяет партию ${scores.get(key)}`)
+    scores.set(key, id)
+  }
+  assert.equal(scores.size, 439)
+})
+
+test('цели витрины стоят в зоне действия, у луча нет второй неподтверждённой цели', () => {
+  for (const entry of lab.COMBAT_EFFECTS_SPELL_ENTRIES) {
+    const { id } = entry.spell
+    const actors = lab.previewBoardActors(entry)
+    const [cue] = animation.combatAnimationCuesFromEvents(lab.buildPreviewEvents(entry, 1))
+    if (id === 'guardian-of-faith') {
+      assert.equal(cue.kind, 'burst')
+      assert.ok(!actors.some(actor => actor.id === 'summon'))
+      assert.ok(!actors.some(actor => actor.x === cue.center.x && actor.y === cue.center.y))
+    }
+    const targets = cue.targetIds?.map(targetId => actors.find(actor => actor.id === targetId)) ?? []
+    if (cue.kind === 'beam') assert.deepEqual(cue.points, targets.map(({ x, y }) => ({ x, y })), id)
+    if (cue.kind === 'burst' && cue.cells?.length) {
+      assert.ok(actors.some(actor => actor.kind === 'enemy' && cue.cells.some(c => c.x === actor.x && c.y === actor.y)), id)
+    }
+    if (['cure-wounds', 'shocking-grasp', 'inflict-wounds', 'fly'].includes(id)) {
+      const caster = actors.find(actor => actor.id === 'caster')
+      const target = actors.find(actor => actor.id === (cue.targetId ?? cue.targetIds[0]))
+      assert.equal(Math.max(Math.abs(caster.x - target.x), Math.abs(caster.y - target.y)), 1, id)
+    }
   }
 })
 
@@ -225,9 +279,23 @@ test('галерея использует ту же клеточную геом�
   }
 })
 
+test('поиск галереи учитывает школу, названия, код и русские варианты написания', () => {
+  const fireball = lab.COMBAT_EFFECTS_SPELL_ENTRIES.find(entry => entry.spell.id === 'fireball')
+  for (const query of [' ОГНЕННЫЙ шар ', fireball.spell.school, 'Fireball', '']) {
+    assert.equal(lab.matchesEffect(fireball, query), true, query)
+  }
+  assert.equal(lab.matchesEffect(fireball, 'нет такого заклинания'), false)
+  const attack = { ...lab.COMBAT_EFFECTS_ATTACK_ENTRIES[0], name: 'Копьё' }
+  assert.equal(lab.matchesEffect(attack, 'копье'), true)
+  assert.equal(lab.matchesEffect(attack, attack.id), true)
+  assert.equal(lab.matchesEffect(attack, 'огненный шар'), false)
+})
+
 test('галерея не помечает первый preview batch просмотренным и меняет id при повторе', () => {
-  assert.match(labSource, /useState<CombatVisualBatch \| null>\(null\)/u)
-  assert.match(labSource, /setBatch\(\{ id: `effects-lab:\$\{current\.type\}:\$\{previewId\(current\)\}:\$\{replay\}`/u)
+  assert.match(labSource, /<Board3DStage lab=\{\{ revision: replay \}\}/u)
+  const entry = lab.COMBAT_EFFECTS_SPELL_ENTRIES[0]
+  const cueId = replay => animation.combatAnimationCuesFromEvents(lab.buildPreviewEvents(entry, replay))[0].id
+  assert.notEqual(cueId(0), cueId(1))
   assert.match(labSource, /combatAudio=\{combatAudio\}/u)
   assert.doesNotMatch(labSource, /createOscillator|SOUND_PRESETS|playMappedSound/u)
   assert.match(labCssSource, /\.combat-lab-page \.combat-effects-lab \.board3d :is\(\.board3d-quality, \.board3d-roof-mode\)/u)

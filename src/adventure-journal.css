@@ -1,0 +1,127 @@
+/* Летопись и полевая почта. Данные и права определяются проекцией кампании. */
+.campaign-journal-page.adventure-journal[data-section] {
+  --aj-size: calc(17px * var(--hud-text-scale, 1));
+  grid-template-columns: minmax(288px, .42fr) minmax(0, 1fr);
+  grid-template-areas: 'header header' 'navigation navigation' 'warning warning' 'next main';
+  gap: 0 clamp(18px, 2.5vw, 40px);
+  padding-block: 18px 40px;
+  overflow: auto;
+  font: 400 var(--aj-size)/1.4 var(--f-ui);
+  overflow-wrap: anywhere;
+}
+.adventure-journal .aj-heading {
+  grid-area: header;
+  padding: clamp(17px, 2vw, 30px);
+  background-size: cover;
+  background-position: center 52%;
+  color: var(--text);
+  border-bottom: 1px solid var(--frame);
+}
+.adventure-journal .aj-heading h1 { margin: 0; font: 600 clamp(32px, 3vw, 52px)/1.1 var(--f-display); }
+.adventure-journal .aj-heading p { margin: 6px 0 0; color: var(--acc2); }
+.adventure-journal .journal-sections { margin: 6px 0 18px; }
+.adventure-journal .aj-warning { grid-area: warning; color: var(--acc2); }
+.adventure-journal :is(.aj-rail, .journal-next) {
+  grid-area: next;
+  min-width: 0;
+  align-self: start;
+  background: linear-gradient(150deg, var(--raise), var(--panel));
+  border: 1px solid var(--frame);
+  padding: clamp(14px, 1.65vw, 26px);
+}
+.adventure-journal .aj-rail h2, .adventure-journal .aj-notes h2, .adventure-journal .aj-events h2 {
+  color: var(--acc2);
+  margin: 19px 0 10px;
+  font: 600 1.45em/1.2 var(--f-serif);
+}
+.adventure-journal .aj-events article:first-child h2, .adventure-journal .aj-notes h2 { margin-top: 0; }
+.adventure-journal .aj-rail > button[aria-pressed], .adventure-journal .aj-events article > button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 46px;
+  padding: 11px 14px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--frame);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.adventure-journal .aj-rail > button[aria-pressed=true], .adventure-journal .aj-events article > button[aria-expanded=true],
+.adventure-journal .aj-rail > button[aria-pressed]:hover, .adventure-journal .aj-events article > button:hover {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--acc) 20%, transparent), transparent);
+  box-shadow: inset 3px 0 var(--acc);
+  color: var(--acc2);
+}
+.adventure-journal .aj-rail summary, .adventure-journal .aj-notes summary { cursor: pointer; padding: 9px 0; }
+.adventure-journal .aj-rail strong, .adventure-journal .aj-tracked strong { display: block; margin-top: 10px; color: var(--acc2); font: 600 1.25em/1.3 var(--f-serif); }
+.adventure-journal .aj-tracked { border-bottom: 1px solid var(--frame); margin-bottom: 16px; padding-bottom: 15px; }
+.adventure-journal .aj-tracked strong + p, .adventure-journal .aj-rail strong + p { margin-top: 4px; }
+.adventure-journal .aj-search, .adventure-journal :is(.aj-rail,.journal-next) > select, .adventure-journal .aj-notes textarea {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+  max-width: 100%;
+  min-height: 42px;
+  background: var(--well);
+  border: 1px solid var(--frame);
+  padding: 8px 10px;
+  margin-bottom: 14px;
+  font: inherit;
+  color: var(--text);
+  box-sizing: border-box;
+}
+.adventure-journal .aj-search input { font: inherit; background: none; border: 0; color: inherit; min-width: 0; flex: 1; padding: 0; outline: 0; }
+.adventure-journal .aj-search:focus-within { outline: 2px solid var(--acc2); }
+.adventure-journal .aj-rail > select:not(:first-of-type) { margin-top: 16px; }
+.adventure-journal .aj-notes textarea { resize: vertical; }
+.adventure-journal :is(.aj-events,.aj-notes,.journal-feed) { grid-area: main; min-width: 0; align-self: start; }
+.adventure-journal .aj-events article > button span { color: var(--text2); font-size: .91em; max-width: 32%; }
+.adventure-journal .aj-events article > button b { flex: 1; font: 600 1.15em/1.32 var(--f-serif); }
+.adventure-journal .aj-events article > button[aria-expanded=true] svg { transform: rotate(90deg); }
+.adventure-journal .aj-paper, .letters-panel .aj-envelope {
+  background: radial-gradient(ellipse at center, #f3e5c7, #debf92);
+  color: #382917;
+  padding: clamp(16px, 2vw, 32px);
+  overflow-wrap: anywhere;
+}
+.adventure-journal .aj-notes .aj-paper { margin-top: 20px; }
+.adventure-journal .aj-paper p, .letters-panel .aj-envelope p { margin: 6px 0 12px; color: inherit; font: 400 1.14em/1.48 var(--f-serif); white-space: pre-wrap; }
+.adventure-journal .aj-empty { color: var(--rt-parch-ink); padding-left: 32px; }
+.adventure-journal .quest-card .aj-track { margin: 10px 8px 0 0; }
+.adventure-journal .quest-card .aj-track[aria-pressed=true] { box-shadow: inset 0 0 0 2px var(--acc); }
+.adventure-journal .quest-card h3 { color: var(--rt-parch-ink); }
+.adventure-journal .journal-feed .journal-entry p { font-size: calc(var(--aj-size) * 1.13); }
+.letters-panel .letters-list { max-height: 26dvh; overflow-y: auto; }
+.letters-panel .letters-list .letter-row {
+  cursor: pointer;
+  width: 100%;
+  text-align: left;
+  padding: 8px;
+  border: 0;
+  border-left: 2px solid var(--frame);
+}
+.letters-panel .letters-list .letter-row[aria-pressed=true] { border-color: var(--acc); background: var(--raise); }
+.letters-panel .letters-list .letter-row span { grid-column: 2/-1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--text2); }
+.letters-panel .letters-list .letter-row i { letter-spacing: normal; font-size: var(--fs-sm); }
+.letters-panel .aj-envelope { margin-top: 10px; padding: 14px; font-size: calc(15px * var(--hud-text-scale, 1)); }
+.letters-panel .letters-compose :is(textarea, select) { min-width: 0; width: 100%; font-size: calc(16px * var(--hud-text-scale, 1)); }
+@media (max-width: 800px) {
+  .campaign-journal-page.adventure-journal[data-section] {
+    grid-template-columns: minmax(0,1fr);
+    grid-template-areas: 'header' 'navigation' 'warning' 'next' 'main';
+    padding: 10px 12px 54px;
+  }
+  .adventure-journal :is(.aj-rail,.journal-next) { margin-bottom: 16px; }
+  .adventure-journal .journal-sections button { flex: 1; padding: 6px 3px; }
+  .adventure-journal .aj-heading { background-position: center; }
+  .adventure-journal .aj-events article > button { padding: 10px; }
+  .adventure-journal .aj-rail > button[aria-pressed] { min-height: 38px; padding: 8px; }
+  .adventure-journal .quest-board .quest-card { padding: 16px; }
+  .adventure-journal .quest-board .quest-card::before { display: none; }
+}

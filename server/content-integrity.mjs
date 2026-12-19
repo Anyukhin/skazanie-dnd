@@ -5,8 +5,7 @@ import { fileURLToPath } from 'node:url'
 
 import { combatClassCatalogInfo } from './combat-actions.mjs'
 import { spellCatalogInfo } from './combat-spells.mjs'
-import { SRD_5_2_1_MONSTER_ALLOWLIST } from './encounter-assembler.mjs'
-import { ITEM_CATALOG, ITEM_SHOP_CATALOG_IDS } from './item-catalog.mjs'
+import { ITEM_CATALOG } from './item-catalog.mjs'
 import { loadRulePack } from './rule-pack.mjs'
 import { backgroundCatalogInfo } from './backgrounds.mjs'
 import { characterCreationOriginCatalogInfo, characterCreationPolicyFor } from './character-creation-catalog.mjs'
@@ -171,13 +170,13 @@ function validateCharacterCreationCatalogs(rootDir) {
   const starter = readJson(safeProjectFile(rootDir, 'data/starter-equipment-dnd-5e-2014.json'))
   const classicBackgrounds = readJson(safeProjectFile(rootDir, 'data/backgrounds-dnd-5e-2014.json'))
   const problems = []
-  if (origins.dnd_5e_2014?.species_options !== 15 || origins.dnd_5e_2014?.bonus_source !== 'species') {
-    problems.push('2014 must expose 14 core race/subrace options plus variant human with species-owned ability bonuses')
+  if (origins.dnd_5e_2014?.species_options !== 73 || origins.dnd_5e_2014?.bonus_source !== 'species') {
+    problems.push('2014 must expose 73 race/subrace options with species-owned ability bonuses')
   }
   if (backgrounds.dnd_5e_2014?.backgrounds !== 13 || backgrounds.dnd_5e_2014?.ability_modes !== 0) {
     problems.push('2014 must expose 13 backgrounds without background ability modes')
   }
-  if (origins.srd_5_2_1?.bonus_source !== 'background') problems.push('2024 background-owned ability bonuses changed')
+  if (origins.srd_5_2_1?.species_options !== 40 || origins.srd_5_2_1?.bonus_source !== 'background') problems.push('2024 must expose 40 species records with background-owned ability bonuses')
   const classicOrigins = characterCreationPolicyFor('dnd_5e_2014')
   if (starter.schema_version !== 2 || starter.policy_version !== 2 || starter.ruleset_id !== 'dnd_5e_2014' || starter.classes?.length !== 12) problems.push('2014 starter equipment v2 must cover 12 classes')
   const classIds = new Set()
@@ -237,15 +236,52 @@ function validateCharacterCreationCatalogs(rootDir) {
   }
 }
 
+// Именно этот файл встраивает в сервер sk-encounters. Снимок прежнего
+// сборщика JS не отражает состав бестиария работающей игры.
+export function readSrdMonsters(rootDir = projectRoot) {
+  const monsters = readJson(safeProjectFile(rootDir, 'rust/crates/sk-encounters/src/srd_5_2_1_monsters.json'))
+  if (!monsters || typeof monsters !== 'object' || Array.isArray(monsters)) {
+    throw new ContentIntegrityError('Неверная структура бестиария SRD 5.2.1', 'CONTENT_MANIFEST_INVALID')
+  }
+  return monsters
+}
+
+// sk-items хранит сюжетные предметы отдельно от общего каталога и лавки.
+export function readItemCoverageCounts(rootDir = projectRoot) {
+  const path = 'rust/data/item-catalog.json'
+  const catalog = readJson(safeProjectFile(rootDir, path))
+  if (!catalog || typeof catalog !== 'object' || Array.isArray(catalog)) {
+    throw new ContentIntegrityError(`Неверная структура ${path}`, 'CONTENT_MANIFEST_INVALID')
+  }
+  const missing = new Set(Object.keys(ITEM_CATALOG))
+  const statuses = new Set(['verified', 'partial', 'heuristic', 'ruling-only'])
+  let equipment = 0
+  let commerce = 0
+  for (const [id, item] of Object.entries(catalog)) {
+    if (!id.trim() || item?.catalog_id !== id || typeof item.name !== 'string' || !item.name.trim()
+      || typeof item.manifest_section !== 'string' || !item.manifest_section.trim()
+      || typeof item.availability?.shop !== 'boolean' || !statuses.has(item.mechanics_status)) {
+      throw new ContentIntegrityError(`Некорректный предмет ${id} в ${path}`, 'CONTENT_MANIFEST_INVALID')
+    }
+    if (item.manifest_section === 'scenario-item') continue
+    missing.delete(id)
+    equipment++
+    if (item.availability.shop && item.mechanics_status !== 'ruling-only') commerce++
+  }
+  if (missing.size) {
+    throw new ContentIntegrityError(`В ${path} отсутствуют предметы общего каталога: ${[...missing].join(', ')}`, 'CATALOG_REFERENCE_INVALID')
+  }
+  return { equipment, commerce_equipment: commerce }
+}
+
 function runtimeCoverageCounts(rootDir, rulePack) {
   const actions = readJson(safeProjectFile(rootDir, 'data/dndsu-class-actions-1-12.json'))
   return {
     classes: combatClassCatalogInfo().classes.length,
     subclasses: actions.classes.reduce((total, entry) => total + entry.subclasses.length, 0),
     spells: spellCatalogInfo().count,
-    monsters: Object.keys(SRD_5_2_1_MONSTER_ALLOWLIST).length,
-    equipment: Object.keys(ITEM_CATALOG).length,
-    commerce_equipment: ITEM_SHOP_CATALOG_IDS.length,
+    monsters: Object.keys(readSrdMonsters(rootDir)).length,
+    ...readItemCoverageCounts(rootDir),
     feats: 0,
     glossary: rulePack.glossary.length,
   }

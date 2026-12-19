@@ -62,7 +62,9 @@ fn health(ctx: &mut RouteCtx) -> RouteFuture<'_> {
             "characterCreation": character_creation,
             "tools": [],
         });
-        Ok(json(StatusCode::OK, &body))
+        let mut response = json(StatusCode::OK, &body);
+        response.headers_mut().insert("x-server-time-ms", sk_core::clock::now_ms().into());
+        Ok(response)
     })
 }
 

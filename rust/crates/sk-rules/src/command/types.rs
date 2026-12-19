@@ -126,7 +126,14 @@ pub static ALLOWED_COMMAND_TYPES: LazyLock<IndexSet<&'static str>> = LazyLock::n
 
 /// Команды, которых не было в JS: они появились уже на Rust и в эталоне
 /// `ALLOWED_COMMAND_TYPES` JS (`fixtures/core.json`) не значатся.
-pub const RUST_ONLY_COMMAND_TYPES: [&str; 8] = [
+pub const RUST_ONLY_COMMAND_TYPES: [&str; 23] = [
+    crate::resolve::world_turns::START, crate::resolve::world_turns::END, crate::resolve::world_turns::STOP,
+    crate::world_chests::COMMAND, crate::resolve::fountain::COMMAND,
+    crate::resolve::errands::ENTRY, crate::resolve::spell::minds::COMMAND,
+    crate::resolve::road_events::COMMAND, crate::resolve::city_jobs::COMMAND, crate::resolve::errands::COMMAND,
+    "BarterItems",
+    crate::resolve::crown_trial::PROPOSE, crate::resolve::crown_trial::DECIDE,
+    crate::scene::astohan::DECISION,
     sk_society::npc_assault::ASSAULT_COMMAND_TYPE,
     sk_society::free_action_outcome::OUTCOME_COMMAND_TYPE,
     // Чтение украденной вещи из сумки (решение владельца Р19).
@@ -138,6 +145,7 @@ pub const RUST_ONLY_COMMAND_TYPES: [&str; 8] = [
     // Предложение отряду решить развилку и исполнение решения (Р17).
     sk_scenario::scenario_lines::LINE_PROPOSAL_COMMAND_TYPE,
     sk_scenario::scenario_lines::LINE_DECISION_COMMAND_TYPE,
+    sk_scenario::protected_npcs::HOSTILITY_DECISION_COMMAND,
     // Своя картинка героя или предмета (этап В5 плана).
     crate::custom_images::COMMAND_TYPE,
 ];
@@ -149,12 +157,13 @@ pub fn is_allowed_command_type(command_type: &str) -> bool {
 
 /// Команды, которым нужен действующий персонаж (`needsActor`).
 pub const NEEDS_ACTOR_COMMAND_TYPES: &[&str] = &[
+    crate::resolve::world_turns::START, crate::resolve::world_turns::END, crate::resolve::world_turns::STOP,
     "UseMonsterAction", "DeclareAction", "MakeAbilityCheck", "MakeSavingThrow", "MakeAttack", "MakeAreaAttack", "ChangeWeapon", "ApplyDamage", "ApplyHealing", "ReduceHitPointMaximum",
-    "ResolveHeroDeath",
+    "ResolveHeroDeath", crate::resolve::crown_trial::PROPOSE, crate::resolve::road_events::COMMAND, crate::resolve::city_jobs::COMMAND, crate::resolve::errands::COMMAND, crate::resolve::errands::ENTRY, crate::resolve::spell::minds::COMMAND, crate::resolve::fountain::COMMAND,
     "GrantTemporaryHitPoints", "SpendResource", "RestoreResource", "AddCondition", "RemoveCondition", "CastSpell",
     "UseCombatAction", "MoveActor", "BarricadeDoor", "ClearDoorBarricade", "OperateSceneObject", "UseLevelTransition", "EndCombat", "EndTurn", "StartRest", "SpendHitPointDie",
     "CompleteRest", "StartConcentration", "EndConcentration", "GrantItem",
-    "ProposeParley", "SettleParley", "ResolveGuardEncounter", "LootContainer", "AttackNpc",
+    "ProposeParley", "SettleParley", "ResolveGuardEncounter", "LootContainer", crate::world_chests::COMMAND, "AttackNpc",
     "CalmBeast", "FeedBeast", "ScareWithBeast",
     "OpenTavernDiceRound", "AnswerTavernDiceRound", "LeaveTavernDiceRound", "OrderTavernDrink",
     "SendLetter", "ReceiveNpcBlessing", "ReturnKnightHead", "ReleaseCursedKnight", "NegotiateScenarioTreaty", "ReceiveScenarioPurse", "ChooseScenarioArmoryItem",
@@ -162,6 +171,7 @@ pub const NEEDS_ACTOR_COMMAND_TYPES: &[&str] = &[
     "ChooseDialogueOption",
     "BargainWithMerchant", "AppraiseItem", "BuyItem", "SellItem", "PurchaseMerchantService",
     "EquipItem", "UseItem", "TransferItem", "AttuneItem", "ActivateItem", "SetCharacterChoices", "SetSpellSelections", "LevelUp", "ImportCharacter",
+    "BarterItems",
     // Rust: нападение на мирного NPC (`sk_society::npc_assault`).
     "AssaultNpc",
     // Rust: исход свободного действия (`sk_society::free_action_outcome`).

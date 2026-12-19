@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import catalog from '../../data/hero-appearance-v1.json'
 import type { ReactNode } from 'react'
 
 /**
@@ -50,23 +51,36 @@ const SPECIES_EMBLEMS: Record<string, ReactNode> = {
   custom: <><circle cx="12" cy="12" r="8.6" /><path d="M12 8v5" /><path d="M12 16h.01" /></>,
 }
 
+// У книжных вариантов сохраняем авторскую иллюстрацию. Остальные портреты
+// сняты с тех же фигурок, что и примерка героя, включая четвероногий силуэт.
+export function speciesPortrait(speciesId: string) {
+  const id = speciesId.replace(/-2024$/, '')
+  if (id === 'human-variant') return '/assets/npcs/roles/traveler.png'
+  if (id === 'custom') return ''
+  if (Object.hasOwn(SPECIES_EMBLEMS, id) || id === 'elf-drow') return `/assets/species/${id}.png`
+  if (!Object.hasOwn(catalog.heights, id)) return ''
+  const base = id.split('-')[0]
+  if (['elf', 'dwarf', 'gnome', 'halfling'].includes(base)) return `/assets/species/${base}.png`
+  return `/assets/species/figures/${id}.webp`
+}
+
 /**
  * Портрет расы. Пока картинка грузится (и если не загрузилась), на месте
  * портрета — штриховая эмблема на тоне плитки, а не пустой тёмный квадрат;
  * загруженный портрет ложится поверх эмблемы.
  */
 export function SpeciesEmblem({ speciesId, label }: { speciesId: string; label: string }) {
-  const src = `/assets/species/${speciesId}.png`
+  const src = speciesPortrait(speciesId)
   // Состояние привязано к адресу: смена расы снова показывает эмблему до загрузки.
   const [settled, setSettled] = useState<{ src: string; ok: boolean } | null>(null)
   const ready = settled?.src === src && settled.ok
   const failed = settled?.src === src && !settled.ok
-  const glyph = SPECIES_EMBLEMS[speciesId]
+  const glyph = SPECIES_EMBLEMS[speciesId === 'human-variant' ? 'human' : speciesId]
   return <span className={`species-art${ready ? ' ready' : ''}`}>
     {!ready && (glyph
       ? <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{glyph}</svg>
       : <span>{label.slice(0, 2).toLocaleUpperCase('ru')}</span>)}
-    {!failed && <img
+    {!failed && src && speciesId !== 'custom' && <img
       src={src}
       alt=""
       aria-hidden="true"

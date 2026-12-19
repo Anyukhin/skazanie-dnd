@@ -60,3 +60,38 @@ test('подготовленные заклинания волшебника о�
   assert.equal(hero(raised.authoritative_state).level, 2)
   assert.deepEqual(hero(raised.authoritative_state).preparedSpellIds, prepared, 'после повышения уровня')
 })
+
+test('замена при полной подготовке сохраняет книгу и ячейки, повтор и перезапуск сохраняют выбор', { timeout: runnerTimeout(120_000) }, async t => {
+  const server = await startTestServer(t)
+  const { client: admin } = await setupAdmin(server)
+  const code = 'WIZARD-REPLACE'
+  await createCampaign(admin, { code, bootstrap: { slotCount: 1, startLevel: 1 } })
+  const health = expectStatus(await admin.get('/api/health'))
+  const rules = health.characterCreation.classes.find(entry => entry.id === 'wizard').spell_selection
+  const cantrips = rules.spells.filter(spell => spell.level === 0).slice(0, rules.cantrips).map(spell => spell.id)
+  const levelOne = rules.spells.filter(spell => spell.level === 1).map(spell => spell.id)
+  const book = levelOne.slice(0, rules.spellbookMinimum)
+  const known = [...cantrips, ...book]
+  const prepared = book.slice(0, 3)
+  const start = expectStatus(await sendCommand(admin, code, 'import', {
+    command_type: 'ImportCharacter', actor_id: SLOT, document: wizardDocument({ knownSpellIds: known, preparedSpellIds: prepared }),
+  })).authoritative_state
+  const choose = (key, ids) => sendCommand(admin, code, key, {
+    command_type: 'SetSpellSelections', actor_id: SLOT, known_spell_ids: known, prepared_spell_ids: ids,
+  })
+  for (const [key, ids] of [['over', [...prepared, book[3]]], ['outside', [levelOne[book.length]]]]) {
+    const refusal = await choose(key, ids)
+    expectStatus(refusal, [400, 409, 422])
+    assert.match(refusal.text, /SPELL_SELECTION_NOT_ALLOWED/u)
+  }
+  const next = [prepared[0], book[3], prepared[2]]
+  for (let i = 0; i < 2; i++) {
+    const state = expectStatus(await choose('replace', next)).authoritative_state
+    assert.deepEqual(hero(state).knownSpellIds, known)
+    assert.deepEqual(hero(state).preparedSpellIds, next)
+    assert.deepEqual(state.mechanics.resources[SLOT], start.mechanics.resources[SLOT])
+  }
+  await server.restart()
+  const restored = expectStatus(await admin.get('/api/rooms/' + code))
+  assert.deepEqual(hero(restored.state ?? restored).preparedSpellIds, next)
+})

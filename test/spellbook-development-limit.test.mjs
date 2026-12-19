@@ -31,9 +31,9 @@ for (const level of [1, 2, 4]) {
 test('карточка развития показывает статус механики тем же словарём, что мастер и бой', () => {
   // Плейтест 2026-10-04, MG-01: при создании «Обнаружение магии» помечалось
   // «НУЖНО РЕШЕНИЕ», а в развитии героя ярлык пропадал.
-  const list = source.slice(source.indexOf('<div className="development-spell-list">'), source.indexOf('</> : <p className="advancement-empty">Заклинания появятся'))
-  assert.ok(list.length > 0, 'список заклинаний развития не найден')
+  const list = readFileSync(new URL('../src/hero-forge/SpellGrid.tsx', import.meta.url), 'utf8')
+  assert.match(source, /<SpellGrid spells=\{filteredDevelopmentSpells\}/u)
   assert.match(list, /mechanicsSupportPresentation\(spell\.mechanicsSupport, spell\.supportNote\)/u)
   assert.match(list, /\{support\.shortLabel\}/u)
-  assert.match(source, /import \{ mechanicsSupportPresentation \} from '\.\/tactical-ui'/u)
+  assert.match(list, /import \{ mechanicsSupportPresentation \} from '\.\.\/tactical-ui'/u)
 })

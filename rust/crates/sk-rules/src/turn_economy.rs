@@ -280,6 +280,7 @@ fn weapon_attacks_per_action(actor: Option<&Value>) -> f64 {
 /// `allowedWeaponAttacks(state, actor, id)`: мультиатака стат-блока или
 /// «Дополнительная атака» героя, с «Ускорением» — на одну больше.
 pub fn allowed_weapon_attacks(state: &Value, actor: Option<&Value>, id: &str) -> i64 {
+    if crate::spells::polymorph::active(state, id) { return 1; }
     let monster = match monster_trait_for(actor, "multiattack") {
         Some(multiattack) => {
             let action_count = multiattack_action_count(multiattack);

@@ -10,6 +10,7 @@ serde_json.workspace = true
 thiserror.workspace = true
 sk-core.workspace = true
 sk-memory = { path = "../sk-memory" }
+sk-social = { path = "../sk-social" }
 sk-society = { path = "../sk-society" }
 sk-store = { path = "../sk-store" }
 sk-ruleset = { path = "../sk-ruleset" }

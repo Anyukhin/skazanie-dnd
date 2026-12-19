@@ -69,7 +69,12 @@ test('хук обновляет авторитетное состояние и �
 test('свободный и подготовленный ввод очищаются только после успешной команды', () => {
   assert.match(appSource, /const outcome = await onFreeAction\(text(?:, requestKind)?\)\s+if \(outcome\.ok\) updateFreeText\(''\)/u)
   assert.match(appSource, /const outcome = await confirmPreparedCommand\(text \|\| undefined\)\s+if \(outcome\?\.ok\) updateFreeText\(''\)/u)
-  assert.match(appSource, /if \(outcome\?\.ok\) \{\s+if \(pendingCommand\.kind === 'target' && pendingCommand\.sneakAttack\) setSneakAttack\(false\)\s+setPendingCommand\(null\)\s+setSpellTargetIds\(\[\]\)\s+setMissileTargetIds\(\[\]\)\s+setAreaSpellPoint\(null\)\s+setAimCell\(null\)\s+\}/u)
+  const confirm = appSource.slice(appSource.indexOf('const confirmPreparedCommand ='), appSource.indexOf('const previewBlastCenter ='))
+  assert.match(confirm, /if \(outcome\?\.ok\) \{\s+if \(pendingCommand\.kind === 'target' && pendingCommand\.sneakAttack\) setSneakAttack\(false\)\s+clearPrepared\(\)\s+\}\s+return outcome/u)
+  assert.equal(confirm.match(/clearPrepared\(\)/gu)?.length, 1)
+  const clear = appSource.slice(appSource.indexOf('const clearPrepared ='), appSource.indexOf('const spellAiming ='))
+  assert.match(clear, /setPendingCommand\(null\)\s+setSpellTargetIds\(\[\]\)\s+setProjectileTargetIds\(\[\]\)\s+setAreaSpellPoint\(null\)\s+setAimCell\(null\)\s+setCombatMode\('weapon'\)\s+setWeaponArmed\(false\)/u)
+  assert.doesNotMatch(appSource, /setWeaponArmed\(false\)\s*\}, \[[^\]]*\bselected\b/u)
   assert.match(appSource, /const outcome = await confirmSelfCast\(text \|\| undefined\)\s+if \(outcome\?\.ok\) updateFreeText\(''\)/u)
   assert.match(appSource, /if \(outcome\?\.ok\) setCombatMode\('weapon'\)/u)
   assert.doesNotMatch(appSource, /onFreeAction\(text(?:, requestKind)?\)\s+updateFreeText\(''\)/u)

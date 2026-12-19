@@ -86,17 +86,34 @@ fn draft_event(command: &Value, draft: &Value, targets_default_empty: bool) -> V
     event_from(&with_visibility(command, draft), &js::s(draft.get("event_type")), draft.get("payload").cloned(), targets)
 }
 
+fn expired_legacy_rage(condition: &Value, elapsed: f64) -> Option<&str> {
+    if js::present(condition.get("expires_at_seconds")) || js::present(condition.get("expires_at_minutes")) {
+        return None;
+    }
+    let effect = condition.get("effect_id")?.as_str().filter(|id| id.starts_with("rage:"))?;
+    let rounds = condition.get("duration")?.as_str()?.strip_prefix("rounds:")?.parse::<u32>().ok()?;
+    (rounds > 0 && elapsed >= f64::from(rounds) * 6.0).then_some(effect)
+}
+
 impl Resolve<'_> {
     /// `appendTimeAdvance(sourceCommand, amount, unit, options)` (13141):
     /// `TimeAdvanced`, отпуск истёкших призывов, часы мира и рассвет
     /// предметов. Возвращает пересечённые минуты.
     pub fn append_time_advance(&mut self, source_command: &Value, amount: Option<&Value>, unit: Option<&Value>, options: TimeAdvanceOptions) -> Result<i64, Interrupt> {
-        let source_state = match options.source_state {
+        let projected;
+        let source_state = match options.source_state.as_ref() {
             Some(state) => state,
-            None => self.project_events()?,
+            None => {
+                projected = self.project_events()?;
+                &projected
+            }
         };
-        let elapsed_seconds = options.elapsed_seconds.unwrap_or_else(|| duration_in_seconds(amount, unit));
-        let before_seconds = world_time_seconds(&source_state);
+        self.append_time_from(source_state, source_command, amount, unit, options.elapsed_seconds, options.policy_id)
+    }
+
+    fn append_time_from(&mut self, source_state: &Value, source_command: &Value, amount: Option<&Value>, unit: Option<&Value>, elapsed_seconds: Option<f64>, policy_id: Option<String>) -> Result<i64, Interrupt> {
+        let elapsed_seconds = elapsed_seconds.unwrap_or_else(|| duration_in_seconds(amount, unit));
+        let before_seconds = world_time_seconds(source_state);
         let elapsed_minutes = (normalized_clock_seconds(before_seconds + elapsed_seconds) / 60.0).floor() - (before_seconds / 60.0).floor();
         let mut payload = Map::new();
         if let Some(amount) = amount {
@@ -108,22 +125,23 @@ impl Resolve<'_> {
         payload.insert("elapsed_minutes".into(), js::num(elapsed_minutes));
         payload.insert("clock_version".into(), Value::from(2));
         payload.insert("elapsed_seconds".into(), js::num(elapsed_seconds));
-        if let Some(policy) = options.policy_id.filter(|policy| !policy.is_empty()) {
+        if let Some(policy) = policy_id.filter(|policy| !policy.is_empty()) {
             payload.insert("policy_id".into(), Value::String(policy));
         }
         let mut event = event_from(source_command, "TimeAdvanced", Some(Value::Object(payload)), Some(&json!([])));
         event["event_schema_version"] = Value::from(2);
         self.events.push(event);
-        let expired = expired_summons_between(&source_state, before_seconds, before_seconds + elapsed_seconds);
-        self.events.extend(summon_expiry_events(source_command, &source_state, &expired, true));
+        self.events.extend(crate::areas::lifecycle::expiry_events(source_state, source_command, Some(normalized_clock_seconds(before_seconds + elapsed_seconds))));
+        let expired = expired_summons_between(source_state, before_seconds, before_seconds + elapsed_seconds);
+        self.events.extend(summon_expiry_events(source_command, source_state, &expired, true));
         if elapsed_minutes <= 0.0 {
             return Ok(elapsed_minutes as i64);
         }
-        for draft in sk_world_time::weather::world_clock_event_drafts(&source_state, elapsed_minutes) {
+        for draft in sk_world_time::weather::world_clock_event_drafts(source_state, elapsed_minutes) {
             self.events.push(event_from(&with_visibility(source_command, &draft), &js::s(draft.get("event_type")), draft.get("payload").cloned(), Some(&json!([]))));
         }
         let mut bridge = DiceBridge { inner: &mut self.dice, halt: None };
-        let recharge = sk_items::item_dawn_recharge::resolve_item_dawn_recharge(&source_state, Some(&js::num(elapsed_minutes)), &mut bridge);
+        let recharge = sk_items::item_dawn_recharge::resolve_item_dawn_recharge(source_state, Some(&js::num(elapsed_minutes)), &mut bridge);
         if let Some(halt) = bridge.halt.take() {
             return Err(halt.into());
         }
@@ -175,17 +193,29 @@ impl Resolve<'_> {
     /// (13179): ход времени и всё, что от него зависит.
     pub fn append_world_time_consequences(&mut self, source_command: &Value, amount: Option<&Value>, unit: Option<&Value>, options: TimeAdvanceOptions) -> Flow {
         let source_state = self.project_events()?;
-        let elapsed_minutes = self.append_time_advance(source_command, amount, unit, TimeAdvanceOptions { source_state: Some(source_state.clone()), ..options })?;
-        let after_time = self.project_events()?;
+        self.append_world_time_from(&source_state, source_command, amount, unit, options)
+    }
+
+    pub(super) fn append_world_time_from(&mut self, source_state: &Value, source_command: &Value, amount: Option<&Value>, unit: Option<&Value>, options: TimeAdvanceOptions) -> Flow {
+        let elapsed_minutes = self.append_time_from(source_state, source_command, amount, unit, options.elapsed_seconds, options.policy_id)?;
         let mechanics = source_state.get("mechanics");
         let concentration = mechanics.and_then(|mechanics| mechanics.get("concentration"));
+        // Внутри одной минуты после хода часов сверяются лишь состояния
+        // и концентрация. Истечение областей и призывов уже учтено выше.
+        if elapsed_minutes <= 0
+            && concentration.and_then(Value::as_object).is_none_or(Map::is_empty)
+            && mechanics.and_then(|m| m.get("conditions")).and_then(Value::as_object).is_none_or(Map::is_empty)
+        {
+            return Ok(());
+        }
+        let after_time = self.project_events()?;
         let caster_ids: Vec<String> = match concentration {
             Some(Value::Object(map)) => js::keys(map).into_iter().cloned().collect(),
             _ => Vec::new(),
         };
         let after_seconds = world_time_seconds(&after_time);
         for caster_id in caster_ids {
-            let Some(link) = crate::enervation_link::enervation_link_for(&source_state, Some(&Value::String(caster_id.clone()))) else { continue };
+            let Some(link) = crate::enervation_link::enervation_link_for(source_state, Some(&Value::String(caster_id.clone()))) else { continue };
             let expires_at = js::number(link.condition.get("expires_at_seconds"));
             if !expires_at.is_finite() || after_seconds < expires_at {
                 continue;
@@ -208,17 +238,26 @@ impl Resolve<'_> {
             .filter(|event| event.get("event_type").and_then(Value::as_str) == Some("ConcentrationEnded"))
             .map(|event| format!("{}:{}", js::s(event.get("actor_id")), js::s(event.get("payload").and_then(|payload| payload.get("effect_id")))))
             .collect();
-        let condition_lists: Vec<Value> = match mechanics.and_then(|mechanics| mechanics.get("conditions")) {
-            Some(Value::Object(map)) => js::entries(map).into_iter().map(|(_, value)| value.clone()).collect(),
+        let condition_lists: Vec<_> = match mechanics.and_then(|mechanics| mechanics.get("conditions")) {
+            Some(Value::Object(map)) => js::entries(map),
             _ => Vec::new(),
         };
-        for conditions in condition_lists {
+        let elapsed = normalized_clock_seconds(after_seconds - world_time_seconds(source_state));
+        for (target, conditions) in condition_lists {
             let list = match conditions {
-                Value::Null => Vec::new(),
+                Value::Null => continue,
                 Value::Array(items) => items,
                 _ => return Err(Interrupt::Fault(Fault::type_error("conditions is not iterable"))),
             };
             for condition in list {
+                // В старом журнале нет момента начала Ярости. Снимаем только её
+                // конкретный эффект, если этот шаг часов покрыл весь остаток.
+                if condition.get("id").and_then(Value::as_str) == Some("raging") && sk_core::game::uses_2014(source_state) {
+                    if let Some(effect) = expired_legacy_rage(condition, elapsed) {
+                        let payload = json!({ "condition": "raging", "effect_id": effect, "reason": "duration-expired" });
+                        self.events.push(event_from(&command_with_rules(source_command, &[rule_ids::CONDITIONS]), "ConditionRemoved", Some(payload), Some(&json!([target]))));
+                    }
+                }
                 let policy = condition.get("expiry_policy").and_then(Value::as_str);
                 let pfe = policy == Some(PROTECTION_FROM_ENERGY_EXPIRY_POLICY);
                 let skill = condition.get("skill_buff_version").and_then(Value::as_f64) == Some(1.0) && condition.get("spell_id").and_then(Value::as_str) == Some("skill-empowerment");
@@ -262,23 +301,23 @@ impl Resolve<'_> {
             return Ok(());
         }
         let elapsed = Value::from(elapsed_minutes);
-        for social in sk_social::npc_social::npc_promise_deadline_events(&source_state, &elapsed) {
+        for social in sk_social::npc_social::npc_promise_deadline_events(source_state, &elapsed) {
             let command = with_visibility(source_command, &social);
             self.events.push(event_from(&command, &js::s(social.get("event_type")), social.get("payload").cloned(), social.get("target_ids")));
         }
-        self.append_stable_recovery(source_command, &source_state, elapsed_minutes)?;
-        self.append_knockout_recovery(source_command, &source_state, elapsed_minutes);
+        self.append_stable_recovery(source_command, source_state, elapsed_minutes)?;
+        self.append_knockout_recovery(source_command, source_state, elapsed_minutes);
         let world_minute = js::num(sk_social::npc_social::campaign_elapsed_minutes(&after_time));
         let unattributed = command_with(source_command, "actor_id", Value::Null);
-        for draft in sk_world_life::captives::plan_captive_neglect_drafts(&source_state, Some(&world_minute)) {
+        for draft in sk_world_life::captives::plan_captive_neglect_drafts(source_state, Some(&world_minute)) {
             self.events.push(draft_event(&unattributed, &draft, false));
         }
-        if let Some(offscreen) = sk_world_story::offscreen_world::plan_offscreen_world_step(&source_state, Some(&elapsed)) {
+        if let Some(offscreen) = sk_world_story::offscreen_world::plan_offscreen_world_step(source_state, Some(&elapsed)) {
             for draft in offscreen.get("drafts").and_then(Value::as_array).cloned().unwrap_or_default() {
                 self.events.push(draft_event(source_command, &draft, true));
             }
         }
-        for draft in sk_world_life::courier_letters::plan_courier_letter_ticks(&source_state, Some(&elapsed)) {
+        for draft in sk_world_life::courier_letters::plan_courier_letter_ticks(source_state, Some(&elapsed)) {
             self.events.push(draft_event(source_command, &draft, true));
         }
         self.append_scenario_knight_presence(source_command)

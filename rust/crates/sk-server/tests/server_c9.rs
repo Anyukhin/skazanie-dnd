@@ -356,6 +356,9 @@ async fn handshake_refusals_headers_and_first_room() {
     assert_eq!(first.data["version"], json!(version));
     assert!(first.data["updatedAt"].is_string());
     assert_eq!(first.data["state"]["presence"], json!({ "transport": "sse", "connected_users": 1, "connected_heroes": 2, "online_hero_ids": ["hero-1", "hero-2"], "typing_actor_ids": [] }));
+    for id in ["hero-1", "hero-2"] {
+        assert_eq!(hero_in(&first.data, id)["online"], true, "ведущий управляет всем отрядом");
+    }
     assert_eq!(first.data["state"]["turn_clock"], Value::Null);
     let next = bump(&server, "LIVHS").await;
     let second = stream.next(|event| event.event == "room").await.expect("рассылка коммита");

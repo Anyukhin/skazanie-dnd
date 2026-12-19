@@ -1,0 +1,78 @@
+/* Название не отбирает у карты клики и место под лентой инициативы. */
+@media (min-width: 761px) {
+  .game-area > .status-bar > .scene-header > .scene-title { pointer-events: none; }
+  .game-area > .status-bar > .scene-header .scene-title h1 {
+    margin: 0;
+    font-size: clamp(20px, 1.5vw, 29px);
+    text-wrap: balance;
+    text-shadow: 0 1px 3px #100c08, 0 2px 9px #100c08;
+  }
+}
+
+.game-area .turn-rail-hero .player-hud [data-hud-tip]:is(:hover, :focus-visible) {
+  color: var(--acc2);
+  border-color: var(--acc2);
+  outline: 1px solid var(--acc2);
+  outline-offset: 2px;
+  background-color: var(--acc-soft);
+}
+.player-hud [data-hud-tip]:not(button) { cursor: help; }
+.game-area .turn-rail-hero .hud-vitals { flex-wrap: wrap; gap: 4px; }
+.hud-experience {
+  color: var(--text2);
+  font: 500 13px/1.3 var(--f-ui);
+  font-variant-numeric: tabular-nums;
+}
+.hud-experience > div { color: var(--acc2); font: 700 16px/1.3 var(--f-display); }
+.character-editor .editor-head > div p.sheet-experience {
+  color: var(--acc2);
+  white-space: normal;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+.sheet-overlay .character-editor:has(.sheet-experience) {
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+}
+.character-editor:has(.sheet-experience) .editor-tabs { min-height: 42px; }
+.character-editor:has(.sheet-experience) .editor-footer { min-height: 56px; }
+
+.rail-sections > .party-quest-hud {
+  position: relative;
+  inset: auto;
+  width: auto;
+  display: flex;
+  border: none;
+  background: none;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.rail-sections > .party-quest-hud > .rail-item { display: flex; width: auto; }
+.rail-sections > .party-quest-hud > div {
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(390px, 94vw);
+  padding: 8px 16px 16px;
+  max-height: min(64dvh, 550px);
+  background: var(--pop);
+  border: 1px solid var(--line2);
+  box-shadow: var(--shadow);
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.party-quest-hud .quest-objective p { color: var(--text); font: 400 var(--fs-md)/1.4 var(--f-serif); }
+.quest-weather { color: var(--text2); font: 500 var(--fs-sm)/1.4 var(--f-ui); }
+.quest-weather summary { padding: 8px 0; cursor: pointer; }
+.quest-weather summary:is(:hover, :focus-visible) { color: var(--acc2); }
+.quest-weather p { margin: 0 0 8px; }
+.rail-sections .party-quest-hud h3 { color: var(--acc2); font: 600 var(--fs-md) var(--f-display); letter-spacing: normal; }
+@media (min-width: 761px) and (max-width: 1350px) {
+  .table-shell .rail-sections .rail-item svg { display: none; }
+}
+@media (max-width: 760px) {
+  .rail-sections > .party-quest-hud { flex-direction: column; }
+  .rail-sections > .party-quest-hud.expanded { grid-column: 1 / -1; }
+  .rail-sections > .party-quest-hud > div { position: static; transform: none; width: 100%; }
+  .game-area .turn-rail-hero .hud-vitals { align-items: flex-start; }
+}

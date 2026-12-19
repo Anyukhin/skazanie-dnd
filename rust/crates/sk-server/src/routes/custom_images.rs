@@ -93,11 +93,12 @@ async fn room_access(state: &AppState, user: &Value, room: &Room) -> ApiResult<b
 /// кампании) и его герои.
 async fn authority(state: &AppState, user: &Value, room: &Room, campaign_id: &str, target: &Target) -> ApiResult<Value> {
     let accounts = state.accounts.clone();
+    let personal = room.state.as_ref().is_some_and(|s| s["table_mode"] == true);
     let (user, room, campaign) = (user.clone(), room.clone(), campaign_id.to_string());
     let (admin, hero_ids) = blocking(move || -> Result<(bool, Vec<String>), Failure> {
         Ok((can_manage_campaign_assets(&accounts, Some(&user), &room)?, campaign_hero_ids(&accounts, &user, &campaign)?))
     }).await??;
-    if !admin && !hero_ids.contains(&target.hero_id) {
+    if (personal || !admin) && !hero_ids.contains(&target.hero_id) {
         let message = if target.kind == TARGET_HERO { "Портрет меняет только хозяин героя или ведущий" } else { "Картинку вещи меняет только тот, у кого она, или ведущий" };
         return Err(forbidden(message));
     }

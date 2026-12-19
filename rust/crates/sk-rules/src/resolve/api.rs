@@ -82,10 +82,38 @@ pub fn validate_state(input: &Value, state: &NormalizedState, context: &Context,
     Ok(validation.command)
 }
 
+/// Проекция простого шага, уже рассчитанная для последствий хода.
+/// Живёт только во время разбора одной команды плана. Проверяем и сам
+/// вход проектора (старая карта могла быть достроена), и точный JSON
+/// событий после всех обёрток, включая порядок и числовые поля.
+pub(super) struct MoveProjection<'a> {
+    before: &'a NormalizedState,
+    after: Option<(Vec<u8>, Value)>,
+}
+
+impl MoveProjection<'_> {
+    pub(super) fn remember(&mut self, initial: &Value, events: &[Value], raw: Value) {
+        if std::ptr::eq(initial, self.before.value())
+            && events.iter().all(|e| crate::replay::event_retention_mode(e) == self.before.mode())
+        {
+            self.after = serde_json::to_vec(events).ok().map(|bytes| (bytes, raw));
+        }
+    }
+
+    fn into_chain(self, events: &[Value]) -> Option<EventChain> {
+        let (bytes, raw) = self.after?;
+        (bytes == serde_json::to_vec(events).ok()?).then(|| EventChain::from_reduced(raw))
+    }
+}
+
 /// `resolveCommandInternal` для обёрток: обычный или с мягкой проверкой.
 pub(crate) fn resolve_internal(input: &Value, normalized: &NormalizedState, dice: &mut dyn RulesDice, context: &Context, uuid: Uuid<'_>) -> Result<Resolved, Interrupt> {
+    resolve_internal_step(input, normalized, dice, context, uuid, None)
+}
+
+fn resolve_internal_step(input: &Value, normalized: &NormalizedState, dice: &mut dyn RulesDice, context: &Context, uuid: Uuid<'_>, projection: Option<&mut MoveProjection<'_>>) -> Result<Resolved, Interrupt> {
     if !LENIENT.with(Cell::get) {
-        return super::resolve_command_internal_state(input, normalized, dice, context, uuid);
+        return super::resolve_command_internal_state(input, normalized, dice, context, uuid, projection);
     }
     let depth = context.resolve_depth().max(0);
     let context = context.with("__resolve_depth", Value::from(depth + 1));
@@ -123,7 +151,7 @@ pub(crate) fn resolve_internal(input: &Value, normalized: &NormalizedState, dice
     };
     r.append_truce_broken();
     super::dispatch::dispatch(&mut r)?;
-    super::post::finish(r)
+    super::post::finish_step(r, projection)
 }
 
 /// `resolveCommand(input, rawState, { diceService, context })` команды
@@ -146,7 +174,7 @@ pub fn resolve_command_normalized(input: &Value, state: &NormalizedState, dice: 
 /// команды верхнего уровня (без режимов реакций).
 pub fn resolve_command_with_pauses(input: &Value, raw_state: &Value, dice: &mut dyn RulesDice, context: &Context, uuid: Uuid<'_>) -> Result<Outcome, Halt> {
     let normalized = NormalizedState::normalize(raw_state)?;
-    let resolved = top_level(resolve_with_pauses_inner(input, StateIn { raw: raw_state, normalized: &normalized }, dice, context, uuid))?;
+    let resolved = top_level(resolve_with_pauses_inner(input, StateIn { raw: raw_state, normalized: &normalized }, dice, context, uuid, None))?;
     Ok(Outcome::with_normalized_state_before(resolved, &normalized))
 }
 
@@ -170,7 +198,11 @@ pub(crate) fn resolve_command_inner(input: &Value, raw_state: &Value, dice: &mut
 
 /// [`resolve_command_inner`] над входом с готовой нормализацией.
 pub(crate) fn resolve_command_inner_state(input: &Value, state: StateIn<'_>, dice: &mut dyn RulesDice, context: &Context, uuid: Uuid<'_>) -> Result<Resolved, Interrupt> {
-    let result = resolve_with_pauses_inner(input, state, dice, context, &mut *uuid)?;
+    resolve_step(input, state, dice, context, uuid, None)
+}
+
+fn resolve_step(input: &Value, state: StateIn<'_>, dice: &mut dyn RulesDice, context: &Context, uuid: Uuid<'_>, projection: Option<&mut MoveProjection<'_>>) -> Result<Resolved, Interrupt> {
+    let result = resolve_with_pauses_inner(input, state, dice, context, &mut *uuid, projection)?;
     if context.resolve_depth() != 0 {
         return Ok(result);
     }
@@ -178,14 +210,23 @@ pub(crate) fn resolve_command_inner_state(input: &Value, state: StateIn<'_>, dic
 }
 
 /// `resolveCommandWithPauses` внутри движка.
-pub(crate) fn resolve_with_pauses_inner(input: &Value, state: StateIn<'_>, dice: &mut dyn RulesDice, context: &Context, uuid: Uuid<'_>) -> Result<Resolved, Interrupt> {
-    match resolve_and_close(input, state, dice, context, uuid) {
-        Ok(resolved) => Ok(resolved),
+fn resolve_with_pauses_inner(input: &Value, state: StateIn<'_>, dice: &mut dyn RulesDice, context: &Context, uuid: Uuid<'_>, projection: Option<&mut MoveProjection<'_>>) -> Result<Resolved, Interrupt> {
+    let _resident_clock = crate::geometry::stormberg::residents::command_clock(context);
+    match resolve_and_close(input, state, dice, context, uuid, projection) {
+        Ok(mut resolved) => {
+            for event in &mut resolved.events {
+                if event_type(event) == "ReactionWindowOpened" {
+                    crate::geometry::stormberg::residents::retain_time(&mut event["payload"]);
+                }
+            }
+            Ok(resolved)
+        }
         Err(Interrupt::Pause(mut pause)) => {
             let payload = pause.window_payload_mut();
             if !js::present(payload.get("pending_execution")) {
                 payload.insert("pending_execution".into(), pending_execution_for(context));
             }
+            crate::geometry::stormberg::residents::retain_time(&mut pause.window_event["payload"]);
             if context.resolve_depth() != 0 {
                 return Err(Interrupt::Pause(pause));
             }
@@ -200,11 +241,11 @@ pub(crate) fn resolve_with_pauses_inner(input: &Value, state: StateIn<'_>, dice:
 
 /// Тело `try` в `resolveCommandWithPauses`: удар-открытие или разбор, затем
 /// закрытие «Обессиливания», отработавших усилений и метка раунда.
-fn resolve_and_close(input: &Value, state: StateIn<'_>, dice: &mut dyn RulesDice, context: &Context, uuid: Uuid<'_>) -> Result<Resolved, Interrupt> {
+fn resolve_and_close(input: &Value, state: StateIn<'_>, dice: &mut dyn RulesDice, context: &Context, uuid: Uuid<'_>, projection: Option<&mut MoveProjection<'_>>) -> Result<Resolved, Interrupt> {
     let opening = opening_strike::opening_strike_for(input, state, context)?;
     let resolved = match opening {
         Some(opening) => opening_strike::resolve_opening_strike(input, state.normalized, &opening, dice, context, uuid)?,
-        None => resolve_internal(input, state.normalized, dice, context, uuid)?,
+        None => resolve_internal_step(input, state.normalized, dice, context, uuid, projection)?,
     };
     let after_action = crate::spells::enervation::close_enervation_after_other_action(resolved, state)?;
     let after_triggers = crate::spells::enervation::close_enervation_after_triggers(after_action, state)?;
@@ -243,6 +284,9 @@ fn resolve_reaction_preferences(result: Resolved, state: StateIn<'_>, input: &Va
         let after = chain.raw();
         let window = sk_core::game::combat(after).get("reaction_window").filter(|value| js::truthy(Some(value))).cloned();
         let Some(window) = window else { return Ok(combined) };
+        if matches!(window["trigger"].as_str(), Some("spell-consent" | "throw-consent")) {
+            return Ok(combined);
+        }
         let window_actor = js::s(window.get("actor_id"));
         let is_hero = after.get("players").and_then(Value::as_array).is_some_and(|players| players.iter().any(|player| sk_core::game::actor_id(player) == window_actor));
         if !is_hero {
@@ -269,7 +313,7 @@ fn resolve_reaction_preferences(result: Resolved, state: StateIn<'_>, input: &Va
         follow_up.insert("expected_state_version".into(), after.get("state_version").cloned().unwrap_or(Value::Null));
         let context = Context::from_json(&json!({ "isAdmin": true, "serverAuthoritativeCombat": true }));
         let normalized = chain.normalized()?.clone();
-        let answer = match resolve_with_pauses_inner(&Value::Object(follow_up), StateIn { raw: chain.raw(), normalized: &normalized }, dice, &context, &mut *uuid) {
+        let answer = match resolve_with_pauses_inner(&Value::Object(follow_up), StateIn { raw: chain.raw(), normalized: &normalized }, dice, &context, &mut *uuid, None) {
             Ok(answer) => answer,
             // Заглушка ещё не перенесённой ветки — не отказ движка: пусть видно.
             Err(halt) if halt.is_rule() && !halt.is_unported() => return Ok(combined),
@@ -326,6 +370,9 @@ pub fn resolve_commands_normalized(commands: &[Value], initial_state: &Normalize
 /// (`state = applyGameEvent(state, event)`), разбор шага получает его
 /// нормализацию, посчитанную один раз.
 fn resolve_plan_inner(commands: &[Value], initial_state: NormalizedState, dice: &mut dyn RulesDice, context: &Context, stop_attack_after_movement: bool, uuid: Uuid<'_>) -> Result<ResolvedPlan, Interrupt> {
+    let walking = matches!(commands, [command] if matches!(command["command_type"].as_str(), Some("MoveActor" | "AdvanceTime" | "PickpocketNpc")))
+        && initial_state["mechanics"]["combat"]["active"] != true;
+    let before = walking.then(|| crate::world_clock::world_time_seconds(&initial_state));
     let mut chain = EventChain::new(initial_state);
     let mut all_events: Vec<Value> = Vec::new();
     let mut all_rolls: Vec<Value> = Vec::new();
@@ -353,17 +400,24 @@ fn resolve_plan_inner(commands: &[Value], initial_state: NormalizedState, dice: 
         }
         let window_before = js::s(sk_core::game::combat(chain.raw()).get("reaction_window").and_then(|window| window.get("id")));
         let resolve_span = sk_store::perf::span("rules.resolve_command");
-        let result = {
-            let normalized = chain.normalized()?.clone();
-            resolve_command_inner_state(&input, StateIn { raw: chain.raw(), normalized: &normalized }, dice, context, &mut *uuid)?
-        };
+        let normalized = chain.normalized()?.clone();
+        let mut projection = (item_type == Some("MoveActor") && !sk_core::game::combat_active(&normalized))
+            .then_some(MoveProjection { before: &normalized, after: None });
+        let result = resolve_step(&input, StateIn { raw: chain.raw(), normalized: &normalized }, dice, context, &mut *uuid, projection.as_mut())?;
+        let projected = projection.and_then(|step| step.into_chain(&result.events));
+        drop(normalized);
         drop(resolve_span);
         validated.push(result.command.clone());
-        for event in &result.events {
-            let _apply_span = sk_store::perf::span("rules.apply_game_event");
-            chain.apply(event)?;
-            all_events.push(event.clone());
+        if let Some(after) = projected {
+            let _span = sk_store::perf::span("rules.reuse_move_projection");
+            chain = after;
+        } else {
+            for event in &result.events {
+                let _apply_span = sk_store::perf::span("rules.apply_game_event");
+                chain.apply(event)?;
+            }
         }
+        all_events.extend(result.events.iter().cloned());
         let created: IndexSet<String> = result
             .events
             .iter()
@@ -388,13 +442,60 @@ fn resolve_plan_inner(commands: &[Value], initial_state: NormalizedState, dice: 
         all_rolls.extend(result.rolls);
         let paused = sk_core::game::combat(chain.raw()).get("reaction_window").filter(|window| js::truthy(Some(window)));
         if let Some(paused) = paused {
-            let pending = js::truthy(paused.get("pending_command")) || js::truthy(paused.get("pending_spell_command"));
+            let pending = crate::reactions::waits_for_choice(chain.raw(), paused);
             if pending && js::s(paused.get("id")) != window_before {
                 break;
             }
         }
     }
     let pending = prompt_after(&all_events, chain.raw());
+    // Время прогулки начисляет MoveActor. Весь план должен завершиться:
+    // не меняем цель между подходом и действием или во время паузы.
+    if let (Some(before), None, [command]) = (before, &pending, validated.as_slice()) {
+        if chain.raw()["mechanics"]["combat"]["active"] != true
+            && chain.raw()["agentInteraction"].is_null()
+            && all_events.iter().any(|e| matches!(event_type(e), "ActorMoved" | "TimeAdvanced"))
+            && sk_npc_world::residents::needs_first_visit(chain.raw())
+        {
+            for event in super::scene::resident_arrivals(command, chain.raw())? {
+                chain.apply(&event)?;
+                all_events.push(event);
+            }
+        }
+        let state = chain.raw();
+        let after = crate::world_clock::world_time_seconds(state);
+        let noticed = all_events.iter().find(|e| event_type(e) == "NpcPickpocketNoticed").and_then(|e| e["payload"]["npc_id"].as_str());
+        if (noticed.is_some() || (after / 3.0).floor() > (before / 3.0).floor())
+            && state["agentInteraction"].is_null()
+            && !crate::spells::barriers::present(state)
+            && !all_events.iter().any(|e| matches!(event_type(e), "NpcMoved" | "CombatStarted" | "ReactionWindowOpened"))
+        {
+            let from = all_events.iter().find(|e| event_type(e) == "ActorMoved").and_then(|e| e["payload"].get("from"));
+            let burning = crate::burning_surface::burning_cells(state);
+            let budget = if command["command_type"] == "AdvanceTime" {
+                ((after / 3.0).floor() - (before / 3.0).floor()).min(12.0) as usize
+            } else {
+                1
+            };
+            let scene = crate::tactical_geometry::Scene::new(state);
+            let unsafe_at = |x: i64, y: i64| {
+                burning.contains(&(x, y))
+                    || !crate::areas::shape::active_area_effects_at_in(&scene, Some(sk_geometry::Point::new(x as f64, y as f64)), None).is_empty()
+            };
+            let steps = if let Some(victim) = noticed {
+                sk_npc_world::npc_positioning::plan_guard_step(state, victim, unsafe_at)
+            } else {
+                sk_npc_world::npc_positioning::plan_resident_steps(state, from, budget, unsafe_at)
+            };
+            if !steps.is_empty() {
+                let source = command_with(command, "actor_id", Value::Null);
+                for event in crate::core::npc_world_events_from(&source, &Value::Array(steps)) {
+                    chain.apply(&event)?;
+                    all_events.push(event);
+                }
+            }
+        }
+    }
     Ok(ResolvedPlan { commands: validated, events: all_events, rolls: all_rolls, state: chain.into_raw(), pending })
 }
 
@@ -429,11 +530,13 @@ impl RulesEngine {
 
     /// `validate(command, state, context)`.
     pub fn validate(&mut self, command: &Value, state: &Value, context: &Context) -> Result<Value, Halt> {
+        let _resident_clock = crate::geometry::stormberg::residents::command_clock(context);
         crate::validate::validate_command(command, state, context, &mut *self.uuid)
     }
 
     /// [`Self::validate`] над нормализованным состоянием.
     pub fn validate_normalized(&mut self, command: &Value, state: &NormalizedState, context: &Context) -> Result<Value, Halt> {
+        let _resident_clock = crate::geometry::stormberg::residents::command_clock(context);
         let ambient = state.in_ambient_mode()?;
         crate::validate::validate_normalized(command, ambient.value(), context, &mut *self.uuid)
     }

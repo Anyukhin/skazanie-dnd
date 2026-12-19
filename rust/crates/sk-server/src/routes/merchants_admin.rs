@@ -169,10 +169,14 @@ async fn run_lifecycle(core: Rc<GameCore>, app: Arc<AppState>, job: Lifecycle, c
         if let Some(projected_state) = projected.as_ref().and_then(|room| room.state.clone()).filter(|state| !state.is_null()) {
             map.insert("authoritative_state".into(), projected_state);
         }
-        // Ответ ведущему — состояние целиком, без проекции: в форме JS
-        // (производные поля героев значениями, урок 2).
+        // В игре со столом ведущий управляет торговцами, но видит
+        // героев по тем же правилам, что и в комнате.
         if let Some(state) = map.get_mut("authoritative_state") {
-            *state = sk_rules::derived::materialized_state(state);
+            *state = if state["table_mode"] == true {
+                crate::access::viewer_state_for(state, &job.admin, hero_ids.first())?.unwrap_or(Value::Null)
+            } else {
+                sk_rules::derived::materialized_state(state)
+            };
         }
         let version = projected.as_ref().map_or(job.room.version, |room| room.version);
         map.insert("room_version".into(), Value::from(version));
@@ -308,6 +312,7 @@ async fn view(ctx: &RouteCtx, user: Value) -> Result<Response, ApiError> {
     let merchant_id = merchant_route_id(ctx.param(1)).unwrap_or_default();
     let code = campaign_id.clone();
     let room = ctx.state.core.call(move |core| Box::pin(async move { get_room(&core, &code) })).await??;
+    let user = super::table::actor_user(user, room.state.as_ref());
     if !has_state(&room) {
         return Err(ApiError::new(StatusCode::NOT_FOUND, "Кампания не найдена"));
     }
@@ -335,10 +340,14 @@ async fn view(ctx: &RouteCtx, user: Value) -> Result<Response, ApiError> {
 /// Витрина и доступность торговца (5463–5471).
 fn merchant_view_reply(core: &GameCore, campaign_id: &str, room: &Room, merchant_id: &str, actor: &str, version: i64) -> Result<(StatusCode, Value), Failure> {
     let state = latest_campaign_state(core, campaign_id, room.state.as_ref())?;
+    let merchant_id = merchant_id.trim();
+    if let Err(error) = sk_rules::merchants::check_counter(&state, actor, merchant_id) {
+        return Ok((StatusCode::CONFLICT, json!({"error":error.message,"code":error.code})));
+    }
     let Some(view) = sk_economy::merchant_economy::merchant_view_for(&state, Some(&Value::String(merchant_id.to_string())), Some(&Value::String(actor.to_string()))) else {
         return Ok((StatusCode::NOT_FOUND, json!({ "error": "Торговец или герой не найден", "code": "MERCHANT_NOT_FOUND" })));
     };
-    let availability = sk_economy::merchant_economy::merchant_trade_availability_for(&state, view.get("merchant"), false);
+    let availability = sk_economy::merchant_economy::merchant_trade_availability_for_actor(&state, view.get("merchant"), false, actor);
     if !availability.can_trade {
         let status = if availability.code == Some("MERCHANT_NOT_FOUND") { StatusCode::NOT_FOUND } else { StatusCode::CONFLICT };
         let error = availability.reason.filter(|reason| !reason.is_empty()).unwrap_or_else(|| "Торговец сейчас недоступен".to_string());

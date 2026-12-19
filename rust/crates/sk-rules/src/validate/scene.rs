@@ -79,19 +79,63 @@ pub fn check_rebuild_location_map(v: &mut Validation<'_>) -> Step {
     Ok(())
 }
 
+/// Общая проверка до предложения маршрута и при исполнении перехода.
+pub fn assert_scene_change_available(state: &Value) -> Result<(), sk_core::RuleError> {
+    assert_world_walk_available(state)?;
+    if state["mechanics"]["city_justice"].as_object().is_some_and(|records|
+        records.keys().any(|id| crate::core::same_campaign_party(state,id) && crate::resolve::city_justice::held_at(state,id).is_some())) {
+        return Err(rule("Сначала завершите слушание или дождитесь освобождения участника отряда", "CITY_JUSTICE_PENDING"));
+    }
+    // На улице герой идёт сам. Смена места перемещает весь отряд, поэтому
+    // предложение маршрута и его исполнение ждут каждого участника аудиенции.
+    if state["ares_departure_required"] == true && state["players"].as_array().into_iter().flatten().any(|player| {
+        let id = js::s(player.get("id"));
+        crate::core::same_campaign_party(state, &id) && sk_core::game::is_living_actor(player)
+            && player["characterSetupRequired"] != true
+            && sk_story::campaign_dialogues::awaits_departure(state, &id)
+    }) {
+        return Err(rule("Перед общим путешествием каждому герою нужно завершить аудиенцию у Ареса и выбрать «Отправиться».", "WORLD_DEPARTURE_REQUIRED"));
+    }
+    Ok(())
+}
+
+/// Условия, общие для прогулки отдельного героя и перехода всей партии.
+pub fn assert_world_walk_available(state: &Value) -> Result<(), sk_core::RuleError> {
+    if crate::resolve::crown_trial::held(state) {
+        return Err(rule("Под стражей нельзя отправиться в путь", "CROWN_CUSTODY"));
+    }
+    if sk_core::game::combat_active(state) {
+        return Err(rule("Нельзя сменить сцену до завершения активного боя", "SCENE_ADVANCE_DURING_COMBAT"));
+    }
+    if crate::scene::astohan::on_landing(state) {
+        return Err(rule("Перед путешествием вернитесь к выходу через главный зал", "LEVEL_RETURN_REQUIRED"));
+    }
+    if sk_society::law_and_order::guard_encounter_is_here(state, None) {
+        return Err(rule("Стража стоит перед отрядом: пока ей не ответили, отряд никуда не уходит", "GUARD_ENCOUNTER_BLOCKS_SCENE"));
+    }
+    Ok(())
+}
+
 /// Блок 46 (6901–6921): смена сцены.
 pub fn check_advance_scene(v: &mut Validation<'_>) -> Step {
+    if command_type(v) == crate::scene::astohan::DECISION {
+        let decision = &v.state["agentInteraction"];
+        if !v.context.is_director() || decision["levelTransition"]["schemaVersion"] != 1
+            || decision["status"] != "resolved" || !decision["id"].is_string() || decision["id"] != v.command["interaction_id"] {
+            return Err(rule("Нужно подтверждённое решение отряда о переходе", "PARTY_DECISION_REQUIRED"));
+        }
+        v.command["house_rule_id"] = Value::String(crate::scene::astohan::RULE.into());
+        return Ok(());
+    }
     if command_type(v) != "AdvanceScene" {
         return Ok(());
     }
     if !v.context.is_admin() && !v.context.is_director() {
         return Err(rule("Переход между сценами доступен только системному контуру кампании", "SCENE_ADVANCE_FORBIDDEN"));
     }
-    if sk_core::game::combat_active(v.state) {
-        return Err(rule("Нельзя сменить сцену до завершения активного боя", "SCENE_ADVANCE_DURING_COMBAT"));
-    }
-    if sk_society::law_and_order::guard_encounter_is_here(v.state, None) {
-        return Err(rule("Стража стоит перед отрядом: пока ей не ответили, отряд никуда не уходит", "GUARD_ENCOUNTER_BLOCKS_SCENE"));
+    assert_scene_change_available(v.state)?;
+    if v.state["agentInteraction"]["levelTransition"].is_object() {
+        return Err(rule("Сначала завершите голосование о переходе", "PARTY_DECISION_CONFLICT"));
     }
     // `normalizeCommand` JS (4671–4673) держит место `scene_args` и
     // `party_decision` даже без значения (`command.x = command.x ?? alias`

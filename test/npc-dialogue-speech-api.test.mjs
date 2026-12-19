@@ -41,10 +41,16 @@ test('реплика из окна разговора без модели — о
   assert.ok(checked(button), `без признака окна вопрос по глаголу шёл в проверку: ${JSON.stringify(button).slice(0, 600)}`)
   assert.equal(conversation(button), undefined)
 
+  const far = await say('speech-far', QUESTION)
+  assert.equal(far.body?.code, 'NPC_TOO_FAR', far.text)
+  expectStatus(await sendCommand(player, CAMPAIGN, 'approach-ares', {
+    command_type: 'MoveActor', actor_id: HERO, to: { x: 12, y: 5 },
+  }))
   const spoken = expectStatus(await say('speech', QUESTION))
   assert.equal(checked(spoken), false, `из окна разговора — проверка: ${JSON.stringify(spoken).slice(0, 600)}`)
   const talk = conversation(spoken)
   assert.equal(talk?.npc_id, ARES, JSON.stringify(spoken).slice(0, 600))
+  assert.ok(['offline', 'authored'].includes(talk.reply_source), talk.reply_source)
   assert.ok(talk.npc_reply.trim(), 'король промолчал')
   assert.equal(talk.player_message, QUESTION)
   // Окно не блокируется: открытой проверки ведущего после реплики нет.
@@ -62,6 +68,24 @@ test('реплика из окна разговора без модели — о
   assert.equal(replay.narration, spoken.narration)
   assert.equal((await room()).state_version, version)
   assert.equal((await say('speech', QUESTION, { npc_dialogue: undefined })).body?.code, 'IDEMPOTENCY_CONFLICT')
+
+  // После пропуска пролога игроку достаточно спросить Ареса и выбрать
+  // одно донесение. Поручение не открывает саму улику и не тратит бросок.
+  const orders = expectStatus(await say('orders', 'Что делать?'))
+  assert.match(orders.narration, /Найдите Саргата.*Ивару.*Мирой Венн.*Орену Фалю/u)
+  const leads = [
+    ['Давай с Пепельной заставы начнём', /Иваре.*караула/u],
+    ['Начнём с Пепельной заставы.', /Ивару.*выжил/u],
+    ['Сперва Митглайд.', /Мирой Венн.*сборщике/u],
+    ['Начнём с порта.', /Орена Фаля.*стража/u],
+  ]
+  for (const [index, [question, answer]] of leads.entries()) {
+    const result = expectStatus(await say('lead-' + index, question))
+    assert.match(result.narration, answer)
+    assert.doesNotMatch(result.narration, /нитк|засов|монет|мельниц/iu)
+    assert.equal(checked(result), false)
+    assert.ok(!result.mechanics.some(event => event.event_type === 'KnowledgeRevealed'))
+  }
 
   // Поле недоверенное: только логическое, только с собеседником, только речь.
   assert.equal((await say('bad-flag', QUESTION, { npc_dialogue: 'yes' })).body?.code, 'NPC_DIALOGUE_INVALID')

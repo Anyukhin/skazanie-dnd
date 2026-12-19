@@ -19,4 +19,5 @@ mod common;
 pub mod beast_taming;
 pub mod blessings;
 pub mod npc_positioning;
+pub mod residents;
 pub mod tavern_life;

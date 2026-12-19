@@ -13,7 +13,7 @@ use sk_ruleset::character_creation_feats::resolve_character_creation_feat;
 use sk_ruleset::character_progression::{ability_score_choice_levels_for, catalog_skill_id, normalized_class_skill_proficiencies, normalized_selected_feature_ids};
 use sk_ruleset::ruleset_config::DND_2014_RULESET_ID;
 
-use crate::combat_actions::normalized_combat_subclass_for;
+use crate::combat_actions::normalized_character_subclass_for;
 use crate::combat_spells::{normalized_spell_selections_for, spell_selection_rules_for};
 use crate::jsv::{self, array, defined, is_str, nullish, num, prop};
 
@@ -467,7 +467,16 @@ pub fn validate_character_build_command(command: &Value, state: &Value, context:
     let ids_field = |snake: &str, camel: &str| defined(nullish(command.get(snake), command.get(camel))).unwrap_or(&empty).clone();
 
     if is_str(command_type, "SetCharacterChoices") {
-        let subclass = clean(command.get("subclass"), 160);
+        // Дары первого уровня уже записаны событием создания PHB.
+        // SetCharacterChoices не пересобирает их и не может менять источник.
+        let fixed_subclass = state["ruleset_id"] == "dnd_5e_2014"
+            && matches!(actor_value["characterClass"].as_str(), Some("cleric" | "warlock" | "sorcerer"))
+            && actor_value.pointer("/phbCreation/classChoices/subclass").and_then(Value::as_str).is_some_and(|id| !id.is_empty())
+            && actor_value["subclass"].as_str().is_some_and(|name| !name.is_empty());
+        let subclass = clean(command.get("subclass").or_else(|| fixed_subclass.then_some(&actor_value["subclass"])), 160);
+        if fixed_subclass && actor_value["subclass"].as_str() != Some(subclass.as_str()) {
+            return Err(CharacterBuildValidationError::new("Подкласс первого уровня уже выбран при создании героя", "CHARACTER_CHOICE_NOT_ALLOWED"));
+        }
         // Написание навыка приводится к канону каталога сразу на входе.
         let skills_raw = unique_ids(Some(&ids_field("class_skill_proficiencies", "classSkillProficiencies")), "class_skill_proficiencies")?;
         let class_skills: Vec<String> = skills_raw.iter().map(|id| catalog_skill_id(Some(&Value::from(id.clone())))).collect::<IndexSet<_>>().into_iter().collect();
@@ -477,9 +486,17 @@ pub fn validate_character_build_command(command: &Value, state: &Value, context:
         candidate.insert("classSkillProficiencies".into(), json!(class_skills));
         candidate.insert("selectedFeatureIds".into(), json!(selected_features));
         let candidate = Value::Object(candidate);
-        let canonical_subclass = normalized_combat_subclass_for(Some(&candidate)).unwrap_or_default();
+        let canonical_subclass = normalized_character_subclass_for(Some(&candidate)).unwrap_or_default();
         let canonical_skills = normalized_class_skill_proficiencies(Some(&candidate));
         let canonical_features = normalized_selected_feature_ids(Some(&candidate));
+        if sk_ruleset::catalog_policy::active(state) && (!crate::combat_spells::core_policy::subclass_allowed(&candidate)
+            || selected_features.iter().any(|id| !sk_ruleset::catalog_policy::FEATURES.contains(&id.as_str())))
+        {
+            return Err(CharacterBuildValidationError::new("Подкласс или особенность недоступны в каталоге этой кампании", "CHARACTER_CHOICE_NOT_ALLOWED"));
+        }
+        if actor_value["bardSecrets"]["6"].is_array() && canonical_subclass != "Коллегия знаний" {
+            return Err(CharacterBuildValidationError::new("Вы уже выбрали дополнительные Тайны магии Коллегии знаний", "CHARACTER_CHOICE_NOT_ALLOWED"));
+        }
         if (!subclass.is_empty() && canonical_subclass != subclass) || !same_ids(&class_skills, &canonical_skills) || !same_ids(&selected_features, &canonical_features) {
             return Err(CharacterBuildValidationError::new("Выбор подкласса, навыков или классовых особенностей недоступен для уровня героя", "CHARACTER_CHOICE_NOT_ALLOWED"));
         }
@@ -522,22 +539,48 @@ pub fn validate_character_build_command(command: &Value, state: &Value, context:
     }
 
     let known = unique_ids(Some(&ids_field("known_spell_ids", "knownSpellIds")), "known_spell_ids")?;
-    let prepared = unique_ids(Some(&ids_field("prepared_spell_ids", "preparedSpellIds")), "prepared_spell_ids")?;
+    let mut prepared = unique_ids(Some(&ids_field("prepared_spell_ids", "preparedSpellIds")), "prepared_spell_ids")?;
+    if actor_value["characterClass"] == "cleric" && state["ruleset_id"] == "dnd_5e_2014" {
+        crate::combat_spells::exclude_domain_grants(&actor_value["creationBenefits"], &known, &mut prepared)
+            .map_err(|reason| CharacterBuildValidationError::new(reason, "SPELL_SELECTION_NOT_ALLOWED"))?;
+    }
     let rules = spell_selection_rules_for(actor);
     if rules.is_none() && (!known.is_empty() || !prepared.is_empty()) {
         return Err(CharacterBuildValidationError::new("У этого героя нет доступной системы заклинаний", "SPELLCASTING_NOT_AVAILABLE"));
     }
     let mut candidate = actor_value.as_object().cloned().unwrap_or_default();
+    let secrets = crate::combat_spells::bard::selection(actor_value, &known)
+        .map_err(|reason| CharacterBuildValidationError::new(reason, "SPELL_SELECTION_NOT_ALLOWED"))?;
+    if let Some(value) = &secrets {
+        candidate.insert("bardSecrets".into(), value.clone());
+    }
     candidate.insert("knownSpellIds".into(), json!(known));
     candidate.insert("preparedSpellIds".into(), json!(prepared));
-    let normalized = normalized_spell_selections_for(Some(&Value::Object(candidate)));
+    let candidate = Value::Object(candidate);
+    if sk_ruleset::catalog_policy::active(state) && known.iter().chain(&prepared).any(|id| !crate::combat_spells::core_policy::spell_allowed(&candidate, id)) {
+        return Err(CharacterBuildValidationError::new("Это заклинание не входит в доступный герою список Книги игрока 2014 года", "SPELL_SELECTION_NOT_ALLOWED"));
+    }
+    let normalized = normalized_spell_selections_for(Some(&candidate));
     let strings = |key: &str| -> Vec<String> { array(normalized.get(key)).iter().map(|id| js::s(Some(id))).collect() };
     let canonical_known = strings("knownSpellIds");
     let canonical_prepared = strings("preparedSpellIds");
     if !same_ids(&known, &canonical_known) || !same_ids(&prepared, &canonical_prepared) {
         return Err(CharacterBuildValidationError::new("Выбор содержит недоступное заклинание или превышает лимит класса и уровня", "SPELL_SELECTION_NOT_ALLOWED"));
     }
+    if let Some(reason) = crate::combat_spells::third_caster_choice_error(actor_value, &known) {
+        return Err(CharacterBuildValidationError::new(reason, "SPELL_SELECTION_NOT_ALLOWED"));
+    }
     let mut safe = command.as_object().cloned().unwrap_or_default();
+    safe.shift_remove("bard_secrets");
+    if let Some(value) = secrets {
+        safe.insert("bard_secrets".into(), value);
+    }
+    safe.shift_remove("subclass_spell_swap_level");
+    if rules.is_some_and(|rules| matches!(rules.class_key, "fighter" | "rogue"))
+        && array(actor_value.get("knownSpellIds")).iter().any(|old| !known.iter().any(|id| old.as_str() == Some(id.as_str())))
+    {
+        safe.insert("subclass_spell_swap_level".into(), actor_value["level"].clone());
+    }
     safe.insert("actor_id".into(), Value::from(actor_id.clone()));
     safe.insert("target_id".into(), Value::from(actor_id.clone()));
     safe.insert("target_ids".into(), json!([actor_id]));
@@ -572,7 +615,7 @@ pub fn character_build_event(command: &Value) -> Option<Value> {
         return None;
     }
     let mut payload = Map::new();
-    for key in ["known_spell_ids", "prepared_spell_ids"] {
+    for key in ["known_spell_ids", "prepared_spell_ids", "subclass_spell_swap_level", "bard_secrets"] {
         if let Some(value) = field(key) {
             payload.insert(key.into(), value.clone());
         }

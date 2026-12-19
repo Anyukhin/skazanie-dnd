@@ -98,6 +98,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .player-card.active { border-color: color-mix(in srgb, var(--acc) 20%, var(--acc2) 5%); background: rgba(185,126,62,.075); }
 .player-card.locked { opacity: .48; cursor: not-allowed; }.player-card.locked:hover { background: transparent; }.player-card.locked .player-name-row svg { color: color-mix(in srgb, var(--panel) 25%, var(--muted)); }
 .avatar { position: relative; width: 46px; height: 46px; display: grid; place-items: center; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--avatar), white 20%); background: color-mix(in srgb, var(--avatar), var(--panel) 62%); font-family: var(--f-serif); font-size: var(--fs-xs); color: var(--text); box-shadow: inset 0 0 0 3px rgba(0,0,0,.2); }
+[data-face="appearance"] > :is(img, svg) {
+  display: block; width: 100%; height: 100%; border-radius: inherit; pointer-events: none;
+  background: radial-gradient(ellipse at 50% 42%, #785534, #352518 58%, #18130f 85%);
+}
 .portrait-avatar { background-size: 200% 200%; background-repeat: no-repeat; box-shadow: inset 0 0 0 2px rgba(0,0,0,.22), 0 3px 8px rgba(0,0,0,.25); }
 .presence { position: absolute; right: -1px; bottom: 0; width: 9px; height: 9px; border: 2px solid var(--panel); border-radius: 50%; background: color-mix(in srgb, var(--well) 65%, var(--text)); }
 .presence.online { background: color-mix(in srgb, var(--frame) 15%, var(--ally)); }
@@ -916,6 +920,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .leave-location-narrator { border-style: dashed; }
 .leave-location-empty { margin: 0; color: color-mix(in srgb, var(--muted) 70%, var(--acc2)); font: var(--fs-sm) var(--f-ui); }
 .leave-location-note { color: color-mix(in srgb, var(--raise) 30%, var(--muted)); font: var(--fs-xxs) var(--f-ui); }
+.travel-warning { margin: 0; color: #ecc489; font: 500 var(--fs-sm)/1.4 var(--f-ui); }
 @media (max-width: 900px) { .leave-location-picker > footer { grid-template-columns: 1fr; } }
 
 .journal-linked { filter: brightness(1.22) saturate(1.18); box-shadow: 0 0 0 3px rgba(231,185,115,.9), 0 0 24px rgba(226,154,67,.82) !important; }
@@ -957,10 +962,14 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .map-legend summary { display: flex; align-items: center; gap: 7px; padding: 9px 13px; color: color-mix(in srgb, var(--spent) 30%, var(--acc2)); font-weight: 700; letter-spacing: .04em; cursor: pointer; list-style: none; }
 .map-legend summary::-webkit-details-marker { display: none; }
 .map-legend summary::after { content: '▾'; margin-left: auto; color: color-mix(in srgb, var(--frame) 35%, var(--muted)); transition: transform .15s ease; }
-.map-legend:not([open]) summary::after { transform: rotate(-90deg); }
+.map-legend:not([open]) { border-radius: 50%; border-color: var(--line2); }
+.map-legend:not([open]) summary { width: 36px; height: 36px; justify-content: center; padding: 0; color: var(--acc2); font: 700 22px/1 var(--f-serif); }
+.map-legend:not([open]) summary::after { content: none; }
+.map-legend summary:focus-visible { outline: 2px solid var(--acc2); outline-offset: 2px; }
+.map-legend[open] { z-index: 31; }
 .map-legend-credit { grid-column: 1 / -1; padding-top: 6px; border-top: 1px solid color-mix(in srgb, var(--text) 6.5%, var(--acc) 3.5%); color: var(--muted); line-height: 1.45; }
 .map-legend-credit a { color: color-mix(in srgb, var(--text2) 10%, var(--acc)); }
-.map-legend > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; padding: 0 13px 11px; border-top: 1px solid color-mix(in srgb, var(--text) 6.5%, var(--acc) 3.5%); }
+.map-legend > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; padding: 0 13px 11px; border-top: 1px solid color-mix(in srgb, var(--text) 6.5%, var(--acc) 3.5%); max-height: calc(100cqh - 85px); overflow-y: auto; overscroll-behavior: contain; }
 /* Нижнюю строку стола в бою занимает остаток хода, и легенда встаёт над ней:
    вместе они шире поля (533 + 473 при ~900 доступных) и наезжали друг на друга. */
 .map-legend span { display: flex; align-items: center; gap: 7px; }
@@ -1352,6 +1361,25 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
   .scene-illustration img.scene-location-art { transition: none; }
 }
 
+.invite-address > summary { cursor: pointer; color: var(--text2); font: var(--fs-sm) var(--f-ui); }
+.auth-switch { display: block; margin: 14px auto 0; padding: 8px; border: 0; color: var(--text2); background: transparent; font: var(--fs-md) var(--f-ui); cursor: pointer; }
+.auth-invited .auth-card form > p, .auth-invited .auth-card label > span,
+.auth-invited .auth-story > small { color: var(--text2); }
+.auth-invited .auth-card label > span { font-size: var(--fs-md); }
+.auth-invited .auth-card input::placeholder { color: var(--muted); }
+.auth-invited .auth-card label > div:focus-within { border-color: var(--acc); }
+@media (max-width: 920px) {
+  .auth-screen.auth-invited { grid-template-rows: auto 1fr; min-height: 100dvh; }
+  .auth-invited .auth-story { min-height: 0; gap: 30px; border-right: 0; }
+  .auth-invited .auth-story > div:nth-child(2) { margin: 0; }
+  .auth-invited .auth-story > div:nth-child(2) p, .auth-invited .auth-eyebrow { display: none; }
+  .auth-invited .auth-story > small { display: flex; font-size: var(--fs-md); }
+  .auth-invited .auth-card { align-items: start; padding-top: 24px; }
+}
+@media (max-height: 650px) and (max-width: 920px) {
+  .auth-invited .auth-story > div:nth-child(2), .auth-invited .auth-story > small { display: none; }
+}
+.auth-switch:hover { color: var(--acc); text-decoration: underline; }
 .auth-screen { position: relative; min-height: 100vh; display: grid; grid-template-columns: minmax(420px, 1.1fr) minmax(390px, .9fr); overflow: hidden; background: color-mix(in srgb, var(--well) 25%, var(--bg)); }
 .auth-screen::before { content: ''; position: absolute; inset: 0; opacity: .1; background-image: none; }
 .auth-ambient { position: absolute; border-radius: 50%; filter: blur(90px); opacity: .2; }.auth-ambient-one { width: 560px; height: 420px; left: 5%; top: 20%; background: #8c6237; }.auth-ambient-two { width: 430px; height: 330px; right: 4%; bottom: -5%; background: #416b59; }
@@ -1898,7 +1926,7 @@ body:has(.spellbook-panel) .game-area .scene-header { visibility: hidden; pointe
   .hotbar-hero-cluster { max-width: 150px; }
   .hero-pip-label, .hero-cluster-move-label, .hero-cluster-resources { display: none; }
   .combat-hotbar .action-tile { width: 138px; min-width: 138px; height: 140px; }
-  .map-legend { display: none; }
+  .map-legend { left: 10px; bottom: 10px; max-width: calc(100% - 20px); }
 }
 
 /* После вычета боковой панели рабочая ширина ноутбука меньше ширины viewport.

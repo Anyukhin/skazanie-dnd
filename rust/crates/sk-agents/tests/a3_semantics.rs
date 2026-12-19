@@ -397,7 +397,9 @@ fn bridge_scene() -> Value {
             "inventory": [{ "id": "rope", "name": "Верёвка", "quantity": 1, "equipped": false }],
         }],
         "enemies": [{ "id": "ogre", "name": "Огр", "hp": 25, "maxHp": 25, "armor": 12, "alive": true, "x": 1, "y": 0 }],
-        "scene": { "title": "Мост", "location": "Мост", "mood": "Ветрено", "objective": "Удержать мост", "turn": 1, "cells": [{ "x": 0, "y": 0, "type": "floor", "revealed": true }] },
+        "scene": { "title": "Мост", "location": "Мост", "mood": "Ветрено", "objective": "Удержать мост", "turn": 1, "cells": [
+            { "x": 0, "y": 0, "type": "floor", "revealed": true }, { "x": 1, "y": 0, "type": "floor", "revealed": true },
+        ] },
         "mechanics": { "combat": { "active": true, "round": 2, "active_index": 0, "initiative": [{ "actor_id": "hero" }, { "actor_id": "ogre" }], "action_economy": { "hero": { "action": true, "bonus_action": false, "movement": true, "movement_spent": 10 } } } },
     }))
 }
@@ -415,6 +417,27 @@ fn contact_scene(fire: bool, wall: bool) -> Value {
     state["scene"]["cells"] = json!([]);
     state["mechanics"]["combat"]["active"] = json!(false);
     normalize(state)
+}
+
+#[test]
+fn ogre_behind_fog_is_not_a_participant_or_a_target() {
+    let mut state = bridge_scene();
+    state["scene"]["cells"][1]["revealed"] = json!(false);
+    let state = normalize(state);
+    let text = "Опрокидываю жаровню";
+    let brief = adjudication_brief(&state, "hero", text, None);
+    assert_eq!(brief["participants"].as_array().unwrap().len(), 1);
+    assert_eq!(brief["participants"][0]["id"], "hero");
+    let stub = Stub::ok(json!({
+        "goal_summary": "Опрокинуть жаровню под ноги огру", "approach_summary": "Толкаю жаровню ногой", "obstacle": "тяжёлая жаровня",
+        "ability": "str", "skill": "athletics", "plausibility": "strenuous", "risk": "serious", "action_cost": "action",
+        "effect": "hazard_damage", "effect_target": "ogre", "hazard": "fire", "target_id": "ogre", "item_id": "rope",
+        "proficiency": "expertise", "consequence_type": "noise",
+    }));
+    let reading = block_on(adjudicator(&stub).read(&state, "hero", text, &fa::interpret_free_action(text), None)).expect("прочтение");
+    assert_ne!(reading["target_id"], "ogre");
+    assert_ne!(reading["effect_target"], "ogre");
+    assert!(reading["reference_ambiguities"].as_array().is_some_and(|fields| fields.contains(&json!("target_id"))));
 }
 
 #[test]

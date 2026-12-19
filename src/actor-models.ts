@@ -25,17 +25,29 @@ import {
   TorusGeometry,
   Vector3,
 } from 'three'
+import { createHeroCrouch } from './hero-crouch'
+import { pointBoneAt } from './bone-direction'
+export { pointBoneAt } from './bone-direction'
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import type { ActorAppearance, ActorStature, PublicLoadout } from './types'
 import { normalizePublicLoadout } from '../server/equipment-visuals.mjs'
-import { eldrinBarkTexture, eldrinOakGeometry } from './board3d-eldrin'
-import { addGhostMaidGlbOverlays, buildGhostMaidModel } from './ghost-maid-model'
-import { applyAstohanNpcFigure, astohanNpcModelKey } from './astohan-npc-figures'
+import { buildAncientOak } from './astohan-ancient-oaks'
+import { addGhostMaidGlbOverlays, buildGhostMaidModel, ghostMaidIdle } from './ghost-maid-model'
+import { applyAstohanNpcFigure, astohanNpcModelKey, astohanNpcStyle } from './astohan-npc-figures'
+import { dressResident, residentModelKey } from './resident-wardrobe'
+import { dressBlenderCharacter } from './character-wardrobe'
+import { dressTradeNpc } from './astohan-story-figures'
 import { astohanHeroFigureEntry, decorateAstohanHeroFigure, publicFigureStature } from './astohan-hero-figures'
-import { authoredEnemyEntry, buildCampaignEnemy, dressCampaignEnemy } from './astohan-enemy-figures'
+import { authoredEnemyEntry, buildCampaignEnemy, campaignEnemySlug, dressCampaignEnemy } from './astohan-enemy-figures'
+import { sculptRedDragon, shapeFallbackDragon } from './astohan-red-dragons'
 import { combatConditionLean, isCombatConditionPose, preparePoseGrounding, type CombatConditionPose, type PoseGrounding } from './astohan-combat-poses'
 import { prepareAstohanFigureRig } from './astohan-figure-rig'
+import { prepareBlenderFigure } from './blender-figures'
 import { prepareAstohanGlb } from './astohan-glb-figures'
+import { appearanceChoices, speciesLayer, validAppearance } from './character-creation/appearance'
+import { attachSpecies, updateSteed } from './hero-species'
+import { customizeHero } from './hero-appearance'
+import { heroStrikeClips, heroStrikeStyle } from './hero-strike'
 import { buildCampaignSummon, isCampaignSummonKey } from './astohan-summon-figures'
 import { buildAshTraveler } from './astohan-ash-traveler'
 import { buildAstohanKaelan } from './astohan-kaelan'
@@ -157,6 +169,9 @@ export type ActorModel = Group & {
   modelKey: string
   profile: ActorModelProfile
   source: 'glb' | 'procedural'
+  /** Уточнённая сетка на прежнем процедурном скелете. */
+  blenderFigure?: string
+  loadBlenderFigure?: (options: ActorModelOptions) => Promise<void>
   /** Высота после нормализации. Нижняя точка модели находится на y = 0. */
   modelHeight: number
   /** Суставы процедурной фигуры обновляются в свободной стойке. */
@@ -180,9 +195,11 @@ export type ActorModel = Group & {
   /** Меняет только видимые аксессуары; undefined возвращает legacy-снаряжение. */
   setEquipment: (equipment: ActorEquipment | undefined) => void
   /** Устанавливает нормализованную позу; для GLB можно передать progress 0..1. */
-  setPose: (pose: ActorPose, progress?: number) => void
+  setPose: (pose: ActorPose, progress?: number, crawl?: number) => void
   /** Продвигает GLB mixer или свободную стойку процедурной модели. */
   update: (deltaSeconds: number) => void
+  /** true — нужен следующий кадр, false — поза завершена, undefined — без изменений. */
+  crouch?: (hidden: boolean, dt: number, grounded: boolean) => boolean | undefined
   idle?: (progress?: number) => void
   walk?: (progress?: number) => void
   attack?: (progress?: number) => void
@@ -194,6 +211,8 @@ export type ActorModel = Group & {
 }
 
 export type ActorModelOptions = {
+  /** Отключает подмену сетки на процедурном скелете для сравнения с исходником. */
+  blender?: boolean
   manifest?: ActorModelManifest
   /** Алиас `manifest` для компонентов, где каталог уже называется catalog. */
   catalog?: ActorModelManifest
@@ -277,9 +296,10 @@ function normalizeAppearance(value: unknown): ActorAppearance | undefined {
   if (!objectLike(value) || (value.version !== 1 && value.version !== 2) || !isPublicAppearanceProfile(value.profile)) return undefined
   const equipment = isEquipment(value.equipment) ? value.equipment : 'unknown'
   const stature = isStature(value.stature) ? value.stature : undefined
+  const custom = validAppearance(value.customization) ? { customization: value.customization } : {}
   return value.version === 2
-    ? { version: 2, profile: value.profile, equipment, loadout: normalizePublicLoadout(value.loadout), ...(stature ? { stature } : {}) }
-    : { version: 1, profile: value.profile, equipment }
+    ? { version: 2, profile: value.profile, equipment, loadout: normalizePublicLoadout(value.loadout), ...(stature ? { stature } : {}), ...custom }
+    : { version: 1, profile: value.profile, equipment, ...custom }
 }
 
 /**
@@ -312,7 +332,15 @@ export function figureHeightFor(profileHeight: number, profile: ActorModelProfil
   return own === native ? profileHeight : profileHeight * STATURE_HEIGHT[own] / STATURE_HEIGHT[native]
 }
 
+function heroLook(input: ActorModelInput, entry: ActorModelManifestEntry) {
+  const look = input.appearance?.customization
+  if (input.kind === 'hero' && !input.modelKey && /^(?:hero|mage|ranger)-male$/u.test(entry.key) && validAppearance(look)) return look
+}
+
 export function actorFigureHeight(input: ActorModelInput, entry: ActorModelManifestEntry, side: number, baseHeight = entry.height ?? DEFAULT_HEIGHT): number {
+  // Сантиметры уже учитывают расу. Повторный множитель small уменьшил бы гнома дважды.
+  const look = heroLook(input, entry)
+  if (look && side === 1) return baseHeight * look.heightCm / 175
   const stature = publicFigureStature({
     kind: input.kind, appearance: input.appearance,
     species: input.modelKey === entry.key ? undefined : input.species,
@@ -501,18 +529,13 @@ export function resolveModelProfile(input: ActorModelInput, manifest: ActorModel
   }
   const species = authoredEnemyEntry(actor, catalog.models)
   if (species) return species
-  const astohanNpcKey = astohanNpcModelKey(actor)
+  const astohanNpcKey = astohanNpcModelKey(actor) ?? residentModelKey(actor)
   if (astohanNpcKey) {
     const astohanNpc = catalog.models.find((entry) => entry.key === astohanNpcKey)
     if (astohanNpc) return astohanNpc
   }
   const astohanHero = astohanHeroFigureEntry(actor, catalog.models)
   if (astohanHero) return astohanHero
-  // «Оживлённый доспех» — пустые латы: закрытый рыцарь, а не воин с открытым лицом.
-  if (actor.kind !== 'hero' && /(?:^|-)(?:оживл\p{L}*-доспех\p{L}*|animated-armou?r)(?:-|$)/u.test(slug(actor.label))) {
-    const armour = catalog.models.find((entry) => entry.key === 'kaykit-knight')
-    if (armour) return armour
-  }
   // Дальше — только автоподбор: записи с auto=false открываются лишь по ключу.
   const automatic = catalog.models.filter((entry) => entry.auto !== false)
   const visibleProfile = visibleActorProfile(actor)
@@ -761,7 +784,7 @@ function rangedReleaseProgress(progress: number): number {
   return progress < launch ? progress / launch : Math.max(0, 1 - (progress - launch) / (1 - launch))
 }
 
-function applyProceduralPose(rig: Rig, pose: ActorPose, progress: number, appearance?: ActorAppearance, profile?: ActorModelProfile): void {
+function applyProceduralPose(rig: Rig, pose: ActorPose, progress: number, appearance?: ActorAppearance, profile?: ActorModelProfile, crawl = 0): void {
   resetRig(rig)
   const p = MathUtils.clamp(progress, 0, 1)
   const wave = Math.sin(p * Math.PI * 2)
@@ -780,10 +803,10 @@ function applyProceduralPose(rig: Rig, pose: ActorPose, progress: number, appear
     if (head) head.rotation.x += p * (surrender ? -.33 : unconscious ? -.27 : prone ? upright ? .12 : -.36 : .28)
     if (upright) {
       const spread = p * (surrender ? .52 : .28)
-      if (leftArm) { leftArm.rotation.x += p * (surrender ? 2.20 : unconscious ? 1.30 : prone ? 2.24 : .72); leftArm.rotation.z -= spread }
-      if (rightArm) { rightArm.rotation.x += p * (surrender ? 2.20 : unconscious ? .88 : prone ? 1.75 : -.56); rightArm.rotation.z += spread }
-      if (leftLeg) leftLeg.rotation.x += p * (surrender ? -.57 : unconscious ? .88 : prone ? -.09 : -.75)
-      if (rightLeg) rightLeg.rotation.x += p * (surrender ? .88 : unconscious ? .53 : prone ? -.18 : .85)
+      if (leftArm) { leftArm.rotation.x += p * (surrender ? 2.20 : unconscious ? 1.30 : prone ? 2.24 + crawl * .41 : .72); leftArm.rotation.z -= spread }
+      if (rightArm) { rightArm.rotation.x += p * (surrender ? 2.20 : unconscious ? .88 : prone ? 1.75 - crawl * .41 : -.56); rightArm.rotation.z += spread }
+      if (leftLeg) leftLeg.rotation.x += p * (surrender ? -.57 : unconscious ? .88 : prone ? -.09 - crawl * .24 : -.75)
+      if (rightLeg) rightLeg.rotation.x += p * (surrender ? .88 : unconscious ? .53 : prone ? -.18 + crawl * .24 : .85)
     } else {
       const fold = p * (prone ? 1.14 : surrender ? .68 : unconscious ? .57 : .54)
       if (leftArm) { leftArm.rotation.x += fold; leftArm.rotation.z -= p * (prone ? .70 : .16) }
@@ -964,7 +987,7 @@ function objectByName(root: Group, ...names: string[]): Object3D | undefined {
 type AccessoryController = {
   equipment: ActorEquipment | undefined
   setEquipment: (equipment: ActorEquipment | undefined) => void
-  refresh: () => void
+  refresh: (prone?: number) => void
   dispose: () => void
 }
 
@@ -1108,12 +1131,25 @@ function createAccessoryController(options: AccessoryControllerOptions): Accesso
     current = equipment
     initialized = true
   }
+  const rest = new WeakMap<Group, Quaternion>()
   const result: AccessoryController = {
     get equipment() { return current },
     setEquipment,
-    refresh: () => {
+    refresh: (prone = 0) => {
       if (options.socketKind !== 'quaternius') return
-      for (const accessory of active) if (accessory.name === 'staff' && accessory.parent) orientStaffToWorldUp(accessory, accessory.parent)
+      for (const accessory of active) {
+        const parent = accessory.parent
+        if (!parent) continue
+        if (!rest.has(accessory)) rest.set(accessory, accessory.quaternion.clone())
+        accessory.quaternion.copy(rest.get(accessory)!)
+        if (accessory.name === 'staff') orientStaffToWorldUp(accessory, parent)
+        if (!prone) continue
+        // Плашмя вдоль земли. Длинные аксессуары не служат подпоркой всему телу.
+        const attitude = parent.getWorldQuaternion(new Quaternion()).invert()
+          .multiply(options.root.getWorldQuaternion(new Quaternion()))
+        attitude.multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 2))
+        accessory.quaternion.slerp(attitude, MathUtils.smoothstep(prone, .3, 1))
+      }
     },
     dispose: () => {
       if (disposed) return
@@ -1285,20 +1321,6 @@ function buildBeast(input: NormalizedActorModelInput): { root: Group; rig: Rig }
   return { root, rig }
 }
 
-/** Фишка Элдрина показывает лицо в коре, без второго монументального ствола. */
-function buildEldrinAvatar(input: NormalizedActorModelInput): { root: Group; rig: Rig } {
-  const root = new Group()
-  root.name = `procedural-elder-tree-${input.id}`
-  const rig = newRig(root)
-  const surface = material('#ffffff', { roughness: 1, metalness: 0 })
-  surface.vertexColors = true
-  surface.side = DoubleSide
-  surface.map = eldrinBarkTexture()
-  surface.needsUpdate = true
-  mesh(rig.motion, eldrinOakGeometry('bust'), surface, 'elder-tree-face')
-  return { root, rig }
-}
-
 type DragonSection = [x: number, y: number, z: number, halfWidth: number, halfDepth: number]
 
 /** Эллиптические сечения вдоль позвоночника, конечности или рога. Общие вершины
@@ -1364,7 +1386,15 @@ function dragonWingMembrane(wrist: Vector3, firstTip: Vector3, secondTip: Vector
   return geometry
 }
 
-/** Резервная миниатюра Саргата, когда файл модели недоступен. */
+/** Уточнение по видимому имени не затрагивает ручной выбор и маскировку. */
+function visibleRedDragon(input: NormalizedActorModelInput) {
+  if (input.modelKey || (input.kind !== 'neutral' && input.kind !== 'enemy')) return null
+  if (astohanNpcStyle(input) === 'sargat') return 'sargat'
+  const variant = campaignEnemySlug(input)
+  return variant === 'young-red-dragon' || variant === 'red-dragon-wyrmling' ? variant : null
+}
+
+/** Резервная миниатюра дракона, когда файл модели недоступен. */
 function buildDragon(input: NormalizedActorModelInput): { root: Group; rig: Rig } {
   const root = new Group()
   root.name = `procedural-dragon-${input.id}`
@@ -1470,6 +1500,8 @@ function buildDragon(input: NormalizedActorModelInput): { root: Group; rig: Rig 
     const h = .29 - Math.abs(z-.04)*.18
     dragonLoft(body,'dragon-dorsal-spine-'+i,horn,[[0,h-.015,z,.044,.062],[0,h+.075,z+.025,.032,.045],[0,h+.16,z+.065,.003,.004]],12)
   }
+  const variant = visibleRedDragon(input)
+  if (variant) shapeFallbackDragon(root, variant)
   return { root, rig }
 }
 
@@ -1523,7 +1555,7 @@ const DWARF_PROPORTION_STATES = new WeakMap<Object3D, DwarfProportionState>()
  * остаётся равномерным, а оружие и кисти следуют за смещёнными плечами.
  */
 function applyDwarfHeroProportions(root: Group, input: NormalizedActorModelInput, entry: ActorModelManifestEntry, rig?: Rig) {
-  if (input.kind !== 'hero' || input.modelKey || !['warrior', 'mage', 'rogue'].includes(entry.profile)
+  if ((!rig && input.appearance?.customization) || input.kind !== 'hero' || input.modelKey || !['warrior', 'mage', 'rogue'].includes(entry.profile)
     || !DWARF_SPECIES.test(input.species ?? '')) return
   const torso = objectByName(root, 'rig-torso', 'spine_03', 'spine_02', 'chest')
   const pelvis = objectByName(root, 'rig-pelvis', 'pelvis', 'hips')
@@ -1602,39 +1634,8 @@ type GlbPoseOverlay = {
 /** Направление в кадре тела фигурки: +X — её левая рука, +Y — вверх, +Z — вперёд. */
 type BodyDirection = readonly [number, number, number]
 
-// Позы GLB вызываются из одного синхронного кадра. Общие scratch-объекты
-// убирают краткоживущие Vector3/Quaternion на каждый сустав.
-const POINT_BONE_SCRATCH = {
-  from: new Vector3(),
-  current: new Vector3(),
-  direction: new Vector3(),
-  turn: new Quaternion(),
-  target: new Quaternion(),
-  parent: new Quaternion(),
-}
-
 function lerpDirection(from: BodyDirection, to: BodyDirection, share: number): BodyDirection {
   return [from[0] + (to[0] - from[0]) * share, from[1] + (to[1] - from[1]) * share, from[2] + (to[2] - from[2]) * share]
-}
-
-/**
- * Поворачивает кость так, чтобы отрезок «кость → следующий сустав» смотрел в
- * заданную сторону мира. Работает на любом риге: оси костей Quaternius и
- * KayKit разные, а направление руки — нет.
- */
-function pointBoneAt(bone: Object3D, joint: Object3D, worldDirection: Vector3): void {
-  bone.updateWorldMatrix(true, true)
-  const { from, current, direction, turn, target, parent } = POINT_BONE_SCRATCH
-  bone.getWorldPosition(from)
-  joint.getWorldPosition(current).sub(from)
-  if (current.lengthSq() < 1e-10 || worldDirection.lengthSq() < 1e-10) return
-  direction.copy(worldDirection).normalize()
-  turn.setFromUnitVectors(current.normalize(), direction)
-  target.copy(bone.getWorldQuaternion(target)).premultiply(turn)
-  if (bone.parent) bone.parent.getWorldQuaternion(parent)
-  else parent.identity()
-  bone.quaternion.copy(parent.invert().multiply(target))
-  bone.updateWorldMatrix(false, true)
 }
 
 /**
@@ -1829,7 +1830,7 @@ function createGlbConditionPose(motion: Group, equipmentRig: EquipmentRig) {
       motion.scale.set(1, 1, 1)
       for (const { joint, rotation } of joints) joint.quaternion.copy(rotation)
     },
-    apply(pose: CombatConditionPose | 'death', progress: number) {
+    apply(pose: CombatConditionPose | 'death', progress: number, crawl = 0) {
       const [pitch, roll] = pose === 'death' ? [-.16, -1.45] : combatConditionLean(pose, upright)
       if (pose !== 'fled' && pose !== 'death') {
         const pointLimb = (parts: (Object3D | undefined)[], directions: readonly BodyDirection[], mirror: number) => {
@@ -1845,8 +1846,19 @@ function createGlbConditionPose(motion: Group, equipmentRig: EquipmentRig) {
         motion.getWorldQuaternion(body)
         const recipe = CONDITION_LIMBS[pose]
         for (const { arm, leg, mirror } of limbs) {
-          pointLimb(arm, recipe.arm, mirror)
-          pointLimb(leg, recipe.leg, mirror)
+          if (pose === 'prone' && upright) {
+            // До опоры на предплечья сгибаем колени. При ползании тяга руки
+            // совпадает с выносом противоположного колена.
+            const brace = Math.sin(progress * Math.PI)
+            const reach = crawl * mirror
+            pointLimb(arm, [[.62 - reach * .29, .37 + reach * .49 - brace * .62, .17 + brace * .63],
+              [.04 + reach * .29, .96 - brace * .81, .10 + brace * 1.14]], mirror)
+            pointLimb(leg, [[.1 + Math.max(0, -reach) * .44, -.97, .06 + brace * 1.52],
+              [.04, -.99, .05 - brace * 1.7 - Math.max(0, -reach) * .48]], mirror)
+          } else {
+            pointLimb(arm, recipe.arm, mirror)
+            pointLimb(leg, recipe.leg, mirror)
+          }
         }
         // Паук поджимает лапы: на боку с прямыми лапами он стоял бы на их кончиках.
         for (const { parts, mirror, forward } of spiderLegs) {
@@ -1916,21 +1928,22 @@ function enableActorShadows(root: Group): void {
   })
 }
 
-function addProceduralMethods(model: ActorModel, rig: Rig, authoredPose?: (pose: ActorPose, progress: number) => void) {
+function addProceduralMethods(model: ActorModel, rig: Rig, authoredPose?: (pose: ActorPose, progress: number, crawl?: number) => void) {
   let idleCycle = 0
   let playingIdle = false
   let lastPose: ActorPose | undefined
   let lastFrame: number | undefined
+  let lastCrawl = 0
   let groundPose: PoseGrounding | undefined
   let priming = false
   model.animatedIdle = Boolean(authoredPose || rig.parts.has('head') || rig.parts.has('torso'))
-  const apply = authoredPose ?? ((pose, progress) => {
+  const apply = authoredPose ?? ((pose, progress, crawl = 0) => {
     const grounded = pose === 'death' || isCombatConditionPose(pose)
     if (grounded && !groundPose) {
       resetRig(rig)
       groundPose = preparePoseGrounding(rig.motion)
     }
-    applyProceduralPose(rig, pose, progress, model.appearance, model.profile)
+    applyProceduralPose(rig, pose, progress, model.appearance, model.profile, crawl)
     if (grounded && groundPose && !priming) {
       groundPose.prime(pose, () => {
         priming = true
@@ -1940,17 +1953,18 @@ function addProceduralMethods(model: ActorModel, rig: Rig, authoredPose?: (pose:
       groundPose.apply(pose, progress)
     }
   })
-  const setPose = (pose: ActorPose, progress?: number) => {
+  const setPose = (pose: ActorPose, progress?: number, crawl = 0) => {
     const condition = isCombatConditionPose(pose)
     const nextIdle = Boolean(model.animatedIdle && pose === 'idle' && progress == null)
     const frame = progress ?? (condition ? 1 : 0)
     if (playingIdle && nextIdle) return
-    if ((condition || pose === 'death') && lastPose === pose && lastFrame === frame) return
+    if ((condition || pose === 'death') && lastPose === pose && lastFrame === frame && lastCrawl === crawl) return
     playingIdle = nextIdle
     idleCycle = 0
     lastPose = pose
     lastFrame = frame
-    apply(pose, frame)
+    lastCrawl = crawl
+    apply(pose, frame, crawl)
   }
   model.setPose = setPose
   const refresh = model.update
@@ -1975,20 +1989,13 @@ function addProceduralMethods(model: ActorModel, rig: Rig, authoredPose?: (pose:
 /** Слоты, которые остаются видимыми поверх вылепленного костюма модели. */
 const HELD_LOADOUT_SLOTS = ['main_hand', 'off_hand', 'focus'] as const
 
-/**
- * Металл виден и поверх встроенной одежды героя Quaternius: жрец в чешуе под
- * мантией иначе выглядел магом. Кожа и стёганка остаются под одеждой.
- */
-const SHELL_OVER_OUTFIT = new Set(['armor-chainshirt', 'armor-ringmail', 'armor-scalemail', 'armor-chainmail', 'armor-breastplate', 'armor-halfplate', 'armor-splint', 'armor-plate'])
-
 function visibleLoadout(loadout: PublicLoadout, entry: ActorModelManifestEntry): PublicLoadout {
   if (entry.profile === 'beast' || entry.profile === 'dragon' || entry.profile === 'elder-tree') return {}
   if (entry.outfit !== 'builtin') return loadout
   // Вылепленный костюм KayKit целиком: поверх него — только вещи в руках.
   const sculpted = /\/kaykit\//u.test(entry.url ?? '')
-  return Object.fromEntries(Object.entries(loadout).filter(([slot, value]) => (HELD_LOADOUT_SLOTS as readonly string[]).includes(slot)
-    || (!sculpted && slot === 'cloak')
-    || (!sculpted && slot === 'body' && SHELL_OVER_OUTFIT.has(String((value as { model_key?: string } | null)?.model_key ?? ''))))) as PublicLoadout
+  return Object.fromEntries(Object.entries(loadout).filter(([slot]) => (HELD_LOADOUT_SLOTS as readonly string[]).includes(slot)
+    || (!sculpted && (slot === 'cloak' || slot === 'body')))) as PublicLoadout
 }
 
 function decorateModel(root: Group, input: NormalizedActorModelInput, entry: ActorModelManifestEntry, source: 'glb' | 'procedural', targetHeight: number, glbMotion?: Group, mixer?: AnimationMixer, actions?: Map<ActorPose, AnimationAction>, equipmentController?: AccessoryController, aimPose?: GlbPoseOverlay, attackPose?: GlbPoseOverlay, loadoutController?: ReturnType<typeof createEquipmentController>, styledActions?: Map<string, AnimationAction>): ActorModel {
@@ -2004,7 +2011,7 @@ function decorateModel(root: Group, input: NormalizedActorModelInput, entry: Act
   let disposed = false
   let activeAction: AnimationAction | null = null
   let conditionOverlay: ReturnType<typeof createGlbConditionPose> | undefined
-  let appliedCondition: { pose: ActorPose; frame: number } | undefined
+  let appliedCondition: { pose: ActorPose; frame: number; crawl: number } | undefined
   const wardrobe = loadoutController ?? createEquipmentController(root, {
     height: targetHeight, profile: entry.profile, onChange: () => model.onEquipmentChange?.(),
   })
@@ -2012,10 +2019,13 @@ function decorateModel(root: Group, input: NormalizedActorModelInput, entry: Act
     equipmentStatus: { get: () => wardrobe.status },
     equipmentError: { get: () => wardrobe.error },
   })
+  const plate = heroLook(input, entry) ? root.getObjectByName('fighter-shoulder') : undefined
   model.setAppearance = (value: ActorAppearance | undefined) => {
     if (disposed) return
     const appearance = normalizeAppearance(value)
     model.appearance = appearance
+    // У надетого доспеха свой наплечник поверх базовой одежды.
+    if (plate) plate.visible = !(appearance?.version === 2 && appearance.loadout.body)
     model.equipment = appearance?.equipment
     equipmentController?.setEquipment(appearance?.version === 2 ? 'unarmed' : appearance?.equipment)
     model.equipmentReady = wardrobe.setLoadout(appearance?.version === 2 ? visibleLoadout(appearance.loadout, entry) : {})
@@ -2029,14 +2039,15 @@ function decorateModel(root: Group, input: NormalizedActorModelInput, entry: Act
     wardrobe.rig.orientHeld('left', null)
     wardrobe.rig.orientHeld('right', null)
   }
-  const setGlbPoseInternal = (pose: ActorPose, progress?: number) => {
+  const setGlbPoseInternal = (pose: ActorPose, progress?: number, crawl = 0) => {
     if (disposed) return
     const style = pose === 'attack' ? attackClipStyle(model.appearance) : pose === 'ranged-attack' ? rangedClipStyle(model.appearance) : null
-    const requestedAction = (style ? styledActions?.get(`${pose}:${style}`) : undefined) ?? actions?.get(pose)
+    const heroAction = pose === 'attack' && style ? styledActions?.get(`attack:${heroStrikeStyle(style, mainHandModelKey(model.appearance))}`) : undefined
+    const requestedAction = heroAction ?? (style ? styledActions?.get(`${pose}:${style}`) : undefined) ?? actions?.get(pose)
     const condition = isCombatConditionPose(pose)
     if (glbMotion && (condition || (pose === 'death' && !requestedAction))) {
       const frame = MathUtils.clamp(progress ?? (condition ? 1 : 0), 0, 1)
-      if (appliedCondition?.pose === pose && appliedCondition.frame === frame) return
+      if (appliedCondition?.pose === pose && appliedCondition.frame === frame && appliedCondition.crawl === crawl) return
       releaseAim()
       attackPose?.reset()
       conditionOverlay?.reset()
@@ -2057,12 +2068,18 @@ function decorateModel(root: Group, input: NormalizedActorModelInput, entry: Act
       conditionOverlay ??= createGlbConditionPose(glbMotion, wardrobe.rig)
       const run = pose === 'fled' ? styledActions?.get('walk:run') ?? actions?.get('walk') : undefined
       if (run) sample(run, .18)
-      conditionOverlay.apply(pose, frame)
-      appliedCondition = { pose, frame }
-      equipmentController?.refresh()
+      conditionOverlay.apply(pose, frame, crawl)
+      appliedCondition = { pose, frame, crawl }
+      equipmentController?.refresh(pose === 'prone' ? frame : 0)
+      if (pose === 'prone' && frame > .3) {
+        const attitude = root.getWorldQuaternion(new Quaternion())
+        attitude.multiply(new Quaternion().setFromAxisAngle(new Vector3(1, 0, 0), Math.PI / 2 * MathUtils.smoothstep(frame, .3, 1)))
+        for (const side of ['left', 'right'] as const) wardrobe.rig.orientHeld(side, attitude)
+      }
       return
     }
     if (appliedCondition) {
+      equipmentController?.refresh()
       conditionOverlay?.reset()
       activeAction?.stop()
       activeAction = null
@@ -2128,15 +2145,29 @@ function decorateModel(root: Group, input: NormalizedActorModelInput, entry: Act
       equipmentController?.refresh()
     } else action.paused = false
   }
-  const setGlbPose = (pose: ActorPose, progress?: number) => {
-    setGlbPoseInternal(pose, progress)
+  const crouch = source === 'glb' && input.kind === 'hero' ? createHeroCrouch(root) : undefined
+  let upright = true
+  if (crouch) model.crouch = (hidden, dt, grounded) => {
+    const moving = crouch.update(hidden, dt, grounded && upright)
+    if (moving != null) wardrobe.rig.refresh()
+    return moving
+  }
+  const setGlbPose = (pose: ActorPose, progress?: number, crawl = 0) => {
+    crouch?.restore()
+    upright = pose === 'idle' || pose === 'walk'
+    setGlbPoseInternal(pose, progress, crawl)
     applyDwarfHeroProportions(root, input, entry)
+    updateSteed(root)
+    wardrobe.rig.refresh()
   }
   model.setPose = source === 'glb' ? setGlbPose : model.setPose
   model.update = (deltaSeconds: number) => {
+    crouch?.restore()
     if (!disposed && !appliedCondition && mixer && Number.isFinite(deltaSeconds) && deltaSeconds > 0) mixer.update(Math.min(deltaSeconds, .25))
-    equipmentController?.refresh()
+    equipmentController?.refresh(appliedCondition?.pose === 'prone' ? appliedCondition.frame : 0)
     if (source === 'glb') applyDwarfHeroProportions(root, input, entry)
+    updateSteed(root)
+    wardrobe.rig.refresh()
   }
   if (source === 'glb') for (const pose of ACTOR_POSES) {
     if (pose === 'ranged-attack') model.rangedAttack = (progress?: number) => setGlbPose(pose, progress)
@@ -2145,6 +2176,7 @@ function decorateModel(root: Group, input: NormalizedActorModelInput, entry: Act
   model.dispose = () => {
     if (disposed) return
     disposed = true
+    model.loadBlenderFigure = undefined
     conditionOverlay?.reset()
     mixer?.stopAllAction()
     mixer?.uncacheRoot(root)
@@ -2162,6 +2194,16 @@ const ACTOR_POSES = ['idle', 'walk', 'attack', 'ranged-attack', 'cast', 'hit', '
 
 function parseGltf(loader: GLTFLoader, buffer: ArrayBuffer): Promise<GLTF> {
   return new Promise((resolve, reject) => loader.parse(buffer, MODEL_ROOT, resolve, reject))
+}
+
+function dressNpc(root: Group, input: NormalizedActorModelInput, entry: ActorModelManifestEntry, source: 'glb' | 'procedural') {
+  if (input.modelKey || applyAstohanNpcFigure(root, input, source)) return
+  // Костюм подходит только штатной человеческой основе. Ручной выбор,
+  // авторский силуэт и прочие серверные профили остаются как есть.
+  if (input.kind !== 'neutral' || entry.profile !== 'warrior') return
+  if (entry.key !== 'hero-male' && entry.key !== 'hero-female' && !(source === 'procedural' && entry.key === 'warrior')) return
+  if (dressResident(root, input, source === 'procedural')) return
+  dressTradeNpc(root, input.archetype ?? '', source)
 }
 
 async function createGlbModel(input: NormalizedActorModelInput, entry: ActorModelManifestEntry, options: ActorModelOptions, targetHeight: number): Promise<ActorModel> {
@@ -2183,13 +2225,23 @@ async function createGlbModel(input: NormalizedActorModelInput, entry: ActorMode
   let mixer: AnimationMixer | undefined
   let model: ActorModel | undefined
   try {
-    const clips = prepareAstohanGlb(root, gltf.animations ?? [], entry.key)
+    const clips = entry.profile === 'ghost-maid' ? ghostMaidIdle(root, gltf.animations ?? [])
+      : prepareAstohanGlb(root, gltf.animations ?? [], entry.key)
+    const variant = entry.profile === 'dragon' && visibleRedDragon(input)
+    if (variant) sculptRedDragon(root, variant)
+    let strikes: Map<string, AnimationClip> | undefined
     enableActorShadows(root)
     if (entry.profile === 'ghost-maid') addGhostMaidGlbOverlays(root)
     decorateAstohanHeroFigure(root, input)
     fitToHeight(root, targetHeight, false, false)
+    const defaultSpecies = input.kind === 'hero' && !input.modelKey && /^(?:hero|mage|ranger)-male$/u.test(entry.key)
+      ? speciesLayer(input.species ?? '') : undefined
+    const look = heroLook(input, entry) ?? (defaultSpecies ? appearanceChoices(defaultSpecies)?.presets[0].look : undefined)
+    if (look) customizeHero(root, input.species ?? '', look)
     dressCampaignEnemy(root, input)
-    if (!input.modelKey) applyAstohanNpcFigure(root, input, 'glb')
+    dressNpc(root, input, entry, 'glb')
+    await dressBlenderCharacter(root, input, entry, options, disposeObject)
+    if (look) await attachSpecies(root, motion, input.species ?? '', look, options, disposeObject)
     // Запрос может быть отменён уже после parse callback. Не отдаём компоненту
     // частично готовую сцену и сразу освобождаем поздно пришедший результат.
     if (options.signal?.aborted) {
@@ -2221,8 +2273,12 @@ async function createGlbModel(input: NormalizedActorModelInput, entry: ActorMode
       equipmentController.setEquipment(input.appearance?.version === 2 ? 'unarmed' : input.appearance?.equipment)
       loadoutController = createEquipmentController(root, {
         height: targetHeight, profile: entry.profile, fetcher: options.fetcher, signal: options.signal,
+        equipmentBase: input.kind === 'hero' && options.blender !== false ? entry.equipmentUrl ?? entry.url : undefined,
         onChange: () => (root as ActorModel).onEquipmentChange?.(),
       })
+      if (idleClip && input.kind === 'hero' && entry.url?.includes('/quaternius/heroes-')) {
+        strikes = heroStrikeClips(root, loadoutController.rig, idleClip, targetHeight)
+      }
     } finally {
       calibrationAction?.stop()
       calibrationMixer?.uncacheRoot(root)
@@ -2231,6 +2287,7 @@ async function createGlbModel(input: NormalizedActorModelInput, entry: ActorMode
     const actions = mixer ? new Map<ActorPose, AnimationAction>() : undefined
     const styledActions = mixer ? new Map<string, AnimationAction>() : undefined
     if (mixer && actions && styledActions) {
+      if (strikes) for (const [style, clip] of strikes) styledActions.set(style, mixer.clipAction(clip))
       const infos = clips.map((clip) => ({ clip, info: actorClipInfo(clip.name) }))
       for (const { clip, info } of infos) {
         if (!info) continue
@@ -2274,23 +2331,28 @@ export function createProceduralActorModel(input: ActorModelInput, manifest: Act
   const targetHeight = finitePositive(height, entry.height ?? DEFAULT_HEIGHT)
   const creature = entry.key === 'astohan-mounted-kaelan' ? buildAstohanKaelan(new Group())
     : entry.key === 'astohan-ash-traveler' ? buildAshTraveler()
+    : entry.profile === 'elder-tree' ? buildAncientOak(astohanNpcStyle(normalized) === 'trent')
     : isCampaignSummonKey(entry.key) ? buildCampaignSummon(entry.key) : buildCampaignEnemy(entry.key)
   if (creature) {
     const root = new Group()
     const rig = newRig(root)
     rig.motion.add(creature)
-    const authoredEnemy = entry.key.startsWith('astohan-figure-')
-    fitToHeight(root, targetHeight, true, authoredEnemy)
-    const authoredPose = authoredEnemy ? prepareAstohanFigureRig(rig.motion, creature) : undefined
+    const authoredEnemy = entry.key.startsWith('astohan-figure-') || isCampaignSummonKey(entry.key)
+    const authored = authoredEnemy || entry.key === 'astohan-mounted-kaelan' || entry.key === 'astohan-ash-traveler' || entry.profile === 'elder-tree'
+    fitToHeight(root, targetHeight, true, authored)
+    const authoredPose = authored ? prepareAstohanFigureRig(rig.motion, creature) : undefined
     enableActorShadows(root)
     const model = decorateModel(root, normalized, entry, 'procedural', targetHeight)
+    if (authoredPose && !entry.url) {
+      const id = entry.profile === 'elder-tree' ? (astohanNpcStyle(normalized) === 'trent' ? 'trent' : 'eldrin')
+        : entry.key.replace(/^astohan-(?:figure-)?/u, '')
+      prepareBlenderFigure(model, creature, id, disposeObject)
+    }
     addProceduralMethods(model, rig, authoredPose)
     return model
   }
-  const built = entry.profile === 'elder-tree'
-    ? buildEldrinAvatar(normalized)
-    : entry.profile === 'ghost-maid' ? buildGhostMaidModel(normalized)
-      : entry.profile === 'dragon' ? buildDragon(normalized) : entry.profile === 'beast' ? buildBeast(normalized) : buildHumanoid(normalized, entry.profile)
+  const built = entry.profile === 'ghost-maid' ? buildGhostMaidModel(normalized)
+    : entry.profile === 'dragon' ? buildDragon(normalized) : entry.profile === 'beast' ? buildBeast(normalized) : buildHumanoid(normalized, entry.profile)
   // Встроенная фигурка собрана лицом в −Z, а доска, GLB-модели и слой
   // экипировки считают перёд по +Z. Разворачивается только тело: корень
   // остаётся без поворота, и плащ одежды ложится на спину, а не на грудь.
@@ -2303,7 +2365,7 @@ export function createProceduralActorModel(input: ActorModelInput, manifest: Act
   const equipmentController = createProceduralEquipment(built.rig, entry.profile, PALETTES[entry.profile], normalized)
   fitToHeight(built.root, targetHeight, true, false)
   applyDwarfHeroProportions(built.root, normalized, entry, built.rig)
-  if (!normalized.modelKey) applyAstohanNpcFigure(built.root, normalized)
+  dressNpc(built.root, normalized, entry, 'procedural')
   dressCampaignEnemy(built.root, normalized)
   const model = decorateModel(built.root, normalized, entry, 'procedural', targetHeight, undefined, undefined, undefined, equipmentController)
   addProceduralMethods(model, built.rig)
@@ -2337,5 +2399,12 @@ export async function createActorModel(input: ActorModelInput, options: ActorMod
       if (options.signal?.aborted) throw error
     }
   }
-  return createProceduralActorModel(normalized, manifest, targetHeight)
+  const model = createProceduralActorModel(normalized, manifest, targetHeight)
+  try {
+    if (options.blender !== false && model.loadBlenderFigure) await model.loadBlenderFigure(options)
+    return model
+  } catch (error) {
+    model.dispose()
+    throw error
+  }
 }

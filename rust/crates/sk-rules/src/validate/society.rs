@@ -99,13 +99,42 @@ pub fn check_captive(v: &mut Validation<'_>) -> Step {
     Ok(())
 }
 
+/// Одна проверка для карты игрока, обновления устаревшей добычи и команды подбора.
+pub fn visible_drop_distance(state: &Value, actor: &str, container: &Value) -> Option<f64> {
+    use sk_director::loot_containers::{distance_feet_to, on_current_field};
+    if !on_current_field(state, container)
+        || container["location_id"] != sk_director::loot_containers::scene_loot_location_key(state).ok()?
+    {
+        return None;
+    }
+    if container["world"].is_object() && !sk_core::game::combat_active(state) {
+        return crate::throw_item::world_distance_feet(state, actor, container);
+    }
+    let at = sk_geometry::Point::from_value(Some(container));
+    if crate::tactical_geometry::Scene::new(state).cell(at)?["revealed"] != true
+        || !crate::geometry::sees_tactical_ping(state, actor, at)
+    {
+        return None;
+    }
+    distance_feet_to(state, sk_core::game::player_actor(state, actor), container)
+}
+
 /// Блок 13 (6266–6273): контейнер добычи.
 pub fn check_loot_container(v: &mut Validation<'_>) -> Step {
-    use sk_director::loot_containers::{validate_loot_container_command, LootContainerError, LOOT_CONTAINER_COMMAND_TYPES};
+    if command_type(v) == crate::world_chests::COMMAND {
+        return crate::world_chests::validate(v);
+    }
+    use sk_director::loot_containers::{validate_loot_with_world_reach, LootContainerError, LOOT_CONTAINER_COMMAND_TYPES};
     if !LOOT_CONTAINER_COMMAND_TYPES.contains(&command_type(v).as_str()) {
         return Ok(());
     }
-    match validate_loot_container_command(&v.command, v.state, &v.context.json()) {
+    match validate_loot_with_world_reach(&v.command, v.state, &v.context.json(), |actor, container| {
+        if container["kind"] == "dropped" {
+            return visible_drop_distance(v.state, actor, container)
+                .is_some_and(|feet| feet <= sk_director::loot_containers::LOOT_CONTAINER_REACH_FEET as f64 + 1e-8);
+        }
+        crate::world_chests::reachable(v.state, actor, &container["id"])
+    }) {
         Ok(patch) => {
             assign(&mut v.command, patch);
             Ok(())
@@ -216,9 +245,21 @@ pub fn check_law(v: &mut Validation<'_>) -> Step {
         }
     }
     if kind == "ResolveGuardEncounter" {
+        if v.command["resolution"] == "explain" {
+            return crate::resolve::guard_inquiry::validate_explanation(v.state, &v.command);
+        }
+        if crate::resolve::justice::personal(&v.command) {
+            return crate::resolve::justice::validate(v.state, &v.command);
+        }
+        if v.command.get("case_key").is_some() || v.command.get("explanation").is_some() {
+            return Err(rule("Для объяснения выберите ответ страже на месте", "GUARD_RESOLUTION_FORBIDDEN"));
+        }
         let encounter = guard_encounter_for(v.state);
         if !js::truthy(Some(&encounter)) {
             return Err(rule("Стража сейчас никого не останавливает", "GUARD_ENCOUNTER_NOT_ACTIVE"));
+        }
+        if encounter["actor_id"].is_string() && encounter["actor_id"] != v.command["actor_id"] {
+            return Err(rule("Ответить может только остановленный герой", "ACTOR_FORBIDDEN"));
         }
         if !guard_encounter_is_here(v.state, Some(&encounter)) {
             return Err(rule("Эта стража осталась в другом месте", "GUARD_ENCOUNTER_ELSEWHERE"));

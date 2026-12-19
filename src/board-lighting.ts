@@ -138,6 +138,7 @@ export type LightSource = {
 
 /** Светится ли предмет с таким идентификатором ассета. */
 export function lightSourceAssetId(assetId: string, state?: string): string | null {
+  if (state === 'burning-object' || state === 'burning-intact') return 'campfire'
   if (state === 'toppled' || state === 'broken' || state === 'burned') return null
   const id = String(assetId ?? '')
   const resolved = LIGHT_ASSET_ALIASES[id] ?? id

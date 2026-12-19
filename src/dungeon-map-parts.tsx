@@ -6,7 +6,7 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
-import { ChevronDown, Crown, ScrollText, Swords, X, Bot, PawPrint, Skull, WandSparkles } from 'lucide-react'
+import { Crown, Swords, X, Bot, PawPrint, Skull, WandSparkles } from 'lucide-react'
 import type {
   ActorFootprint,
   BattleEvent,
@@ -33,10 +33,10 @@ import {
   tokenConditionGlyph,
   turnClockPresentation,
 } from './tactical-ui'
-import { fallbackCombatResources, featureResourceName } from './combat-actions'
-import { fallbackSpellResources, spellNameById } from './combat-spells'
+import { featureResourceName } from './combat-actions'
+import { spellNameById } from './combat-spells'
+export { heroResourcesFor } from './hero-combat-catalog'
 import { spellIdFromEffect } from './spell-effects'
-import { localizedQuestClockLabel } from './desktop-ui.mjs'
 import type { SceneVisualTheme } from './scene-art'
 import { factionDisplayName, reputationImpactForTier } from './player-experience'
 import { HIDDEN_LINE_OF_FIRE_REASON, revealedLineOfFireCells } from './line-of-fire.mjs'
@@ -146,7 +146,7 @@ export const RAIL_HEIGHT_KEY = 'skazanie-rail-height-v1'
 export const HUD_ROWS_KEY = 'skazanie-hud-rows-v1'
 export const HUD_ROWS_MIN = 2
 export const HUD_ROWS_MAX = 5
-export const HUD_ROWS_DEFAULT = 3
+export const HUD_ROWS_DEFAULT = 2
 /** Сколько рядов помещается: панель не выше 40 % окна, доска остаётся главной.
     112 px — лоток, вкладки и поля панели, 52 px — ряд плиток с зазором. */
 export function hudRowsLimit(viewportHeight: number) {
@@ -156,13 +156,15 @@ export const SERVER_WIDTH_KEY = 'skazanie-server-width-v1'
 export const TILE_LOCK_KEY = 'skazanie-tiles-locked-v1'
 export const TILE_ORDER_KEY = 'skazanie-tile-order-v1'
 /* Хроника свёрнута во вкладку у края стола: бой и исследование целиком на
-   доске, а слово Рассказчику — одним щелчком по вкладке или «Своё действие». */
+   доске, а слово Рассказчику — одним щелчком по вкладке. */
 export const CHAT_COLLAPSED_KEY = 'skazanie-chat-collapsed-v1'
 /* Высота поля ввода под хроникой: тянется ручкой над полем. */
 export const COMPOSER_HEIGHT_KEY = 'skazanie-composer-height-v1'
 export const MAP_LEGEND_KEY = 'skazanie-map-legend-open-v1'
 export const BASE_ATTACK_ID = '__base-attack__'
 export const SCENE_OBJECT_VERB_LABELS: Record<SceneObjectIntent, string> = {
+  sit: 'Сесть за стол',
+  stand: 'Встать из-за стола',
   inspect: 'Осмотреть',
   open: 'Открыть',
   lockpick: 'Взломать',
@@ -190,6 +192,27 @@ export const PARLEY_TERM_LABELS: Record<ParleyOutcome, { label: string; summary:
  * раз: пока они жили только тут, «колющего» в строке журнала не было вовсе.
  */
 export const SPELL_OPTION_LABELS: Record<string, string> = {
+  line: 'Прямая', ring: 'Кольцо', dome: 'Купол · радиус 3 м', auto: 'По свободному месту',
+  ...Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`panels-${i + 1}`, `${(i + 1) * 3} м`])),
+  chest: 'Сундук', barrel: 'Бочка', footsteps: 'Шаги', bell: 'Звон колокола', knight: 'Рыцарь',
+  dodge: 'Уклоняться', attack: 'Атаковать ближайшего врага в ближнем бою',
+  'cr-quarter': '8 существ до ПО 1/4', 'cr-half': '4 существа до ПО 1/2',
+  'cr-one': '2 существа до ПО 1', 'cr-two': '1 существо до ПО 2',
+  tiny: 'Крошечные', small: 'Маленькие', medium: 'Средние', large: 'Большие', huge: 'Огромные',
+  land: 'Суша', air: 'Воздух', water: 'Вода', earth: 'Земля',
+  skeletal: 'Скелетный', ghostly: 'Призрачный', putrid: 'Гнилой',
+  fury: 'Ярость', despair: 'Уныние', fear: 'Страх',
+  fuming: 'Разъярённая', mirthful: 'Весёлая', tricksy: 'Хитрая',
+  beholder: 'Бехолдер', slaad: 'Слаад', 'star-spawn': 'Звёздное порождение',
+  clay: 'Глина', metal: 'Металл', stone: 'Камень',
+  chromatic: 'Цветной', metallic: 'Металлический', gem: 'Самоцветный',
+  avenger: 'Мститель', defender: 'Защитник',
+  demon: 'Демон', devil: 'Дьявол', yugoloth: 'Юголот',
+  'flame-throw': 'Метнуть сразу',
+  'flame-hold': 'Оставить в ладони',
+  'pull-10': 'Притянуть на 10 футов',
+  'pull-5': 'Притянуть на 5 футов',
+  'pull-0': 'Не притягивать',
   blinded: 'Ослепление',
   deafened: 'Глухота',
   asleep: 'Сон',
@@ -199,7 +222,13 @@ export const SPELL_OPTION_LABELS: Record<string, string> = {
   paralyzed: 'Паралич',
   petrified: 'Окаменение',
   poisoned: 'Отравление',
+  diseased: 'Болезнь',
+  'random-poison': 'Случайный яд',
   exhaustion: 'Истощение',
+  curse: 'Проклятие',
+  'attacks-against-caster': 'Помеха атаке по заклинателю',
+  'waste-action': 'Потеря действия при провале',
+  'hit-point-maximum': 'Снижение максимума хитов',
   enlarge: 'Увеличение',
   reduce: 'Уменьшение',
   'great-tree': 'Великое древо',
@@ -226,6 +255,13 @@ export const SPELL_OPTION_LABELS: Record<string, string> = {
   'sleight-of-hand': 'Ловкость рук',
   stealth: 'Скрытность',
   survival: 'Выживание',
+  wolf: 'Волк', 'brown-bear': 'Бурый медведь', 'dire-wolf': 'Лютый волк', lion: 'Лев',
+  'giant-spider': 'Гигантский паук', 'giant-boar': 'Гигантский кабан',
+  wait: 'Ждите', follow: 'Следуйте за мной', leave: 'Уходите', escort: 'Сопровождайте меня',
+  withdraw: 'Отступайте', north: 'На север', south: 'На юг', east: 'На восток', west: 'На запад',
+  'damage-mirror': 'При уроне · Отражения', 'half-mirror': 'Половина ОЗ · Отражения', 'combat-mirror': 'Начало боя · Отражения',
+  'damage-warm': 'При уроне · Тёплый щит', 'half-warm': 'Половина ОЗ · Тёплый щит', 'combat-warm': 'Начало боя · Тёплый щит',
+  'damage-cold': 'При уроне · Холодный щит', 'half-cold': 'Половина ОЗ · Холодный щит', 'combat-cold': 'Начало боя · Холодный щит',
   approach: 'Подойди',
   drop: 'Брось',
   flee: 'Убегай',
@@ -348,22 +384,6 @@ export function heroResourceShortLabel(key: string, spellName?: SpellNameLookup)
   return HERO_RESOURCE_SHORT_LABELS[key] ?? heroResourceLabel(key).toLocaleLowerCase('ru')
 }
 
-/**
- * Ресурсы героя принадлежат серверной проекции целиком. Fallback нужен только
- * старым снимкам, где карты ресурсов ещё нет; пустая карта — тоже авторитетный
- * ответ и не должна дополняться клиентским каталогом.
- */
-export function heroResourcesFor(
-  state: GameState,
-  actorId: string,
-  player?: Player | null,
-): Record<string, { current: number; max: number }> {
-  const resources = state.mechanics?.resources
-  if (resources && Object.hasOwn(resources, actorId)) return resources[actorId] ?? {}
-  const fallbackPlayer = player ?? undefined
-  return { ...fallbackCombatResources(fallbackPlayer), ...fallbackSpellResources(fallbackPlayer) }
-}
-
 /** Круг ячеек заклинаний — цифра после общего слова «Ячейки», а не имя. */
 export function isSpellSlotPool(key: string): boolean {
   return /^spell_slots_[1-9]$/u.test(key)
@@ -399,8 +419,9 @@ export type CombatDeck = 'all' | 'common' | 'weapon' | 'magic' | 'class' | 'item
    секцией, как у заклинателя в BG3: их много, и они живут по кругам ячеек. */
 export type HotbarSection = 'action' | 'spell' | 'bonus' | 'items'
 export type PendingCombatCommand =
-  | { kind: 'target'; targetId: string; attackMode?: WeaponAttackChoice['attackMode']; attackAbility?: WeaponAttackChoice['attackAbility']; sneakAttack?: boolean }
-  | { kind: 'area'; x: number; y: number }
+  | { kind: 'target'; targetId: string; attackMode?: WeaponAttackChoice['attackMode']; attackAbility?: WeaponAttackChoice['attackAbility']; sneakAttack?: boolean; zephyrStrike?: boolean }
+  | { kind: 'area'; x: number; y: number; combatPoint?: import('./world-combat-measures').CombatPoint }
+  | { kind: 'teleport'; x: number; y: number; combatPoint?: import('./world-combat-measures').CombatPoint; id: string; passengerId?: string }
   | { kind: 'spell-target'; targetId: string }
   | { kind: 'spell-targets'; targetIds: string[] }
   | { kind: 'action-target'; targetId: string }
@@ -438,6 +459,7 @@ export function sceneObjectVerbs(prop: TacticalProp): SceneObjectIntent[] {
 }
 
 export function sceneObjectLabel(prop: TacticalProp) {
+  if (prop.id.startsWith('stormberg:') && prop.transition?.label) return prop.transition.label
   return prop.label?.trim() || (prop.interaction?.pointOfInterest ? 'Точка интереса' : 'Объект сцены')
 }
 
@@ -595,7 +617,10 @@ export function NpcPortrait({ campaignId, npcId, name }: { campaignId: string; n
  * `HARMFUL_SPELL_KINDS` из rules-engine: решает всё равно сервер, здесь он
  * нужен, чтобы не предлагать игроку плитку, которая заведомо вернёт отказ.
  */
-export const castableOutOfCombat = (spell: { kind?: string } | null | undefined) => Boolean(spell && !HARMFUL_SPELL_KINDS.has(String(spell.kind)))
+export const castableOutOfCombat = (spell: { id?: string; target?: string; kind?: string; spellOptions?: string[] } | null | undefined) =>
+  Boolean(spell && (spell.spellOptions?.includes('flame-hold')
+    || spell.target === 'creature' && ['animal-friendship', 'charm-person', 'charm-monster', 'polymorph'].includes(spell.id ?? '')
+    || !HARMFUL_SPELL_KINDS.has(String(spell.kind))))
 
 /**
  * Шапка колонки описания: название, рядом с ним — метки самого действия
@@ -812,37 +837,28 @@ export function BattleRollTokenCallout({ event, context }: { event: BattleEvent;
 }
 
 /**
- * Задачи, обещания и нити отряда. `onResolvePromise` передаётся только
+ * Погода, обещания и репутация на странице задач. `onResolvePromise` передаётся только
  * ведущему: он отмечает обещание исполненным или нарушенным, отношение NPC
  * сдвигает сервер (игроку та же команда — отказ).
  */
-export function PartyQuestHud({ state, onResolvePromise }: { state: GameState; onResolvePromise?: (heroId: string, promiseId: string, status: 'fulfilled' | 'broken') => void }) {
-  const [expanded, setExpanded] = useState(false)
-  const quests = (state.worldMemory?.quests ?? []).filter((quest) => quest.status === 'active')
-  const threads = (state.worldMemory?.threads ?? []).filter((thread) => (
-    !['closed', 'completed', 'resolved'].includes(thread.status ?? 'active')
-  ))
+export function PartyQuestHud({ state, weather, onResolvePromise }: { state: GameState; weather?: GameState['weather']; onResolvePromise?: (heroId: string, promiseId: string, status: 'fulfilled' | 'broken') => void }) {
   // Это уже `npcSocialForViewer`: specific-player и скрытые обещания сервер
   // отрезал до HTTP/SSE. На клиенте нет второго visibility-фильтра и нет
   // чтения persistence-состояния.
   const promises = (state.social?.promises ?? []).filter((promise) => promise.status === 'open')
   const npcNames = new Map((state.social?.npcs ?? []).map((npc) => [npc.id, npc.name]))
   const reputation = state.autonomy?.reputation_standing ?? []
-  if (quests.length === 0 && threads.length === 0 && promises.length === 0 && reputation.length === 0) return null
-  const signalCount = quests.length + threads.length + promises.length
-  return <section className={`party-quest-hud ${expanded ? 'expanded' : ''}`} aria-label="Задачи отряда">
-    <button type="button" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>
-      <ScrollText size={15} />
-      <span>
-        <small>Задачи {quests.length} · Обещания {promises.length} · Нити {threads.length}</small>
-      </span>
-      <ChevronDown size={15} />
-    </button>
-    {reputation.length > 0 && <p className="party-reputation-rule">
-      <Crown size={13} />
-      <span>Слава меняет цены до ±10% и СЛ разговоров до ±3</span>
-    </p>}
-    {expanded && <div>
+  return <aside className="journal-context" aria-label="Обстановка и обещания">
+      {weather?.indicator && <details className="quest-weather">
+        <summary>День {weather.day}, {weather.clock} · {weather.indicator}</summary>
+        <p>{weather.weather_summary}</p>
+        {weather.indoors && <p>Герой под крышей. Погода на броски не влияет.</p>}
+        {weather.effects.map(effect => <p key={effect}>{effect}</p>)}
+      </details>}
+      {reputation.length > 0 && <p className="party-reputation-rule">
+        <Crown size={13} />
+        <span>Слава меняет цены до ±10% и СЛ разговоров до ±3</span>
+      </p>}
       {promises.length > 0 && <section className="party-signal-group">
         <h3>Открытые обещания</h3>
         {promises.map((promise) => <article key={promise.id} className="promise">
@@ -850,25 +866,9 @@ export function PartyQuestHud({ state, onResolvePromise }: { state: GameState; o
           <p>{promise.text}</p>
           <small>{promise.direction === 'party_to_npc' ? 'Обещал отряд' : 'Обещано отряду'}{promise.due_hint ? ` · ${promise.due_hint}` : ''}</small>
           {onResolvePromise && <div className="promise-actions">
-            <button type="button" onClick={() => onResolvePromise(promise.hero_id, promise.id, 'fulfilled')}>Обещание исполнено</button>
-            <button type="button" onClick={() => onResolvePromise(promise.hero_id, promise.id, 'broken')}>Обещание нарушено</button>
+            <button className="game-action is-compact" type="button" onClick={() => onResolvePromise(promise.hero_id, promise.id, 'fulfilled')}>Обещание исполнено</button>
+            <button className="game-action is-danger is-compact" type="button" onClick={() => onResolvePromise(promise.hero_id, promise.id, 'broken')}>Обещание нарушено</button>
           </div>}
-        </article>)}
-      </section>}
-      {threads.length > 0 && <section className="party-signal-group">
-        <h3>Незакрытые нити</h3>
-        {threads.map((thread) => <article key={thread.id} className="thread">
-          <b>{thread.title}</b>
-          {thread.summary && <p>{thread.summary}</p>}
-        </article>)}
-      </section>}
-      {quests.length > 0 && <section className="party-signal-group">
-        <h3>Активные задачи</h3>
-        {quests.map((quest) => <article key={quest.id}>
-          <b>{quest.title}</b>
-          {quest.summary && <p>{quest.summary}</p>}
-          {quest.objectives?.length ? <ul>{quest.objectives.slice(0, 4).map((objective) => <li key={objective}>{objective}</li>)}</ul> : null}
-          {quest.clock && quest.clock.max > 0 && <small>{localizedQuestClockLabel(quest.clock.label)} · {quest.clock.current}/{quest.clock.max}</small>}
         </article>)}
       </section>}
       {reputation.length > 0 && <section className="party-signal-group reputation-impact">
@@ -884,26 +884,24 @@ export function PartyQuestHud({ state, onResolvePromise }: { state: GameState; o
           </div>
         })}</dl>
       </section>}
-      {signalCount === 0 && <p className="party-signals-empty">Открытых задач, обещаний и нитей сейчас нет.</p>}
-    </div>}
-  </section>
+  </aside>
 }
 
-export function CombatTurnClock({ clock, actorName, compact = false }: { clock: GameState['turn_clock']; actorName?: string; compact?: boolean }) {
+export function CombatTurnClock({ clock, actorName, compact = false, inPanel = false }: { clock: GameState['turn_clock']; actorName?: string; compact?: boolean; inPanel?: boolean }) {
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
     setNow(Date.now())
-    if (!clock) return
+    if (!turnClockPresentation(clock)) return
     const timer = window.setInterval(() => setNow(Date.now()), 250)
     return () => window.clearInterval(timer)
-  }, [clock?.deadline_at, clock?.turn_id])
+  }, [clock?.deadline_at, clock?.turn_id, clock?.duration_ms])
   const presentation = turnClockPresentation(clock, now)
   if (!presentation) return null
   /* Компактный вид — для полоски хода: одни цифры и нить таймера, а подпись
      «до автопропуска» уходит в title и aria — в строке шириной с колонку ей
      места нет, а смысл цифр и так ясен из соседства с именем ходящего. */
   const caption = `${clock?.reaction_window_id ? 'Ответ на реакцию' : 'До автопропуска'}${actorName ? ` · ${actorName}` : ''}`
-  return <div
+  const timer = <div
     className={`combat-turn-clock ${compact ? 'compact' : ''} ${presentation.urgent ? 'urgent' : ''} ${presentation.expired ? 'expired' : ''}`}
     role="timer"
     aria-live={presentation.urgent ? 'polite' : 'off'}
@@ -914,6 +912,7 @@ export function CombatTurnClock({ clock, actorName, compact = false }: { clock: 
     <b>{presentation.label}</b>
     <span aria-hidden="true"><i style={{ width: `${presentation.remainingRatio * 100}%` }} /></span>
   </div>
+  return inPanel ? <div className="hud-turn-clock"><small>{clock?.reaction_window_id ? 'На ответ' : 'До пропуска'}</small>{timer}</div> : timer
 }
 
 /** Рамка фишки в момент наведения — якорь для поповера инспектора цели. */

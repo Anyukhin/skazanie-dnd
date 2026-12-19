@@ -6,8 +6,27 @@ import {
   chronicleFollowAfterScroll,
   chronicleMatchesFilter,
   chronicleMessageText,
+  recentChronicleMessages,
   isChronicleNearBottom,
 } from '../src/chat-chronicle.mjs'
+
+test('на столе остаются диалог и важное действие, а все шаги доступны в полной ленте', () => {
+  const messages = [
+    { speaker: 'system', text: 'Бой начался.' },
+    { speaker: 'narrator', text: 'Вы входите в оружейную.' },
+    { speaker: 'player', text: 'Беру длинный меч +1.' },
+    { speaker: 'narrator', text: 'Хороший клинок. Он прошёл со мной две войны.' },
+    { speaker: 'system', text: 'Ингвар проходит 5 фт. Ловушка наносит 4 урона.' },
+    { speaker: 'narrator', text: 'Ингвар перемещается на 5 фт.' },
+    { speaker: 'system', text: 'Ингвар смещается на 10 фт.' },
+    { speaker: 'narrator', text: 'Ингвар проходит 25 фт.' },
+  ]
+  assert.deepEqual(recentChronicleMessages(messages), messages.slice(2, 5))
+  assert.equal(messages.length, 8)
+  const speech = { speaker: 'player', text: 'Ингвар проходит 25 фт.' }
+  const card = { speaker: 'system', letter: {}, text: 'Письмо от Ареса.' }
+  assert.deepEqual(recentChronicleMessages([...messages, speech, card]), [messages[4], speech, card])
+})
 
 test('хроника показывает маршрут без служебных меток и сохраняет обычную речь', () => {
   const route = 'Отряд предлагает отправиться из «Штормберг» в «Митглайд».'
@@ -15,6 +34,13 @@ test('хроника показывает маршрут без служебны
   assert.equal(chronicleMessageText('[РЕШЕНИЕ ГРУППЫ] Идём к озеру'), 'Идём к озеру')
   assert.equal(chronicleMessageText('Говорю: [улыбаюсь] идём к озеру'), 'Говорю: [улыбаюсь] идём к озеру')
   assert.equal(chronicleMessageText('[ДНЕВНИК] Мои заметки'), '[ДНЕВНИК] Мои заметки')
+})
+
+test('Отряд показывает только реплики героев из доступной летописи', () => {
+  assert.equal(chronicleMatchesFilter('player', 'party'), true)
+  assert.equal(chronicleMatchesFilter('system', 'party', true), false)
+  assert.equal(chronicleMatchesFilter('system', 'party'), false)
+  assert.equal(chronicleMatchesFilter('narrator', 'party'), false)
 })
 
 test('desktop chronicle filters the existing speaker contract without losing player narration', () => {

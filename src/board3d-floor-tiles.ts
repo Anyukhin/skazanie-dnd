@@ -1,11 +1,12 @@
 import * as THREE from 'three'
 import { terrainFloorKeyFor } from './board-render'
-import { createTileGroundGeometry, type TileGroundRelief } from './board3d-landscape'
+import { createTileGroundGeometry, type FloorStrip, type TileGroundRelief } from './board3d-landscape'
 import { createTerrainSideGeometry, terrainHeightAt } from './board3d-terrain'
 import { BOARD3D_FLOOR_RELIEF, heightSamplerFromTexture, reliefSubdivisions, type FloorReliefLevel } from './board3d-floor-relief'
 import type { GraphicsStylePack, StyleFloor } from './board3d-style'
 import { cellAt } from './tactical-map-client'
 import { createTurfTexture } from './board3d-turf'
+import { applyRoadWear, roadGravel, roadWear } from './board3d-roads'
 import { createGroundFringeGeometry, createGroundSlopeGeometry, type GroundBlend } from './board3d-ground-blend'
 import type { TacticalCell, TacticalMap } from './types'
 
@@ -118,12 +119,12 @@ export function createStyledFloorMaterial(floor: StyleFloor, textures: FloorText
           vec2 turfUv = ${scale > 0 ? 'floorUv' : 'vMapUv'} * uTurfTiles;
           vec3 leaves = texture2D(uTurf, turfUv).rgb;
           float soil = clamp(dot(diffuseColor.rgb, vec3(.2126,.7152,.0722)) / .173, .55, 1.55);
-          diffuseColor.rgb = mix(diffuseColor.rgb, leaves * soil, .86);
+          diffuseColor.rgb = mix(diffuseColor.rgb, leaves * soil, ${floor.turf === false ? '.77' : '.86'});
           #include <color_fragment>
         `)
       }
     }
-    material.customProgramCacheKey = () => turf ? `board3d-turf-${scale > 0}` : 'board3d-floor-parallax-v1'
+    material.customProgramCacheKey = () => turf ? `board3d-turf-${scale > 0}-${floor.turf !== false}` : 'board3d-floor-parallax-v1'
   }
   return material
 }
@@ -228,6 +229,30 @@ export function buildStyledTerrainSides(map: TacticalMap, pack: GraphicsStylePac
 }
 
 /**
+ * Отсекаем только начало и конец единого буфера плиток. Между ними остаются
+ * и невидимые клетки, зато покрытие по-прежнему рисуется одним вызовом.
+ * У света своя камера, в том числе у каждой из шести граней тени фонаря.
+ */
+export function clipFloorStrips(mesh: THREE.Mesh, strips: FloorStrip[]) {
+  if (strips.length < 2) return
+  const frustum = new THREE.Frustum()
+  const transform = new THREE.Matrix4()
+  const setRange = (camera: THREE.Camera) => {
+    transform.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(mesh.matrixWorld)
+    frustum.setFromProjectionMatrix(transform)
+    let first = 0, last = strips.length - 1
+    while (first <= last && !frustum.intersectsBox(strips[first].bounds)) first++
+    while (last >= first && !frustum.intersectsBox(strips[last].bounds)) last--
+    if (first > last) mesh.geometry.setDrawRange(0, 0)
+    else mesh.geometry.setDrawRange(strips[first].start, strips[last].end - strips[first].start)
+  }
+  const reset = () => mesh.geometry.setDrawRange(0, Infinity)
+  mesh.onBeforeRender = (_renderer, _scene, camera) => setRange(camera)
+  mesh.onBeforeShadow = (_renderer, _scene, _camera, shadowCamera) => setRange(shadowCamera)
+  mesh.onAfterRender = mesh.onAfterShadow = reset
+}
+
+/**
  * Сетки пола стиля по покрытиям. Возвращает группу и освобождение ресурсов;
  * клетки без покрытия в пакете остаются на прежнем полу.
  *
@@ -235,7 +260,7 @@ export function buildStyledTerrainSides(map: TacticalMap, pack: GraphicsStylePac
  * высот покрытия, его сетка пересобирается с опущенными швами и впадинами, и
  * вызывается `onRelief`. До того пол плоский, как прежде.
  */
-export function buildStyledFloors(map: TacticalMap, pack: GraphicsStylePack, { parallax, loadTexture, relief = null, onRelief, blend = null }: { parallax: boolean; loadTexture: StyledFloorTextureLoader; relief?: FloorReliefLevel | null; onRelief?: (key: string, geometry: THREE.BufferGeometry) => void; blend?: GroundBlend | null }) {
+export function buildStyledFloors(map: TacticalMap, pack: GraphicsStylePack, { parallax, loadTexture, relief = null, onRelief, blend = null, continuous = false }: { continuous?: boolean; parallax: boolean; loadTexture: StyledFloorTextureLoader; relief?: FloorReliefLevel | null; onRelief?: (key: string, geometry: THREE.BufferGeometry) => void; blend?: GroundBlend | null }) {
   const group = new THREE.Group()
   group.name = 'styled-floors'
   const keys = new Set<string>()
@@ -246,17 +271,23 @@ export function buildStyledFloors(map: TacticalMap, pack: GraphicsStylePack, { p
   const owned = new Set<{ dispose(): void }>()
   let disposed = false
   const level = relief ? BOARD3D_FLOOR_RELIEF[relief] : null
+  let road: { texture: THREE.Texture; cells: number } | undefined
   for (const key of [...keys].sort()) {
-    const floor = pack.floors[key]
-    const build = (reliefOptions: TileGroundRelief | null = null) => {
+    const wear = key === 'earth' && blend ? roadWear(map) : null
+    // Квадратная кладка сама выглядела как тактическая сетка. Для сплошного
+    // каменного пола берём рваные плиты из того же пакета, включая их рельеф.
+    const source = continuous && key === 'stone' ? pack.floors.flagstone ?? pack.floors[key] : pack.floors[key]
+    const floor = wear ? { ...source, cells: Math.min(source.cells, 3.8) } : source
+    const build = (reliefOptions: TileGroundRelief | null = null, strips?: FloorStrip[]) => {
       const geometry = createTileGroundGeometry(map, {
         include: (_x, _y, cell) => floorKeyForCell(map, cell) === key,
         uvCells: floor.cells,
-        seamless: (cell) => NATURAL_FLOORS.has(floorKeyForCell(map, cell) ?? ''),
+        seamless: (cell) => continuous || NATURAL_FLOORS.has(floorKeyForCell(map, cell) ?? ''),
         surfaceKey: (cell) => floorKeyForCell(map, cell),
         indexForGrass: key === 'grass',
         neutralShade: true,
         relief: reliefOptions,
+        strips,
       })
       geometry.setAttribute('uv1', geometry.attributes.uv)
       return geometry
@@ -270,18 +301,33 @@ export function buildStyledFloors(map: TacticalMap, pack: GraphicsStylePack, { p
       const subdivisions = reliefSubdivisions(cells, level.subdivisions)
       const height = heightSamplerFromTexture(heightTexture, floor.cells * subdivisions)
       if (!height) return
-      const next = build({ subdivisions, depth: floor.relief * level.depthScale, height, surfaceKey: (cell) => floorKeyForCell(map, cell) })
+      const strips: FloorStrip[] = []
+      const next = build({ subdivisions, depth: floor.relief * level.depthScale, height, surfaceKey: (cell) => floorKeyForCell(map, cell) }, strips)
       const previous = mesh.geometry
       mesh.geometry = next
+      clipFloorStrips(mesh, strips)
       owned.delete(previous)
       previous.dispose()
       owned.add(next)
       onRelief?.(key, next)
     }
     const textures = loadFloorTextures(floor, loadTexture, level ? applyRelief : undefined)
-    const turf = key === 'grass' && floor.turf !== false ? createTurfTexture() : undefined
+    // У лугов Асстохана на восемь клеток приходится один рисунок травы.
+    // Подмешиваем мелкие листья, сохраняя светотень и цвет больших пятен.
+    const meadow = map.locationId?.startsWith('astohan-') && floor.cells >= 6
+    const turf = key === 'grass' && (floor.turf !== false || meadow) ? createTurfTexture() : undefined
     if (turf) owned.add(turf)
     const material = createStyledFloorMaterial(floor, textures, { parallax, turf })
+    if (wear) {
+      owned.add(wear.mask)
+      const gravel = level ? null : roadGravel(map, wear.streets)
+      if (gravel) {
+        group.add(gravel)
+        for (const part of [gravel, gravel.geometry, gravel.material]) owned.add(part)
+      }
+      road = { texture: textures.color, cells: floor.cells }
+      applyRoadWear(material, wear.mask, map, floor.cells)
+    }
     mesh = new THREE.Mesh(geometry, material)
     mesh.name = `styled-floor:${key}`
     mesh.receiveShadow = true
@@ -296,6 +342,7 @@ export function buildStyledFloors(map: TacticalMap, pack: GraphicsStylePack, { p
     const slope = blend ? createGroundSlopeGeometry(map, blend, { key, uvCells: floor.cells }) : null
     if (fringe || slope) {
       const fringeMaterial = createStyledFloorMaterial(floor, textures, { parallax: false, turf })
+      if (wear) applyRoadWear(fringeMaterial, wear.mask, map, floor.cells)
       fringeMaterial.polygonOffsetFactor = -2
       fringeMaterial.polygonOffsetUnits = -8
       owned.add(fringeMaterial)
@@ -310,5 +357,5 @@ export function buildStyledFloors(map: TacticalMap, pack: GraphicsStylePack, { p
       }
     }
   }
-  return { group, keys: [...keys].sort(), dispose() { disposed = true; for (const item of owned) item.dispose(); owned.clear() } }
+  return { group, road, keys: [...keys].sort(), dispose() { disposed = true; for (const item of owned) item.dispose(); owned.clear() } }
 }

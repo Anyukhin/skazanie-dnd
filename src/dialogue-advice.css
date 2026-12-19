@@ -1,0 +1,89 @@
+.dialogue-advice, .advice-inbox {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .35em .8em;
+  color: #efd4a1;
+  font: 500 calc(15px * var(--hud-text-scale, 1))/1.35 var(--f-ui, system-ui);
+}
+.dialogue-advice { padding: .4em 0; border-bottom: 1px solid #d5ab6747; }
+.advice-stack {
+  display: grid;
+  gap: 8px;
+  position: fixed;
+  z-index: 45;
+  --advice-top: clamp(96px, 26dvh, 194px);
+  --advice-height: min(60dvh, calc(100dvh - var(--advice-top) - min(26dvh, 196px)));
+  inset: var(--advice-top) 16px auto auto;
+  width: min(340px, calc(100vw - 32px));
+  box-sizing: border-box;
+  max-height: var(--advice-height);
+  grid-auto-rows: max-content;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  pointer-events: auto;
+}
+.advice-inbox {
+  display: grid;
+  grid-template-rows: auto auto minmax(44px, 1fr) auto;
+  align-items: stretch;
+  min-width: 0;
+  box-sizing: border-box;
+  max-height: var(--advice-height);
+  padding: 12px;
+  background: #211b15fa;
+  border: 1px solid #b78c52;
+  border-radius: 6px;
+  box-shadow: 0 6px 24px #100b0780;
+}
+.advice-options {
+  display: grid;
+  align-content: start;
+  gap: .35em;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #b78c52 #211b15;
+  padding: 3px;
+  scroll-padding: 3px;
+}
+.advice-controls { display: flex; gap: .4em; flex-wrap: wrap; }
+.advice-inbox strong { font: 600 1.4em/1.2 var(--f-serif, serif); }
+.advice-inbox small, .dialogue-advice small { width: 100%; color: #dbcbb4; }
+.advice-inbox button, .cinematic-actions section.dialogue-advice > button {
+  display: inline-flex;
+  width: auto;
+  padding: .4em .6em;
+  min-height: 34px;
+  align-items: center;
+  font: inherit;
+  color: #f5dcaa;
+  text-align: left;
+  border: 1px solid #d5ab675c;
+  border-radius: 4px;
+  background: #643e2040;
+  cursor: pointer;
+}
+.advice-inbox button[data-option-id] { width: 100%; }
+.cinematic-actions button[data-dialogue-option] .npc-dialogue-index {
+  flex: none;
+  min-width: 2em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cinematic-actions:has(.advice-show) button[data-dialogue-option]:focus {
+  outline: 2px solid #e8bc78;
+  outline-offset: -2px;
+  background-color: #71482070;
+  color: #fff3d4;
+  opacity: 1;
+}
+@media (max-height: 570px) {
+  .advice-stack { --advice-top: 68px; --advice-height: calc(100dvh - 84px); }
+  .advice-inbox { padding: 8px; }
+}
+.advice-inbox button:is(:hover, [aria-pressed=true]), .cinematic-actions section.dialogue-advice > button:hover {
+  background: #75542c;
+  color: #fff3d4;
+}
+.advice-inbox button:disabled, .dialogue-advice button:disabled { opacity: .6; }

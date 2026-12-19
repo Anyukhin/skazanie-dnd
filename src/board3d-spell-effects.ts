@@ -1,8 +1,12 @@
+import { exactAnchor } from './board3d-metric'
 import * as THREE from 'three'
 import { createAstohanSpellLook3D, usesPrimaryAstohanSpellLook3D } from './astohan-spell-look-3d'
 import { createShowcaseSpellEffect3D } from './spell-showcase-3d'
+import { fireCloud } from './spell-showcase-fire'
+import { batch, softDiscGeometry } from './spell-showcase-kit'
 import { createFamilySpellEffect3D } from './spell-showcase-families'
 import { motifLayer } from './spell-showcase-motifs'
+import { sculptureGeometry } from './spell-sculptures'
 import { spellMotif } from './spell-motifs'
 import { actorPresentationCenter, actorPresentationSize } from './tactical-ui'
 import { terrainHeightAt } from './board3d-terrain'
@@ -11,7 +15,7 @@ import { hasAuthoredSpellLook, isSpellAnimationCue, projectileEndpoints, project
 import type { ActorFootprint, TacticalMap } from './types'
 import type { BoardPoint, CombatAnimationCue, SpellAnimationCue } from './combat-animation'
 
-type SpellEffectActor = BoardPoint & { id: string; footprint?: ActorFootprint }
+type SpellEffectActor = BoardPoint & { id: string; combatPoint?: import('./world-combat-measures').CombatPoint; footprint?: ActorFootprint }
 type SpellEffect3D = {
   group: THREE.Group
   update: (progress: number) => void
@@ -61,6 +65,11 @@ export function actorGroundHeight(map: TacticalMap, actor: SpellEffectActor, anc
 
 export function visualPoint(map: TacticalMap, point: BoardPoint, actor?: SpellEffectActor | null, height = .7) {
   const center = actor ? actorPresentationCenter(map, actor, point) : { x: point.x + .5, y: point.y + .5 }
+  const exact = exactAnchor(actor?.combatPoint, point)
+  if (exact) {
+    center.x += exact.x - point.x - .5
+    center.y += exact.y - point.y - .5
+  }
   const ground = actor ? actorGroundHeight(map, actor, point) : terrainHeightAt(map, point.x, point.y)
   return new THREE.Vector3(center.x, ground + height, center.y)
 }
@@ -302,8 +311,6 @@ function createFireball(
 
   const detail = detailOf(cue)
   const footprint = burstFootprint(map, cue, actors)
-  // Выборка ограничивает только тлеющие клетки. Контур строится по всем
-  // видимым клеткам footprint, иначе в нём появляются разрывы.
   const visibleCells = footprint.visible
   const emberCells = sampledCells(visibleCells, detail === 'full' ? 22 : detail === 'reduced' ? 14 : 6)
   if (!footprint.present.length || !visibleCells.length) return null
@@ -321,7 +328,6 @@ function createFireball(
   const flashMaterial = material(additive(glow('#fff0bc', 1.9), .85))
   const waveMaterial = material(additive(glow('#ffb45c', 1.7), .9))
   const trailMaterial = material(additive(glow('#ff8c38', 1.3), .62))
-  const emberMaterials = ['#ff5a1a', '#ff7426', '#e8401a'].map((color) => material(additive(glow(color, 1), 0)))
   const contourMaterial = material(new THREE.LineBasicMaterial({ color: style.secondary, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }))
   const dome = track(domeGeometry(segments))
   const orb = new THREE.Mesh(track(new THREE.SphereGeometry(.15, detail === 'full' ? 12 : 8, 6)), coreMaterial)
@@ -341,37 +347,44 @@ function createFireball(
   const ground = terrainHeightAt(map, center.x, center.y)
   const from = visualPoint(map, origin, sourceActor, .78)
   const to = areaVisualPoint(map, cue, center, .78)
-  const footprintRadius = visibleCells.reduce((maximum, cell) => Math.max(maximum, Math.hypot(cell.x + .5 - to.x, cell.y + .5 - to.z) + .5), 0)
-  const blastRadius = Math.max(1.2, Math.min(5, footprintRadius || (Number(cue.sizeFeet) || 10) / 5))
-  const emberGeometry = track(new THREE.CircleGeometry(.12, detail === 'full' ? 9 : 6))
+  const blastRadius = Math.max(.2, (Number(cue.sizeFeet) || 10) / 5)
+  const emberMaterial = material(additive('#ff6121', .74, { vertexColors: true }))
+  const coal = batch(group, track(softDiscGeometry(detail === 'full' ? 12 : 7)), emberMaterial, emberCells.length)
   const embers = emberCells.map((cell, index) => {
-    const mesh = new THREE.Mesh(emberGeometry, emberMaterials[index % emberMaterials.length])
-    mesh.rotation.x = -Math.PI / 2
     // Смещение внутри клетки убирает «сетку горошин»: угли лежат вразброс.
     const jitterX = (noise(index * 2.7 + 1.3) - .5) * .5, jitterZ = (noise(index * 5.1 + .7) - .5) * .5
-    mesh.position.set(cell.x + .5 + jitterX, terrainHeightAt(map, cell.x, cell.y) + .035, cell.y + .5 + jitterZ)
-    group.add(mesh)
+    const position = new THREE.Vector3(cell.x + .5 + jitterX, terrainHeightAt(map, cell.x, cell.y) + .035, cell.y + .5 + jitterZ)
     // Клетка загорается, когда до неё доходит фронт взрыва.
     const reach = clamp01(Math.hypot(cell.x + .5 - to.x, cell.y + .5 - to.z) / blastRadius)
-    return { mesh, reach, seed: noise(index + 1) }
+    return { position, reach, seed: noise(index + 1) }
   })
-  const contourKeys = new Set(visibleCells.map((cell) => `${cell.x},${cell.y}`))
+  // Радиус задан заклинанием. Сетка используется только как маска видимости.
   const contourPoints: THREE.Vector3[] = []
-  const edge = (x1: number, z1: number, x2: number, z2: number, y: number) => {
-    contourPoints.push(new THREE.Vector3(x1, y, z1), new THREE.Vector3(x2, y, z2))
+  const rimSegments = detail === 'full' ? 144 : 96
+  const rim = (i: number) => {
+    const angle = i * Math.PI * 2 / rimSegments
+    const x = to.x + Math.cos(angle) * blastRadius, z = to.z + Math.sin(angle) * blastRadius
+    if (!revealedAt(map, Math.floor(x), Math.floor(z))) return null
+    return new THREE.Vector3(x, terrainHeightAt(map, x, z) + .06, z)
   }
-  for (const cell of visibleCells) {
-    const x = cell.x, y = cell.y, level = terrainHeightAt(map, x, y) + .06
-    if (!contourKeys.has(`${x},${y - 1}`)) edge(x, y, x + 1, y, level)
-    if (!contourKeys.has(`${x + 1},${y}`)) edge(x + 1, y, x + 1, y + 1, level)
-    if (!contourKeys.has(`${x},${y + 1}`)) edge(x + 1, y + 1, x, y + 1, level)
-    if (!contourKeys.has(`${x - 1},${y}`)) edge(x, y + 1, x, y, level)
+  let previous = rim(0)
+  for (let i = 1; i <= rimSegments; i++) {
+    const next = rim(i)
+    if (previous && next && rim(i - .5)) contourPoints.push(previous, next)
+    previous = next
   }
   const contour = contourPoints.length
     ? new THREE.LineSegments(track(new THREE.BufferGeometry().setFromPoints(contourPoints)), contourMaterial)
     : null
   if (contour) group.add(contour)
   const blastAllowed = footprint.present.length > 0 && !footprint.fogged
+  const plumes = cue.motion !== 'reduced' ? fireCloud(group, { track, material }, detail, to, ground, blastRadius) : null
+  if (plumes) {
+    group.userData.astohanPrimary = true
+    group.userData.ownsAreaSurface = true
+    haloMaterial.opacity = .22
+    trailMaterial.opacity = .34
+  }
   // Синхронно с плоским drawBurst: взрыв начинается после прилёта шара.
   const arrival = .56
   const explosionStart = arrival
@@ -394,45 +407,49 @@ function createFireball(
       const pulse = 1 + Math.sin(progress * 60) * .08
       orb.position.copy(position); halo.position.copy(position)
       orb.scale.setScalar(pulse); halo.scale.setScalar(1 + travel * .25)
-      orb.visible = halo.visible = progress < arrival && visible(map, { x: position.x, y: position.z })
+      orb.visible = halo.visible = progress <= arrival && visible(map, { x: position.x, y: position.z })
       trail.visible = orb.visible
       if (orb.visible) orientTrail(trail, position, flightPoint(Math.max(0, travel - (detail === 'full' ? .2 : .14)), scratchB), .13 * (1 + travel * .3))
       if (orb.visible) lights.add(position, '#ff9442', 2.2 + travel * 1.2, 4)
 
       const e = clamp01((progress - explosionStart) / (1 - explosionStart))
       const blastVisible = e > 0 && e < 1 && blastAllowed && visible(map, center)
+      plumes?.(position, from, orb.visible, blastVisible, travel, e)
       // Быстрый ease-out: купол почти сразу занимает область, затем медленно
       // поднимается и редеет, открывая фигурки внутри.
       const expand = easeOutCubic(e / .34)
       explosion.position.set(to.x, ground, to.z)
       explosion.scale.set(blastRadius * (.25 + .75 * expand), blastRadius * (.1 + .3 * expand) * (1 + e * .4), blastRadius * (.25 + .75 * expand))
-      shellMaterial.opacity = .62 * smoothstep(0, .06, e) * (1 - smoothstep(.25, .72, e))
+      shellMaterial.opacity = (plumes ? .13 : .62) * smoothstep(0, .06, e) * (1 - smoothstep(.25, .72, e))
       explosion.visible = blastVisible
       if (flame) {
         flame.position.copy(explosion.position)
         flame.scale.set(blastRadius * .55 * (.2 + .8 * expand), blastRadius * .3 * (.2 + .8 * expand), blastRadius * .55 * (.2 + .8 * expand))
-        flameMaterial.opacity = .38 * (1 - smoothstep(.15, .55, e))
+        flameMaterial.opacity = (plumes ? .08 : .38) * (1 - smoothstep(.15, .55, e))
         flame.visible = blastVisible && flameMaterial.opacity > .01
       }
       // Горячее ядро: самая яркая и самая короткая часть вспышки.
       flash.position.set(to.x, ground + .45, to.z)
       flash.scale.setScalar(Math.max(.05, blastRadius * .24 * (.4 + .6 * easeOutCubic(e / .15))))
-      flashMaterial.opacity = .85 * (1 - smoothstep(.04, .24, e))
+      flashMaterial.opacity = (plumes ? .14 : .85) * (1 - smoothstep(.04, .24, e))
       flash.visible = blastVisible && flashMaterial.opacity > .01
       // Ударная волна бежит по полу до края области и гаснет.
       const wave = clamp01(e / .3)
       ring.position.set(to.x, ground + .08, to.z)
       ring.scale.setScalar(Math.max(.2, blastRadius * (.15 + .95 * easeOutQuad(wave))))
-      waveMaterial.opacity = .95 * (1 - wave) ** 1.3
+      waveMaterial.opacity = (plumes ? .51 : .95) * (1 - wave) ** 1.3
       ring.visible = blastVisible && wave < 1
       // Тление: клетки вспыхивают по фронту и медленно остывают, мерцая.
       const smoulder = smoothstep(.12, .35, e) * (1 - smoothstep(.7, 1, e))
-      emberMaterials.forEach((entry, index) => { entry.opacity = .7 * smoulder * (.72 + .28 * Math.sin(e * 34 + index * 2.1)) })
-      for (const ember of embers) {
-        const lit = expand * 1.05 >= ember.reach
-        ember.mesh.scale.setScalar(.7 + .3 * ember.seed + .12 * Math.sin(e * 23 + ember.seed * 6.28))
-        ember.mesh.visible = lit && e > 0 && e < 1 && smoulder > .01 && visible(map, { x: ember.mesh.position.x, y: ember.mesh.position.z })
+      coal.mesh.visible = false
+      for (let i = 0; i < embers.length; i++) {
+        const { position: ember, reach, seed } = embers[i]
+        if (smoulder <= .01 || expand * 1.05 < reach || !visible(map, { x: ember.x, y: ember.z })) { coal.hide(i); continue }
+        const size = .047 + .059 * seed
+        coal.place(i, ember, size, 1, size, smoulder * (.72 + .28 * Math.sin(e * 34 + seed * 12)))
+        coal.mesh.visible = true
       }
+      coal.commit()
       if (contour) {
         const contourProgress = clamp01((e - .04) / .5)
         const vertexCount = Math.floor(contourPoints.length * contourProgress / 2) * 2
@@ -446,10 +463,11 @@ function createFireball(
         lights.add(lightPoint, '#ff8a3a', 6 * peak + 1.1 * smoulder, blastRadius * 1.7)
       }
       if (progress >= 1) lights.clear()
-      group.visible = visible(map, center) && (orb.visible || explosion.visible || flash.visible || ring.visible || contour?.visible === true || embers.some(({ mesh }) => mesh.visible))
+      group.visible = visible(map, center) && (orb.visible || explosion.visible || flash.visible || ring.visible || contour?.visible === true || coal.mesh.visible)
     },
     dispose() {
       group.removeFromParent()
+      group.traverse(child => { if (child instanceof THREE.InstancedMesh) child.dispose() })
       geometries.forEach((geometry) => geometry.dispose())
       materials.forEach((entry) => entry.dispose())
     },
@@ -1081,44 +1099,40 @@ function createGuardianOfFaith(
   group.userData.guardianOfFaith = true
   group.userData.board3dPickable = false
   const ground = terrainHeightAt(map, anchor.x, anchor.y)
-  const center = new THREE.Vector3(anchor.x + .5, ground, anchor.y + .5)
-  const ghost = material(new THREE.MeshStandardMaterial({
-    color: '#8b91a6', emissive: '#222a45', emissiveIntensity: .7,
-    transparent: true, opacity: detail === 'minimal' ? .38 : .66,
-    roughness: .7, metalness: .1, depthWrite: false,
+  group.position.set(anchor.x + .5, ground, anchor.y + .5)
+  // Общая точка опоры не уезжает с клетки при раскрытии мантии.
+  const ghost = material(new THREE.MeshBasicMaterial({
+    transparent: true, vertexColors: true, depthWrite: false, side: THREE.DoubleSide, forceSinglePass: true,
   }))
-  const gold = material(new THREE.MeshStandardMaterial({
-    color: '#f1d58b', emissive: '#7d5e2d', emissiveIntensity: 1.1,
-    transparent: true, opacity: .8, roughness: .42, metalness: .32, depthWrite: false,
-  }))
-  const torso = new THREE.Mesh(track(new THREE.CapsuleGeometry(.23, .72, 3, detail === 'full' ? 8 : 6)), ghost)
-  torso.position.set(center.x, center.y + .64, center.z)
-  group.add(torso)
-  const head = new THREE.Mesh(track(new THREE.SphereGeometry(.15, detail === 'full' ? 10 : 7, 5)), ghost)
-  head.position.set(center.x, center.y + 1.22, center.z)
-  group.add(head)
-  const shield = new THREE.Mesh(track(new THREE.CylinderGeometry(.26, .30, .07, 6)), gold)
-  shield.rotation.x = Math.PI / 2
-  shield.position.set(center.x - .30, center.y + .72, center.z + .03)
-  group.add(shield)
-  const spear = new THREE.Mesh(track(new THREE.CylinderGeometry(.025, .035, 1.55, 6)), gold)
-  spear.position.set(center.x + .30, center.y + .75, center.z)
-  spear.rotation.z = -.08
-  group.add(spear)
-  const blade = new THREE.Mesh(track(new THREE.ConeGeometry(.09, .25, 4)), gold)
-  blade.position.set(center.x + .30, center.y + 1.61, center.z)
-  group.add(blade)
-  group.traverse(object => { object.frustumCulled = false; object.raycast = () => {} })
+  const gold = material(ghost.clone())
+  const part = (shape: 'mantle' | 'hood' | 'aegis' | 'halo' | 'scepter', x: number, y: number, z: number, trim = false) => {
+    const mesh = new THREE.Mesh(track(sculptureGeometry(shape, trim ? '#ffe4a0' : '#6893d7')), trim ? gold : ghost)
+    mesh.position.set(x, y, z)
+    mesh.name = 'spell:' + shape
+    mesh.raycast = () => {}
+    group.add(mesh)
+    return mesh
+  }
+  part('mantle', 0, 0, 0)
+  part('hood', 0, 1.68, .01)
+  part('aegis', -.45, 1.01, .424).scale.setScalar(.81)
+  part('scepter', .55, 0, .35, true)
+  const halo = part('halo', 0, 1.68, -.17, true)
+  group.userData.spellMotif = 'guardian'
+  group.userData.astohanPrimary = true
+
   return {
     group,
     update(progressValue) {
       const progress = clamp01(progressValue)
-      const fade = Math.max(.68, Math.sin(Math.PI * Math.min(1, progress)))
+      const fixed = cue.motion === 'reduced'
+      const rise = fixed ? 1 : Math.min(1, progress / .44)
+      const fade = fixed ? 1 : rise * clamp01((1 - progress) / .16)
       ghost.opacity = (detail === 'minimal' ? .38 : .66) * fade
       gold.opacity = .8 * fade
       group.visible = visible(map, anchor) && fade > .015
-      const pulse = cue.motion === 'reduced' ? 1 : .97 + .03 * Math.sin(progress * Math.PI * 2)
-      group.scale.setScalar(pulse)
+      group.scale.y = .16 + .84 * (1 - (1 - rise) ** 3)
+      halo.rotation.z = fixed ? 0 : (1 - progress) * .78
     },
     dispose() {
       group.removeFromParent()
@@ -1667,7 +1681,7 @@ function createChannel(
   if (silenceRing) { silenceRing.rotation.x = -Math.PI / 2; group.add(silenceRing) }
   const cancellation = variant === 'cancellation' && cue.motion !== 'reduced' && !targetOutcomeIsMiss(cue, cue.targetId)
     ? spellMotif(spellIdFromEffect(cue.spellId)) : undefined
-  const breaking = cancellation ? motifLayer({ group, track, material }, cancellation, style.secondary, [{ feet: center }]) : null
+  const breaking = cancellation ? motifLayer({ group, track, material }, cancellation, style.secondary, [{ feet: center }], detail) : null
   const cancellationRing = variant === 'cancellation'
     ? new THREE.Mesh(track(new THREE.TorusGeometry(.58, .026, 6, detail === 'full' ? 22 : 14)), variantMaterial!)
     : null
@@ -2136,7 +2150,8 @@ export function createSpellEffect3D(
   // Образцовые эффекты (как «Огненный шар»): свой вид целиком, без штампов.
   const showcase = createShowcaseSpellEffect3D(cue, actors, map)
   if (showcase) return withoutFrustumCulling(showcase)
-  if (!isSpellAnimationCue(cue) || spellIdFromEffect(cue.spellId) === 'fireball') {
+  if (!isSpellAnimationCue(cue) || spellIdFromEffect(cue.spellId) === 'fireball'
+    || (cue.kind === 'burst' && cue.spellId === 'guardian-of-faith')) {
     return withoutFrustumCulling(createSpellEffect3DUnculled(cue, actors, map))
   }
   // Семейный эффект (форма × стихия, `spell-showcase-families.ts`) — у всех

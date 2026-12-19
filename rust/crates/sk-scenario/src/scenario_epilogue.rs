@@ -24,9 +24,9 @@ use crate::util::{array, head, is_str, js_len, squash, string_of};
 /// Ключ факта, которым помечен составной эпилог в `epilogue_fact_keys`
 /// жизненного цикла: такой эпилог записан в событии целиком и читается оттуда.
 pub const SCENARIO_EPILOGUE_KEY: &str = "scenario-epilogue:v1";
-/// Правда об Аресе: признание его рукой, клятва отряда в договоре, правда
-/// известна только отряду, правда скрыта.
-pub const ARES_FATES: [&str; 4] = ["confessed", "sworn", "revealed", "hidden"];
+/// Подпись и обещание отряда различаются и при передаче дела Совету.
+/// Публичное слушание не означает, что суд уже вынес решение.
+pub const ARES_FATES: [&str; 7] = ["confessed", "sworn", "revealed", "hidden", "signed_council", "sworn_council", "hearing"];
 /// Ломар и лес: три исхода развилки линии А и «линия не тронута».
 pub const LOMAR_FATES: [&str; 4] = ["dissuaded", "barrier_broken", "defeated", "untouched"];
 /// Каэлан: освобождён, уничтожен, замок стоит.
@@ -71,6 +71,8 @@ pub struct EpilogueFates {
     pub tear_held: bool,
     pub gedrik: Option<&'static str>,
     pub wergild_cp: Option<i64>,
+    /// Условия клятвы, если вместо полной виры внесён задаток.
+    pub wergild_oath: Option<String>,
     /// Решения по раскрытым осведомителям в порядке данных сценария.
     pub informants: Vec<(String, &'static str)>,
 }
@@ -125,15 +127,21 @@ fn known(list: &[&'static str], value: &str) -> Option<&'static str> {
 /// `None` — у сценария нет договора с условием правды.
 fn ares_fate(state: &Value) -> Option<&'static str> {
     let treaty = scenario_treaty_rules(state)?;
-    let signed = match state.get("dialogues") {
-        Some(Value::Object(map)) => map.values().any(|entry| array(entry.get("flags")).iter().any(|flag| is_str(Some(flag), SIGNED_CONFESSION_FLAG))),
-        Some(Value::Array(items)) => items.iter().any(|entry| array(entry.get("flags")).iter().any(|flag| is_str(Some(flag), SIGNED_CONFESSION_FLAG))),
-        _ => false,
+    let has_flag = |flag: &str| {
+        let matches = |entry: &Value| array(entry.get("flags")).iter().any(|item| is_str(Some(item), flag));
+        match state.get("dialogues") {
+            Some(Value::Object(map)) => map.values().any(matches),
+            Some(Value::Array(items)) => items.iter().any(matches),
+            _ => false,
+        }
     };
-    Some(if signed {
-        "confessed"
+    let council = crate::protected_npcs::crown_independent(state);
+    Some(if has_flag(SIGNED_CONFESSION_FLAG) {
+        if council { "signed_council" } else { "confessed" }
+    } else if has_flag("astohan-public-hearing") {
+        "hearing"
     } else if js::is_true(treaty.get("concluded")) {
-        "sworn"
+        if council { "sworn_council" } else { "sworn" }
     } else if js::is_true(treaty.get("truth_revealed")) {
         "revealed"
     } else {
@@ -194,6 +202,14 @@ fn informant_fates(state: &Value) -> Vec<(String, &'static str)> {
 pub fn scenario_epilogue_fates(state: &Value) -> Option<EpilogueFates> {
     let scenario = campaign_scenario(state)?;
     let ending = scenario_ending(state)?;
+    let wergild_cp = wergild_paid_cp(state);
+    let wergild = &state[crate::line_outcomes::SCENARIO_LINES_KEY]["wergild"];
+    let wergild_oath = match (wergild_cp, wergild["promised_cp"].as_i64()) {
+        (Some(paid), Some(debt)) if wergild["oath"] == true && debt > 0 && gedrik_outcome(state) == Some("protected") => {
+            Some(wergild_oath_summary(state, paid, debt))
+        }
+        _ => None,
+    };
     Some(EpilogueFates {
         ending: string_of(ending.get("id")),
         ares: ares_fate(state),
@@ -201,7 +217,8 @@ pub fn scenario_epilogue_fates(state: &Value) -> Option<EpilogueFates> {
         kaelan: kaelan_fate(state, scenario),
         tear_held: tear_held(state, scenario),
         gedrik: gedrik_outcome(state).and_then(|outcome| known(&GEDRIK_FATES, outcome)),
-        wergild_cp: wergild_paid_cp(state).filter(|amount| *amount > 0),
+        wergild_cp,
+        wergild_oath,
         informants: informant_fates(state),
     })
 }
@@ -211,6 +228,16 @@ pub fn coins_label(copper: i64) -> String {
     let (gold, silver, copper) = (copper / 100, copper % 100 / 10, copper % 10);
     let parts: Vec<String> = [(gold, "зм"), (silver, "см"), (copper, "мм")].iter().filter(|(amount, _)| *amount > 0).map(|(amount, unit)| format!("{amount} {unit}")).collect();
     parts.join(" ")
+}
+
+/// Один текст для публичного факта и развязки. Срок назван в условиях
+/// клятвы, суммы берём из расчёта команды или из уже записанного договора.
+pub fn wergild_oath_summary(state: &Value, paid: i64, debt: i64) -> String {
+    let oath = crate::scenario_lines::treaty_terms_rules(state)
+        .and_then(|terms| terms.pointer("/wergild/promise_text"))
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    format!("Саргат получил задаток {}. Остаток виры — {}. {oath}", coins_label(paid), coins_label(debt)).trim_end().to_string()
 }
 
 /// Эпилог из данных сценария и судеб. `None` — у развязки нет составных
@@ -244,7 +271,9 @@ pub fn compose_scenario_epilogue(scenario: &Value, fates: &EpilogueFates) -> Opt
     if let Some(fate) = fates.gedrik {
         push(format!("scenario-fate:gedrik:{fate}"), variant("gedrik", fate), GEDRIK_NPC);
     }
-    if let Some(amount) = fates.wergild_cp.filter(|amount| *amount > 0) {
+    if let Some(oath) = fates.wergild_oath.as_ref().filter(|_| fates.ending == "treaty") {
+        push("scenario-fate:wergild:oath".into(), oath.clone(), "");
+    } else if let Some(amount) = fates.wergild_cp.filter(|amount| *amount > 0) {
         let text = variant("wergild", "paid");
         push(format!("scenario-fate:wergild:paid:{amount}"), if text.is_empty() { text } else { text.replace("{amount}", &coins_label(amount)) }, "");
     }

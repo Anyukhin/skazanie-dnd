@@ -39,6 +39,9 @@ const DEFAULT_OPENROUTER_MODELS: &str = "openrouter/free";
 /// Все настройки процесса.
 #[derive(Clone)]
 pub struct Config {
+    pub(crate) botchat_dir: Option<PathBuf>,
+    pub(crate) local_voice_manifest: Option<PathBuf>,
+    pub(crate) ambient: Option<crate::ambient_engine::Source>,
     /// `AGENT_HOST || '0.0.0.0'`.
     pub host: String,
     /// `Number(AGENT_PORT || 8787)`; допустимость порта проверяет `main.rs`.
@@ -49,6 +52,8 @@ pub struct Config {
     pub dist_dir: PathBuf,
     /// `String(ADMIN_SETUP_TOKEN || '')`.
     pub admin_setup_token: String,
+    /// Хеш ключа запуска для локальной игры по приглашениям. Не входит в Debug.
+    pub(crate) friends_owner_hash: Option<String>,
     /// `COOKIE_SECURE === 'true'`.
     pub cookie_secure: bool,
     /// `ROUTERAI_API_KEY || ''` — значение не печатается (`Debug` его скрывает).
@@ -93,8 +98,8 @@ pub struct Config {
     pub openrouter_api_key: String,
     /// В production фиксирован openrouter.ai; loopback override только в тестах.
     pub openrouter_base_url: String,
-    /// `Number(DND_COMBAT_TURN_TIMEOUT_MS || 120000)`.
-    pub combat_turn_timeout_ms: f64,
+    /// Прежний режим только для эталонного теста координатора.
+    pub combat_turn_timeout_ms: Option<i64>,
     /// `DND_IMAGE_MODEL || 'openai/gpt-image-1'`.
     pub image_model: String,
     /// `['on','true','1','yes'].includes(String(DND_RUNTIME_IMAGE_GENERATION ?? '').trim().toLowerCase())`.
@@ -180,6 +185,10 @@ fn unique(values: impl IntoIterator<Item = String>) -> Vec<String> {
 }
 
 impl Config {
+    pub fn friends_mode(&self) -> bool {
+        self.friends_owner_hash.is_some()
+    }
+
     /// Настройки из окружения процесса. `root` — корень данных
     /// (`sk_core::data_root`), клиент раздаётся из его `dist/`; хранилище по
     /// умолчанию — `storage/` в текущем каталоге, как у JS.
@@ -216,11 +225,17 @@ impl Config {
         let ollama_base_url = ollama_base_url.strip_suffix('/').map_or_else(|| ollama_base_url.clone(), str::to_string);
         let storage_dir = non_empty(env("DND_STORAGE_DIR")).map_or_else(|| cwd.join("storage"), |dir| absolute(cwd, Path::new(&dir)));
         Self {
+            ambient: crate::ambient_engine::Source::from_env(env, &storage_dir),
+            botchat_dir: non_empty(env("SKAZANIE_BOTCHAT_DIR")).map(PathBuf::from),
+            local_voice_manifest: non_empty(env("SKAZANIE_LOCAL_VOICE_MANIFEST")).map(PathBuf::from),
             host: non_empty(env("AGENT_HOST")).unwrap_or_else(|| "0.0.0.0".to_string()),
             port: env_number(env, "AGENT_PORT", 8787.0),
             storage_dir,
             dist_dir: root.join("dist"),
             admin_setup_token: non_empty(env("ADMIN_SETUP_TOKEN")).unwrap_or_default(),
+            friends_owner_hash: non_empty(env("DND_FRIENDS_OWNER_KEY")).map(|key| {
+                if key.trim().len() < 32 { String::new() } else { sk_core::hash::sha256_hex(key) }
+            }),
             cookie_secure: env("COOKIE_SECURE").as_deref() == Some("true"),
             api_key,
             base_url,
@@ -243,7 +258,7 @@ impl Config {
             ollama_base_url,
             openrouter_api_key,
             openrouter_base_url: openrouter_test_url(env).unwrap_or_else(|| DEFAULT_OPENROUTER_BASE_URL.to_string()),
-            combat_turn_timeout_ms: env_number(env, "DND_COMBAT_TURN_TIMEOUT_MS", 120_000.0),
+            combat_turn_timeout_ms: None,
             image_model: non_empty(env("DND_IMAGE_MODEL")).unwrap_or_else(|| DEFAULT_IMAGE_MODEL.to_string()),
             runtime_image_generation: ["on", "true", "1", "yes"].contains(&lowered(env("DND_RUNTIME_IMAGE_GENERATION")).as_str()),
             architect_alert_threshold: env_number(env, "DND_ARCHITECT_ALERT_THRESHOLD", sk_agents_base::architect_usage::DEFAULT_ARCHITECT_ALERT_THRESHOLD as f64),

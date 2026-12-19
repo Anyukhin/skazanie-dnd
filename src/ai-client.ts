@@ -1,4 +1,4 @@
-import type { AiHealth, AiTurnResult, CharacterCreationCatalog, DiceRollEvent, GameState, PendingCheck, PlayerRequestKind, RollResult, RulesetProfileDescriptor } from './types'
+import type { AiHealth, AiTurnResult, CatalogPolicy, CharacterCreationCatalog, DiceRollEvent, GameState, PendingCheck, PlayerRequestKind, RollResult, RulesetProfileDescriptor } from './types'
 
 const MEMORY_TRANSPORT_HEADER = 'X-Memory-Transport'
 export const MEMORY_TRANSPORT_VERSION = 'v2'
@@ -118,15 +118,38 @@ export async function getAiHealth(): Promise<AiHealth> {
   return response.json() as Promise<AiHealth>
 }
 
-export async function getCharacterCreationCatalog(rulesetId: RulesetProfileDescriptor['id']): Promise<CharacterCreationCatalog> {
+function hasCatalogPolicy(body: CharacterCreationCatalog, id: CatalogPolicy['id']): boolean {
+  const policy = body.catalog_policy
+  if (policy?.id !== id || !isRecord(policy.class_spell_ids)) return false
+  if (!Array.isArray(body.phb?.feats) || !body.phb.feats.length) return false
+  const ids = (list: unknown) => Array.isArray(list) && list.every(entry => typeof entry === 'string' && entry.trim())
+  const required = [policy.spell_ids, policy.subclass_ids, policy.feature_ids, policy.class_action_ids]
+  // У отдельного класса может не быть магии, у всего набора книг — есть.
+  const classSpells = Object.values(policy.class_spell_ids)
+  return required.every(list => ids(list) && list.length > 0)
+    && classSpells.every(ids) && classSpells.some(list => list.length > 0)
+}
+
+export async function getCharacterCreationCatalog(
+  rulesetId: RulesetProfileDescriptor['id'],
+  catalogPolicyId?: CatalogPolicy['id'],
+  signal?: AbortSignal,
+): Promise<CharacterCreationCatalog> {
+  if (catalogPolicyId !== undefined && (rulesetId !== 'dnd_5e_2014' || catalogPolicyId !== 'phb-2014-core-v1')) {
+    throw new Error('Этот набор книг недоступен для текущей редакции.')
+  }
+  const query = catalogPolicyId ? '?catalog_policy_id=' + encodeURIComponent(catalogPolicyId) : ''
   const response = await fetchWithTimeout(
-    `/api/rulesets/${encodeURIComponent(rulesetId)}/character-creation`,
-    {},
+    `/api/rulesets/${encodeURIComponent(rulesetId)}/character-creation${query}`,
+    { signal },
     10_000,
     'Сервер не отдал каталог создания героя вовремя',
   )
   const body = await response.json().catch(() => null) as (CharacterCreationCatalog & { error?: string }) | null
-  if (!response.ok || !body?.ruleset_id) throw new Error(body?.error || 'Каталог создания героя недоступен')
+  if (!response.ok || body?.ruleset_id !== rulesetId) throw new Error(body?.error || 'Каталог создания героя недоступен')
+  if (catalogPolicyId ? !hasCatalogPolicy(body, catalogPolicyId) : body.catalog_policy !== undefined) {
+    throw new Error('Набор книг в каталоге не соответствует кампании. Повторите загрузку.')
+  }
   return body
 }
 

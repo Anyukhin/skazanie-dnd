@@ -90,6 +90,19 @@ pub fn merchant_command_fingerprint(command: &Value) -> String {
             semantic.insert("stock_id".into(), Value::String(field(command, "stock_id")));
             semantic.insert("quantity".into(), number_value(get(Some(command), "quantity")));
         }
+        "BarterItems" => {
+            for (key, id) in [("offer", "item_id"), ("request", "stock_id")] {
+                if let Some(lines) = command[key].as_array() {
+                    let mut basket: Vec<_> = lines.iter().map(|line| json!([line[id],line["quantity"]])).collect();
+                    basket.sort_by(|a,b| a[0].as_str().cmp(&b[0].as_str()));
+                    semantic.insert(key.into(),Value::Array(basket));
+                }
+            }
+            semantic.insert("gold_cp".into(), command["gold_cp"].clone());
+            if let Some(payout) = command.get("expected_payout_cp") {
+                semantic.insert("expected_payout_cp".into(), payout.clone());
+            }
+        }
         "SellItem" => {
             semantic.insert("item_id".into(), Value::String(field(command, "item_id")));
             semantic.insert("quantity".into(), number_value(get(Some(command), "quantity")));
@@ -151,7 +164,7 @@ pub fn item_command_fingerprint(command: &Value) -> String {
 /// `makeAttackCommandFingerprint(command)` (690–702).
 pub fn make_attack_command_fingerprint(command: &Value) -> String {
     let source = Some(command);
-    digest(&json!({
+    let mut fields = json!({
         "type": "MakeAttack",
         "actor_id": field(command, "actor_id"),
         "target_id": field(command, "target_id"),
@@ -160,20 +173,47 @@ pub fn make_attack_command_fingerprint(command: &Value) -> String {
         "attack_ability": field(command, "attack_ability"),
         "sneak_attack": js::is_true(get(source, "sneak_attack")),
         "knock_out": js::is_true(get(source, "knock_out")),
-    }))
+    });
+    if js::is_true(get(source, "zephyr_strike")) {
+        fields["zephyr_strike"] = json!(true);
+    }
+    if let Some(id) = command.get("resident_id") {
+        fields["resident_id"] = id.clone();
+    }
+    digest(&fields)
 }
 
 /// `makeAttackPrimaryEvent(event)` (748–751).
 fn make_attack_primary_event(event: &Value) -> bool {
     let kind = get(Some(event), "event_type").and_then(Value::as_str);
-    kind == Some("AttackResolved") || (kind == Some("CombatActionUsed") && get(get(Some(event), "payload"), "action_id").and_then(Value::as_str) == Some("sanctuary-blocked"))
+    kind == Some("AttackResolved")
+        || (kind == Some("PartyDecisionOpened") && event["payload"]["request_command_type"] == "MakeAttack")
+        || (kind == Some("CombatActionUsed") && get(get(Some(event), "payload"), "action_id").and_then(Value::as_str) == Some("sanctuary-blocked"))
 }
 
 /// `makeAttackEventFingerprints(events)` (759–765): отпечатки атак коммита;
 /// удар из исследования, отложенный до хода героя, несёт `CombatStarted`.
 pub fn make_attack_event_fingerprints(events: Option<&Value>) -> Vec<String> {
     let mut found: Vec<Option<&Value>> = Vec::new();
+    let mut pending = None;
     for event in list(events) {
+        match event.get("event_type").and_then(Value::as_str) {
+            Some("ReactionWindowOpened") => {
+                // До решения о перебросе или защите AttackResolved ещё нет.
+                // Учитываем только сохранённую сервером команду с собственным
+                // отпечатком. Сама по себе пауза ничего не подтверждает.
+                pending = event.pointer("/payload/pending_command").filter(|command| {
+                    command.get("command_type").and_then(Value::as_str) == Some("MakeAttack")
+                        && js::is_true(command.get("server_authoritative"))
+                        && command.get("actor_id") == event.get("actor_id")
+                        && command.get("request_fingerprint").and_then(Value::as_str).is_some_and(|stamp| stamp == make_attack_command_fingerprint(command))
+                });
+            }
+            // Автоматическая реакция может открыть и закрыть окно в одном
+            // коммите. Тогда запрос подтверждает только завершённая атака.
+            Some("ReactionWindowClosed") => pending = None,
+            _ => {}
+        }
         if make_attack_primary_event(event) {
             found.push(get(get(Some(event), "payload"), "request_fingerprint"));
             continue;
@@ -186,6 +226,9 @@ pub fn make_attack_event_fingerprints(events: Option<&Value>) -> Vec<String> {
         if get(opening, "status").and_then(Value::as_str) == Some("deferred") && get(opening, "command_type").and_then(Value::as_str) == Some("MakeAttack") {
             found.push(get(opening, "request_fingerprint"));
         }
+    }
+    if let Some(command) = pending {
+        found.push(command.get("request_fingerprint"));
     }
     found.into_iter().filter(|value| js::truthy(*value)).map(js::string).collect()
 }
@@ -260,19 +303,22 @@ pub fn assert_make_attack_result_fingerprint(result: &Value, commands: &[Value])
 }
 
 /// События, чей `payload.request_fingerprint` подтверждает вход в бой с NPC.
-pub const NPC_COMBAT_PRIMARY_EVENT_TYPES: &[&str] = &["EncounterCreated"];
+pub const NPC_COMBAT_PRIMARY_EVENT_TYPES: &[&str] = &["EncounterCreated", "PartyDecisionOpened"];
 /// События отдыха с отпечатком запроса.
 pub const REST_PRIMARY_EVENT_TYPES: &[&str] = &["RestStarted", "HitPointDieSpent", "RestCompleted"];
 /// События действий с предметом с отпечатком запроса.
 pub const ITEM_PRIMARY_EVENT_TYPES: &[&str] = &["ItemEquipped", "ItemUnequipped", "ItemTransferred", "ItemAttunementChanged", "ItemUsed", "MagicItemActivationChanged"];
 /// Событие обыска с отпечатком запроса.
-pub const LOOT_PRIMARY_EVENT_TYPES: &[&str] = &["LootContainerTaken"];
+pub const LOOT_PRIMARY_EVENT_TYPES: &[&str] = &["LootContainerTaken", "LootContainerCreated"];
 /// События развития героя с отпечатком запроса.
 const CHARACTER_BUILD_EVENT_TYPES: &[&str] = &["CharacterChoicesUpdated", "SpellSelectionsUpdated"];
 
-/// `types.has(event.event_type)` — строгое сравнение строки.
+/// Голосование несёт отпечаток только исходной команды. Карточка удара
+/// MakeAttack не подтверждает вход через AttackNpc с тем же ключом.
 fn event_in(event: &Value, types: &[&str]) -> bool {
-    get(Some(event), "event_type").and_then(Value::as_str).is_some_and(|kind| types.contains(&kind))
+    get(Some(event), "event_type").and_then(Value::as_str).is_some_and(|kind| {
+        types.contains(&kind) && (kind != "PartyDecisionOpened" || event["payload"]["request_command_type"] == "AttackNpc")
+    })
 }
 
 /// Первичные события повтора.
@@ -402,7 +448,7 @@ pub fn loot_command_fingerprint(command: &Value) -> String {
     lines.sort_by(|left, right| text::locale_compare(&left.0, &right.0));
     let lines: Vec<Value> = lines.into_iter().map(|(id, quantity)| json!({ "item_instance_id": id, "quantity": quantity })).collect();
     digest(&json!({
-        "type": "LootContainer",
+        "type": if command["command_type"] == sk_rules::world_chests::COMMAND { sk_rules::world_chests::COMMAND } else { "LootContainer" },
         "actor_id": field(command, "actor_id"),
         "container_id": field(command, "container_id"),
         "recipient_id": js::s(nn(get(source, "recipient_id"), get(source, "actor_id"))),

@@ -5,9 +5,9 @@ import test from 'node:test'
 import { createTacticalMap, serializeTacticalMap } from '../server/tactical-map.mjs'
 import { compileClientModules, repositoryRoot } from './kit/client-ts.mjs'
 
-const { modules: [audio, spellAudio, effects, showcase, mapClient, families, motion] } = await compileClientModules([
+const { modules: [audio, spellAudio, effects, showcase, mapClient, families, motion, animation] } = await compileClientModules([
   'src/combat-audio.ts', 'src/spell-audio.ts', 'src/spell-effects.ts', 'src/spell-showcase-3d.ts', 'src/tactical-map-client.ts',
-  'src/spell-families.ts', 'src/astohan-combat-motion.ts',
+  'src/spell-families.ts', 'src/astohan-combat-motion.ts', 'src/combat-animation.ts',
 ], { args: ['--resolveJsonModule'] })
 
 const manifest = JSON.parse(readFileSync(join(repositoryRoot, 'public/assets/audio/combat/manifest.json'), 'utf8'))
@@ -100,6 +100,8 @@ test('карточки различаются самими записями бе
     const cue = cueFor(id, kind, { school, ...(kind === 'channel' && soundFamily === 'teleport' ? { channelType: 'teleport' } : {}) })
     const plan = audio.resolveCombatAudioPlan(cue, manifest).filter(step => !step.duplicateOf)
     const score = plan.map(step => {
+      const profile = audio.combatAudioProfile(cue, step.phase, manifest)
+      if (profile.mix) assert.equal(step.layerUrls.length, 1, id + ' потерял второй голос ' + step.phase)
       const clips = [...step.urls, ...step.layerUrls]
       assert.ok(clips.length && clips.length <= 2, id)
       assert.equal(clips.length, new Set(clips).size, id)
@@ -134,7 +136,8 @@ test('второй голос не выдаёт попадание при про
   assert.ok(hit.layerUrls.length)
   for (const outcome of ['miss', 'blocked']) {
     const miss = audio.combatAudioProfile({ ...spell, targetOutcomes: { foe: outcome } }, 'contact', manifest)
-    assert.equal(miss.intent, 'miss')
+    assert.equal(miss.intent, outcome)
+    assert.notEqual(miss.url, hit.url)
     assert.deepEqual(miss.layerUrls, [])
   }
   const shield = cueFor('fire-shield', 'channel', { visualFamily: 'cold' })
@@ -142,6 +145,62 @@ test('второй голос не выдаёт попадание при про
     assert.equal(entry.profileKey, 'spell:frost')
     assert.deepEqual(entry.layerUrls, [])
   }
+})
+
+test('при крите остаются тембр и запас по громкости обычного контакта', () => {
+  for (const { id, kind, school } of effects.spellVisualAudit()) {
+    const cue = cueFor(id, kind, { school })
+    const contact = targetOutcomes => audio.resolveCombatAudioPlan({ ...cue, targetOutcomes }, manifest)
+      .find(step => step.phase === 'contact')
+    const hit = contact({ foe: 'hit' })
+    if (!hit) continue
+    const critical = contact({ foe: 'critical' })
+    assert.equal(critical.intent, 'critical', id)
+    assert.deepEqual(critical.layerUrls, hit.layerUrls, id)
+    assert.ok(Math.abs(critical.level / hit.level - audio.combatAudioDbToGain(2)) < 1e-6, id)
+  }
+})
+
+test('метка требует попадания, отбитый снаряд звучит оберегом, промах проходит мимо', () => {
+  const cue = cueFor('guiding-bolt', 'projectile')
+  const resolve = targetOutcomes => audio.resolveCombatAudioPlan({ ...cue, targetOutcomes }, manifest)
+  const miss = resolve({ foe: 'miss' })
+  const blocked = resolve({ foe: 'blocked' })
+  assert.equal(miss.at(-1).intent, 'miss')
+  assert.equal(blocked.at(-1).intent, 'blocked')
+  assert.notDeepEqual(miss.at(-1).urls, blocked.at(-1).urls)
+  assert.deepEqual(audio.combatAudioProfile({ ...cue, targetOutcomes: { foe: 'miss' } }, 'complete', manifest).clipIds, [])
+  for (const outcome of [{ foe: 'hit' }, { foe: 'blocked', other: 'hit' }, undefined]) {
+    assert.equal(resolve(outcome).at(-1).phase, 'complete')
+  }
+  // При промахе огонь всё равно догорает на полу.
+  const fire = cueFor('fire-bolt', 'projectile', { targetOutcomes: { foe: 'miss' } })
+  assert.equal(audio.resolveCombatAudioPlan(fire, manifest).at(-1).phase, 'complete')
+})
+
+test('короткое вступление оставляет место второму голосу перед контактом', () => {
+  const cue = cueFor('prestidigitation', 'channel', { durationMs: 1800 })
+  const mix = audio.combatAudioProfile(cue, 'start', manifest).mix
+  const delay = spellAudio.spellLayerDelayMs(mix, 'start', 280, 330, 1400)
+  assert.ok(delay - 280 < 450)
+  assert.ok(1400 - delay - 330 < 450)
+  assert.equal(spellAudio.spellLayerDelayMs(mix, 'start', 280, 330, 120), 60)
+})
+
+test('атаки различаются и при промахе, когда нет индивидуальной записи попадания', () => {
+  const catalog = JSON.parse(readFileSync(join(repositoryRoot, 'data/dndsu-spells-0-6.json'), 'utf8')).spells
+  const overrides = JSON.parse(readFileSync(join(repositoryRoot, 'data/dndsu-spell-mechanics-overrides.json'), 'utf8')).spells
+  const attacks = new Set(catalog.filter(spell => (overrides[spell.id]?.kind ?? spell.kind) === 'attack').map(spell => spell.id))
+  const seen = new Map()
+  for (const { id, kind, school } of effects.spellVisualAudit()) {
+    if (!attacks.has(id) && kind !== 'beam' && kind !== 'projectile') continue
+    const cue = cueFor(id, kind, { school, targetOutcomes: { foe: 'miss' } })
+    const plan = audio.resolveCombatAudioPlan(cue, manifest).filter(step => !step.duplicateOf)
+    const key = JSON.stringify(plan.map(step => [...step.urls, ...step.layerUrls].sort()))
+    assert.ok(!seen.has(key), `${id} и ${seen.get(key)} повторяются при промахе`)
+    seen.set(key, id)
+  }
+  assert.ok(seen.size >= 34)
 })
 
 test('жест 3D сдвигает выпуск, контакт и остаток ровно до соответствующего кадра эффекта', () => {
@@ -155,6 +214,30 @@ test('жест 3D сдвигает выпуск, контакт и остато�
       assert.ok(effectProgress !== null && Math.abs(effectProgress - flat[i].atMs / cue.durationMs) < 1e-6, id)
     }
     assert.deepEqual(audio.resolveCombatAudioPlan({ ...cue, motion: 'reduced' }, manifest, { castGesture: true }), flat)
+  }
+})
+
+test('в полном показе маг успевает поднять руки, звук попадает в кадр выпуска, удара и затухания', () => {
+  for (const [id, kind, contact] of [
+    ['magic-missile', 'projectile', .46], ['fireball', 'burst', .56], ['fly', 'channel', .72],
+  ]) {
+    const cue = cueFor(id, kind, { durationMs: 2000 })
+    const at = ms => motion.combatCastFrame(cue, ms / cue.durationMs)
+    assert.ok(at(280).poseProgress > 0, id)
+    assert.ok(at(500).effectProgress > 0, id)
+    for (const castGesture of [true, false]) {
+      const plan = audio.resolveCombatAudioPlan(cue, manifest, { castGesture })
+      const hit = plan.find(s => s.phase === 'contact')
+      assert.ok(hit.atMs > 850 && hit.atMs <= 1550, id)
+      const frame = ms => castGesture ? at(ms).effectProgress : motion.spellEffectFrame(cue, ms / cue.durationMs)
+      assert.ok(Math.abs(frame(hit.atMs) - contact) < 1e-6, id)
+      if (id === 'magic-missile') {
+        const launch = plan.find(s => s.phase === 'launch')
+        assert.ok(launch.atMs >= (castGesture ? 450 : 160))
+        assert.ok(Math.abs(frame(launch.atMs) - .04) < 1e-6)
+      }
+      assert.ok(frame(1900) > .95 && frame(1900) < 1)
+    }
   }
 })
 
@@ -265,4 +348,39 @@ test('свой профиль стоит впереди семьи; пустая
   assert.deepEqual(audio.combatAudioProfile({ ...cue, targetOutcomes: { foe: 'miss' } }, 'contact', fake).clipIds, ['miss'], 'промах — запись семьи')
   // Заклинание без своего эффекта не видит чужой spell-id профиль.
   assert.deepEqual(audio.combatAudioProfile(cueFor('produce-flame', 'projectile'), 'contact', fake).clipIds, ['family'])
+})
+
+test('массовое лечение сохраняет обе цели и одну реплику на команду в бою, журнале и повторе показа', async () => {
+  const player = audio.createCombatAudio({
+    manifest, muted: false, isVisible: () => true,
+    audioContextFactory: () => ({
+      state: 'running', currentTime: 0, destination: {},
+      createGain: () => ({ connect() {}, gain: { setValueAtTime() {} } }),
+    }),
+    loader: async () => ({ duration: 1 }), setTimeout: () => 1,
+  })
+  assert.ok(await player.unlock())
+  for (const spellId of ['prayer-of-healing', 'mass-healing-word', 'mass-cure-wounds']) {
+    const events = (command, actor = 'mage') => ['a', 'b'].map(target => ({
+      event_type: 'HealingApplied', event_id: [command, actor, target, spellId].join('/'),
+      command_id: command, actor_id: actor, target_ids: [target],
+      payload: { applied_amount: 8, spell_id: spellId },
+    }))
+    const cues = animation.combatAnimationCuesFromEvents(events('cast'))
+    assert.deepEqual(cues.map(cue => cue.targetId), ['a', 'b'])
+    assert.ok(player.schedule(cues[0]))
+    assert.equal(player.schedule(cues[1]), null)
+    assert.equal(player.schedule({ ...cues[0], audioGroupId: undefined }), null)
+    const [journal] = animation.combatAnimationCuesFromBattleLog([{
+      type: 'healing', id: 'log-' + spellId, commandId: 'cast', actorId: 'mage', targetId: 'b', spellId, healing: 8,
+    }])
+    assert.equal(player.schedule(journal), null)
+    for (let i = 0; i < 2; i++) {
+      assert.ok(player.schedule(cues[0], { preview: true }))
+      assert.equal(player.schedule(cues[1], { preview: true }), null)
+    }
+    assert.ok(player.schedule(animation.combatAnimationCuesFromEvents(events('next'))[0]))
+    assert.ok(player.schedule(animation.combatAnimationCuesFromEvents(events('cast', 'other'))[0]))
+    for (const cue of animation.combatAnimationCuesFromEvents(events(undefined))) assert.ok(player.schedule(cue))
+  }
 })

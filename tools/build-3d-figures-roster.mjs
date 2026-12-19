@@ -253,11 +253,15 @@ export function buildRoster() {
       themes: themeRefsFor(slugValue, table), authored: authoredRefsFor(table, authoredEncounters, slugValue),
     })
   }
-  const astohan = Object.entries(enemyFigures.campaignEnemySpecies).map(([slugValue, [label, creatureType]]) => {
+  // Общий реестр моделей включает и существ, которых нет в темах сценария 2014.
+  const species = new Set(authoredEncounters.flatMap(({ theme }) => classicThemes[theme]))
+  const astohan = [...species].map(slugValue => {
     const monster = monsterBySlug.get(slugValue)
+    const entry = enemyFigures.campaignEnemySpecies[slugValue]
+    if (!monster || !entry) throw new Error(`Нет стат-блока или модели для вида Асстохана ${slugValue}`)
+    const [label, creatureType] = entry
     return creatureRow({
-      kind: 'astohan', slugValue, label, creatureType,
-      size: monster?.size, table: monster ? classicThemes : themes,
+      kind: 'astohan', slugValue, label, creatureType, size: monster.size, table: classicThemes,
     })
   }).sort(compareEncounterFrequency)
   const compendium = monsters.map(monster => creatureRow({
@@ -315,7 +319,7 @@ export function renderRosterMarkdown(roster) {
     + '## Авторские столкновения сценария\n\nВсего встреч с тематическим набором — ' + roster.authoredEncounters.length + '.\n\n| Локация | Название | Тема | Сложность |\n| --- | --- | --- | --- |\n' + authoredRows + '\n\n'
     + 'Механики сюжетных NPC из campaign-worlds-v1.json сохранены для сверки.\n\n| NPC | Локация | Подпись | Сложность |\n| --- | --- | --- | --- |\n' + namedRows + '\n\n'
     + rows('Виды «Асстохана»', roster.astohan) + '\n' + rows('Стат-блоки D&D 5e 2014', roster.compendium)
-    + '\nКлюч модели вычисляет `resolveModelProfile`, шкалу высоты — `figureHeightFor`. У паука, крысы, скелета и дракона отмечен клип попадания, который загрузчик строит по суставам GLB. Модель человека включает гуманоидный GLB с накладками или общий гуманоидный профиль. Для строки «нет отдельной фигуры» ключ указывает на запасную модель. Состав тематических наборов 2014 вычисляется через `classicMonstersForTheme` с теми же правилами отбора, что и в Rust. Таблица наборов SRD 5.2.1 выше взята из `THEME_ROSTERS` и `srd_5_2_1_monsters.json`. Шесть авторских столкновений используют `location.encounter`, финальная засада — `attention.finale.ready_ambush`.\n'
+    + '\nКлюч модели вычисляет `resolveModelProfile`, шкалу высоты — `figureHeightFor`. Если у модели GLB нет готового клипа попадания, опись учитывает движение, которое загрузчик строит по известным суставам. Модель человека включает гуманоидный GLB с накладками или общий гуманоидный профиль. Для строки «нет отдельной фигуры» ключ указывает на запасную модель. Состав тематических наборов 2014 вычисляется через `classicMonstersForTheme` с теми же правилами отбора, что и в Rust. Таблица наборов SRD 5.2.1 выше взята из `THEME_ROSTERS` и `srd_5_2_1_monsters.json`. Шесть авторских столкновений используют `location.encounter`, финальная засада — `attention.finale.ready_ambush`.\n'
 }
 
 export function buildFigureCaptureManifest(roster = buildRoster()) {

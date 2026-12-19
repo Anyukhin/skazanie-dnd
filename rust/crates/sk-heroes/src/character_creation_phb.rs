@@ -14,7 +14,7 @@ use serde_json::{json, Map, Value};
 use sk_combat_content::combat_spells::canonical_combat_spell_for;
 use sk_core::js;
 use sk_ruleset::backgrounds::{background_benefits, background_by_id, background_catalog_for, phb_tool_options, BackgroundError};
-use sk_ruleset::character_creation_catalog::{default_species_choices, species_benefits_for};
+use sk_ruleset::character_creation_catalog::{default_species_choices_import, species_benefits_for_import};
 use sk_ruleset::character_creation_class_options::{class_option_for, class_options_catalog, validate_class_choices, PHB_2014_TOOL_IDS};
 use sk_ruleset::character_creation_feats::{class_spell_list, resolve_character_creation_feat, PHB_2014_FEATS, PHB_CANTRIPS, PHB_FIRST_LEVEL_SPELLS};
 use sk_ruleset::ruleset_config::{RulesetSelectionError, DND_2014_RULESET_ID};
@@ -186,6 +186,16 @@ pub fn phb_first_level_spells() -> Result<Vec<Value>, PhbCreationError> {
             }
         }
     }
+    creation_spells(ids)
+}
+
+/// Заклинания паладина из PHB, доступные уже на первом уровне
+/// через домены Войны и Кузни или покровителя Ведьмовской клинок.
+pub fn subclass_first_level_spells() -> Result<Vec<Value>, PhbCreationError> {
+    creation_spells(vec!["divine-favor", "searing-smite", "wrathful-smite"])
+}
+
+fn creation_spells(ids: Vec<&str>) -> Result<Vec<Value>, PhbCreationError> {
     ids.into_iter()
         .map(|id| {
             let Some(spell) = canonical_combat_spell_for(Some(&json!(id)), None) else {
@@ -220,26 +230,7 @@ pub fn phb_creation_catalog() -> Result<Value, PhbCreationError> {
     let tools: Vec<Value> = array(Some(&phb_tool_options())).iter().map(id_label).collect();
     let background_catalog = background_catalog_for(DND_2014_RULESET_ID)?;
     let languages: Vec<Value> = array(background_catalog.get("language_options")).iter().map(id_label).collect();
-    let spells: Vec<Value> = phb_first_level_spells()?
-        .iter()
-        .map(|spell| {
-            let mut entry = Map::new();
-            for (to, from) in [
-                ("id", "id"),
-                ("name", "name"),
-                ("classes", "classes"),
-                ("level", "level"),
-                ("ritual", "ritual"),
-                ("description", "description"),
-                ("casting_time", "castingTime"),
-                ("range_text", "rangeText"),
-                ("mechanics_support", "mechanicsSupport"),
-            ] {
-                insert_present(&mut entry, to, spell.get(from));
-            }
-            Value::Object(entry)
-        })
-        .collect();
+    let spells: Vec<Value> = phb_first_level_spells()?.iter().map(creation_spell_card).collect();
     let mut catalog = Map::new();
     catalog.insert("schema_version".into(), json!(1));
     catalog.insert("classes".into(), class_options_catalog());
@@ -248,6 +239,24 @@ pub fn phb_creation_catalog() -> Result<Value, PhbCreationError> {
     catalog.insert("languages".into(), Value::Array(languages));
     catalog.insert("spells".into(), Value::Array(spells));
     Ok(Value::Object(catalog))
+}
+
+pub fn creation_spell_card(spell: &Value) -> Value {
+    let mut entry = Map::new();
+    for (to, from) in [
+        ("id", "id"),
+        ("name", "name"),
+        ("classes", "classes"),
+        ("level", "level"),
+        ("ritual", "ritual"),
+        ("description", "description"),
+        ("casting_time", "castingTime"),
+        ("range_text", "rangeText"),
+        ("mechanics_support", "mechanicsSupport"),
+    ] {
+        insert_present(&mut entry, to, spell.get(from));
+    }
+    Value::Object(entry)
 }
 
 const RAW_KEYS: [&str; 7] = ["schema_version", "classChoices", "feat", "backgroundEquipmentChoices", "equipmentMode", "wealthRollId", "purchases"];
@@ -300,6 +309,10 @@ fn selected_fighting_style(selected: Option<&Value>) -> Option<Value> {
 /// Отказ — [`PhbCreationError`] с текстом JS. Порядок проверок и вычислений —
 /// как в JS, поэтому на мусоре первым срабатывает тот же отказ.
 pub fn resolve_phb_creation(source: Option<&Value>) -> Result<Option<Value>, PhbCreationError> {
+    resolve_phb_creation_import(source, false)
+}
+
+pub fn resolve_phb_creation_import(source: Option<&Value>, replay: bool) -> Result<Option<Value>, PhbCreationError> {
     let Some(source) = defined(source) else {
         let kind = if source.is_none() { "undefined" } else { "null" };
         return Err(PhbCreationError::Runtime(format!("Cannot read properties of {kind} (reading 'phbCreation')")));
@@ -335,10 +348,10 @@ pub fn resolve_phb_creation(source: Option<&Value>) -> Result<Option<Value>, Phb
     let species_id = js::s(species_id_value);
     let default_choices = match defined(field("speciesChoices")) {
         Some(_) => None,
-        None => default_species_choices(&species_id, DND_2014_RULESET_ID)?,
+        None => default_species_choices_import(&species_id, DND_2014_RULESET_ID, replay)?,
     };
     let species_choices = defined(field("speciesChoices")).or(default_choices.as_ref());
-    let Some(species) = species_benefits_for(&species_id, DND_2014_RULESET_ID, species_choices)? else {
+    let Some(species) = species_benefits_for_import(&species_id, DND_2014_RULESET_ID, species_choices, replay)? else {
         return fail("Нужно завершить выбор расы");
     };
 
@@ -432,10 +445,12 @@ pub fn resolve_phb_creation(source: Option<&Value>) -> Result<Option<Value>, Phb
     }
     let mut context_skills = known_skills.clone();
     context_skills.extend(spread_nullish(feat_benefit("skill_proficiencies"), "(feat?.benefits.skill_proficiencies ?? [])")?);
+    let mut origin_languages = spread(species.get("languages"), "species.languages")?;
+    origin_languages.extend(spread(background_grants.get("languages"), "backgroundGrants.languages")?);
     let class_result = validate_class_choices(
         character_class,
         Some(&Value::Object(choices)),
-        Some(&json!({ "skill_proficiencies": context_skills, "tool_proficiencies": known_tools })),
+        Some(&json!({ "skill_proficiencies": context_skills, "tool_proficiencies": known_tools, "known_languages": (!replay).then_some(&origin_languages) })),
     );
     if !js::truthy(class_result.get("ok")) {
         let errors: Vec<String> = array(class_result.get("errors")).iter().map(|error| js::s(Some(error))).collect();
@@ -486,9 +501,7 @@ pub fn resolve_phb_creation(source: Option<&Value>) -> Result<Option<Value>, Phb
     if additional_languages.iter().any(|id| !includes(&language_options, &json!(id))) {
         return fail("Выберите язык из каталога PHB 2014");
     }
-    let mut fixed_language_values = spread(species.get("languages"), "species.languages")?;
-    fixed_language_values.extend(spread(background_grants.get("languages"), "backgroundGrants.languages")?);
-    let mut fixed_languages = unique_values(fixed_language_values);
+    let mut fixed_languages = unique_values(origin_languages);
     if let Some(language) = prop(class_choices.get("favored_enemy"), "language").filter(|language| js::truthy(Some(language))) {
         let id = json!(language_id(language));
         if !includes(&fixed_languages, &id) {

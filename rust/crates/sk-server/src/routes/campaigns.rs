@@ -1,10 +1,10 @@
 //! С6: кампании и членство — `GET /api/campaigns` (4445), `GET /api/heroes`
 //! (4473), `POST /api/campaigns` (4485–4595), `POST …/invites` (4806–4844),
-//! `POST …/join` (4847–4869).
+//! `POST …/join` (4847–4869) и гостевой вход по приглашению.
 //!
 //! Маршруты объявляются с номером строки `server/index.mjs`, где JS их
 //! проверяет: порядок общей таблицы (`routes::table`) выводится из этих
-//! номеров. Все пять сравнивают `pathname`, строка запроса им не мешает.
+//! номеров. Для `join-guest` строка запроса запрещена.
 //!
 //! Обработка ошибок повторяет `try/catch` JS: то, что внутри `try`, бросает
 //! [`Caught::Thrown`] и отвечает статусом своего `catch` (400 — или 409 для
@@ -33,7 +33,7 @@ use crate::config::{LEGACY_DEFAULT_RULESET_ID, MAX_PARTY_SLOTS, MIN_PARTY_SLOTS}
 use crate::core::{blocking, CoreError};
 use crate::dispatch::{Matcher, Route, RouteCtx, RouteFuture};
 use crate::error::{ApiError, ApiResult, Failure};
-use crate::http::json;
+use crate::http::{json, session_cookie};
 use crate::room::{self, Room};
 use crate::state::AppState;
 
@@ -46,6 +46,7 @@ pub fn routes() -> Vec<Route> {
         Route::post(4950, Matcher::path_template("/api/campaigns/{id}/invites"), create_invite),
         // `/^\/api\/campaigns\/([A-Za-z0-9-]+)\/join$/` и `POST`.
         Route::post(4991, Matcher::path_template("/api/campaigns/{id}/join"), join_campaign),
+        Route::post(4992, Matcher::raw_template("/api/campaigns/{id}/join-guest"), join_guest),
     ]
 }
 
@@ -134,7 +135,7 @@ fn js_length(value: Option<&Value>) -> Option<Value> {
 }
 
 /// `getRoom(code)` в ядре.
-async fn get_room(state: &AppState, code: &str) -> Result<Result<Room, Failure>, CoreError> {
+pub(super) async fn get_room(state: &AppState, code: &str) -> Result<Result<Room, Failure>, CoreError> {
     let code = code.to_string();
     state.core.call(move |core| Box::pin(async move { room::get_room(&core, &code) })).await
 }
@@ -163,7 +164,7 @@ async fn refreshed_user(ctx: &RouteCtx, fallback: &Value) -> Result<Value, Caugh
 
 /// `String(hero.id)` героев комнаты: `partyMemberIds`, если он не пуст, иначе
 /// `players` (`room.state.partyMemberIds?.length ? … : room.state.players.map(…)`).
-fn party_ids(state: &Value) -> Vec<String> {
+pub(super) fn party_ids(state: &Value) -> Vec<String> {
     let party = state.get("partyMemberIds");
     if js::truthy(js_length(party).as_ref()) {
         array(party).iter().map(|id| js::string(Some(id))).collect()
@@ -178,6 +179,42 @@ fn created_hero_ids(state: &Value) -> Vec<String> {
 }
 
 // --- GET /api/campaigns -----------------------------------------------------
+
+/// Только явно закреплённые за аккаунтом слоты этой кампании. Право
+/// администратора управлять любым героем не означает владение им.
+fn own_hero_cards(user: &Value, code: &str, state: &Value) -> Vec<Value> {
+    let ids = array(campaign_membership(user, code).and_then(|member| member.get("heroIds")));
+    if ids.is_empty() || state.get("sessionCode").and_then(Value::as_str) != Some(code) {
+        return Vec::new();
+    }
+    let mut heroes = Vec::new();
+    for player in array(state.get("players")) {
+        let Some(id) = player.get("id").filter(|id| id.is_string() && ids.contains(id)) else { continue };
+        let mut hero = json!({ "id": id });
+        if js::is_true(player.get("characterSetupRequired")) {
+            hero["characterSetupRequired"] = Value::Bool(true);
+            if player.get("characterSetupStage").and_then(Value::as_str) != Some("leveling") {
+                heroes.push(hero);
+                continue;
+            }
+            hero["characterSetupStage"] = Value::from("leveling");
+        }
+        for field in ["character", "role", "characterClass", "level", "species", "appearanceV1", "portraitPosition", "initials"] {
+            if let Some(value) = player.get(field) {
+                hero[field] = value.clone();
+            }
+        }
+        if let Some(species) = player.pointer("/abilityGeneration/speciesOptionId").and_then(Value::as_str) {
+            hero["abilityGeneration"] = json!({ "speciesOptionId": species });
+        }
+        if player.get("portrait").and_then(Value::as_str) == Some("/assets/party-portraits.png") {
+            hero["portrait"] = player["portrait"].clone();
+        }
+        heroes.push(hero);
+    }
+    sk_rules::custom_images::overlay_players(state, &mut heroes);
+    heroes
+}
 
 /// Карточка кампании списка (4452–4467).
 fn campaign_card(user: &Value, code: &str, room: &Room, state: &Value) -> Value {
@@ -224,6 +261,7 @@ fn campaign_card(user: &Value, code: &str, room: &Room, state: &Value) -> Value 
 fn list_campaigns(ctx: &mut RouteCtx) -> RouteFuture<'_> {
     Box::pin(async move {
         let user = require_user(ctx).await?;
+        let include_heroes = ctx.search_param("view").as_deref() == Some("picker");
         let rooms = all_rooms(&ctx.state).await?;
         let accounts = ctx.state.accounts.clone();
         let listed = match rooms {
@@ -236,7 +274,11 @@ fn list_campaigns(ctx: &mut RouteCtx) -> RouteFuture<'_> {
                             continue;
                         }
                         let updated = room.updated_at.clone().unwrap_or_default();
-                        cards.push((updated, campaign_card(&user, &room.code, room, state)));
+                        let mut card = campaign_card(&user, &room.code, room, state);
+                        if include_heroes {
+                            card["ownHeroes"] = Value::Array(own_hero_cards(&user, &room.code, state));
+                        }
+                        cards.push((updated, card));
                     }
                     // `String(right.updatedAt || '').localeCompare(String(left.updatedAt || ''))`.
                     cards.sort_by(|left, right| sk_core::text::locale_compare(&right.0, &left.0));
@@ -260,12 +302,17 @@ fn list_campaigns(ctx: &mut RouteCtx) -> RouteFuture<'_> {
 /// по имени в русской локали.
 fn list_heroes(ctx: &mut RouteCtx) -> RouteFuture<'_> {
     Box::pin(async move {
-        crate::access::require_admin(ctx).await?;
+        let admin = crate::access::require_admin(ctx).await?;
         match all_rooms(&ctx.state).await? {
             Ok(rooms) => {
                 let mut heroes: IndexMap<String, Value> = IndexMap::new();
                 for room in &rooms {
                     for hero in array(room.state.as_ref().and_then(|state| state.get("players"))) {
+                        if room.state.as_ref().is_some_and(|s| s["table_mode"] == true)
+                            && !array(campaign_membership(&admin, &room.code).and_then(|m| m.get("heroIds"))).contains(&hero["id"])
+                        {
+                            continue;
+                        }
                         // Герой целиком, как в комнате JS: с производными полями (урок 2).
                         heroes.insert(js::string(hero.get("id")), sk_rules::derived::materialize_player(room.state.as_ref(), hero));
                     }
@@ -392,15 +439,18 @@ async fn create_body(ctx: &mut RouteCtx, creator: &Value) -> Result<axum::respon
     let zero = Value::from(0);
     let requested_slot_count = js::number(nullish(nullish(boot("slotCount"), players_length.as_ref()), Some(&zero)));
     let min = MIN_PARTY_SLOTS as f64;
-    let max = MAX_PARTY_SLOTS as f64;
+    let max = if ctx.state.config.friends_mode() { 6.0 } else { MAX_PARTY_SLOTS as f64 };
     if !admin && (!has_bootstrap || !requested_slot_count.is_finite() || requested_slot_count < min || requested_slot_count > max) {
-        return Err(ApiError::new(StatusCode::BAD_REQUEST, format!("Число мест героев должно быть от {MIN_PARTY_SLOTS} до {MAX_PARTY_SLOTS}")).into());
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, format!("Число мест героев должно быть от {MIN_PARTY_SLOTS} до {max}")).into());
     }
     if !admin && js::truthy(body.get("state")) {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Обычный игрок создаёт кампанию только через проверенный мастер создания").into());
     }
-    if has_bootstrap && has_any(bootstrap, &["rulesetVersion", "ruleset_version", "enabledRulePacks", "enabled_rule_packs"]) {
+    if has_bootstrap && has_any(bootstrap, &["rulesetVersion", "ruleset_version", "enabledRulePacks", "enabled_rule_packs", "catalog_policy_id", "catalogPolicyId"]) {
         return Err(ApiError::coded(StatusCode::BAD_REQUEST, "Версию и состав rule packs определяет сервер", "RULESET_FIELDS_SERVER_OWNED").into());
+    }
+    if has_any(body.get("state"), &["catalog_policy_id", "catalogPolicyId"]) || has_any(Some(&body), &["catalog_policy_id", "catalogPolicyId"]) {
+        return Err(ApiError::coded(StatusCode::BAD_REQUEST, "Набор источников для нового мира определяет сервер", "RULESET_FIELDS_SERVER_OWNED").into());
     }
     if has_bootstrap && has_any(bootstrap, &["worldTemplateVersion", "world_template_version", "worldMap", "world_map"]) {
         return Err(ApiError::coded(StatusCode::BAD_REQUEST, "Версию и содержимое авторского мира определяет сервер", "WORLD_TEMPLATE_FIELDS_SERVER_OWNED").into());
@@ -439,7 +489,9 @@ async fn create_body(ctx: &mut RouteCtx, creator: &Value) -> Result<axum::respon
                             sk_narration_base::campaign_inspiration::draw_campaign_inspiration(Some(world), Some(&mut dice)).map_err(|error| BootstrapError::new("RangeError", None, error.to_string()))
                         });
                         let bootstrapper = CampaignBootstrapper::new(llm, Some(LoreAuthor::new(lore)), Some(draw), None);
-                        bootstrapper.create(&input).await
+                        let mut initial = bootstrapper.create(&input).await?;
+                        sk_npc_world::residents::populate_new_campaign(&mut initial);
+                        Ok::<_, BootstrapError>(initial)
                     })
                 })
                 .await??;
@@ -462,10 +514,30 @@ async fn create_body(ctx: &mut RouteCtx, creator: &Value) -> Result<axum::respon
     };
     let initial = if generated_state.is_none() { locked_import(&body, initial)? } else { initial };
     let mut state = sk_rules::normalize::normalize_campaign_state(&initial).map_err(Failure::from)?;
+    // Метка попадает только в начальное состояние нового авторского мира
+    // с серверными местами. Чтение комнаты, загрузка старого журнала и
+    // импорт готовой партии никогда не вычисляют её из названия сценария.
+    let template = nullish(boot("worldTemplateId"), boot("world_template_id")).and_then(Value::as_str).map(str::trim);
+    if generated_state.is_some() && sk_scenario::protected_npcs::astohan_adventure(&state) {
+        state["ares_departure_required"] = json!(true);
+    }
+    if generated_state.is_some() && uses_server_slots && template == Some("astohan-plains")
+        && state.pointer("/campaignConcept/world_template_id").and_then(Value::as_str) == Some("astohan-plains")
+        && sk_core::game::uses_2014(&state)
+    {
+        state["catalog_policy_id"] = Value::from(sk_ruleset::catalog_policy::PHB_2014_CORE);
+    }
     if let Some(map) = state.as_object_mut() {
         map.insert("sessionCode".into(), Value::from(code.clone()));
         map.insert("engine_mode".into(), Value::from("enforce"));
     }
+    // Такой режим выбирают при создании. Старые кампании никогда не ждут старта.
+    let table = if generated_state.is_some() && uses_server_slots && slot_count > 1 && body["lobby"] == true {
+        state["table_mode"] = json!(true);
+        Some(super::table::initial(creator, &state["partyMemberIds"][0]))
+    } else {
+        None
+    };
     let request = initialize_request(&code, &state);
     let room_code = code.clone();
     let room = ctx
@@ -484,6 +556,9 @@ async fn create_body(ctx: &mut RouteCtx, creator: &Value) -> Result<axum::respon
                     return Ok(None);
                 }
                 let mut room_state = std::sync::Arc::unwrap_or_clone(initialized.state);
+                if let Some(table) = table {
+                    room_state["party_table"] = table;
+                }
                 if let Some(map) = room_state.as_object_mut() {
                     let messages = map.get("messages").filter(|value| value.is_array()).cloned().unwrap_or_else(|| json!([]));
                     map.insert("messages".into(), messages);
@@ -513,12 +588,12 @@ async fn create_body(ctx: &mut RouteCtx, creator: &Value) -> Result<axum::respon
     let user = refreshed_user(ctx, creator).await?;
     let mut body = room.to_json();
     if let Some(state) = room.state.as_ref() {
-        // Сгенерированный сценарий содержит все улики и лист противника.
+        // Даже без сценария карта может содержать закрытые места и маршруты.
         // Владелец-игрок получает тот же вид, что при входе в комнату.
-        body["state"] = if !admin && state.get(sk_scenario::campaign_scenario::GENERATED_SCENARIO_STATE_KEY).is_some() {
-            viewer_state_for(state, &user, owner_hero_ids.first())?.unwrap_or(Value::Null)
-        } else {
+        body["state"] = if admin && state["table_mode"] != true {
             sk_rules::derived::materialized_state(state)
+        } else {
+            viewer_state_for(state, &user, owner_hero_ids.first())?.unwrap_or(Value::Null)
         };
     }
     Ok(json(StatusCode::CREATED, &js::spread(&body, json!({ "user": user }))))
@@ -530,6 +605,9 @@ async fn create_body(ctx: &mut RouteCtx, creator: &Value) -> Result<axum::respon
 fn create_campaign(ctx: &mut RouteCtx) -> RouteFuture<'_> {
     Box::pin(async move {
         let creator = require_user(ctx).await?;
+        if creator["guest"] == true {
+            return Err(ApiError::new(StatusCode::FORBIDDEN, "Гости могут только присоединяться к кампаниям по приглашению"));
+        }
         let outcome = create_body(ctx, &creator).await;
         settle(outcome, |failure| failure.respond(StatusCode::BAD_REQUEST))
     })
@@ -615,12 +693,17 @@ async fn join_body(ctx: &mut RouteCtx, user: &Value) -> Result<axum::response::R
     let party_list: Vec<String> = party.iter().cloned().collect();
     let accounts = ctx.state.accounts.clone();
     let (user_id, campaign) = (js::s(user.get("id")), campaign_id.clone());
-    let (membership, duplicate) = blocking(move || accounts.redeem_campaign_invite(&campaign, &token, &user_id, &created, Some(&party_list))).await??;
+    let session = ctx.session_token().unwrap_or_default();
+    let (membership, duplicate) = blocking(move || accounts.redeem_session_invite(&campaign, &token, &user_id, &session, &created, &party_list)).await??;
     let hero_ids = membership.get("heroIds").cloned().unwrap_or(Value::Null);
     if array(Some(&hero_ids)).iter().any(|id| !party.contains(&js::string(Some(id)))) {
         return Err(ApiError::new(StatusCode::CONFLICT, "Приглашение ссылается на героя, которого нет в кампании").into());
     }
     let updated = refreshed_user(ctx, user).await?;
+    if state["table_mode"] == true {
+        // Членство уже выдано. Если накладка временно недоступна, повторим при GET комнаты.
+        let _ = super::table::seat(ctx, &campaign_id, &updated).await;
+    }
     let mut reply = Map::new();
     reply.insert("code".into(), Value::from(campaign_id));
     reply.insert("hero_ids".into(), hero_ids);
@@ -635,10 +718,53 @@ fn join_campaign(ctx: &mut RouteCtx) -> RouteFuture<'_> {
     Box::pin(async move {
         let user = require_user(ctx).await?;
         let outcome = join_body(ctx, &user).await;
-        settle(outcome, |failure| {
-            let status = if matches!(failure.code.as_deref(), Some("CAMPAIGN_FULL" | "INVITE_HERO_NOT_IN_PARTY")) { StatusCode::CONFLICT } else { StatusCode::BAD_REQUEST };
-            ApiError::new(status, failure.message)
-        })
+        settle(outcome, join_error)
+    })
+}
+
+fn join_error(failure: Failure) -> ApiError {
+    let status = match failure.code.as_deref() {
+        Some("CAMPAIGN_FULL" | "INVITE_HERO_NOT_IN_PARTY" | "NICKNAME_TAKEN") => StatusCode::CONFLICT,
+        _ => StatusCode::BAD_REQUEST,
+    };
+    ApiError::new(status, failure.message)
+}
+
+fn join_guest(ctx: &mut RouteCtx) -> RouteFuture<'_> {
+    Box::pin(async move {
+        if ctx.state.limits.rate_limited(ctx.peer) {
+            return Err(super::auth::too_many());
+        }
+        settle(guest_body(ctx).await, join_error)
+    })
+}
+
+async fn guest_body(ctx: &mut RouteCtx) -> Result<axum::response::Response, Caught> {
+    let body = ctx.json_body().await?;
+    let Some(token) = body.get("invite_token").and_then(Value::as_str).filter(|token| !token.is_empty()) else {
+        return Err(ApiError::new(StatusCode::BAD_REQUEST, "Для входа нужна действующая ссылка-приглашение").into());
+    };
+    let campaign = ctx.param(0).to_uppercase();
+    let accounts = ctx.state.accounts.clone();
+    let (check_code, check_token) = (campaign.clone(), token.to_owned());
+    blocking(move || accounts.check_campaign_invite(&check_code, &check_token)).await??;
+    let room = get_room(&ctx.state, &campaign).await??;
+    let Some(state) = room.state else { return Err(ApiError::new(StatusCode::NOT_FOUND, "Кампания не найдена").into()) };
+    let created = created_hero_ids(&state);
+    let party = party_ids(&state);
+    let accounts = ctx.state.accounts.clone();
+    let session = ctx.session_token().unwrap_or_default();
+    let nickname = body.get("nickname").and_then(Value::as_str).unwrap_or_default().to_owned();
+    let token = token.to_owned();
+    let guest_code = campaign.clone();
+    let (user, cookie) = blocking(move || accounts.join_guest(&guest_code, &token, &nickname, &session, &created, &party)).await??;
+    if state["table_mode"] == true {
+        let _ = super::table::seat(ctx, &campaign, &user).await;
+    }
+    let response = json(StatusCode::OK, &json!({ "user": user, "setupRequired": false }));
+    Ok(match cookie {
+        Some(token) => super::auth::with_cookie(response, session_cookie(&ctx.headers, &token, false, ctx.state.config.cookie_secure)),
+        None => response,
     })
 }
 

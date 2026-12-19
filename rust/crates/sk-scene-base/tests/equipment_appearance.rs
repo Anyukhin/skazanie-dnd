@@ -122,6 +122,17 @@ fn authored_net_passes_main_hand_without_catalog_card() {
 }
 
 #[test]
+fn platinum_ring_is_a_separate_unenchanted_visual() {
+    let ring = json!({ "id": "material", "catalog_id": "srd_5_2_1:material-platinum-ring-50gp", "equipped": true });
+    assert_eq!(
+        loadout(json!([ring, { "id": "protection", "catalog_id": "srd_5_2_1:ring-of-protection", "equipped": true }])),
+        json!({ "ring-platinum": { "model_key": "ring" }, "ring-protection": { "model_key": "ring", "variant": "enchanted" } })
+    );
+    let forged = json!({ "ring-platinum": { "model_key": "ring", "variant": "enchanted" } });
+    assert_eq!(normalize_public_loadout(Some(&forged))["ring-platinum"], Value::Null);
+}
+
+#[test]
 fn loadout_from_worn_items_and_magic_variants() {
     let actual = loadout(json!([
         { "id": "plate", "catalog_id": "srd_5_2_1:plate-armor", "equipped": true },

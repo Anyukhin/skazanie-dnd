@@ -339,7 +339,7 @@ pub(super) fn npc_pocket_picked(state: &mut Value, event: &Event) -> Reduced {
     });
     refresh_player_derived_state(state, std::slice::from_ref(&target))?;
     let item_name = payload.get("item").and_then(|item| item.get("name")).filter(|value| !value.is_null()).cloned().unwrap_or(Value::Null);
-    let entry = Entry::new()
+    let mut entry = Entry::new()
         .set("type", "pickpocket")
         .set("actorId", target_value(event))
         .opt("npcId", payload.get("npc_id").cloned())
@@ -347,6 +347,9 @@ pub(super) fn npc_pocket_picked(state: &mut Value, event: &Event) -> Reduced {
         .set("itemName", item_name)
         .set("policyId", payload.get("policy_id").cloned().unwrap_or(Value::Null))
         .build();
+    if payload["theft_receipt_version"] == 1 && payload["item"]["origin"] == "stolen" && payload["item"]["id"].is_string() {
+        entry.insert("itemId".into(), payload["item"]["id"].clone());
+    }
     append_economy_log(state, event, entry);
     Ok(())
 }

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>Асстоханские равнины · Свободная прогулка</title>
+<link rel="icon" href="data:,"></head>
+<body>
+<canvas id="world" tabindex="0" aria-label="Бесшовный мир Асстохана"></canvas>
+<div id="vignette"></div>
+<div id="loading"><div class="sigil">✧</div><h1>Асстоханские равнины</h1><p id="status">Открываем дороги Валедора…</p></div>
+<header><div class="place"><div class="crest">✧</div><div><small id="region">Асстоханские равнины</small><h1 id="area">Штормберг</h1></div></div>
+<div id="compass"><div id="scale"></div><i></i><b id="needle">◆</b></div>
+<nav><a id="before" href="/app/before.html" hidden>До</a><button id="high" title="Вид с высоты (O)">С высоты</button><button id="sound" title="Звуки города и шаги (V)" aria-label="Звуки города и шаги" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path id="waves" d="m16 9 6 6m0-6-6 6"/></svg></button><button id="atlas"><kbd>M</kbd> Обзор мира</button><button id="graphics" title="Графика (P)" aria-label="Графика" aria-haspopup="dialog"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h4m4 0h10M3 12h10m4 0h4M3 19h6m4 0h8"/><circle cx="9" cy="5" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="11" cy="19" r="2"/></svg></button><button id="help" aria-label="Управление">?</button></nav>
+</header>
+<dialog id="graphics-dialog" aria-label="Графика открытого мира"><button type="button" aria-label="Закрыть настройки графики" id="graphics-close">×</button><div id="graphics-panel"></div></dialog>
+<output id="fps" hidden aria-live="off"></output>
+<div id="markers" hidden></div>
+<div id="target"><small id="distance"></small><strong id="destination"></strong><button id="follow">Идти по дороге</button></div>
+<div id="hint" hidden></div><div id="toast" hidden></div>
+<div id="read" hidden><button id="close" aria-label="Закрыть">×</button><small id="role"></small><h2 id="who"></h2><p id="words"></p><button id="more" hidden>Дальше</button></div>
+<footer><span id="controls"><kbd>WASD</kbd> Идти　<kbd>Shift</kbd> Бег　<kbd>Мышь</kbd> Камера　<kbd>E</kbd> Действие</span><span id="meter"></span></footer>
+<dialog id="guide"><button id="hide" aria-label="Закрыть">×</button><small>Путешествие по Валедору</small><h2>Путевая памятка</h2>
+<p>Идите клавишами <b>W A S D</b> или нажмите на землю. Удерживайте <b>Shift</b> для бега. <b>Z</b> — прыжок. <b>Alt</b> показывает имена людей и названия предметов поблизости.</p>
+<p>Подойдите к жителю или вещи и нажмите <b>E</b>. На скамье повторное нажатие поднимает героя. <b>Esc</b> отменяет прицеливание, закрывает текст или останавливает движение.</p>
+<p id="party-keys" hidden><b>Q</b> выбирает следующую цель рядом. <b>Tab</b> открывает отряд. Нажмите <b>G</b> для следования за спутником. <b>J</b> открывает задачи, <b>Shift + J</b> — заказы. Для пошаговой прогулки нажмите <b>B</b> или <b>Shift + Пробел</b>, для передачи хода — <b>Пробел</b>.</p>
+<p id="preview-keys"><b>Tab</b> выбирает следующую цель рядом. <b>J</b> показывает заказы Штормберга.</p>
+<p><b>M</b> открывает обзор мира. На карте выберите место и нажмите <b>F</b>. Ручное движение прерывает маршрут.</p>
+<p><b>O</b> переключает вид с высоты. Тяните мышью, чтобы повернуть камеру. Меняйте расстояние колесом. <span id="oldGuide">Кнопка «До» открывает исходную прогулку с начала.</span></p>
+<p><span id="weather-guide"><b>Y</b> — сменить погоду в образце. </span><b>T</b> — ночь, рассвет, день, закат и возврат к часам мира. В образце меняется и распорядок жителей. В партии меняется только свет. <b>P</b> открывает параметры графики. <b>V</b> включает звуки города и шаги. <b>R</b> возвращает обычную камеру. <span id="saveGuide">Прогулка не изменяет сохранения партии.</span></p>
+<button id="resume">Вернуться в мир</button></dialog>
+<script type="module" src="./main.ts"></script></body></html>

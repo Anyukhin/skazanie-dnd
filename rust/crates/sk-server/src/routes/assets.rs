@@ -336,6 +336,11 @@ async fn prepare_assets(ctx: &mut RouteCtx, state: &AppState, user: &Value, camp
     let locations = location_illustration_inventory(&images.illustrations, campaign_id, &known_locations).await.map_err(image_failure)?;
     let configured = state.config.model_configured() && !state.config.image_model.is_empty();
     if ctx.method == Method::GET {
+        let mut missing = items_without_illustration(&authoritative);
+        if authoritative["table_mode"] == true {
+            let own = crate::access::campaign_membership(user, campaign_id).and_then(|m| m["heroIds"].as_array());
+            missing.retain(|item| own.is_some_and(|ids| ids.contains(&item["owner_id"])));
+        }
         return Ok(Ok(json(
             StatusCode::OK,
             &json!({
@@ -345,7 +350,7 @@ async fn prepare_assets(ctx: &mut RouteCtx, state: &AppState, user: &Value, camp
                 "maximum_batch": MAX_PREPARATION_BATCH,
                 "npc_portraits": npcs,
                 "location_illustrations": locations,
-                "items_without_illustration": items_without_illustration(&authoritative),
+                "items_without_illustration": missing,
                 "items_note": "Иллюстрация предмета хранится на самой записи предмета и проставляется редактором инвентаря; серверного кеша для неё нет.",
             }),
         )));

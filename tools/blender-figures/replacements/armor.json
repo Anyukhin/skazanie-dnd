@@ -1,0 +1,238 @@
+{
+  "models": [
+    {
+      "sourceUrl": "wardrobe:armor-padded-male",
+      "file": "armor-atelier/armor-padded/male/armor-padded-male.glb",
+      "sha256": "18d98a235a2393d3bd52714424eb667427ef94525928336d982bf9368e56de5f",
+      "blendSha256": "8d8ca6c77219732fd29ecf168113274ee7bc4d4444e46bfa5410355b57074e48",
+      "targets": [
+        "game"
+      ]
+    },
+    {
+      "sourceUrl": "wardrobe:armor-padded-female",
+      "file": "armor-atelier/armor-padded/female/armor-padded-female.glb",
+      "sha256": "31f3b7a3ebd0d5411c9d47f83f55ff1ebb3c2f19dbfe626f349d43576008e825",
+      "blendSha256": "bff197d6f209b0faa75758b712a483b3d6742bdc6fdba254fbcfadb9519c44fa",
+      "targets": [
+        "game"
+      ]
+    },
+    {
+      "sourceUrl": "wardrobe:armor-leather-male",
+      "file": "armor-atelier/armor-leather/male/armor-leather-male.glb",
+      "sha256": "95f5d48b3945b243390305d66677656288b7bcaf97caf530173bfb8a816e37c4",
+      "blendSha256": "cefe1193ee8ecf852fe952a93885201af039f3608d11da28d1e29774e97bb80e",
+      "targets": [
+        "game"
+      ]
+    },
+    {
+      "sourceUrl": "wardrobe:armor-leather-female",
+      "file": "armor-atelier/armor-leather/female/armor-leather-female.glb",
+      "sha256": "39fa0e9e31dfafe128ab19bb20afcc74bf23c187636e69a9028b604d7b0bab08",
+      "blendSha256": "7af951688ccff14c676313aca1878e1ece803fa396b17150808b985aef7d6e28",
+      "targets": [
+        "game"
+      ]
+    },
+    {
+      "sourceUrl": "wardrobe:armor-studded-male",
+      "file": "armor-atelier/armor-studded/male/armor-studded-male.glb",
+      "sha256": "20d4207c610c8e07a773097e56ef0484ab93d75f6862580cc2d0007de82262ff",
+      "blendSha256": "cfc7c346f29d09450156491a498cdd773602c3a3c6b00f8161e4216742521b11",
+      "targets": [
+        "game"
+      ]
+    },
+    {
+      "sourceUrl": "wardrobe:armor-studded-female",
+      "file": "armor-atelier/armor-studded/female/armor-studded-female.glb",
+      "sha256": "39f8281619e193eb294d66a75ac7b9340e3c2e66c09c46f6c55a05895ddb9808",
+      "blendSha256": "0854f83ca70240431b30dc76d07f16d58bedcf5024b4fe10e07044cdde41ea93",
+      "targets": [
+        "game"
+      ]
+    },
+    {
+      "sourceUrl": "wardrobe:armor-hide-male",
+      "file": "armor-atelier/armor-hide/male/armor-hide-male.glb",
+      "sha256": "7e9526574f18c917e40b89b3937710e79c41fcd684f3a32e8cdaeecbde20a318",
+      "blendSha256": "400b0b2a308a74f5ee6a11c3f54d6141261af2dd60175cc52a41e7a1729043c9",
+      "targets": [
+        "game"
+      ]
+    },
+    {
+      "sourceUrl": "wardrobe:armor-hide-female",
+      "file": "armor-atelier/armor-hide/female/armor-hide-female.glb",
+      "sha256": "28b03bd7b5c1de92da55e0ade45bb043b563898724c590bd7d516eb0ee9eb991",
+      "blendSha256": "c2a54269fac2c340b9dc5f8e40411d3405280da817b1cbb1785228a4138937e7",
+      "targets": [
+        "game"
+      ]
+    },
+    {
+      "sourceUrl": "wardrobe:armor-chainshirt-male",
+      "file": "armor-atelier/armor-chainshirt/male/armor-chainshirt-male.glb",
+      "sha256": "83cc7b82758d1c72c32b88d24153b4d7ee5ff69cfbb7fed2826e78a598873a83",
+      "blendSha256": "c0089f393b4e7dad36278eac08ffefd285c1e21f151520f877b4936fe6f08c68",
+      "targets": [
+        "game"
+      ]
+    },
+    {
+      "sourceUrl": "wardrobe:armor-chainshirt-female",
+      "file": "armor-atelier/armor-chainshirt/female/armor-chainshirt-female.glb",
+      "sha256": "9c8fb9f574731dde63fbd58bb8ea9e3e41e67110a525d280c0ad2c87e08edc3a",
+      "blendSha256": "f43fec38ec01ad5e4145567b032fdbda879aecc3488309911c214c51131acfc3",
+      "targets": [
+        "game"
+      ]
+    },
+    {
+      "sourceUrl": "wardrobe:armor-scalemail-male",
+      "file": "armor-atelier/armor-scalemail/male/armor-scalemail-male.glb",
+      "sha256": "8a2ef40c4dbf2c49a19203306f84093b1d9863ea418d692bc81fc2ce6dccef9d",
+      "blendSha256": "11885bb8c2c8c101fb617dd1b6b5d0c6810f1871f2e5d348223ee3528285a837",
+      "targets": [
+        "game"
+      ]
+    },
+    {
+      "sourceUrl": "wardrobe:armor-scalemail-female",
+      "file": "armor-atelier/armor-scalemail/female/armor-scalemail-female.glb",
+      "sha256": "82c2d54e1a6c0161b80cd1f51a43239f9f50e6c1669f9d38e6742c7223fba00a",
+      "blendSha256": "00441f0b45744c3d8284edaf4f8469b66ded9cd8a9d282fb53d10b87124f1f4d",
+      "targets": [
+        "game"
+      ]
+    },
+    {
+      "sourceUrl": "wardrobe:armor-breastplate-male",
+      "file": "armor-atelier/armor-breastplate/male/armor-breastplate-male.glb",
+      "sha256": "40d8a626b5689c4164f2d7f43a626ab7a0a407092d311de5977bb88d4dac0e1d",
+      "blendSha256": "3a14a91e8656197395b8528ed8a7fe500d5a1dfd23470aa47f06660ddf0f642f",
+      "targets": [
+        "game"
+      ]
+    },
+    {
+      "sourceUrl": "wardrobe:armor-breastplate-female",
+      "file": "armor-atelier/armor-breastplate/female/armor-breastplate-female.glb",
+      "sha256": "345363c9fed7fe60b6d7a28e86c779fddeb92b3060708b2493d285b030cdf299",
+      "blendSha256": "343636dc1b746fde7cbf3c331ec883d4d055d66ff15d7c6f3531f17c04895db0",
+      "targets": [
+        "game"
+      ]
+    },
+    {
+      "sourceUrl": "wardrobe:armor-halfplate-male",
+      "file": "armor-atelier/armor-halfplate/male/armor-halfplate-male.glb",
+      "sha256": "1f23b22c2965f68d31061acc2659b118cf28cbf08fd528e8dbfa5f7870c3eb33",
+      "blendSha256": "94f8f4ff5afa69f7cbc7235aa43cbb25ec8cc2dcc253aac16414eaa1c2e849ce",
+      "targets": [
+        "game"
+      ]
+    },
+    {
+      "sourceUrl": "wardrobe:armor-halfplate-female",
+      "file": "armor-atelier/armor-halfplate/female/armor-halfplate-female.glb",
+      "sha256": "c297120e58a38955acaf6d36e5f4fc4eafc5a52968c0373dfa8fcd020f2b6033",
+      "blendSha256": "059550511344c292cecac06247651ab85822e1703157e855ab632319cfc6ba39",
+      "targets": [
+        "game"
+      ]
+    },
+    {
+      "sourceUrl": "wardrobe:armor-ringmail-male",
+      "file": "armor-atelier/armor-ringmail/male/armor-ringmail-male.glb",
+      "sha256": "4b708ca88a90667bead5560e07b340f34f14e9c7fd5f4671aa38453ef01416b8",
+      "blendSha256": "99325fde269b620b87f021722d495b3564d48a1fcb08de0ca63848849b1f5b24",
+      "targets": [
+        "game"
+      ]
+    },
+    {
+      "sourceUrl": "wardrobe:armor-ringmail-female",
+      "file": "armor-atelier/armor-ringmail/female/armor-ringmail-female.glb",
+      "sha256": "e88e660f9947f35e971358ba03bf744f951869430a954b7089c625c0f14fdeb1",
+      "blendSha256": "115a8dd8affa0b2edc8596ba23b49ca55901034ddee185fef9ae81ce0fa79559",
+      "targets": [
+        "game"
+      ]
+    },
+    {
+      "sourceUrl": "wardrobe:armor-chainmail-male",
+      "file": "armor-atelier/armor-chainmail/male/armor-chainmail-male.glb",
+      "sha256": "7f206221fa8973725fb78d600a0658d01852e2d7cbb29210ef7b290f42dca737",
+      "blendSha256": "92ccc9aafb68d8f3bc553fa58a70c5e71cb6d98682ec666d684215c73497bdac",
+      "targets": [
+        "game"
+      ]
+    },
+    {
+      "sourceUrl": "wardrobe:armor-chainmail-female",
+      "file": "armor-atelier/armor-chainmail/female/armor-chainmail-female.glb",
+      "sha256": "7bee959ad7b33be449f5a8129cd1b26aed0fc614b87c61da929020c8de45c15d",
+      "blendSha256": "08a4813016ff809bd09806ccd76569733a947415e3713e3461de91d96aa0ea73",
+      "targets": [
+        "game"
+      ]
+    },
+    {
+      "sourceUrl": "wardrobe:armor-splint-male",
+      "file": "armor-atelier/armor-splint/male/armor-splint-male.glb",
+      "sha256": "664e631bbb9ff2cda04d02d8d98af3ca0b0ad67a751c7fefe7063c96482f0057",
+      "blendSha256": "1098c60fb49195c8d4c31d44833332f11a036699270dbe03231c509c5c67913a",
+      "targets": [
+        "game"
+      ]
+    },
+    {
+      "sourceUrl": "wardrobe:armor-splint-female",
+      "file": "armor-atelier/armor-splint/female/armor-splint-female.glb",
+      "sha256": "ee9222d4b2a568d76989f5b34b3ef6305c54f5806390a5457da23465562ef095",
+      "blendSha256": "3fdd1c723d17cc564a8d3478e1c4c1fbf90229298527a64a70c07cfedb44774f",
+      "targets": [
+        "game"
+      ]
+    },
+    {
+      "sourceUrl": "wardrobe:armor-plate-male",
+      "file": "armor-atelier/armor-plate/male/armor-plate-male.glb",
+      "sha256": "31b7263fad25a0cfa076c2a107ad37eb85eb069a21b7ef553e08188ba4fccb91",
+      "blendSha256": "1be57c404793ac8f9be52afea923f46f391ad9003422a1958c0737a5cd823ee4",
+      "targets": [
+        "game"
+      ]
+    },
+    {
+      "sourceUrl": "wardrobe:armor-plate-female",
+      "file": "armor-atelier/armor-plate/female/armor-plate-female.glb",
+      "sha256": "8dd34bb06fe0d9a5c1e4807ace4f4ff172ec8c58c8750cd92632c529cc2deb5f",
+      "blendSha256": "321ce4d5a96efb511c06d7b74d91215aa6fc99fda7c3c52ed04cfa39e3812b01",
+      "targets": [
+        "game"
+      ]
+    },
+    {
+      "sourceUrl": "wardrobe:cloak-male",
+      "file": "armor-atelier/cloak/male/cloak-male.glb",
+      "sha256": "1f137fc29ee348008310e3bb365ff2783a34526ec73fc5aa241d8ac6dab00e95",
+      "blendSha256": "b266204e9838bd629838d2fefd33003bc9aa92d86b78b9b7ec6cf095ccdae81d",
+      "targets": [
+        "game"
+      ]
+    },
+    {
+      "sourceUrl": "wardrobe:cloak-female",
+      "file": "armor-atelier/cloak/female/cloak-female.glb",
+      "sha256": "774c832d5dff8e840dcacb7a26f6436d8c1317263e27425954dbe3e5de0284b6",
+      "blendSha256": "d932b643f374a4603460289cb27638a8c90139b065e2bbb9836906d1c2a9d487",
+      "targets": [
+        "game"
+      ]
+    }
+  ]
+}

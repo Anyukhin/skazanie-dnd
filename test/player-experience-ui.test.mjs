@@ -149,7 +149,8 @@ test('окно судьбы при живом отряде открываетс�
 })
 
 test('заклинание на погибшего выбирает тело отдельно от обычной фишки союзника', () => {
-  assert.match(appSource, /const revivingSpell = spellAiming && selectedSpell\?\.revivesDead === true/u)
+  assert.match(appSource, /const targetsFallenHero = selectedSpell\?\.revivesDead === true \|\| selectedSpell\?\.id === 'gentle-repose'/u)
+  assert.match(appSource, /const revivingSpell = spellAiming && targetsFallenHero/u)
   assert.match(appSource, /if \(revivingSpell\) \{\s*for \(const hero of players\) \{\s*if \(state\.mechanics\?\.death\?\.heroes\?\.\[hero\.id\]\?\.status !== 'dead'\) continue/u)
   assert.match(appSource, /fallenHere = cell\.revealed \? fallenHeroesByCell\.get\(cellKey\) : undefined/u)
   assert.match(appSource, /className="revival-targets"[\s\S]*?castAtTarget\(hero\.id\)/u)
@@ -209,12 +210,17 @@ test('neutral-фишка строится только из viewer-safe scene_np
   assert.match(stylesSource, /\.neutral-token \{[\s\S]*0 0 0 2px var\(--neutral-ring\)/u)
 })
 
-test('merchant token открывает существующий MerchantScreen по точному общему id и не создаёт торговую механику', () => {
+test('фишка открывает разговор без списка в хронике, единственная кнопка торговли находится внутри него', () => {
   assert.match(appSource, /merchantForSceneNpc\(state, sceneNpc\.id\)/u)
-  assert.match(appSource, /onClick=\{\(\) => onOpenMerchant\(sceneNpc\.id\)\}/u)
+  assert.match(appSource, /openNpcDossier\(sceneNpc\.id, 'approach'\)/u)
+  assert.match(appSource, /className="npc-menu-primary[^"]*"[^]*?openNpcDossier\(sceneNpc\.id, 'talk'\)[^]*?>Заговорить<\/button>/u)
+  assert.match(appSource, /className="merchant-approach-confirm[^"]*"[^]*?approachAndTalk\(\)/u)
+  assert.doesNotMatch(appSource, /scene-who-card|scene-who-row/u)
+  assert.equal(appSource.match(/onOpenMerchant\(/gu)?.length, 1)
+  assert.match(appSource, /merchantTalk && <>[^]*?className="npc-dialog-trade(?:\s[^"]*)?"[^]*?onOpenMerchant\(dossierSceneNpc\.id\)/u)
   assert.match(appSource, /<MerchantScreen key=\{[^}]+\} merchant=\{selectedMerchant\}/u)
   assert.doesNotMatch(appSource, /scene-merchant|openMerchant\(\)|merchantScreenMerchants/u)
-  assert.match(appSource, /disabled=\{!canAct \|\| narrating \|\| tacticalBusy \|\| dialogueBusy\}/u)
+  assert.match(appSource, /disabled=\{!dossierCanTalk \|\| !canStartMerchantTalk \|\| dossierProposalPending\}/u)
   assert.match(appSource, /onClick=\{\(\) => openNpcDossier\(sceneNpc\.id, 'transfer'\)\}/u)
 })
 

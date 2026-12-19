@@ -386,6 +386,14 @@ fn astohan_speakers_get_fitting_role_portraits() {
 }
 
 #[test]
+fn generated_courier_uses_traveler_unless_a_portrait_is_prepared() {
+    let profile = |id: &str| json!({ "id": id, "name": "Яся Пустоцвет", "role": "посыльная" });
+    let portrait = |id: &str| m::static_npc_portrait(&profile(id), "secondary_npc").url;
+    assert_eq!(portrait("npc-generated"), Some(json!("/assets/npcs/roles/traveler.png")));
+    assert_eq!(portrait("astohan-ivara"), Some(json!("/assets/npcs/astohan/astohan-ivara-v1.png")));
+}
+
+#[test]
 fn prototype_key_id_is_not_prepared() {
     // Id-ключ прототипа — не предзаготовленный NPC: ролевая картинка.
     let toy = json!({ "id": "toString", "name": "Т", "role": "village baker", "tags": [] });

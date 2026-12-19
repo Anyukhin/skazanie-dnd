@@ -15,45 +15,56 @@ use axum::http::StatusCode;
 use crate::dispatch::{Matcher, Methods, PassFuture, Route, RouteCtx};
 use crate::error::ApiError;
 
+pub(crate) mod ambient;
 pub mod assets;
 pub mod auth;
+mod guest_recovery;
 pub mod autonomy;
 pub mod campaigns;
 pub mod catalog;
 pub mod combat_lab;
 pub mod commands;
 pub mod controls;
+pub mod bestiary;
 pub mod custom_images;
 pub mod dialogue;
+pub(crate) mod world_dialogue;
 pub mod encounters;
 pub mod map_import;
 pub mod merchant_trade;
 pub mod merchants_admin;
 pub mod narrate;
 pub mod party;
+pub mod table;
 pub mod recap;
 pub mod rooms;
 pub mod service;
 pub mod settings;
 pub mod stream;
 pub mod system_tick;
+mod voices;
 
 /// Все маршруты процесса плюс `extra` (тесты), по возрастанию строки JS.
 pub fn table(extra: Vec<Route>) -> Vec<Route> {
     let mut routes: Vec<Route> = [
         catalog::routes(),
         service::routes(),
+        voices::routes(),
         combat_lab::routes(),
         map_import::routes(),
         custom_images::routes(),
+        bestiary::routes(),
         auth::routes(),
+        guest_recovery::routes(),
         assets::routes(),
         stream::routes(),
         party::routes(),
+        table::routes(),
         campaigns::routes(),
         recap::routes(),
         settings::routes(),
         dialogue::routes(),
+        world_dialogue::routes(),
         controls::routes(),
         autonomy::routes(),
         merchants_admin::routes(),
@@ -122,8 +133,33 @@ mod tests {
                 window.push(at(5616));
             }
             let here = window[1];
+            if matches!(route.matcher.pattern, Pattern::Exact(auth::OWNER_PATH)) {
+                assert!(matches!(&route.methods, Methods::One(method) if method.as_str() == "POST"));
+                assert!(route.matcher.captures("/api/auth/owner?x", auth::OWNER_PATH).is_none());
+                continue;
+            }
+            if matches!(route.matcher.pattern, Pattern::Template(template) if guest_recovery::PATHS.contains(&template)) {
+                assert_eq!(route.line, 4993);
+                continue;
+            }
+            // Гостевой вход появился после переноса. Он идёт сразу за обычным
+            // входом и принимает только POST без строки запроса.
+            if matches!(route.matcher.pattern, Pattern::Template("/api/campaigns/{id}/join-guest")) {
+                assert_eq!(route.line, 4992);
+                assert!(matches!(&route.methods, Methods::One(method) if method.as_str() == "POST"));
+                assert!(route.matcher.captures("/api/campaigns/ABC/join-guest?x", "/api/campaigns/ABC/join-guest").is_none());
+                continue;
+            }
+            if matches!(route.matcher.pattern, Pattern::Template("/api/campaigns/{id}/presence/coordination")) {
+                assert_eq!(route.line, 4293);
+                assert!(matches!(&route.methods, Methods::One(method) if method.as_str() == "PUT"));
+                continue;
+            }
             // Маршруты только Rust (этап В5, свои картинки): проверки в JS нет.
-            if matches!(route.matcher.pattern, Pattern::Template(template) if custom_images::RUST_ONLY_PATHS.contains(&template)) {
+            if matches!(route.matcher.pattern, Pattern::Exact(path) if voices::PATHS.contains(&path)) {
+                continue;
+            }
+            if matches!(route.matcher.pattern, Pattern::Template(template) if custom_images::RUST_ONLY_PATHS.contains(&template) || template == bestiary::PATH || template == table::PATH || template == world_dialogue::PATH) {
                 continue;
             }
             // Модули, вынесенные из `index.mjs` (combat-lab 3959, map-import

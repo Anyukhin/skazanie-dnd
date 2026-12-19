@@ -54,6 +54,8 @@ use sk_world_time::world_template_catalog::{get_world_template, world_template_c
 
 use crate::lore_author::LoreAuthor;
 
+mod geography;
+
 /// `prompts/campaign_creator/v9.txt`.
 pub const CAMPAIGN_CREATOR_PROMPT: &str = include_str!("../../../../prompts/campaign_creator/v9.txt");
 
@@ -675,8 +677,8 @@ fn fallback_opening(name: &str, party_name: &str, world: &Map<String, Value>, he
     let theme = fallback_theme(world, entropy, inspiration);
     let starting = world_text(world, "startingLocation");
     let location = if starting.is_empty() { theme.location.clone() } else { starting };
-    let sizes = ["одного", "двух", "трёх", "четырёх", "пяти"];
-    let unnamed = sizes[heroes.len().clamp(1, 5) - 1];
+    let sizes = ["одного", "двух", "трёх", "четырёх", "пяти", "шести"];
+    let unnamed = sizes[heroes.len().clamp(1, sizes.len()) - 1];
     let hero_names = if heroes.iter().all(|hero| js::truthy(prop(Some(hero), "characterSetupRequired"))) {
         format!("{unnamed} {}", if heroes.len() == 1 { "героя, которому игрок ещё даст имя и прошлое" } else { "героев, которым игроки ещё дадут имена и прошлое" })
     } else {
@@ -1459,6 +1461,12 @@ impl CampaignBootstrapper {
             start_mechanics,
             merchants: raw_merchants,
         } = input;
+        // Имена соседних мест в дорожной справке не обещают эти предметы
+        // на тактической карте старта (например, посёлок «Новый мост»).
+        let scene_narration = opening.get("openingNarration").cloned().unwrap_or(Value::Null);
+        if world_template.is_none() {
+            geography::prepare(&mut opening, &world, &seed, generated_by == "local-storyteller");
+        }
         let scene = opening.get("scene").cloned().unwrap_or(Value::Null);
         let scene_field = |key: &str| scene.get(key).cloned().unwrap_or(Value::Null);
         let scene_location = str_of(scene.get("location"));
@@ -1568,8 +1576,8 @@ impl CampaignBootstrapper {
             }
         }
         let scenario: Option<&Value> = authored_scenario.or(generated.as_ref().map(|generated| &generated.scenario));
-        let authored_world_map = !list(prop(opening.get("worldMap"), "locations")).is_empty();
-        let starting_world_kind = if authored_world_map {
+        let has_world_locations = !list(prop(opening.get("worldMap"), "locations")).is_empty();
+        let starting_world_kind = if has_world_locations {
             js::s(list(campaign_world_map.get("locations")).iter().find(|location| location.get("id") == Some(&current_location_id)).and_then(|location| location.get("kind")))
         } else {
             String::new()
@@ -1578,7 +1586,7 @@ impl CampaignBootstrapper {
             Some(template) => format!("authored-scene:{}@{}", js::string(template.get("id")), js::string(template.get("version"))),
             None => seed.clone(),
         };
-        let place_context = if authored_world_map {
+        let place_context = if has_world_locations {
             world_location_design_context(&campaign_world_map, Some(&current_location_id), scene.get("location"))
         } else {
             sk_scene_base::scene_map_design::LocationDesignContext { description: String::new(), biome: String::new() }
@@ -1591,7 +1599,7 @@ impl CampaignBootstrapper {
             scene_field("mood"),
             scene_field("objective"),
             world.get("startingLocation").cloned().unwrap_or(Value::Null),
-            opening.get("openingNarration").cloned().unwrap_or(Value::Null),
+            scene_narration,
         ]);
         let npcs = list(opening.get("npcs")).to_vec();
         let resident_npcs: Vec<Value> = npcs

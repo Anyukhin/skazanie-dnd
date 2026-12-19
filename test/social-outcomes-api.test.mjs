@@ -71,11 +71,11 @@ async function table(t, options) {
     const event = (await readJournal(server, code)).events.find((entry) => entry.payload?.social_check?.check_id === check.payload.social_check.check_id)
     return event?.payload?.social_check?.difficulty ?? event?.payload?.difficulty
   }
-  return { server, open, narrate, dcOf }
+  return { server, open, narrate, dcOf, players }
 }
 
 test('социальный исход без модели: подкуп по сумме, нажим, обман, Проницательность и тайна хранителя до конца', { timeout: runnerTimeout(300_000) }, async (t) => {
-  const { server, open, narrate, dcOf } = await table(t)
+  const { server, open, narrate, dcOf, players } = await table(t)
   const mitt = 'SOC-MITT'
   await open(mitt, MITTLAYD)
 
@@ -87,6 +87,23 @@ test('социальный исход без модели: подкуп по с�
     assert.equal(check.payload.social_check.npc_id, 'astohan-lars')
     assert.equal(check.payload.success, false)
     assert.equal(await dcOf(mitt, check), 13, 'СЛ Проницательности из social_dcs Ларса')
+    const detail = body.authoritative_state.social.conversations.find(row => row.check?.check_id === check.payload.social_check.check_id)?.check_breakdown
+    assert.deepEqual(detail.dice, check.payload.dice)
+    assert.equal(detail.total, check.payload.total)
+    assert.equal(detail.success, false)
+    for (const key of ['dc', 'difficulty', 'required_roll', 'margin']) assert.equal(key in detail, false)
+    for (const [id, client] of Object.entries(players[mitt])) {
+      const byId = expectStatus(await client.get(body.explanation_url))
+      const answer = expectStatus(await narrate(mitt, id, '/why', 'why-insight-' + id))
+      assert.equal(answer.turn_id, byId.turn_id)
+      assert.doesNotMatch(answer.narration, /СЛ\s*13/u)
+      for (const why of [byId, answer.explanation]) {
+        assert.equal(why.rolls.some(roll => roll.difficulty != null), false, id)
+        assert.equal(why.commands.some(command => command.difficulty != null), false, id)
+        assert.equal(why.commands.some(command => command.social_check?.request_fingerprint != null), false, id)
+        if (id !== 'unlucky') assert.equal(JSON.stringify(why).includes('check_breakdown'), false, id)
+      }
+    }
     assert.equal(revealed(body.mechanics, LARS_SECRET).length, 0)
     assert.deepEqual(relationshipDelta(body.mechanics), [], 'Проницательность отношение не двигает')
     const view = JSON.stringify(body.authoritative_state)
@@ -134,6 +151,8 @@ test('социальный исход без модели: подкуп по с�
   })
 
   let bribeVersion = 0
+  let bribeDetail
+  const savedBribe = state => state.social.conversations.find(row => row.hero_id === 'lucky' && row.check?.skill === 'persuasion')?.check_breakdown
   await t.test('подкуп «даю Ларсу пять золотых» — 5 зм списаны, ступень «кошель» (СЛ 13), Ларс называет улику, узел сценария сдвинулся', async () => {
     assert.equal(await clueFound((await readJournal(server, mitt)).state, 'mittlayd-informant'), false, 'до подкупа улика не найдена')
     const body = expectStatus(await narrate(mitt, 'lucky', 'Даю Ларсу пять золотых, пусть расскажет, кто переправлялся', 'bribe-1'))
@@ -142,6 +161,10 @@ test('социальный исход без модели: подкуп по с�
     assert.equal(check.payload.skill, 'persuasion')
     assert.equal(check.payload.success, true)
     assert.equal(await dcOf(mitt, check), 13, '5 зм из 20 — ступень «кошель», −2 к СЛ 15')
+    bribeDetail = savedBribe(body.authoritative_state)
+    assert.equal(bribeDetail.kept, 20)
+    assert.equal(bribeDetail.total, check.payload.total)
+    assert.equal(bribeDetail.dc, undefined)
     const offered = ofType(body.mechanics, 'NpcBribeOffered')
     assert.equal(offered.length, 1)
     assert.equal(offered[0].payload.amount_cp, 500)
@@ -167,11 +190,13 @@ test('социальный исход без модели: подкуп по с�
     const replayed = await readJournal(server, mitt, { useSnapshots: false })
     assert.equal(purseCp(replayed.state, 'lucky'), 1500, 'replay с нуля даёт тот же кошель')
     assert.deepEqual(replayed.state.social.relationships, journal.state.social.relationships)
+    assert.deepEqual(savedBribe(replayed.state), bribeDetail)
     assert.deepEqual(replayed.state.worldMemory.knowledge_revealed, journal.state.worldMemory.knowledge_revealed)
 
     await server.restart()
     const again = expectStatus(await narrate(mitt, 'lucky', 'Даю Ларсу пять золотых, пусть расскажет, кто переправлялся', 'bribe-1'))
     assert.equal(again.idempotent_replay, true)
+    assert.deepEqual(savedBribe(again.authoritative_state), bribeDetail)
     journal = await readJournal(server, mitt)
     assert.equal(journal.current_state_version, bribeVersion, 'и после перезапуска повтор ничего не пишет')
     assert.equal(purseCp(journal.state, 'lucky'), 1500)

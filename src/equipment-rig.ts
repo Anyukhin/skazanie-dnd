@@ -1,9 +1,12 @@
 import {
   Box3,
   Bone,
+  type BufferAttribute,
   BufferGeometry,
+  Color,
   Euler,
   Group,
+  type InterleavedBufferAttribute,
   Matrix4,
   Mesh,
   Object3D,
@@ -11,7 +14,7 @@ import {
   SkinnedMesh,
   Vector3,
 } from 'three'
-import { armorShellMaterial, buildArmorShellLayer, type ArmorShellSpec } from './equipment-shell'
+import { armorShellMaterial, armorTrim, buildArmorShellLayer, type ArmorShellSpec } from './equipment-shell'
 
 /** Части, для которых авторские модели экипировки имеют стабильный якорь. */
 export type EquipmentPartKey =
@@ -60,15 +63,18 @@ export type EquipmentRig = {
   refresh: () => void
   setCoverage: (parts: string[]) => void
   /** Доспех оболочкой по телу фигурки (см. equipment-shell.ts). Возвращает число мешей. */
-  mountShell: (spec: ArmorShellSpec) => number
+  mountShell: (spec: ArmorShellSpec, variant?: string, lining?: string) => number
+  /** Крепит детали выкройки в исходной T-позе, независимо от текущей фазы шага. */
+  mountTailored: (meshes: readonly Mesh[], skeleton: SkinnedMesh['skeleton']) => void
   /** Кадр части тела в позе калибровки: центр, ориентация, размер. */
   getFrame: (partKey: string) => Readonly<{ center: Vector3; quaternion: Quaternion; size: Vector3 }> | null
   /** Крепит объект, построенный в мировых координатах позы калибровки, к кости части. */
   attachRigid: (object: Object3D, partKey: string) => boolean
-  /** Кольцо на основной фаланге безымянного пальца в настоящем размере; false — у рига нет пальцев. */
-  mountRingOnFinger: (model: Object3D, side: EquipmentSide) => boolean
+  /** Кольцо на основной фаланге. Если у фигуры нет костей пальцев, крепим к кисти. */
+  mountRingOnFinger: (model: Object3D, side: EquipmentSide, finger?: 'ring' | 'middle') => boolean
   /** Брошь у левой ключицы, там, где застёгивают плащ; false — нет кости груди. */
   mountBrooch: (model: Object3D) => boolean
+  mountHolySymbol: (model: Object3D) => boolean
   clear: () => void
   dispose: () => void
 }
@@ -317,9 +323,26 @@ function sourceBounds(part: Object3D): Box3 {
   return new Box3().setFromObject(part)
 }
 
-function tokenMatches(name: string, tokens: string[]): boolean {
-  const value = normalized(name)
-  return tokens.some((token) => value === token || value.startsWith(token) || value.endsWith(token))
+/** Для одной области имя кости проверяется один раз на сетку.
+ * Порядок индексов берём у её скелета, включая пустые привязки. */
+function regionWeightFor(
+  mesh: SkinnedMesh, tokens: string[],
+  indices: BufferAttribute | InterleavedBufferAttribute,
+  weights: BufferAttribute | InterleavedBufferAttribute,
+) {
+  const mask = mesh.skeleton?.bones.map(bone => {
+    if (!bone) return false
+    const name = normalized(bone.name)
+    return tokens.some(token => name === token || name.startsWith(token) || name.endsWith(token))
+  }) ?? []
+  const slots = Math.min(4, indices.itemSize, weights.itemSize)
+  return (index: number) => {
+    let value = 0
+    for (let slot = 0; slot < slots; slot++) {
+      if (mask[indices.getComponent(index, slot)]) value += weights.getComponent(index, slot)
+    }
+    return value
+  }
 }
 
 function addSkinnedRegionPoints(root: Group, role: EquipmentPartKey, points: Vector3[]): void {
@@ -331,17 +354,10 @@ function addSkinnedRegionPoints(root: Group, role: EquipmentPartKey, points: Vec
     const skinWeights = geometry.getAttribute('skinWeight')
     if (!positions || !skinIndices || !skinWeights) return
     object.skeleton.update()
-    const tokens = REGION_TOKENS[role]
+    const weight = regionWeightFor(object, REGION_TOKENS[role], skinIndices, skinWeights)
     const vertex = new Vector3()
     for (let index = 0; index < positions.count; index += 1) {
-      let regionWeight = 0
-      for (let slot = 0; slot < Math.min(4, skinIndices.itemSize, skinWeights.itemSize); slot += 1) {
-        const boneIndex = skinIndices.getComponent(index, slot)
-        const weight = skinWeights.getComponent(index, slot)
-        const bone = object.skeleton.bones[boneIndex]
-        if (bone && tokenMatches(bone.name, tokens)) regionWeight += weight
-      }
-      if (regionWeight < .18) continue
+      if (weight(index) < .18) continue
       object.getVertexPosition(index, vertex)
       object.localToWorld(vertex)
       if (vertex.x !== undefined && vertex.y !== undefined && vertex.z !== undefined && vertex.toArray().every(Number.isFinite)) points.push(vertex.clone())
@@ -445,25 +461,13 @@ function preserveFaceOrHand(object: Object3D): boolean {
   return /face|eye|jaw|teeth|nose|pupil|hand/u.test(token)
 }
 
-function coveredVertex(mesh: SkinnedMesh, index: number, tokens: string[]): boolean {
-  const indices = mesh.geometry.getAttribute('skinIndex')
-  const weights = mesh.geometry.getAttribute('skinWeight')
-  if (!indices || !weights) return false
-  let value = 0
-  for (let slot = 0; slot < Math.min(4, indices.itemSize, weights.itemSize); slot += 1) {
-    const boneIndex = indices.getComponent(index, slot)
-    const bone = mesh.skeleton?.bones[boneIndex]
-    if (bone && tokenMatches(bone.name, tokens)) value += weights.getComponent(index, slot)
-  }
-  return value >= .25
-}
-
 function maskedGeometry(source: SkinnedMesh, tokens: string[]): BufferGeometry | null {
   const geometry = source.geometry
   const positions = geometry.getAttribute('position')
   const skinIndices = geometry.getAttribute('skinIndex')
   const skinWeights = geometry.getAttribute('skinWeight')
   if (!positions || !skinIndices || !skinWeights) return null
+  const weight = regionWeightFor(source, tokens, skinIndices, skinWeights)
   const indexed = geometry.index
   const groups: Array<{ start: number; count: number; materialIndex: number }> = geometry.groups.length
     ? geometry.groups.map((group) => ({ start: group.start, count: group.count, materialIndex: group.materialIndex ?? 0 }))
@@ -477,7 +481,7 @@ function maskedGeometry(source: SkinnedMesh, tokens: string[]): BufferGeometry |
       const a = indexed ? indexed.getX(offset) : offset
       const b = indexed ? indexed.getX(offset + 1) : offset + 1
       const c = indexed ? indexed.getX(offset + 2) : offset + 2
-      if (coveredVertex(source, a, tokens) && coveredVertex(source, b, tokens) && coveredVertex(source, c, tokens)) continue
+      if (weight(a) >= .25 && weight(b) >= .25 && weight(c) >= .25) continue
       kept.push(a, b, c)
     }
     if (kept.length > start) ranges.push({ start, count: kept.length - start, materialIndex: group.materialIndex })
@@ -543,7 +547,7 @@ function isHandFocus(key: string): boolean {
  * вниз-вперёд, как у человека, который держит оружие свободно: прежде всё
  * короткое торчало из кулака горизонтально вперёд.
  */
-function heldOrientation(kindValue: string, side: EquipmentSide, bodyQuaternion: Quaternion, keyValue = ''): Quaternion {
+export function heldOrientation(kindValue: string, side: EquipmentSide, bodyQuaternion: Quaternion, keyValue = ''): Quaternion {
   const kind = kindValue.toLocaleLowerCase('en-US')
   const key = keyValue.toLocaleLowerCase('en-US')
   const rotation = new Quaternion()
@@ -561,7 +565,7 @@ function heldOrientation(kindValue: string, side: EquipmentSide, bodyQuaternion:
     return bodyQuaternion.clone().multiply(rotation)
   }
   if (isBlade(kind)) {
-    rotation.setFromAxisAngle(new Vector3(1, 0, 0), Math.PI * .7)
+    rotation.setFromAxisAngle(new Vector3(1, 0, 0), Math.PI * .64)
     rotation.multiply(new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), side === 'right' ? -.12 : .12))
   }
   return bodyQuaternion.clone().multiply(rotation)
@@ -638,12 +642,42 @@ export function createEquipmentRig(root: Group, options: { height: number; profi
   aliases['grip-left'] = gripTargetBySide.left?.name ?? null
   aliases['grip-right'] = gripTargetBySide.right?.name ?? null
   const grips: Record<EquipmentSide, Group | null> = { left: null, right: null }
+  // У Quaternius начало hand_* — запястье. Запоминаем центр кулака в
+  // системе кисти при калибровке, до загрузки предметов и первого взмаха.
+  const palms = { left: new Vector3(), right: new Vector3() }
+  const beltPose = family === 'quaternius' ? root.getObjectByName('spine_01')?.matrixWorld.clone() : undefined
+  const forearmUp: Partial<Record<EquipmentSide, Vector3>> = {}
+  const armLoops: Partial<Record<EquipmentSide, Group>> = {}
+  if (family === 'quaternius') for (const side of ['left', 'right'] as const) {
+    const hand = gripTargetBySide[side]
+    const suffix = side === 'right' ? 'r' : 'l'
+    const knuckle = hand?.getObjectByName('middle_01_' + suffix)
+    const tip = hand?.getObjectByName('middle_03_' + suffix)
+    const elbow = targetByRole.get(side === 'right' ? 'forearm-right' : 'forearm-left')
+    if (hand && knuckle && tip) {
+      const palm = knuckle.getWorldPosition(palms[side]).lerp(tip.getWorldPosition(new Vector3()), .5)
+      if (elbow) forearmUp[side] = elbow.getWorldPosition(new Vector3()).sub(palm).normalize()
+      hand.worldToLocal(palm)
+      if (elbow) {
+        const loop = new Group()
+        loop.name = 'forearm-strap-' + side
+        loop.matrixAutoUpdate = false
+        loop.matrix.copy(elbow.matrixWorld).invert().multiply(hand.matrixWorld)
+          .multiply(new Matrix4().makeTranslation(palm.x, palm.y, palm.z))
+        elbow.add(loop)
+        armLoops[side] = loop
+      }
+    }
+  }
   const mountedParts = new Map<EquipmentPartKey, Mounted>()
   const mountedHeld = new Map<EquipmentSide, Mounted>()
   const heldKinds = new Map<EquipmentSide, string>()
   const heldBase = new Map<EquipmentSide, { quaternion: Quaternion; position: Vector3 }>()
   const masked: MaskedMesh[] = []
   const owned: Object3D[] = []
+  const borrowed: Object3D[] = []
+  const skirt: Array<() => void> = []
+  let hiddenSymbol: Object3D | undefined
   let disposed = false
   let maskStats = { meshes: 0, masked: 0, skipped: 0 }
 
@@ -656,7 +690,7 @@ export function createEquipmentRig(root: Group, options: { height: number; profi
     grip.name = 'grip0'
     grip.userData = { ...grip.userData, equipmentRigGrip: true, side }
     if (!existing) hand.add(grip)
-    grip.position.set(0, 0, 0); grip.rotation.set(0, 0, 0); grip.scale.set(1, 1, 1)
+    grip.position.copy(palms[side]); grip.rotation.set(0, 0, 0); grip.scale.set(1, 1, 1)
     grip.updateMatrixWorld(true)
     grips[side] = grip
     return grip
@@ -704,13 +738,22 @@ export function createEquipmentRig(root: Group, options: { height: number; profi
 
   /** Кулак держит ремень за щитом: лицевая сторона выдвинута вперёд руки. */
   const placeShieldAhead = (model: Object3D, grip: Object3D, side: EquipmentSide, worldOrientation: Quaternion) => {
-    const outward = new Vector3(side === 'left' ? .035 : -.035, 0, .05).multiplyScalar(height / 1.4).applyQuaternion(worldOrientation)
-    model.position.copy(outward.applyQuaternion(grip.getWorldQuaternion(new Quaternion()).invert()).divide(grip.getWorldScale(new Vector3())))
+    const bar = forearmUp[side] && model.getObjectByName('shield-grip-bar')
+    if (bar) {
+      // Точка крепления считается в локальной системе модели даже при
+      // загрузке посреди шага, когда кисть уже ушла из стойки.
+      model.position.copy(bar.position).negate()
+      if (!model.getObjectByName('shield-armband')) model.position.set(0, .034, .047)
+      model.position.multiply(model.scale).applyQuaternion(model.quaternion)
+    } else {
+      const outward = new Vector3(side === 'left' ? .035 : -.035, 0, .05).multiplyScalar(height / 1.4).applyQuaternion(worldOrientation)
+      model.position.copy(outward.applyQuaternion(grip.getWorldQuaternion(new Quaternion()).invert()).divide(grip.getWorldScale(new Vector3())))
+    }
   }
 
   const mountHeld = (model: Group, side: EquipmentSide, heldOptions: HeldEquipmentOptions = {}): Group | null => {
     if (disposed || !model || (side !== 'left' && side !== 'right')) return null
-    const grip = getGrip(side)
+    const grip = (isShield(heldOptions.kind ?? '') && model.getObjectByName('shield-grip-bar') && armLoops[side]) || getGrip(side)
     if (!grip) { model.removeFromParent(); return null }
     const previous = mountedHeld.get(side)
     if (previous) { mountedHeld.delete(side); detach(previous) }
@@ -720,6 +763,15 @@ export function createEquipmentRig(root: Group, options: { height: number; profi
     model.position.set(0, 0, 0); model.quaternion.identity(); model.scale.set(1, 1, 1)
     const kind = typeof heldOptions.kind === 'string' ? heldOptions.kind : ''
     const desiredWorldOrientation = heldOrientation(kind, side, bodyQuaternion, typeof heldOptions.key === 'string' ? heldOptions.key : kind)
+    const up = forearmUp[side]
+    if (up && isShield(kind) && model.getObjectByName('shield-grip-bar')) {
+      const normal = new Vector3(0, 0, 1).applyQuaternion(desiredWorldOrientation)
+      const right = up.clone().cross(normal).normalize()
+      desiredWorldOrientation.setFromRotationMatrix(new Matrix4().makeBasis(right, up, right.clone().cross(up)))
+    }
+    if (up && heldOptions.key === 'longsword') {
+      desiredWorldOrientation.premultiply(new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), side === 'right' ? -.32 : .32))
+    }
     const gripWorldOrientation = baseGripQuaternion[side] ?? bodyQuaternion
     if (family === 'kaykit' && isBow(kind.toLocaleLowerCase('en-US'))) model.quaternion.copy(KAYKIT_BOW_IN_HANDSLOT)
     else model.quaternion.copy(gripWorldOrientation.clone().invert().multiply(desiredWorldOrientation))
@@ -748,6 +800,8 @@ export function createEquipmentRig(root: Group, options: { height: number; profi
     if (!worldQuaternion) { model.quaternion.copy(base.quaternion); model.position.copy(base.position); model.updateMatrixWorld(true); return }
     const grip = model.parent
     if (!grip) return
+    // У щита с ремнём ориентацию задаёт предплечье даже при смене позы кисти.
+    if (grip === armLoops[side]) return
     grip.updateWorldMatrix(true, false)
     model.quaternion.copy(grip.getWorldQuaternion(new Quaternion()).invert().multiply(worldQuaternion))
     if (isShield(heldKinds.get(side) ?? '')) placeShieldAhead(model, grip, side, worldQuaternion)
@@ -772,7 +826,7 @@ export function createEquipmentRig(root: Group, options: { height: number; profi
     root.traverse((object) => { if (object instanceof SkinnedMesh) sources.push(object) })
     maskStats = { meshes: sources.length, masked: 0, skipped: 0 }
     for (const source of sources) {
-      if (preserveFaceOrHand(source)) { maskStats.skipped += 1; continue }
+      if (!source.visible || preserveFaceOrHand(source)) { maskStats.skipped += 1; continue }
       const geometry = maskedGeometry(source, tokens)
       if (!geometry || !source.parent) { maskStats.skipped += 1; continue }
       const parent = source.parent
@@ -798,12 +852,55 @@ export function createEquipmentRig(root: Group, options: { height: number; profi
     }
   }
 
-  const mountShell = (spec: ArmorShellSpec): number => {
+  const mountTailored = (meshes: readonly Mesh[], skeleton: SkinnedMesh['skeleton']) => {
+    const belt = skeleton.bones.findIndex(bone => bone.name === 'spine_01')
+    for (const mesh of meshes) {
+      if (root.userData.quadruped && /^(thigh|calf|foot)_/.test(mesh.userData.anchor)) continue
+      const index = skeleton.bones.findIndex(bone => bone.name === mesh.userData.anchor)
+      // Исходный GLB владеет ресурсами и переживает повторный монтаж при ошибке соседнего слота.
+      const detail = mesh.clone(false)
+      detail.matrixAutoUpdate = false
+      const anchor = skeleton.bones[index].name
+      const thigh = anchor === 'thigh_l' ? frames.get('thigh-left') : anchor === 'thigh_r' ? frames.get('thigh-right') : undefined
+      if (thigh && belt >= 0 && beltPose) {
+        // Верхний край подвешен к поясу. При шаге бедро приподнимает
+        // пластину вперёд, но не уводит за собой место подвеса.
+        const leg = skeleton.bones[index]
+        const waist = skeleton.bones[belt]
+        const rest = thigh.inverseBone.clone().multiply(beltPose).multiply(skeleton.boneInverses[belt])
+        const swing = new Matrix4()
+        const mount = new Matrix4()
+        const tilt = new Matrix4()
+        const box = new Box3().setFromObject(mesh)
+        const hinge = new Vector3(0, box.max.y, box.max.z)
+        const pivot = new Matrix4().makeTranslation(hinge.x, hinge.y, hinge.z)
+        const back = new Matrix4().makeTranslation(-hinge.x, -hinge.y, -hinge.z).multiply(mesh.matrixWorld)
+        const follow = () => {
+          leg.updateWorldMatrix(true, false)
+          waist.updateWorldMatrix(true, false)
+          mount.copy(leg.matrixWorld).invert().multiply(waist.matrixWorld).multiply(skeleton.boneInverses[belt])
+          swing.copy(mount).invert().multiply(rest)
+          const angle = Math.max(-1.25, Math.min(0, Math.atan2(swing.elements[6], swing.elements[5])))
+          detail.matrix.copy(mount).multiply(pivot).multiply(tilt.makeRotationX(angle)).multiply(back)
+          detail.matrixWorldNeedsUpdate = true
+        }
+        skirt.push(follow)
+        follow()
+      } else detail.matrix.copy(skeleton.boneInverses[index])
+        .multiply(mesh.matrixWorld)
+      skeleton.bones[index].add(detail)
+      borrowed.push(detail)
+    }
+  }
+
+  const mountShell = (spec: ArmorShellSpec, variant?: string, lining?: string): number => {
     if (disposed || !spec?.layers?.length) return 0
     root.updateMatrixWorld(true)
     let count = 0
     for (const layer of spec.layers) {
-      const material = armorShellMaterial(layer.kind)
+      if (lining && layer.regions.includes('shoulders')) continue
+      const material = armorShellMaterial(layer.kind, variant)
+      if (lining) material.color.multiply(new Color(lining))
       const shells = buildArmorShellLayer(root, layer, height, material)
       if (!shells.length) { material.dispose(); continue }
       for (const shell of shells) {
@@ -812,6 +909,26 @@ export function createEquipmentRig(root: Group, options: { height: number; profi
         ;(source?.parent ?? root).add(shell)
         owned.push(shell)
         count += 1
+      }
+    }
+    const kind = spec.layers.find(layer => layer.regions.includes('chest'))?.kind
+    if (!lining && count && family === 'quaternius' && kind) {
+      // Применяем обратную матрицу стойки, даже если на момент загрузки
+      // доспеха герой уже поднял руку или повернулся вместе с доской.
+      const trim = (role: EquipmentPartKey, side: number) => {
+        const frame = frames.get(role)
+        if (!frame) return
+        const pivot = new Vector3().setFromMatrixPosition(frame.inverseBone.clone().invert())
+        const object = armorTrim(kind, Boolean(side), height)
+        const offset = side ? new Vector3(side * .036, -.002, -.006) : new Vector3(0, .098, .018)
+        object.geometry.rotateY(-.23)
+        object.geometry.translate(...pivot.addScaledVector(offset, height / 1.3).toArray())
+        attachRigid(object, role)
+      }
+      trim('waist', 0)
+      if (['plate', 'splint', 'scale', 'ring', 'chain'].includes(kind)) {
+        trim('upper-arm-left', 1)
+        trim('upper-arm-right', -1)
       }
     }
     return count
@@ -847,15 +964,27 @@ export function createEquipmentRig(root: Group, options: { height: number; profi
     owned.push(object)
   }
 
-  const mountRingOnFinger = (model: Object3D, side: EquipmentSide): boolean => {
+  const mountRingOnFinger = (model: Object3D, side: EquipmentSide, finger: 'ring' | 'middle' = 'ring'): boolean => {
     if (disposed) return false
     const suffix = side === 'left' ? 'l' : 'r'
-    const base = nodes.find((node) => boneLike(node) && normalized(node.name) === `ring01${suffix}`)
-    const next = nodes.find((node) => boneLike(node) && normalized(node.name) === `ring02${suffix}`)
-    if (!base || !next) return false
+    const base = nodes.find((node) => boneLike(node) && normalized(node.name) === `${finger}01${suffix}`)
+    const next = nodes.find((node) => boneLike(node) && normalized(node.name) === `${finger}02${suffix}`)
+    // У старых фигур без костей пальцев общий якорь кисти не должен
+    // вытеснять другое кольцо при установке второго на ту же руку.
+    const role = side === 'left' ? 'rings-left' : 'rings-right'
+    const frame = frames.get(role)
+    const fingerBone = base && next ? base : undefined
+    const anchor = fingerBone ?? targetByRole.get(role)
+    if (!anchor || !frame) return false
     root.updateMatrixWorld(true)
-    const from = base.getWorldPosition(new Vector3())
-    const direction = next.getWorldPosition(new Vector3()).sub(from)
+    const from = anchor.getWorldPosition(new Vector3())
+    const direction = fingerBone && next
+      ? next.getWorldPosition(new Vector3()).sub(from)
+      : new Vector3(0, -height * .024, 0).applyQuaternion(frame.quaternion)
+    if (!fingerBone) {
+      const offset = finger === 'middle' ? .009 : -.009
+      from.add(new Vector3(offset, -.017, .024).multiplyScalar(height).applyQuaternion(frame.quaternion))
+    }
     if (direction.lengthSq() < 1e-10) return false
     const bounds = sourceBounds(model)
     if (bounds.isEmpty()) return false
@@ -866,7 +995,33 @@ export function createEquipmentRig(root: Group, options: { height: number; profi
     const rotation = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), direction.clone().normalize())
     const at = from.addScaledVector(direction, .45)
     const offset = bounds.getCenter(new Vector3()).multiplyScalar(scale).applyQuaternion(rotation)
-    placeOnBone(model, base, new Matrix4().compose(at.sub(offset), rotation, new Vector3(scale, scale, scale)))
+    placeOnBone(model, anchor, new Matrix4().compose(at.sub(offset), rotation, new Vector3(scale, scale, scale)))
+    return true
+  }
+
+  const mountHolySymbol = (model: Object3D) => {
+    if (disposed || family !== 'quaternius') return false
+    const chest = targetByRole.get('chest')
+    const badge = chest?.getObjectByName('paladin-medallion') ?? chest?.getObjectByName('cleric-medallion')
+    const medal = model.getObjectByName('amulet-medallion')
+    if (!chest || !badge?.parent || !medal) return false
+    // Символ занимает место знака класса на груди. Шнурок и ушко
+    // подвески здесь перекрывали крепление на воротнике.
+    for (const name of ['amulet-chain', 'amulet-bail']) {
+      const detail = model.getObjectByName(name)
+      if (detail) detail.visible = false
+    }
+    const offset = model.worldToLocal(medal.getWorldPosition(new Vector3())).multiplyScalar(.91)
+    model.position.copy(badge.position).sub(offset)
+    model.position.y += .017
+    model.position.z += .025
+    model.scale.setScalar(.91)
+    if (badge.parent.visible) {
+      hiddenSymbol = badge.parent
+      hiddenSymbol.visible = false
+    }
+    chest.add(model)
+    borrowed.push(model)
     return true
   }
 
@@ -894,6 +1049,9 @@ export function createEquipmentRig(root: Group, options: { height: number; profi
 
   const clear = () => {
     if (disposed) return
+    if (hiddenSymbol) { hiddenSymbol.visible = true; hiddenSymbol = undefined }
+    skirt.length = 0
+    for (const mesh of borrowed.splice(0)) mesh.removeFromParent()
     clearOwned()
     for (const item of mountedHeld.values()) detach(item)
     mountedHeld.clear()
@@ -918,15 +1076,22 @@ export function createEquipmentRig(root: Group, options: { height: number; profi
     mountHeld,
     heldKind,
     orientHeld,
-    refresh: () => { if (!disposed) root.updateMatrixWorld(true) },
+    refresh: () => { for (const follow of skirt) follow() },
     setCoverage,
     mountShell,
+    mountTailored,
     getFrame,
     attachRigid,
     mountRingOnFinger,
     mountBrooch,
+    mountHolySymbol,
     clear,
-    dispose: () => { if (!disposed) { clear(); for (const grip of Object.values(grips)) grip?.removeFromParent(); disposed = true } },
+    dispose: () => {
+      if (disposed) return
+      clear()
+      for (const grip of [...Object.values(grips), ...Object.values(armLoops)]) grip?.removeFromParent()
+      disposed = true
+    },
   }
   return rig
 }

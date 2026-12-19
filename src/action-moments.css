@@ -1,0 +1,155 @@
+/* Только открытые окна действий. Свёрнутые кнопки на карте не меняются. */
+dialog.ready-action:has(.moment-triggers),
+.scout-panel[data-moment-open=true],
+.hud-react-layer > .moment-response,
+.game-area .turn-rail-side .moment-turn,
+.rest-controls.moment-rest,
+.dice-check.moment-check {
+  background: linear-gradient(115deg, color-mix(in srgb, var(--panel) 95%, transparent), color-mix(in srgb, var(--well) 94%, transparent)), url('/assets/styles/stylized/materials/wood/color.jpg') center/540px;
+  color: var(--text);
+  border: 1px solid var(--acc);
+  box-shadow: 0 12px 40px #09050199, inset 0 0 0 4px var(--well), inset 0 0 0 5px var(--line2);
+  border-radius: 0;
+  overflow-wrap: anywhere;
+  font: 500 calc(17px * var(--hud-text-scale, 1))/1.32 var(--f-ui);
+}
+dialog.ready-action:has(.moment-triggers) {
+  inset: 0;
+  margin: auto;
+  width: min(510px, 96vw);
+  max-height: 94dvh;
+  padding: clamp(16px, 3vh, 27px);
+}
+.ready-action:has(.moment-triggers)::backdrop { background: #10090380 }
+.ready-action:has(.moment-triggers) h2, .game-area .moment-turn > b, .moment-rest > header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid var(--line2);
+  padding: 0 0 11px;
+  color: var(--text);
+  font: 600 1.55em/1.1 var(--f-serif);
+}
+.ready-action fieldset.moment-triggers { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) }
+.ready-action .moment-triggers label, .ready-action:has(.moment-triggers) .ready-choices label {
+  margin: 0;
+  border: 0;
+  border-bottom: 1px solid var(--line2);
+  padding: 7px;
+  gap: 8px;
+  background: transparent;
+}
+.ready-action .moment-triggers label:has(:checked), .ready-action:has(.moment-triggers) .ready-choices label:has(:checked) {
+  color: var(--acc2);
+  border-bottom-color: var(--acc);
+  background: linear-gradient(90deg, #86532955, #86532911);
+}
+.ready-action:has(.moment-triggers) .ready-choices { max-height: min(30dvh, 275px) }
+.ready-action .ready-choices b { font: 600 1.1em/1.15 var(--f-serif) }
+.ready-action .ready-choices b small { font: 500 .85em/1.15 var(--f-ui); margin: 2px 0 0; color: var(--text2) }
+.ready-action .ready-choices .combat-icon, .ready-action .ready-choices .combat-icon span { margin: 0; flex-shrink: 0 }
+.ready-action .ready-choices label > span:last-child { white-space: normal; text-align: right }
+.ready-action .ready-cost > div, .moment-health > span, .moment-grid-tools, .game-area .moment-turn li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.ready-action .ready-cost > div + div { margin-top: 6px }
+.ready-action .ready-cost strong { flex-shrink: 0 }
+.ready-action .ready-cost span { text-align: right }
+.ready-action .ready-cost small { margin-bottom: 0 }
+.ready-action:has(.moment-triggers) legend { font: 600 1.1em var(--f-serif); color: var(--acc2) }
+.ready-action:has(.moment-triggers) .game-action { font-size: 1em }
+.moment-rest.rest-controls { padding: 17px; box-shadow: inset 0 0 0 4px var(--well), inset 0 0 0 5px var(--line2) }
+.game-area .ribbon-rest:has(.moment-rest) { padding: 0; border: 0; border-radius: 0 }
+.moment-rest.rest-controls > header strong { color: var(--text); font: 600 22px/1.1 var(--f-serif) }
+.moment-rest.rest-controls > header small { display: block; font: 500 16px/1.3 var(--f-ui); color: var(--text2) }
+.moment-rest .moment-health { display: grid; margin: 14px 0; gap: 6px }
+.moment-health progress { width: 100%; height: 10px; appearance: none; background: var(--well); border: 1px solid var(--line2); margin: 0 0 7px }
+.moment-health progress::-webkit-progress-bar { background: var(--well) }
+.moment-health progress::-webkit-progress-value { background: var(--hp) }
+.moment-health progress::-moz-progress-bar { background: var(--hp) }
+.moment-health b { color: var(--acc2) }
+.moment-health div { display: flex; gap: 6px; flex-wrap: wrap }
+.moment-health i { display: grid; place-items: center; min-width: 34px; min-height: 34px; background: #784b2c55; border: 1px solid var(--acc); color: var(--acc2); font: 600 1em var(--f-serif) }
+.moment-health i[data-spent=true] { border-color: var(--line2); color: var(--text2); background: var(--well) }
+.moment-rest.rest-controls > p { font: 500 1em/1.3 var(--f-ui); color: var(--text2); margin: 12px 0 }
+.moment-rest.rest-controls > div { display: flex; gap: 8px; flex-wrap: wrap }
+.moment-rest.rest-controls button.game-action { flex: 1 1 119px; height: auto; min-height: 40px; white-space: normal; font-size: .95em }
+.game-area .turn-rail-side .moment-turn {
+  width: min(356px, 94vw);
+  top: auto;
+  bottom: 0;
+  transform: none;
+  padding: 18px;
+  gap: 10px;
+  max-height: 76dvh;
+  overflow: auto;
+}
+.game-area .moment-turn > ul { list-style: none; padding: 0 }
+.game-area .moment-turn li { border-bottom: 1px solid var(--line); padding: 5px 0 }
+.moment-turn li span::first-letter { text-transform: uppercase }
+.game-area .moment-turn > label { font-size: .9em; line-height: 1.2 }
+.game-area .moment-turn .game-action { min-height: 35px; font-size: .92em }
+.game-area .moment-turn .end-turn-confirm-actions { display: flex; flex-direction: row-reverse; flex-wrap: wrap; gap: 10px }
+.game-area .moment-turn .end-turn-confirm-actions > button { flex: 1 1 110px }
+.scout-panel[data-moment-open=true] {
+  width: min(425px, 94vw);
+  max-width: 94vw;
+  padding: 14px;
+  max-height: min(76dvh, 790px);
+}
+.scout-panel[data-moment-open=true] button:not(.scout-grid button) { padding: 7px 9px; min-height: 37px; border-bottom-color: var(--line2); text-align: left }
+.scout-panel[data-moment-open=true] button:is([aria-pressed=true],[aria-expanded=true]) { background: #70401e4d; border-color: transparent; border-bottom-color: var(--acc2) }
+.scout-panel[data-moment-open=true] p { font: inherit; margin: 10px 0 }
+.scout-panel[data-moment-open=true] button:focus-visible { outline: 2px solid var(--acc2); outline-offset: -2px }
+.scout-panel .moment-grid-tools { color: var(--text2); font-size: .93em }
+.scout-panel .moment-grid-window { overflow: auto; max-height: min(40dvh, 390px); margin: 7px 0; scrollbar-color: var(--acc) var(--well) }
+.scout-panel .moment-grid-window .scout-grid { margin: 0; background: var(--well) }
+.scout-panel .moment-grid-window button { background: #30291f; font-size: 13px }
+.scout-panel .moment-grid-window button[data-open=true] { background: #426051 }
+.scout-panel .moment-grid-window button:enabled:hover { background: #94632c }
+.hud-react-layer > .moment-response { max-height: min(70dvh, 600px); padding: 8px; overflow: auto }
+.hud-react-layer > .moment-response > header { background: none; border-color: var(--line2); flex-wrap: wrap; gap: 6px }
+.hud-react-layer > .moment-response > header small { color: var(--text2); letter-spacing: .025em; font: 500 .9em var(--f-ui); text-transform: lowercase }
+.hud-react-layer > .moment-response > header strong { color: var(--text); font: 600 1.42em/1.15 var(--f-serif) }
+.hud-react-layer > .moment-response > header em { border: 0; color: var(--acc2); font: 500 1em var(--f-ui); letter-spacing: normal }
+.hud-react-layer > .moment-response > p { font: 500 1em/1.3 var(--f-ui); color: var(--text2) }
+.hud-react-layer > .moment-response > .combat-turn-clock { position: static; margin: 4px 12px 0 }
+.hud-react-layer > .moment-response > .combat-turn-clock ~ header > em { margin: 0 }
+.moment-response .reaction-option > button { padding: 10px; gap: 9px; grid-template-columns: 39px minmax(0,1fr) auto; border: 1px solid var(--line2); background: #7545223d; border-radius: 0 }
+.moment-response .reaction-option > button > i { width: 38px; height: 38px }
+.hud-react-layer .moment-response .reaction-options strong { font: 600 1.16em/1.2 var(--f-serif); color: var(--acc2) }
+.hud-react-layer .moment-response .reaction-options small, .moment-response.reaction-prompt > footer span { color: var(--text2); font: 500 .94em/1.25 var(--f-ui) }
+.moment-response .reaction-slot, .moment-response .reaction-beneficiary { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-size: 1em; margin: 6px 0; color: var(--text2) }
+.moment-response .reaction-beneficiary { padding-inline: 14px }
+.moment-response :is(.reaction-slot,.reaction-beneficiary) select { background: var(--well); color: var(--text); max-width: 100%; font-size: 1em; min-height: 35px }
+.moment-response.reaction-prompt > footer button { height: auto; min-height: 38px; font-size: .92em; flex-shrink: 0 }
+.moment-comparison { display: flex; justify-content: space-evenly; gap: 8px; padding: 8px }
+.moment-comparison b { color: var(--acc2); margin-inline-start: 4px }
+.dice-check.moment-check, .pending-check-overlay .dice-check.moment-check { display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 17px; max-height: 73dvh; overflow: auto; text-align: center }
+.moment-check.dice-check > .dice-copy { display: grid; gap: 4px; text-align: center }
+.moment-check .dice-copy strong { font: 600 1.5em/1.15 var(--f-serif); color: var(--text) }
+.moment-check .dice-copy > span { color: var(--acc2); font: 500 .92em var(--f-ui) }
+.moment-check .dice-arch { display: flex; flex-direction: column; width: 100%; gap: 6px; align-items: center; padding: 0; background: none; border: 0; box-shadow: none }
+.moment-check .dice-arch .dice-arch-dc { display: flex; gap: 8px; flex-direction: row; align-items: baseline }
+.moment-check .dice-arch-dc b { font: 600 1.45em var(--f-serif); margin: 0 }
+.moment-check .dice-arch-dc small { font: 500 1em var(--f-ui); letter-spacing: normal }
+.moment-check .dice-arch .d20-button { display: flex; flex-direction: column; align-items: center; height: auto; gap: 4px; padding: 0; background: none; border: 0; color: var(--acc2); font: 600 1.1em var(--f-serif) }
+.moment-check .d20-button .moment-die { width: clamp(90px,18dvh,175px); display: grid; place-items: center; position: relative; font: 600 1.25em var(--f-serif) }
+.moment-die canvas { display: block; width: 100%; height: auto }
+.moment-die b { position: absolute; inset: 40% 40% 38%; display: grid; place-items: center; background: radial-gradient(ellipse, #65401e 56%, transparent 76%); font-size: clamp(16px,3.8dvh,32px); line-height: 1; color: var(--text) }
+.moment-check .dice-arch-terms { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px }
+.moment-check .dice-arch-terms .dice-term { display: flex; align-items: center; gap: 6px; color: var(--text); background: none; border: 0; padding: 3px }
+.moment-check .dice-term small { font: 500 16px var(--f-ui); color: var(--text2) }
+.moment-check .dice-term b { font: 600 20px var(--f-serif); color: var(--acc2) }
+.moment-check.dice-check > p { display: block; margin: 0; color: var(--text2); font: 500 .96em/1.25 var(--f-ui) }
+@media (max-width: 760px) {
+  .scout-panel[data-moment-open=true] { right: 3vw; padding: 10px }
+  .game-area .turn-rail-side .moment-turn { position: fixed; bottom: 10px; right: 3vw; display: flex; flex-direction: column }
+  .ready-action .moment-triggers label, .ready-action:has(.moment-triggers) .ready-choices label { padding: 6px 3px; gap: 5px }
+  .ready-action .ready-choices b { font-size: 1em }
+  .ready-action .ready-choices label > span:last-child { max-width: 25% }
+  .hud-react-layer > .moment-response > header, .hud-react-layer > .moment-response > p, .hud-react-layer .moment-response .reaction-options { padding: 8px }
+}

@@ -1,0 +1,71 @@
+#orders{display:block;width:100%;margin-top:12px;color:#ffdb91}
+.city-jobs {
+  --gold:#e5bc75;
+  --paper:#fff1cf;
+  color:var(--paper);
+  background:#211910;
+  border:1px solid #cba56a;
+  box-shadow:inset 0 0 0 4px #302217,0 12px 40px #0008;
+  width:min(1120px,94vw);
+  max-height:92dvh;
+  padding:0;
+  overflow:auto;
+  font:calc(18px * var(--hud-text-scale,1))/1.35 var(--f-ui,book),Georgia,serif;
+}
+.city-jobs::backdrop{background:#100c09b8}
+.jobs-heading{display:flex;align-items:center;gap:12px;padding:14px 20px;border-bottom:1px solid #cba56a73}
+.jobs-heading>svg{color:var(--gold);width:30px;height:30px}
+.jobs-heading h2{flex:1;margin:0;font:clamp(24px,4vw,32px)/1.1 display,Georgia,serif}
+.jobs-heading button{padding:5px 9px}
+.jobs-preview,.jobs-empty{margin:0;padding:12px 22px;color:#ffdc95}
+.jobs-ledger{display:grid;grid-template-columns: minmax(270px,34%) minmax(0,1fr);border-top:1px solid #b78a5040}
+.jobs-index{background:#17120e;overflow:auto;max-height:min(720px,72dvh);scrollbar-color:#916436 #211910}
+.jobs-index button{
+  display:grid;
+  grid-template-columns:3em 1fr;
+  align-items:center;
+  text-align:left;
+  width:100%;
+  padding:11px 12px 11px 0;
+  border:none;
+  border-bottom:1px solid #bd935c42;
+  box-shadow:none;
+  background:transparent;
+}
+.jobs-index button>span:first-child{text-align:center;font:20px display,Georgia,serif;color:var(--gold)}
+.jobs-index button small{display:block;color:#d0b998;font-size:.85em;text-transform:none;letter-spacing:normal}
+.jobs-index button[aria-pressed=true]{background:#43301d;box-shadow:inset 3px 0 var(--gold)}
+.jobs-index button:hover{background:#4b331f}
+.city-jobs button:focus-visible{outline:2px solid #ffe6af;outline-offset:-3px}
+.city-jobs button:disabled{opacity:.64;cursor:default}
+.jobs-detail{min-width:0;background:#19140f;overflow-wrap:anywhere;overflow:auto;max-height:min(720px,72dvh)}
+.jobs-scene{
+  display:flex;
+  align-items:end;
+  min-height:clamp(150px,24dvh,245px);
+  padding:24px 7% 12px;
+  background-size:cover;
+  background-position:center 55%;
+}
+.jobs-detail h3{margin:0;font:clamp(30px,3.3vw,48px)/1.08 var(--f-display,display),Georgia,serif;text-shadow:0 2px 6px #000}
+.jobs-body{padding:0 7% 26px}
+.jobs-detail small{color:#d8bf99;font-size:.9em;text-transform:none;letter-spacing:normal}
+.jobs-detail h4{margin:16px 0 0;color:var(--gold);font:700 1.4em/1.1 var(--f-display,display),Georgia,serif}
+.jobs-detail p{margin:10px 0}
+.jobs-pay,.jobs-proof{display:flex;align-items:center;gap:12px;color:var(--gold)}
+.jobs-pay{font-size:1.2em}
+.jobs-proof svg{flex:none}
+.jobs-direction,.jobs-buttons{display:flex;align-items:center;gap:10px;margin-top:16px}
+.jobs-direction svg{width:26px;height:26px;color:var(--gold)}
+.jobs-warning{color:#ffc19c}
+.jobs-buttons{flex-wrap:wrap}
+.jobs-buttons button{color:#24190e;background:#e1b976;box-shadow:inset 0 0 0 2px #916436;clip-path:polygon(7px 0,100% 0,100% calc(100% - 7px),calc(100% - 7px) 100%,0 100%,0 7px)}
+.jobs-buttons button:hover{background:#ffe0a2}
+@media(max-width:640px){
+  .jobs-ledger{grid-template-columns:1fr}
+  .jobs-index{max-height:24dvh;border-bottom:1px solid #bd935c65}
+  .jobs-index button{padding-block:7px}
+  .jobs-heading{padding:12px 14px}
+  .jobs-detail{max-height:none;overflow:visible}
+  .jobs-scene{min-height:130px}
+}

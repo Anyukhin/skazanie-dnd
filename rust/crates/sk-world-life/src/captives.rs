@@ -448,8 +448,11 @@ pub fn plan_capture_drafts(state: &Value) -> Vec<Value> {
         let persona = captive_persona(state, &enemy);
         let known = npcs.iter().find(|(id, _)| *id == npc_id).map(|(_, npc)| *npc);
         let band_id = captive_band_id(get(enemy_ref, "stat_block_id"), get(enemy_ref, "name"));
-        let known_name = text(get(known, "name"), 160);
-        let known_role = text(get(known, "role"), 160);
+        // Житель уже имеет имя и занятие в мире. Случайное прозвище
+        // оставляем только для безымянных противников обычных встреч.
+        let identity = if enemy["world_resident"] == true { enemy_ref } else { known };
+        let known_name = text(get(identity, "name"), 160);
+        let known_role = text(get(identity, "role"), 160);
         let draft = json!({
             "id": captive_id_for(state, Some(&string(npc_id.clone()))),
             "npc_id": npc_id,
@@ -486,7 +489,9 @@ pub fn plan_capture_drafts(state: &Value) -> Vec<Value> {
                         "known_fact_ids": [],
                         "social_dcs": {},
                         "visibility": "party",
-                        "available": true,
+                        // Учётная запись нужна для допроса и перемещения,
+                        // обычный разговор с жителем проверяет его пост.
+                        "available": enemy["world_resident"] != true,
                         "tags": ["captive", format!("faction:band:{band_id}")],
                         "schedule": [],
                         "inventory": [],

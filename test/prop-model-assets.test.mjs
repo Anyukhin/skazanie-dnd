@@ -1,50 +1,18 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
-import { spawnSync } from 'node:child_process'
 import test from 'node:test'
-
+import { compileClientModules, repositoryRoot as root } from './kit/client-ts.mjs'
 import { addProp, createTacticalMap } from '../server/tactical-map.mjs'
 import { assetById } from '../server/asset-registry.mjs'
 import { decodePng } from '../tools/png-codec.mjs'
 
-const root = fileURLToPath(new URL('..', import.meta.url))
-mkdirSync(join(root, 'tmp'), { recursive: true })
-const buildDir = mkdtempSync(join(root, 'tmp', 'prop-model-assets-'))
-const compiler = fileURLToPath(new URL('../node_modules/typescript/bin/tsc', import.meta.url))
-const sources = ['../src/prop-model-catalog.ts', '../src/prop-model-assets.ts', '../src/model-assets.ts', '../src/actor-models.ts', '../src/board3d-props.ts', '../src/board3d-batching.ts', '../src/board-render.ts']
-  .map((relative) => fileURLToPath(new URL(relative, import.meta.url)))
-const compiled = spawnSync(process.execPath, [
-  compiler, '--ignoreConfig', '--target', 'ES2022', '--module', 'ESNext', '--moduleResolution', 'Bundler',
-  '--lib', 'ES2022,DOM', '--strict', '--skipLibCheck', '--resolveJsonModule', '--esModuleInterop', '--outDir', buildDir, ...sources,
-], { encoding: 'utf8' })
-assert.equal(compiled.status, 0, compiled.stderr || compiled.stdout)
-function emittedFiles(directory) {
-  return readdirSync(directory).flatMap((name) => {
-    const path = join(directory, name)
-    return statSync(path).isDirectory() ? emittedFiles(path) : [path]
-  })
-}
-for (const path of emittedFiles(buildDir).filter((candidate) => candidate.endsWith('.js'))) {
-  const source = readFileSync(path, 'utf8')
-    .replace(/(from\s+["'])(\.\.?\/[^"']+\.json)(["'])/gu, '$1$2$3 with { type: "json" }')
-    .replace(/(from\s+["'])(\.\.?\/[^"']+)(["'])/gu, (match, before, specifier, after) => {
-      if (specifier.startsWith('../server/') && specifier.endsWith('.mjs')) return `${before}${new URL(specifier, new URL('../src/', import.meta.url)).href}${after}`
-      return /\.(json|mjs|js)$/u.test(specifier) ? match : `${before}${specifier}.mjs${after}`
-    })
-  writeFileSync(path, source)
-  renameSync(path, path.replace(/\.js$/u, '.mjs'))
-}
-const catalogModule = await import(pathToFileURL(join(buildDir, 'prop-model-catalog.mjs')).href)
-const assetsModule = await import(pathToFileURL(join(buildDir, 'prop-model-assets.mjs')).href)
-const styleModule = await import(pathToFileURL(join(buildDir, 'board3d-style.mjs')).href)
-const propsModule = await import(pathToFileURL(join(buildDir, 'board3d-props.mjs')).href)
-const batchModule = await import(pathToFileURL(join(buildDir, 'board3d-batching.mjs')).href)
-const render = await import(pathToFileURL(join(buildDir, 'board-render.mjs')).href)
-const actorModels = await import(pathToFileURL(join(buildDir, 'actor-models.mjs')).href)
+const { modules: [catalogModule, assetsModule, styleModule, propsModule, batchModule, render, actorModels], load } =
+  await compileClientModules([
+    'src/prop-model-catalog.ts', 'src/prop-model-assets.ts', 'src/board3d-style.ts',
+    'src/board3d-props.ts', 'src/board3d-batching.ts', 'src/board-render.ts', 'src/actor-models.ts', 'src/model-assets.ts',
+  ], { args: ['--resolveJsonModule'] })
 const THREE = await import('three')
-process.on('exit', () => rmSync(buildDir, { recursive: true, force: true }))
 
 function entry(key, assetIds, previewX = 0, yaw = 0) {
   return { key, label: key, category: 'test', url: `/assets/models/environment/${key}.glb`, assetIds, yaw, preview: { x: previewX, y: 0, w: 64, h: 64 } }
@@ -334,7 +302,7 @@ test('ковёр набора ложится на пол 3D своим штам�
 })
 
 test('своя модель сильнее штампа, штампом ложатся только плоские наклейки набора', async () => {
-  const detail = await import(pathToFileURL(join(buildDir, 'detail-props.mjs')).href)
+  const detail = await load('src/detail-props.ts')
   const { DETAIL_PROPS } = await import('../server/detail-props.mjs')
   const stamped = DETAIL_PROPS.filter((record) => detail.isDetailFloorStamp(record.id))
   for (const record of stamped) {
@@ -450,6 +418,44 @@ test('готовая библиотека содержит самодостат�
 const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js')
 const libraryManifest = JSON.parse(readFileSync(join(root, 'public/assets/models/environment/manifest.json'), 'utf8'))
 
+test('раскрытие тумана переиспользует шаблон GLB только на своей доске, без скрытых предметов', async (t) => {
+  const revision = 'walk-fog'
+  const release = `/assets/models/environment/releases/${revision}/`
+  const models = [entry('counter-a', ['bar_counter']), entry('cask', ['barrel'])].map(model =>
+    ({ ...model, url: `${release}skazanie/${model.key}.glb` }))
+  const binary = readFileSync(join(root, 'public', libraryManifest.models[0].url))
+  const saved = globalThis.window
+  globalThis.window = {}
+  t.after(() => { if (saved === undefined) delete globalThis.window; else globalThis.window = saved })
+  t.mock.method(globalThis, 'fetch', async url => new Response(url.endsWith('.glb') ? binary : JSON.stringify({
+    version: 1, models, atlas: { image: `${release}atlas.png`, key: 'walk' }, release: { id: revision },
+  })))
+  const parser = t.mock.method(GLTFLoader.prototype, 'parseAsync', async () => ({ scene: fakeTemplate() }))
+  const cache = assetsModule.createPropTemplateCache()
+  const load = props => assetsModule.loadPropModelAssets(props, new AbortController().signal, revision, null, cache)
+  const first = await load([prop()])
+  const template = first.models.get('counter-a')
+  let disposed = 0
+  template.children[0].children[0].geometry.addEventListener('dispose', () => disposed++)
+  first.dispose()
+  assert.equal(disposed, 0)
+  const barrel = prop({ assetId: 'barrel' })
+  const next = await load([prop(), barrel])
+  assert.equal(next.models.get('counter-a'), template)
+  assert.equal(parser.mock.callCount(), 2)
+  next.dispose()
+  const hidden = await load([barrel])
+  assert.deepEqual([...hidden.models.keys()], ['cask'])
+  hidden.dispose()
+  cache.dispose()
+  cache.dispose()
+  assert.equal(disposed, 1)
+  const other = await load([prop()])
+  assert.notEqual(other.models.get('counter-a'), template)
+  other.dispose()
+  cache.dispose()
+})
+
 /** Реальный GLB библиотеки, разобранный как в браузере; текстуры в node не нужны. */
 async function realTemplate(key) {
   const model = libraryManifest.models.find((item) => item.key === key)
@@ -504,6 +510,36 @@ test('skinned-сундук запекается в статичный меш и 
   batched.dispose()
   environment.dispose()
   assetsModule.disposePropModelAssets(new Map([['q-chest_wood', template]]))
+})
+
+test('после загрузки GLB у каждого сундука пакета остаётся крышка и один корпус во всех состояниях', async () => {
+  const pack = styleModule.validateGraphicsStylePack(JSON.parse(readFileSync(join(root, 'public/assets/styles/stylized/manifest.json'), 'utf8')))
+  for (const item of pack.props.chest) {
+    const loader = new GLTFLoader()
+    loader.register(() => ({ name: 'test-no-textures', loadTexture: () => Promise.resolve(new THREE.Texture()) }))
+    const binary = readFileSync(join(root, 'public', item.url))
+    const template = (await loader.parseAsync(binary.buffer.slice(binary.byteOffset, binary.byteOffset + binary.byteLength), '')).scene
+    assetsModule.bakeSkinnedMeshes(template)
+    const models = new Map([[item.key, template]])
+    const environment = propsModule.createEnvironmentModels(render.DEFAULT_BOARD_PALETTE, { catalog: { models: [entry(item.key, ['chest'])] }, models })
+    try {
+      const make = state => environment.create(prop({ id: 'real', assetId: 'chest', interactive: true, state }))
+      const closed = make('closed')
+      if (item.key === 'ref-quaternius-chest-wood') assert.equal(closed.userData.modelSource, 'glb')
+      const lid = propsModule.containerLidOf(closed)
+      assert.ok(lid, item.key)
+      assert.equal(lid.rotation.x, 0)
+      for (const state of ['open', 'taken']) {
+        const opened = make(state)
+        const raised = propsModule.containerLidOf(opened)
+        assert.equal(raised.rotation.x, -Math.PI / 2)
+        assert.equal(opened.userData.modelSource, closed.userData.modelSource)
+        assert.ok(raised.getWorldPosition(new THREE.Vector3()).distanceTo(lid.getWorldPosition(new THREE.Vector3())) < 1e-5)
+        assert.ok(new THREE.Box3().setFromObject(raised).max.y > new THREE.Box3().setFromObject(lid).max.y + .05)
+      }
+      assert.equal(lid.rotation.x, 0, 'экземпляры независимы')
+    } finally { environment.dispose(); assetsModule.disposePropModelAssets(models) }
+  }
 })
 
 test('запекание повторяет линейную смесь костей и сохраняет порядок детей', () => {

@@ -65,12 +65,12 @@ export function drawDie(ctx: CanvasRenderingContext2D, mesh: DieMesh, angle: num
     projected.forEach(([x,y],i) => i ? ctx.lineTo(x,y) : ctx.moveTo(x,y))
     ctx.closePath()
     const fill = ctx.createLinearGradient(cx-size, 80, cx+size, 300)
-    fill.addColorStop(0, `hsl(192 24% ${18 + light * 22}%)`)
-    fill.addColorStop(1, `hsl(204 30% ${7 + light * 14}%)`)
+    fill.addColorStop(0, `hsl(35 48% ${20 + light * 25}%)`)
+    fill.addColorStop(1, `hsl(16 49% ${6 + light * 12}%)`)
     ctx.fillStyle = fill
     ctx.fill()
     ctx.strokeStyle = `rgba(231,194,128,${.4 + light * .6})`
-    ctx.lineWidth = 1.6
+    ctx.lineWidth = value !== null && index === 0 ? 3 : 1.6
     ctx.lineJoin = 'round'
     ctx.stroke()
     const center = points.reduce((sum, v) => sum.map((n,i) => n + v[i] / points.length) as Vec3, [0,0,0] as Vec3)
@@ -86,7 +86,7 @@ export function drawDie(ctx: CanvasRenderingContext2D, mesh: DieMesh, angle: num
     ctx.font = `600 ${size * (sides === 6 ? .55 : .36)}px Alegreya, Georgia, serif`
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
-    ctx.fillStyle = '#f5dfae'
+    ctx.fillStyle = value !== null && index === 0 ? '#fff7de' : '#f5dfae'
     ctx.shadowColor = '#060b10'
     ctx.shadowBlur = 4
     ctx.fillText(label,0,1)

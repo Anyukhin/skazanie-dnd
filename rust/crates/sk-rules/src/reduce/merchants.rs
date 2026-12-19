@@ -300,14 +300,43 @@ fn trade_entry(event: &Event, kind: &str) -> Map<String, Value> {
         .build()
 }
 
+// Учёт идёт по оплаченному заказу, а не по числу вещей. Старые события
+// без версии не меняют отношения при восстановлении прежней партии.
+fn record_customer(state: &mut Value, event: &Event, actor: &str) {
+    let payload = &event.payload;
+    if payload["customer_trade_version"] != sk_economy::merchant_economy::CUSTOMER_TRADE_VERSION
+        || safe_int(payload.get("total_price_cp"), 0) <= 0
+    {
+        return;
+    }
+    let shop = merchant_id(payload);
+    let customers = js::object_mut(&mut state["mechanics"], "merchant_customers");
+    let row = customers.entry(actor.to_owned()).or_insert_with(|| json!({}));
+    let count = safe_int(row.get(&shop), 0).clamp(0, 999_999_999);
+    if let Some(fields) = row.as_object_mut() {
+        fields.insert(shop, json!(count + 1));
+    }
+}
+
 /// `MerchantPurchaseCompleted` (25628–25652).
 pub(super) fn merchant_purchase_completed(state: &mut Value, event: &Event) -> Reduced {
     let payload = &event.payload;
     let target = target_of(event);
+    record_customer(state, event, &target);
     let currency = normalize_currency(payload.get("currency_after"));
     let item = payload.get("item").cloned().unwrap_or(Value::Null);
     replace_actor(state, &target, |actor| {
-        let inventory = add_inventory_item(actor.get("inventory"), &item);
+        let mut inventory = add_inventory_item(actor.get("inventory"), &item);
+        // При слиянии купленных стопок потолок выкупа задаёт самая дешёвая
+        // единица. Порядок дорогих и дешёвых покупок на него не влияет.
+        if let Some(paid) = item.get("purchase_unit_cp").and_then(Value::as_i64) {
+            let previous = actor.get("inventory").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+            let index = crate::society_helpers::inventory_stack_index(previous, &item).unwrap_or(previous.len());
+            if let Some(stack) = inventory.get_mut(index) {
+                let prior = safe_int(stack.get("purchase_unit_cp"), paid);
+                stack["purchase_unit_cp"] = json!(prior.min(paid));
+            }
+        }
         if let Some(map) = actor.as_object_mut() {
             map.insert("currency".into(), currency.clone());
             map.insert("inventory".into(), inventory);
@@ -346,6 +375,7 @@ pub(super) fn merchant_purchase_completed(state: &mut Value, event: &Event) -> R
 pub(super) fn merchant_service_purchased(state: &mut Value, event: &Event) -> Reduced {
     let payload = &event.payload;
     let target = target_of(event);
+    record_customer(state, event, &target);
     let currency = normalize_currency(payload.get("currency_after"));
     replace_actor(state, &target, |actor| {
         if let Some(map) = actor.as_object_mut() {

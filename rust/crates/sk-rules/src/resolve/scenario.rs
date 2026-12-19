@@ -19,6 +19,8 @@ use crate::dice_record::RulesDice;
 use crate::pause::{Fault, Interrupt, Flow};
 use crate::society_helpers::npc_departure_events;
 
+mod court;
+
 fn missing(key: &str) -> Interrupt {
     Fault::type_error(format!("Cannot read properties of null (reading '{key}')")).into()
 }
@@ -299,6 +301,9 @@ pub fn choose_dialogue_option(r: &mut Resolve<'_>) -> Flow {
     put(&mut conversation, "hero_id", r.command.get("actor_id"));
     put(&mut conversation, "player_message", option.get("label"));
     conversation.insert("npc_reply".into(), json!(reply));
+    if sk_core::game::uses_2014(&r.state) {
+        conversation.insert("recorded_at_minutes".into(), json!(crate::world_clock::world_time_seconds(&r.state) / 60.));
+    }
     conversation.insert("stance".into(), json!("neutral"));
     conversation.insert("disclosed_fact_ids".into(), if revealable { json!([reveal_fact_id]) } else { json!([]) });
     conversation.insert("disclosed_claim_ids".into(), json!([]));
@@ -306,7 +311,14 @@ pub fn choose_dialogue_option(r: &mut Resolve<'_>) -> Flow {
     if let Some(check) = social_skill {
         conversation.insert("check".into(), json!({ "skill": field(check, "skill"), "success": field(check, "success"), "total": field(check, "total") }));
     }
+    if let Some(roll) = payload_of(&r.events, "AbilityCheckResolved").filter(|_| check.is_some()) {
+        let dc = option["check"]["dc"].as_i64().filter(|_| roll["difficulty"] == option["check"]["dc"]);
+        if let Some(detail) = crate::preview_checks::dialogue::confirmed(&r.state, &r.command["actor_id"], roll, &r.events, dc) {
+            conversation.insert("check_breakdown".into(), detail);
+        }
+    }
     r.events.push(event_from(&r.command, "NpcConversationRecorded", Some(json!({ "conversation": Value::Object(conversation) })), Some(&pair)));
+    court::consequences(r, &option, &outcome, &chosen_event_id);
     if grant_reward {
         let reward = reward_id.unwrap_or_default();
         let item = sk_items::item_catalog::materialize_catalog_item(&reward, Some(&json!({ "quantity": 1, "origin": "gifted" })));
@@ -411,28 +423,32 @@ pub fn negotiate_scenario_treaty(r: &mut Resolve<'_>) -> Flow {
     let signed_confession = r.command.get("treaty_proof").and_then(Value::as_str) == Some("ares-confession")
         && !sk_core::game::combat_active(&r.state);
     let voters = r.context.get("scenarioTreatyVoters");
-    // План Асстохана, 5.2: судьбу Гедрика решает отряд — карточкой и для одного героя.
-    let gedrik_terms = super::scenario_lines::treaty_card_terms(&r.state, &r.command);
-    let needed_voters = if gedrik_terms.is_some() { 0 } else { 1 };
-    if at(voters, &["eligibleVoterIds"]).and_then(Value::as_array).is_some_and(|ids| ids.len() > needed_voters) && !r.context.is_true("scenarioTreatyResolution") {
+    // Успех переговоров завершает приключение. Даже один игрок сначала
+    // подтверждает условия, включая судьбу Гедрика, если отряд с ним знаком.
+    if voters.is_some_and(|snapshot| !snapshot.is_null()) && !r.context.is_true("scenarioTreatyResolution") {
+        if at(voters, &["eligibleVoterIds"]).and_then(Value::as_array).is_none_or(Vec::is_empty) {
+            return Err(crate::pause::rule("Для договора нужны голоса игроков отряда", "PARTY_DECISION_REQUIRED"));
+        }
         let digest = sk_core::hash::sha256_hex(js::s(r.command.get("command_id")).as_bytes());
-        let mut interaction = json!({
+        let (choices, terms) = match super::scenario_lines::treaty_card_terms(&r.state, &r.command) {
+            Some(card) => card,
+            None => (
+                json!([{"id": "decline", "label": "Не заключать договор"}, {"id": "accept", "label": "Согласиться на условия"}]),
+                "С героев виру не взимают.".to_string(),
+            ),
+        };
+        let check = if signed_confession { "Подпись Ареса отменяет только бросок." } else { "Переговорщику предстоит проверка Убеждения." };
+        let interaction = json!({
             "id": format!("treaty-{}", &digest[..24]),
             "type": "vote",
             "createdAt": r.context.get("scenarioTreatyNow").and_then(Value::as_i64).unwrap_or(0),
             "title": "Предложить договор Саргату?",
-            "description": format!("Король Арес публично признает правду о походе на Вулканиса и заплатит виру за погубленную кладку. Саргат уйдёт с равнин. {} Успех необратимо завершит приключение эпилогом.",
-                if signed_confession { "Подписанное признание Ареса позволяет заключить договор без броска." } else { "При согласии отряда переговорщик пройдёт проверку убеждения." }),
-            "options": [{"id": "decline", "label": "Не заключать договор"}, {"id": "accept", "label": "Согласиться на условия"}],
+            "description": format!("Саргат требует огласить правду о походе на Вулканиса. {check} {terms} Нужно согласие всех игроков. Успех завершит приключение эпилогом."),
+            "options": choices,
             "scenarioTreaty": { "schemaVersion": 1, "actorId": r.command["actor_id"] },
         });
-        if let Some((options, gedrik)) = gedrik_terms {
-            let description = js::s(interaction.get("description")).replacen(" Успех", &format!(" {gedrik} Успех"), 1);
-            interaction["description"] = json!(description);
-            interaction["options"] = options;
-        }
         let mut options = voters.and_then(Value::as_object).cloned().unwrap_or_default();
-        put(&mut options, "policy", r.state.get("partyDecisionPolicy"));
+        options.insert("policy".into(), sk_memory::party_decision::unanimous_decision_policy(r.state.get("partyDecisionPolicy")));
         let event = sk_memory::party_decision::party_decision_opened_event(&interaction, r.command.get("actor_id"), &Value::Object(options))
             .map_err(|error| Interrupt::Rule(error.into()))?;
         r.events.push(event);

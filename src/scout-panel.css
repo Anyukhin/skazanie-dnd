@@ -1,0 +1,10 @@
+.scout-panel { position:absolute; z-index:75; top:14%; right:16px; max-width:min(330px,90vw); color:#f1dfbb; background:#141816f5; border:1px solid #977546; padding:5px; box-shadow:0 6px 25px #08090790; max-height:72vh; overflow:auto; pointer-events:auto }
+.scout-panel button { display:inline-flex; align-items:center; gap:5px; justify-content:center; padding:5px 8px; color:inherit; border:1px solid transparent; background:transparent; font:inherit; cursor:pointer }
+.scout-panel button:is(:hover,:focus-visible,[aria-expanded=true]) { border-color:#c49b58; color:#ffe2ae }
+.scout-panel p { margin:8px; font-size:14px; line-height:1.35 }
+.scout-panel .scout-grid { display:grid; aspect-ratio:1; margin:6px; gap:1px; background:#151613 }
+.scout-panel .scout-grid button { min-width:0; min-height:0; padding:0; line-height:1; font-size:11px; background:#252925 }
+.scout-panel .scout-grid button[data-open=true] { background:#41605b }
+.scout-panel .scout-grid button:enabled:hover { background:#a57937 }
+.scout-panel p[role=alert] { color:#ffa889 }
+.scout-panel button[aria-pressed=true] { border-color:#c49b58; color:#ffe2ae }

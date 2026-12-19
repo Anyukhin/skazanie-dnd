@@ -30,7 +30,7 @@ pub const ITEM_DESTROYED_EVENT_SCHEMA_VERSION: i64 = 1;
 pub const MAGIC_ITEM_ACTIVATION_EVENT_SCHEMA_VERSION: i64 = 1;
 
 const DEFAULT_CODE: &str = "ITEM_LIFECYCLE_INVALID";
-const HERO_INVENTORY_LIMIT: usize = 200;
+pub const HERO_INVENTORY_LIMIT: usize = 200;
 
 const COMMAND_FIELDS: [&str; 28] = [
     "command_type",
@@ -287,6 +287,9 @@ fn effective_equip_slot(item: Option<&Value>, ruleset_id: &str) -> String {
 }
 
 fn profile_for(item: Option<&Value>, ruleset_id: &str) -> Value {
+    if let Some(profile) = sk_items::item_catalog::conjured_item_use(item, ruleset_id) {
+        return json!({"use":profile});
+    }
     if let Some(catalog) = item_lifecycle_profile(&catalog_id_of(item), ruleset_id) {
         return catalog;
     }
@@ -961,6 +964,9 @@ fn validate_transfer(command: &Value, state: &Value, result: &mut Map<String, Va
         }
         npc_inventory = known.unwrap_or_else(|| Value::Array(Vec::new()));
         recipient_inventory = &npc_inventory;
+    }
+    if recipient_is_npc && profile["use"]["kind"] == "goodberry" {
+        return reject("Чудо-ягоды можно передать только герою", "INVALID_ITEM_RECIPIENT");
     }
     let quantity = integer(command.get("quantity"), 1);
     if quantity < 1 || quantity > integer(get(Some(item), "quantity"), 1) {

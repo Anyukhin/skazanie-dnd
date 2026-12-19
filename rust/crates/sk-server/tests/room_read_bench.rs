@@ -33,6 +33,7 @@ fn fighter() -> Value {
         "starterEquipmentChoices": { "armor": ["chain-mail"], "melee-loadout": ["longsword-shield"], "secondary": ["light-crossbow"], "pack": ["explorers-pack"] },
         "baseSpeed": 30, "hitPointIncreases": [], "classSkillProficiencies": ["athletics", "perception"], "selectedFeatureIds": ["fighting-style-defense"],
         "knownSpellIds": [], "preparedSpellIds": [],
+        "phbCreation": { "schema_version": 1, "classChoices": {} },
     } })
 }
 
@@ -89,6 +90,6 @@ async fn room_read_bench() {
     }
     eprintln!("[room-bench] GET /api/rooms median {:.2} мс (n={runs}, тело ≈{body_bytes} байт)", median(totals));
     for (name, samples) in spans {
-        eprintln!("    {name:<36} median {:>7.2} мс", median(samples));
+        eprintln!("    {name:<36} median {:>9.4} мс", median(samples));
     }
 }

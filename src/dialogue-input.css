@@ -1,0 +1,21 @@
+/* Подсказка диктовки не должна закрывать варианты ответа. */
+.cinematic-input form.dialogue-input:has(.voice-input-message) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.dialogue-input .voice-input-control:has(.voice-input-message) { display: contents; }
+.cinematic-input .dialogue-input .voice-input-message {
+  position: static;
+  grid-area: 2 / 1 / 3 / -1;
+  width: auto;
+  max-width: none;
+  padding: 2px 0;
+  background: none;
+  border: none;
+  box-shadow: none;
+}
+@media (max-width: 430px) {
+  .dialogue-input input::placeholder { font-size: 14px; }
+  .dialogue-input button.game-action { --action-pad: 8px; min-width: 40px; }
+  .dialogue-input button[type=submit] span { display: none; }
+}

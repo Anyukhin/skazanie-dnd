@@ -8,12 +8,13 @@ use std::path::Path;
 
 use sk_server::Config;
 
-const LEAKS: [(&str, &str); 9] = [
+const LEAKS: [(&str, &str); 10] = [
     ("ROUTERAI_API_KEY", "sk-test-leak"),
     ("ROUTERAI_BASE_URL", "https://example.invalid"),
     ("DND_AI_MODEL", "leak/model"),
     ("DND_AI_FALLBACK_MODELS", "leak/fallback"),
     ("ADMIN_SETUP_TOKEN", "leak"),
+    ("DND_FRIENDS_OWNER_KEY", "leak-test-owner-key-should-be-ignored"),
     ("DND_AI_DAILY_TOKEN_LIMIT", "1"),
     ("DND_MAP_LIBRARY", "on"),
     ("COOKIE_SECURE", "true"),
@@ -33,6 +34,7 @@ async fn test_config_and_server_ignore_process_environment() {
     assert_eq!(config.fallback_models, reference.fallback_models);
     assert!(!config.fallback_models.iter().any(|model| model.starts_with("leak/")));
     assert_eq!(config.admin_setup_token, "");
+    assert!(!config.friends_mode(), "ключ владельца из окружения теста не унаследован");
     assert_eq!(config.ai_daily_token_limit, reference.ai_daily_token_limit);
     assert!(!config.map_library && !config.cookie_secure && !config.runtime_image_generation);
     assert_eq!(config.storage_dir, Path::new("/tmp/isolated").join("storage"));
@@ -41,4 +43,17 @@ async fn test_config_and_server_ignore_process_environment() {
     let health = server.client().get("/api/health").await.json();
     assert_eq!(health["configured"], false, "тестовый сервер — без ключа модели");
     assert_eq!(health["model"], "openai/gpt-6-luna");
+
+    let dir = tempfile::tempdir().expect("временный каталог");
+    let configured = |key: &str| Config::from_env_with(dir.path(), dir.path(), &|name| (name == "DND_FRIENDS_OWNER_KEY").then(|| key.to_owned()));
+    assert!(!configured("").friends_mode());
+    let key = "x".repeat(32);
+    let friends = configured(&key);
+    assert!(friends.friends_mode());
+    let debug = format!("{friends:?}");
+    assert!(!debug.contains(&key) && !debug.contains(&sk_core::hash::sha256_hex(&key)));
+    let short = "y".repeat(31);
+    let error = sk_server::state::AppState::open(configured(&short), Default::default()).err().expect("короткий ключ запрещён");
+    assert!(error.contains("DND_FRIENDS_OWNER_KEY") && !error.contains(&short));
+    assert!(!dir.path().join("storage").exists(), "ошибка до открытия базы");
 }

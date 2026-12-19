@@ -141,3 +141,38 @@ test('полный список инструментов PHB 2014 пригоде
   assert.equal(PHB_2014_TOOL_CATALOG.filter((entry) => entry.kind === 'other_tool').length, 8)
   assert.ok(PHB_2014_TOOL_CATALOG.every((entry) => entry.id && entry.label))
 })
+
+test('мастер принимает дополнительные специализации 2014 без выдачи чужих заклинаний и умений', () => {
+  for (const [key, name] of [['cleric', 'Домен кузни'], ['sorcerer', 'Лунное чародейство'], ['warlock', 'Нежить']]) {
+    const result = classBenefitsFor(key, { skills: skillsFor(key), subclass: name })
+    assert.equal(result.ok, true)
+    assert.equal(result.subclass.label, name)
+    assert.deepEqual(result.subclass.features, [])
+    assert.deepEqual(result.subclass.domain_spells?.[1], key === 'cleric' ? ['identify', 'searing_smite'] : undefined)
+    assert.deepEqual(result.subclass.expanded_spell_list?.[1], key === 'warlock' ? ['bane', 'false_life'] : undefined)
+  }
+  assert.equal(classBenefitsFor('cleric', { skills: skillsFor('cleric'), subclass: 'Нежить' }).ok, false)
+  const genie = (kind) => classBenefitsFor('warlock', { skills: skillsFor('warlock'), subclass: 'Гений', genie_kind: kind })
+  for (const [kind, spell] of Object.entries({ dao: 'sanctuary', djinni: 'thunderwave', efreeti: 'burning_hands', marid: 'fog_cloud' })) {
+    assert.deepEqual(genie(kind).expanded_spell_list[1], ['detect_evil_and_good', spell])
+  }
+  assert.equal(genie('other').ok, false)
+})
+
+test('мастер учитывает уже известные языки и язык конкретного избранного врага', () => {
+  const ranger = (type, races, language, known_languages = []) => classBenefitsFor('ranger', {
+    skills: skillsFor('ranger'), favored_enemy: { type, races, language }, natural_explorer: 'forest',
+  }, { known_languages }).ok
+  assert.equal(ranger('humanoids', ['orc', 'goblin'], 'goblin'), true)
+  assert.equal(ranger('humanoids', ['столы', 'камни'], 'goblin'), false)
+  assert.equal(ranger('humanoids', ['orc', 'goblin'], 'celestial'), false)
+  assert.equal(ranger('humanoids', ['orc', 'goblin'], 'orc', ['orc']), false)
+  assert.equal(ranger('beasts', [], 'celestial'), false)
+  assert.equal(ranger('beasts', [], null), true)
+  assert.equal(ranger('dragons', [], null, ['draconic']), true)
+  const cleric = (language) => classBenefitsFor('cleric', {
+    skills: ['insight', 'medicine'], subclass: 'knowledge', knowledge_skills: ['religion', 'nature'], knowledge_languages: [language, 'orc'],
+  }, { known_languages: ['dwarvish'] }).ok
+  assert.equal(cleric('dwarvish'), false)
+  assert.equal(cleric('celestial'), true)
+})

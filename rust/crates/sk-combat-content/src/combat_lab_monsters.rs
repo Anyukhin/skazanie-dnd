@@ -337,7 +337,11 @@ fn includes_text(value: Option<&Value>, needle: &str) -> bool {
     }
 }
 
-fn map_on_hit(raw: Option<&Value>, secondary_damage: Option<&Value>) -> Option<Value> {
+fn map_on_hit(action: &Value, secondary_damage: Option<&Value>) -> Option<Value> {
+    let raw = action.get("on_hit");
+    if let Some(grapple) = raw.filter(|v| action["id"] == "pincer" && pincer_grapple(v) && secondary_damage.is_none()) {
+        return Some(grapple.clone());
+    }
     let source = raw.filter(|raw| raw.is_object());
     let field = |key: &str| prop(source, key);
     let failure = object_like(field("on_failure")).filter(|value| js::truthy(Some(value)));
@@ -474,7 +478,7 @@ fn map_weapon_action(action: &Value, mode: &str, first_mode: &str) -> Value {
         }
     }
     let extra_damage = damage.iter().skip(1).find(|entry| parse_monster_damage(entry.get("expression")).is_some());
-    if let Some(on_hit) = map_on_hit(field("on_hit"), extra_damage) {
+    if let Some(on_hit) = map_on_hit(action, extra_damage) {
         profile.insert("on_hit".into(), on_hit);
     }
     if damage.len() > 1 {
@@ -567,6 +571,9 @@ fn multiattack_trait(record: &Value, by_action: &HashMap<String, ActionProfiles>
     if js::truthy(action.get("conditions")) {
         trait_.insert("sequence_conditions".into(), action.get("conditions").cloned().unwrap_or(Value::Null));
     }
+    if pincer_sequence(record) {
+        trait_.insert("sequence_conditions".into(), action["sequence_conditions"].clone());
+    }
     Some(Value::Object(trait_))
 }
 
@@ -652,10 +659,48 @@ fn name_of(entry: &Value) -> String {
     jsv::string(nullish(entry.get("name_ru"), entry.get("id")))
 }
 
+/// Сложный захват только в проверенной форме. Сдавливание и урон на
+/// последующих ходах требуют других обработчиков.
+pub fn pincer_grapple(hit: &Value) -> bool {
+    hit["condition"] == "grappled" && hit["target_size_max"] == "large"
+        && hit["escape_dc"].as_u64().is_some_and(|dc| (1..=40).contains(&dc))
+        && hit["max_grappled_targets"] == 2 && hit["requires_two_free_grapples"] == true
+        && hit.as_object().is_some_and(|fields| fields.len() == 5)
+}
+
+/// Одно спасение против яда и связанного паралича. Сверяем обе записи
+/// параметров, чтобы при изменении справочника не сыграть по старому правилу.
+pub fn tentacle_poison(action: &Value) -> bool {
+    let m = &action["mechanics"];
+    action["id"] == "tentacles" && action["kind"] == "special" && action["target"] == "one_creature_grappled_by_self"
+        && action["mechanics_status"] == "requires_handler"
+        && m["target"] == action["target"] && m["save_ability"] == "con" && m["save_dc"].as_u64().is_some_and(|dc| (1..=40).contains(&dc))
+        && action["save"] == json!({"ability":"con", "dc":m["save_dc"], "success":"none"})
+        && m["condition"] == "poisoned" && m["duration_minutes"] == 1 && m["while_poisoned"] == json!(["paralyzed"])
+        && m["repeat_save"] == "end_of_each_target_turn" && m["success_ends_effect"] == true
+        && m.as_object().is_some_and(|fields| fields.len() == 8)
+        && ["uses", "recharge", "damage", "effects"].iter().all(|key| action.get(*key).is_none())
+}
+
+fn pincer_sequence(record: &Value) -> bool {
+    let actions = array(record.get("actions"));
+    let Some(multi) = actions.iter().find(|action| kind_is(action, "multiattack")) else { return false };
+    record["id"] == "dnd_5e_2014:monster:chuul"
+        && multi["sequence_conditions"] == json!(["always","when_grappling_target"])
+        && multi["sequences"] == json!([
+            [{"action_id":"pincer","count":2}],
+            [{"action_id":"pincer","count":2},{"action_id":"tentacles","count":1,"condition":"has_grappled_target"}]
+        ])
+        && multi.get("conditions").is_none()
+        && actions.iter().any(|a| a["id"] == "pincer" && pincer_grapple(&a["on_hit"]))
+        && actions.iter().any(tentacle_poison)
+}
+
 fn special_action_limitations(record: &Value) -> Vec<String> {
     array(record.get("actions"))
         .iter()
         .filter(|action| !kind_is(action, "weapon_attack") && !kind_is(action, "multiattack") && monster_area_action(Some(action)).is_none())
+        .filter(|action| !(tentacle_poison(action) && pincer_sequence(record)))
         .map(|action| format!("Действие «{}» статблока пока не исполняется планировщиком.", name_of(action)))
         .collect()
 }
@@ -689,7 +734,8 @@ fn on_hit_limitations(record: &Value) -> Vec<String> {
                 Some(Value::String(text)) => (0..text.chars().count()).map(|index| index.to_string()).collect(),
                 _ => Vec::new(),
             };
-            if keys.iter().any(|key| !SUPPORTED_ON_HIT_KEYS.contains(&key.as_str()) && !["dc", "on_failure", "damage", "save_success"].contains(&key.as_str())) {
+            let supported_grapple = action["id"] == "pincer" && pincer_grapple(&action["on_hit"]);
+            if !supported_grapple && keys.iter().any(|key| !SUPPORTED_ON_HIT_KEYS.contains(&key.as_str()) && !["dc", "on_failure", "damage", "save_success"].contains(&key.as_str())) {
                 limitations.push(format!("Дополнительные условия удара «{}» перенесены частично.", name_of(action)));
             }
         }
@@ -786,7 +832,7 @@ pub fn monster_limitations_for(record: &Value) -> Vec<String> {
                 array(Some(sequence)).iter().any(|step| !actions.iter().any(|action| jsv::strict_eq(action.get("id"), step.get("action_id")) && kind_is(action, "weapon_attack")))
             })
     });
-    if conditional {
+    if conditional && !pincer_sequence(record) {
         limitations.push("Условные варианты мультиатаки и замены атак особыми действиями сохранены; в бою доступны проверенные оружейные последовательности.".into());
     }
     unique_strings(limitations)

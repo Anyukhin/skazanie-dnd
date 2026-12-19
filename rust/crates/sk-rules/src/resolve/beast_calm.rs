@@ -118,7 +118,7 @@ pub fn calm_beast(r: &mut Resolve<'_>) -> Flow {
         let bite = r.roll_dice(bite_damage.clone(), "beast_taming:bite", command.get("beast_actor_id").cloned().unwrap_or(Value::Null), visibility)?;
         r.rolls.push(bite.clone());
         let actor_id = js::s(command.get("actor_id"));
-        let bite_payload = r.resolve_damage_payload(&state, &actor_id, bite.get("total").cloned().unwrap_or(Value::Null), &json!("piercing"), None, None)?;
+        let bite_payload = r.resolve_damage_payload(&state, &actor_id, bite.get("total").cloned().unwrap_or(Value::Null), &json!("piercing"), None, Some(&json!({"kind":"bite","magical":false})))?;
         let mut payload = Map::new();
         insert_present(&mut payload, "beast_id", command.get("beast_id"));
         insert_present(&mut payload, "actor_id", command.get("beast_actor_id"));

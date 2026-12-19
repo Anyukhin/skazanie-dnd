@@ -48,6 +48,37 @@ function drawCalls(root: THREE.Object3D) {
   return count
 }
 
+/**
+ * Один и тот же стул встречается по всей карте. Сфера общей партии почти
+ * всегда пересекает кадр, даже если в нём осталась одна комната. Видимые
+ * экземпляры ставим в начало буфера, сохраняя их взаимный порядок.
+ *
+ * В проходах света и при выборе предметов доступны все экземпляры. Только
+ * на время рисования цвета и нормалей сокращаем число экземпляров.
+ */
+function clipStaticBatch(batch: THREE.InstancedMesh, candidates: Candidate[], box: THREE.Box3) {
+  const matrices = candidates.map(({ local }) => local)
+  const bounds = matrices.map(matrix => box.clone().applyMatrix4(matrix).expandByScalar(.001))
+  const visible = new Uint8Array(matrices.length).fill(1)
+  let count = matrices.length
+  batch.onBeforeRender = () => { batch.count = count }
+  batch.onAfterRender = () => { batch.count = matrices.length }
+  return (frustum: THREE.Frustum) => {
+    let changed = false
+    count = 0
+    for (let i = 0; i < bounds.length; i++) {
+      const inside = Number(frustum.intersectsBox(bounds[i]))
+      if (inside !== visible[i]) changed = true
+      visible[i] = inside
+      count += inside
+    }
+    if (!changed || !count) return
+    let front = 0, back = count
+    for (let i = 0; i < matrices.length; i++) batch.setMatrixAt(visible[i] ? front++ : back++, matrices[i])
+    batch.instanceMatrix.needsUpdate = true
+  }
+}
+
 export function batchEnvironmentMeshes(group: THREE.Group) {
   group.updateMatrixWorld(true)
   const inverseRoot = new THREE.Matrix4().copy(group.matrixWorld).invert()
@@ -71,6 +102,10 @@ export function batchEnvironmentMeshes(group: THREE.Group) {
 
   const originalDrawCalls = drawCalls(group)
   const batches: THREE.InstancedMesh[] = []
+  const clips: ReturnType<typeof clipStaticBatch>[] = []
+  const frustum = new THREE.Frustum()
+  const projection = new THREE.Matrix4()
+  const previous = new THREE.Matrix4()
   let batchIndex = 0
   let disposed = false
   for (const byMaterial of byGeometry.values()) for (const byFlags of byMaterial.values()) for (const bucket of byFlags.values()) {
@@ -88,6 +123,9 @@ export function batchEnvironmentMeshes(group: THREE.Group) {
     batch.instanceMatrix.needsUpdate = true
     batch.computeBoundingBox()
     batch.computeBoundingSphere()
+    if (batch.frustumCulled && !bucket.material.transparent && batch.geometry.boundingBox) {
+      clips.push(clipStaticBatch(batch, bucket.candidates, batch.geometry.boundingBox))
+    }
     group.add(batch)
     batches.push(batch)
   }
@@ -96,9 +134,20 @@ export function batchEnvironmentMeshes(group: THREE.Group) {
     batches,
     originalDrawCalls,
     batchedDrawCalls: drawCalls(group),
+    updateVisibility(camera: THREE.Camera) {
+      if (disposed || !clips.length) return
+      camera.updateWorldMatrix(true, false)
+      group.updateWorldMatrix(true, false)
+      projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).multiply(group.matrixWorld)
+      if (previous.equals(projection)) return
+      previous.copy(projection)
+      frustum.setFromProjectionMatrix(projection)
+      for (const clip of clips) clip(frustum)
+    },
     dispose() {
       if (disposed) return
       disposed = true
+      clips.length = 0
       for (const batch of batches) {
         batch.removeFromParent()
         batch.instanceMatrix.dispose()

@@ -26,17 +26,22 @@ pub mod outcome;
 pub mod pause;
 pub mod tables;
 pub mod turn_economy;
+pub mod throw_creature;
+pub mod throw_item;
+pub mod throw_weight;
 pub mod world_clock;
 
 // Р1: геометрия, движение, области, цели.
 pub mod areas;
 pub mod geometry;
 pub mod scene_map_sync;
+mod scenario_map;
 // Этап Г2 плана: следы стихий на карте (событие `TerrainMarked`).
 pub mod terrain_marks;
 // Этап В5 плана: свои картинки героя и предмета (событие `CustomImageSet`).
 pub mod custom_images;
 // Правило дома «горящая трава как в BG3» (решение владельца 2026-12-04).
+pub mod bestiary;
 pub mod burning_surface;
 pub mod speed;
 pub mod tactical_geometry;
@@ -84,4 +89,8 @@ pub mod npc_item_events;
 // Точки входа (диспетчеры — Р0, тела веток — задачи по шапкам файлов).
 pub mod reduce;
 pub mod resolve;
+pub mod world_chests;
+pub use resolve::spell::witnesses;
 pub mod validate;
+#[path = "resolve/spell/world_impact.rs"]
+mod world_impact;

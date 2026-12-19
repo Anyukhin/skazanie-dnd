@@ -525,7 +525,7 @@ async fn projection_ack_moves_with_room_counter() {
 
 static HOOKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-fn record_hook(_core: Rc<GameCore>, campaign_id: String, room: Room) -> LocalFuture<()> {
+fn record_hook(_core: Rc<GameCore>, campaign_id: String, room: Rc<Room>) -> LocalFuture<()> {
     Box::pin(async move {
         HOOKED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(format!("{campaign_id}:{}", room.version));
     })

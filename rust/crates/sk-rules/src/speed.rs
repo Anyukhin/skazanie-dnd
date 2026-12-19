@@ -97,11 +97,13 @@ pub fn effective_speed_feet(state: &Value, actor: &Value, id: &str) -> i64 {
         flat += safe_int(effect.get("speedBonusFeet"), 0);
     }
     let base = safe_int(actor.get("speed"), 30).max(0) + if is_enemy_actor(state, id) { 0 } else { class_speed_bonus_feet(actor) };
+    let base = if conditions.contains("magic-flight") && sk_core::game::uses_2014(state) { 60 } else { base };
     let ignores_penalty = sk_core::js::path(actor, &["speciesBenefits", "mechanics", "ignore_armor_speed_penalty"]) == Some(&Value::Bool(true));
     let penalty = if ignores_penalty { 0 } else { armor_strength_speed_penalty(Some(actor)) };
     // Повторные наложения одного заклинания не складываются.
     let longstrider = if active_longstrider_conditions(state, id).is_empty() { 0 } else { 10 };
-    let speed = (((base + longstrider) as f64) * multiplier).floor() + flat as f64 - penalty as f64;
+    let zephyr = if sk_core::game::uses_2014(state) && conditions.contains("zephyr-strike-speed") { 30 } else { 0 };
+    let speed = (((base + longstrider + zephyr) as f64) * multiplier).floor() + flat as f64 - penalty as f64;
     speed.max(0.0) as i64
 }
 

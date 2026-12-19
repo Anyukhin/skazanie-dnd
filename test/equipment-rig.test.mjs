@@ -434,6 +434,40 @@ test('coverage заменяет только skinned triangles, сохраняе
   disposeGraph(actor)
 })
 
+test('одинаковые индексы с разным порядком костей дают разное покрытие, веса нескольких костей складываются', () => {
+  const actor = new THREE.Group()
+  const bones = ['spine_02', 'spine_03', 'pelvis'].map(name => {
+    const bone = new THREE.Bone()
+    bone.name = name
+    actor.add(bone)
+    return bone
+  })
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute([0,0,0, 1,0,0, 1,1,0, 0,1,0], 3))
+  geometry.setIndex([0,1,2, 0,2,3])
+  geometry.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(Array(4).fill([0,1,2,0]).flat(), 4))
+  // Три вершины точно на пороге покрытия груди, четвёртая ниже него.
+  geometry.setAttribute('skinWeight', new THREE.Float32BufferAttribute([
+    .125,.125,.75,0, .125,.125,.75,0, .125,.125,.75,0, .0625,.125,.8125,0,
+  ], 4))
+  for (const [name, order] of [['one', bones], ['two', [...bones].reverse()]]) {
+    const mesh = new THREE.SkinnedMesh(geometry, new THREE.MeshBasicMaterial())
+    mesh.name = name
+    mesh.bind(new THREE.Skeleton(order), new THREE.Matrix4())
+    actor.add(mesh)
+  }
+  const rig = createEquipmentRig(actor, { height: 1.4, profile: 'warrior' })
+  rig.setCoverage(['chest'])
+  assert.deepEqual([...actor.getObjectByName('one:coverage').geometry.index.array], [0, 2, 3])
+  assert.equal(actor.getObjectByName('two:coverage').geometry.index.count, 0)
+  rig.setCoverage(['waist'])
+  assert.equal(actor.getObjectByName('one:coverage').geometry.index.count, 0)
+  assert.equal(actor.getObjectByName('two:coverage'), undefined)
+  assert.equal(actor.getObjectByName('two').visible, true)
+  rig.dispose()
+  disposeGraph(actor)
+})
+
 test('полностью покрытый skinned body получает пустой clone, а после clear исходный mesh возвращается', () => {
   const actor = new THREE.Group()
   const bone = new THREE.Bone(); bone.name = 'spine_03'; bone.position.y = .7

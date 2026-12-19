@@ -1,0 +1,84 @@
+/* На прогулке за тем же рядом умений видна сцена, а при начале
+   столкновения управление остаётся у той же панели и того же iframe. */
+.game-area .turn-rail[hidden] {display:none!important}
+.game-area .ribbon-switch {
+  position:absolute;z-index:24;right:9px;bottom:calc(var(--hud-rail-h,165px) - 1px);
+  display:grid;place-items:center;min-width:36px;height:24px;
+  padding:0 7px;border:1px solid #aa7f4e;border-bottom-color:#463120;
+  background:linear-gradient(#332215ef,#130e09f2);border-radius:11px 11px 0 0;
+  color:var(--acc2,#ffe2ae);cursor:pointer;pointer-events:auto;
+}
+.game-area .ribbon-switch[aria-expanded=false]{bottom:1px}
+.game-area .ribbon-switch:is(:focus-visible,:hover){border-color:var(--acc2);color:white}
+.game-area[data-roaming=true] {
+  --field-edge: clamp(10px, 2vw, 36px);
+  position:fixed;inset:var(--shell-top,0px) 0 0;z-index:28;
+  width:100%;height:auto;max-width:none;max-height:none;min-height:0;
+  display:block;padding:0;overflow:hidden;
+}
+.game-area[data-roaming=true] > :is(.status-bar,.server-column,.rail-free-input,.party-overlay,.rail-grip,.chronicle-header) {
+  display:none!important
+}
+.game-area[data-roaming=true] > .map-stage {
+  display:block;position:absolute;inset:0;width:100%;height:100%;padding:0;
+  margin:0;min-height:0;max-height:none;border:0;box-shadow:none;
+}
+.game-area[data-roaming=true] .map-stage > dialog.open-world-party[data-roaming=true][open] {
+  display:block;position:absolute;inset:0;z-index:1;overflow:hidden;width:100%;height:100%;
+  margin:0;border:0;border-radius:0;padding:0;
+}
+.open-world-party[data-roaming=true] > header {
+  position:absolute;left:var(--field-edge);top:73px;pointer-events:none;z-index:4;
+  border:none;padding:0;gap:8px;
+}
+.open-world-party[data-roaming=true] > header > :not(button){display:none}
+.open-world-party[data-roaming=true] > header > button {
+  pointer-events:auto;min-height:26px;font-size:13px;font-weight:600;
+  color:var(--text);background:linear-gradient(#2b1d13db,#1a120ddf);
+}
+.open-world-party[data-roaming=true] > iframe {display:block}
+.game-area[data-roaming=true] > .turn-rail[data-rows] {
+  display:grid;position:absolute;inset:auto 0 0;z-index:16;
+  width:min(94vw,1530px);height:auto;max-width:none;
+  margin:0 auto 5px;padding-inline:12px;
+  border:1px solid #835b34a3;border-radius:17px;
+  background:linear-gradient(180deg,#1b130cd9,#100d0ae8 28%,#110d0bee 77%,#22160ff2);
+  box-shadow:0 2px 9px #0e08079d;
+}
+.game-area[data-roaming=true] > .turn-rail .turn-rail-side > .player-resource-panel {display:none}
+.game-area[data-roaming=true] > .ribbon-switch {right:4%;bottom:calc(var(--hud-rail-h,165px) + 4px)}
+.game-area[data-roaming=true] > .ribbon-switch[aria-expanded=false] {bottom:2px}
+.game-area[data-roaming=true]:has(.open-world-party[data-obscured=true]) > :is(.ribbon-switch,.turn-rail) {visibility:hidden;pointer-events:none}
+.game-area[data-roaming=true] .turn-rail .end-turn-dock.field-turn {position:relative;display:grid;place-items:center;gap:5px}
+.game-area .turn-rail .field-turn .end-turn-hotbar {display:flex;flex-direction:column;justify-content:center;align-items:center;gap:2px}
+.game-area .turn-rail .field-turn .end-turn-hotbar svg {position:relative;inset:auto;transform:none;width:19px;height:19px;fill:none;stroke:currentColor}
+.field-stop {position:absolute;right:-5px;bottom:6px;width:26px;height:26px;display:grid;place-items:center;border:1px solid var(--acc);border-radius:50%;background:var(--well);color:var(--acc2);cursor:pointer}
+.world-field-error,.game-area .ribbon-rest {position:absolute;left:50%;bottom:calc(var(--hud-rail-h,160px) + 30px);transform:translateX(-50%);z-index:30;background:var(--well);border:1px solid var(--acc);color:var(--text);border-radius:7px;box-shadow:0 6px 24px #100b08a8;padding:12px 18px;font:500 var(--fs-sm)/1.3 var(--f-ui);max-width:90vw}
+.game-area .ribbon-rest {width:min(418px,92vw);padding:17px;max-height:56vh;overflow:auto}
+.ribbon-rest .rest-controls {display:block}
+.ribbon-rest .rest-controls header {display:flex;align-items:center;gap:10px;font:600 19px var(--f-display);color:var(--acc2)}
+.ribbon-rest .rest-controls header small{display:none}
+.ribbon-rest .rest-controls > div {display:flex;gap:8px;flex-wrap:wrap}
+.ribbon-rest .rest-controls p{margin:12px 0}
+.ribbon-rest-close {position:absolute;right:8px;top:8px;cursor:pointer;background:none;border:0;font:500 24px/1 var(--f-ui);color:var(--acc2)}
+@media(max-width:1000px){.game-area[data-roaming=true]>.turn-rail[data-rows]{width:99vw;border-radius:6px;padding-inline:6px}}
+@media(max-width:760px){.game-area[data-roaming=true]>.turn-rail[data-rows]{width:100%;margin-bottom:0;border-radius:0}.open-world-party[data-roaming=true]>header{top:105px}.game-area .turn-rail .field-turn .end-turn-hotbar svg{display:none}}
+
+/* В прогулке настольная сетка сжимала среднюю колонку до нуля.
+   Сохраняем отдельные горизонтальные ленты вкладок и действий. */
+@media (max-width:760px) {
+  .game-area[data-roaming=true] {bottom:var(--mobile-tabbar,64px)}
+  .game-area[data-roaming=true] > .turn-rail[data-rows] {
+    display:flex;
+    flex-direction:column;
+    max-height:min(218px,30dvh);
+    gap:2px;
+    padding-block:2px;
+    overflow:auto;
+    overscroll-behavior:contain;
+  }
+  .game-area[data-roaming=true] > .turn-rail > .hotbar-decks {order:-2}
+  .game-area[data-roaming=true] > .turn-rail > .combat-hotbar {order:-1;padding-bottom:4px}
+  .game-area[data-roaming=true] > .turn-rail > .turn-rail-side {order:0}
+  .game-area[data-roaming=true] .turn-rail .hotbar-weapons {order:1}
+}

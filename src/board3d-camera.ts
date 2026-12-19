@@ -13,6 +13,7 @@ export function boardCameraFitZoom(
   width: number,
   height: number,
   heightRange: { min: number; max: number } = { min: 0, max: 0 },
+  verticalInset = 150,
 ) {
   camera.updateMatrixWorld()
   let extentX = 0, extentY = 0
@@ -25,6 +26,6 @@ export function boardCameraFitZoom(
     extentY = Math.max(extentY, Math.abs(point.y))
   }
   const freeX = 1 - Math.min(.25, 40 / Math.max(1, width))
-  const freeY = 1 - Math.min(.35, 150 / Math.max(1, height))
+  const freeY = 1 - Math.min(.35, verticalInset / Math.max(1, height))
   return Math.max(.05, Math.min(5, camera.zoom * Math.min(freeX / Math.max(.001, extentX), freeY / Math.max(.001, extentY))))
 }

@@ -1,0 +1,28 @@
+.reaction-modes-panel:has(.reaction-current) {
+  width: min(780px, calc(100vw - 24px));
+  max-height: 80dvh;
+  border-radius: 0;
+  padding: clamp(14px, 2vw, 26px);
+  background: linear-gradient(120deg, var(--panel), var(--well));
+  font: 400 calc(17px * var(--hud-text-scale, 1))/1.4 var(--f-ui);
+  overflow-wrap: anywhere;
+}
+.reaction-modes-panel:has(.reaction-current) > header { align-items: center; }
+.reaction-modes-panel:has(.reaction-current) > header strong { font: 600 30px/1.2 var(--f-display); }
+.reaction-modes-panel:has(.reaction-current) > header span { font-size: 1em; }
+.reaction-modes-panel .reaction-current { display: grid; gap: 5px; padding: 10px 0; color: var(--text2); }
+.reaction-modes-panel .reaction-current strong { color: var(--acc2); }
+.reaction-modes-panel .reaction-mode-row { padding-block: 14px; border-top: 1px solid var(--line2); }
+.reaction-modes-panel .reaction-mode-name { font: 600 1.24em/1.15 var(--f-display); }
+.reaction-modes-panel .reaction-mode-row small { grid-column: 2/-1; color: var(--text2); font-size: .94em; }
+.reaction-modes-panel .reaction-mode-row small span { display: block; color: var(--text); }
+.reaction-modes-panel .reaction-mode-seg { border: 0; flex-wrap: wrap; }
+.reaction-modes-panel .reaction-mode-seg button {
+  height: auto; min-height: 38px; font-size: .94em; border-radius: 0; border-bottom: 2px solid var(--line);
+}
+.reaction-modes-panel .reaction-mode-seg button[aria-checked=true] { border-color: var(--acc); background: var(--raise); }
+@media (max-width: 720px) {
+  .reaction-modes-panel .reaction-mode-row { grid-template-columns: 40px minmax(0, 1fr); }
+  .reaction-modes-panel .reaction-mode-row :is(.reaction-mode-seg,small) { grid-column: 1/-1; }
+  .reaction-modes-panel .reaction-mode-seg button { flex: 1; padding-inline: 5px; }
+}

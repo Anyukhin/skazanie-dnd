@@ -5,7 +5,7 @@ import { combatAnimationCuesFromEvents } from '../../src/combat-animation'
 import { isSpellAnimationCue } from '../../src/spell-effects'
 export { drawSpellEffect } from '../../src/spell-effects'
 export { createSpellEffect3D } from '../../src/board3d-spell-effects'
-export { combatCastFrame } from '../../src/astohan-combat-motion'
+export * from '../../src/astohan-combat-motion'
 export { createCombatAudio, resolveCombatAudioPlan } from '../../src/combat-audio'
 
 export const map = tacticalMapFromCells(PREVIEW_CELLS)

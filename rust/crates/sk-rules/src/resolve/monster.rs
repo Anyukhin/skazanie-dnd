@@ -38,8 +38,65 @@ fn spread(base: &Value, fields: Vec<(&str, Value)>) -> Value {
     Value::Object(map)
 }
 
+fn use_tentacles(r: &mut Resolve<'_>, action: crate::executable::Executable) -> Flow {
+    use crate::combat::monster_grapple::{after_pincers, poison_id, SPENT};
+
+    let state = r.state.clone();
+    let command = r.command.clone();
+    let source = js::s(command.get("actor_id"));
+    let id = js::s(command.get("target_id"));
+    let target = targets(&id);
+    let continuation = after_pincers(&state, &source);
+    let used = json!({
+        "action_id":action["id"], "name":action["name_ru"], "monster_action":true,
+        "action_type":"action", "economy_consumed_by_attack":continuation,
+        "action_economy_version":crate::constants::ACTION_ECONOMY_EVENT_VERSION
+    });
+    r.events.push(event_from(&command_with_rules(&command, &[rule_ids::ACTIONS]), "CombatActionUsed", Some(used), Some(&target)));
+    let conditions = command_with_rules(&command, &[rule_ids::CONDITIONS]);
+    let marker = json!({"condition":SPENT, "source_actor":source, "duration":"until-own-turn-end"});
+    r.events.push(event_from(&command_with(&conditions, "visibility", json!("gm_only")), "ConditionAdded", Some(marker), Some(&targets(&source))));
+    let dc = &action["save"]["dc"];
+    let modifier = r.area_save_modifier_for(&state, command.get("target_id"))?;
+    r.events.extend(modifier.events);
+    let actor = game::find_actor(&state, &id);
+    let options = json!({
+        "ability":"con", "modifier":ability_modifier(at(at(actor,"abilities"),"con")) + modifier.modifier,
+        "purpose":"monster_action_save:tentacles:con", "difficulty":dc, "resistanceEligible":true,
+        "avoid_or_end_condition":"poisoned", "visibility":r.visibility()
+    });
+    let save = r.roll_saving_throw(&state, command.get("target_id"), &options)?;
+    let saved = saving_throw_succeeded(Some(&save), js::number(Some(dc)));
+    let body = js::spread(&save, json!({"ability":"con","difficulty":dc,"saved":saved,"success":saved,"source":"monster-action","action_id":action["id"]}));
+    r.rolls.push(save);
+    r.events.push(event_from(&command_with_rules(&command, &[rule_ids::SAVING_THROW]), "SavingThrowResolved", Some(body), Some(&target)));
+    if saved {
+        return Ok(());
+    }
+    let started = crate::world_clock::world_time_seconds(&state);
+    let effect = json!({
+        "action_id":action["id"], "source_actor":source, "effect_id":poison_id(&source),
+        "duration":"1-minute", "timing_version":2, "started_at_seconds":js::num(started), "expires_at_seconds":js::num(started+60.0)
+    });
+    let poisoned = js::spread(&effect, json!({
+        "condition":"poisoned", "repeat_save_timing":"turn-end", "repeat_save_ends_concentration":false,
+        "save_ability":"con", "save_dc":dc
+    }));
+    r.events.push(event_from(&conditions, "ConditionAdded", Some(poisoned), Some(&target)));
+    if !crate::damage::stat_block_condition_immunities(&state, &id).contains("poisoned")
+        && !crate::spells::protection::blocks_condition(&state, &id, &source, "poisoned") {
+        let paralyzed = js::spread(&effect, json!({"condition":"paralyzed"}));
+        r.events.push(event_from(&conditions, "ConditionAdded", Some(paralyzed), Some(&target)));
+    }
+    Ok(())
+}
+
 /// `UseMonsterAction` (15032–15088).
 pub fn use_monster_action(r: &mut Resolve<'_>) -> Flow {
+    if r.command["action_id"] == "tentacles" {
+        let action = crate::combat::monster_grapple::tentacles(&r.state, &r.command)?;
+        return use_tentacles(r, action);
+    }
     let state = r.state.clone();
     let command = r.command.clone();
     let actor_id = js::string(command.get("actor_id"));
@@ -169,7 +226,7 @@ pub fn use_legendary_action(r: &mut Resolve<'_>) -> Flow {
                     return toward.is_some() && crate::areas::shape::actor_in_area(&state, &candidate_id, Some(at_point), toward, radius, "cone", Some(&actor_id), Some(centre));
                 }
                 // Неизвестное расстояние — цель не в области (как у `MakeAttack`).
-                sk_geometry::actor_footprint::footprint_distance_feet(Some(candidate), actor, Some(&point_json(at_point)), Some(&point_json(centre))).is_some_and(|distance| distance <= radius)
+                crate::geometry::footprint::distance_between_actor_positions(&state, &candidate_id, Some(at_point), &actor_id, Some(centre)).is_some_and(|distance| distance <= radius)
             })
             .cloned()
             .collect()

@@ -204,6 +204,19 @@ export function bakeSkinnedMeshes(root: THREE.Object3D): number {
   sources.forEach((geometry) => { if (!used.has(geometry)) geometry.dispose() })
   skeletons.forEach((skeleton) => skeleton.dispose())
   root.updateMatrixWorld(true)
+  // После запекания скелет Quaternius больше не ведёт крышку. Сохраняем
+  // авторскую ось Chest_Top в системе корпуса и подвешиваем обе части
+  // крышки, не меняя их исходной позы и общей геометрии экземпляров.
+  const lid = root.getObjectByName('Chest_Wood_Lid')
+  const axle = root.getObjectByName('Chest_Top')
+  if (lid?.parent && axle?.type === 'Bone') {
+    const hinge = new THREE.Group()
+    hinge.name = 'hinge-lid'
+    hinge.userData = { animated: true, pivotRole: 'rear-hinge' }
+    hinge.position.copy(lid.parent.worldToLocal(axle.getWorldPosition(new THREE.Vector3())))
+    lid.parent.add(hinge)
+    hinge.attach(lid)
+  }
   return baked
 }
 
@@ -229,7 +242,26 @@ export function disposePropModelAssets(models: Map<string, THREE.Group>) {
   models.clear()
 }
 
-export async function loadPropModelAssets(props: readonly TacticalProp[], signal: AbortSignal, catalogRevision?: string, stylePack?: GraphicsStylePack | null): Promise<PropModelAssets | null> {
+/** Одна доска, один выпуск и стиль. При раскрытии карты меняются экземпляры
+ * и их позиции. Разобранные шаблоны живут до ухода с доски. */
+export function createPropTemplateCache() {
+  let catalog: PropModelCatalog | undefined, style: GraphicsStylePack | null | undefined
+  const templates = new Map<string, THREE.Group>()
+  const dispose = () => disposePropModelAssets(templates)
+  return {
+    dispose,
+    forCatalog(next: PropModelCatalog, pack?: GraphicsStylePack | null) {
+      if (catalog !== next || style !== pack) {
+        dispose()
+        catalog = next
+        style = pack
+      }
+      return templates
+    },
+  }
+}
+
+export async function loadPropModelAssets(props: readonly TacticalProp[], signal: AbortSignal, catalogRevision?: string, stylePack?: GraphicsStylePack | null, cache?: ReturnType<typeof createPropTemplateCache>): Promise<PropModelAssets | null> {
   const loaded = await loadPropModelCatalog(catalogRevision)
   if (!loaded || signal.aborted) return null
   // Пакет стиля подменяет модели тех видов, для которых у него есть своя;
@@ -250,7 +282,8 @@ export async function loadPropModelAssets(props: readonly TacticalProp[], signal
   registerCspSafeEmbeddedTextureLoader(loader)
   // Модели пакета стиля без своих текстур: материалы `skz:*` общие на всю загрузку.
   const bindStyleMaterials = stylePack ? createStyleMaterialBinder(stylePack) : null
-  const queue = [...entries.values()]
+  const templates = cache?.forCatalog(loaded, stylePack)
+  const queue = [...entries.values()].filter(entry => !templates?.has(entry.key))
   // Не загружаем всю библиотеку: только варианты раскрытых предметов, по четыре.
   await Promise.all(Array.from({ length: Math.min(4, queue.length) }, async () => {
     while (queue.length && !signal.aborted) {
@@ -286,13 +319,24 @@ export async function loadPropModelAssets(props: readonly TacticalProp[], signal
   // Модели показываются уже с рисованными фактурами, а не белыми на миг.
   if (bindStyleMaterials && models.size && !signal.aborted) await Promise.race([bindStyleMaterials.ready(), new Promise((resolve) => setTimeout(resolve, 15_000))])
   const stamps = await stampsLoading
+  // Отменённая загрузка владеет только своими новыми ресурсами. Передаём
+  // их доске лишь после всех await. В сцену берём только запрошенные ключи.
+  const shared = templates && !signal.aborted
+  if (shared) {
+    for (const [key, model] of models) templates.set(key, model)
+    for (const key of entries.keys()) {
+      const model = templates.get(key)
+      if (model) models.set(key, model)
+    }
+  }
   let disposed = false
   const result = {
     catalog, models, stamps,
     dispose() {
       if (disposed) return
       disposed = true
-      disposePropModelAssets(models)
+      if (shared) models.clear()
+      else disposePropModelAssets(models)
       stamps.forEach((texture) => texture.dispose())
       stamps.clear()
     },

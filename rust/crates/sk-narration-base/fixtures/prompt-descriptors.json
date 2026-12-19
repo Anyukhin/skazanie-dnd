@@ -7,14 +7,20 @@
    "loads": true
   },
   {
+   "role": "world_dialogue",
+   "promptId": "npc_controller/world_v1",
+   "module": "world_dialogue.rs",
+   "loads": true
+  },
+  {
    "role": "npc_social",
-   "promptId": "npc_controller/social_v8",
-   "module": "npc-social-controller.mjs",
+   "promptId": "npc_controller/social_v14",
+   "module": "npc_social_controller/dialogue.rs",
    "loads": true
   },
   {
    "role": "narrator",
-   "promptId": "narrator/v15",
+   "promptId": "narrator/v16",
    "module": "narrator.rs",
    "loads": true
   },
@@ -264,10 +270,10 @@
    "descriptor": null
   },
   {
-   "promptId": "narrator/v15",
+   "promptId": "narrator/v16",
    "descriptor": {
     "role": "narrator",
-    "promptId": "narrator/v15",
+    "promptId": "narrator/v16",
     "module": "narrator.rs",
     "loads": true
    }
@@ -305,6 +311,19 @@
    "descriptor": null
   },
   {
+   "promptId": "npc_controller/social_v10",
+   "descriptor": null
+  },
+  {
+   "promptId": "npc_controller/social_v14",
+   "descriptor": {
+    "role": "npc_social",
+    "promptId": "npc_controller/social_v14",
+    "module": "npc_social_controller/dialogue.rs",
+    "loads": true
+   }
+  },
+  {
    "promptId": "npc_controller/social_v2",
    "descriptor": null
   },
@@ -330,12 +349,11 @@
   },
   {
    "promptId": "npc_controller/social_v8",
-   "descriptor": {
-    "role": "npc_social",
-    "promptId": "npc_controller/social_v8",
-    "module": "npc-social-controller.mjs",
-    "loads": true
-   }
+   "descriptor": null
+  },
+  {
+   "promptId": "npc_controller/social_v9",
+   "descriptor": null
   },
   {
    "promptId": "npc_controller/v1",
@@ -370,6 +388,15 @@
   {
    "promptId": "NARRATOR/V14",
    "descriptor": null
+  },
+  {
+   "promptId": "npc_controller/world_v1",
+   "descriptor": {
+    "role": "world_dialogue",
+    "promptId": "npc_controller/world_v1",
+    "module": "world_dialogue.rs",
+    "loads": true
+   }
   }
  ]
 }

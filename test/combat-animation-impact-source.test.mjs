@@ -59,3 +59,13 @@ test('отдельный урон берёт источник из подтве�
   assert.equal(Object.hasOwn(liveWithoutSource, 'sourceActorId'), false)
   assert.equal(Object.hasOwn(recordedWithoutSource, 'sourceActorId'), false)
 })
+
+test('Остановленные преградой чары без цели не дают попадания ни в живом потоке, ни в журнале', () => {
+  for (const id of ['magic-missile', 'healing-word', 'ray-of-frost', 'hold-person']) {
+    const event = { event_type: 'SpellCast', actor_id: 'caster', target_ids: [], command_id: 'cast',
+      payload: { spell_id: id, no_effect_reason: 'magical-barrier' } }
+    assert.deepEqual(animation.combatAnimationCuesFromEvents([event]), [])
+    const log = { type: 'spell', actorId: 'caster', spellId: id, noEffectReason: 'magical-barrier' }
+    assert.deepEqual(animation.combatAnimationCuesFromBattleLog([log]), [])
+  }
+})

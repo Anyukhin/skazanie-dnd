@@ -94,11 +94,11 @@ export function CustomImagePicker({ label, hasCustom, disabled = false, compact 
     <input ref={input} hidden type="file" accept="image/png,image/jpeg,image/webp" onChange={(event) => { void choose(event.target.files?.[0]) }} />
     <div className="custom-image-picker-actions">
       {prepared ? <>
-        <button type="button" className="primary" disabled={busy || disabled} onClick={() => { void run((key) => onUpload(prepared.blob, key), 'Картинку видит весь отряд.', true) }}><Check size={14} />{busy ? 'Отправляем…' : 'Поставить'}</button>
-        <button type="button" disabled={busy} onClick={clear}><X size={14} />Отмена</button>
+        <button type="button" className="primary game-action is-primary is-compact" disabled={busy || disabled} onClick={() => { void run((key) => onUpload(prepared.blob, key), 'Картинку видит весь отряд.', true) }}><Check size={14} />{busy ? 'Отправляем…' : 'Поставить'}</button>
+        <button className="game-action is-compact" type="button" disabled={busy} onClick={clear}><X size={14} />Отмена</button>
       </> : <>
-        <button type="button" disabled={busy || disabled} onClick={() => input.current?.click()}><ImagePlus size={14} />{label}</button>
-        {hasCustom && <button type="button" disabled={busy || disabled} onClick={() => { void run(onReset, 'Возвращена прежняя картинка.', false) }}><RotateCcw size={14} />Вернуть прежнюю</button>}
+        <button className="game-action is-compact" type="button" disabled={busy || disabled} onClick={() => input.current?.click()}><ImagePlus size={14} />{label}</button>
+        {hasCustom && <button className="game-action is-compact" type="button" disabled={busy || disabled} onClick={() => { void run(onReset, 'Возвращена прежняя картинка.', false) }}><RotateCcw size={14} />Вернуть прежнюю</button>}
       </>}
     </div>
     {prepared && !error && <p className="custom-image-picker-note" role="status">Предпросмотр {prepared.width}×{prepared.height}. После загрузки увидит весь отряд.</p>}

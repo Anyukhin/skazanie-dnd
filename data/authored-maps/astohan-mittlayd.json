@@ -486,7 +486,7 @@
   {"asset": "rug_round", "at": [27, 5]},
   {"asset": "strongbox", "at": [29, 5]},
   {"asset": "scroll_rack", "at": [29, 3, 1, 2], "rot": 90},
-  {"asset": "globe", "at": [30, 5]},
+  {"asset": "globe", "at": [32, 3]},
   {"asset": "grain_sacks", "at": [35, 9]},
   {"asset": "sack", "at": [34, 9]},
   {"asset": "candle_desk", "at": [37, 6, 2, 1]},
@@ -1387,6 +1387,7 @@
   {"asset": "straw_scatter", "at": [34, 20]}
  ],
  "checks": [
+  {"name": "перед сундуком старосты", "x": 30, "y": 5}
  ],
  "surroundings": {"biome": "meadow"}
 }

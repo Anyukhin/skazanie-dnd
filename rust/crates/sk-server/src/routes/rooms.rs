@@ -44,6 +44,7 @@ pub fn routes() -> Vec<Route> {
         Route::new(6204, Methods::Set(ROOM_METHODS), Matcher::path_template("/api/rooms/{id}"), room_route),
         // `req.url?.match(/^\/api\/rooms\/([A-Za-z0-9-]+)\/dice$/)` и `POST` (6011–6012).
         Route::post(6205, Matcher::raw_template("/api/rooms/{id}/dice"), public_die),
+        Route::post(6205, Matcher::path_template("/api/rooms/{id}/ambient"), super::ambient::handle),
         // `req.url === '/api/roll' && req.method === 'POST'` (6094).
         Route::post(6290, Matcher::raw("/api/roll"), issue_roll),
     ]
@@ -166,6 +167,13 @@ async fn read_room(ctx: &mut RouteCtx) -> ApiResult {
     // `null` — `TypeError` мимо маршрута.
     let reconciled = std::sync::Arc::try_unwrap(reconciled).unwrap_or_else(|shared| (*shared).clone());
     let mut room = reconciled.ok_or_else(|| ApiError::internal("TypeError: Cannot read properties of null (reading 'state')"))?;
+    if room.state.as_ref().is_some_and(|s| s["table_mode"] == true
+        && !s["party_table"]["members"].as_array().is_some_and(|seats| seats.iter().any(|m| m["user"] == user["id"])))
+        && campaign_membership(&user, &code).is_some()
+    {
+        super::table::seat(ctx, &code.to_uppercase(), &user).await?;
+        room = get_room(&state, &code).await??;
+    }
     let Some(room_state) = room.state.take() else { return Ok(json(StatusCode::OK, &room.to_json())) };
     // Поле недоверенное: лишь ключ поиска в кэше проекций. Неизвестный или
     // чужой хеш — «карты у клиента нет», карта уходит целиком.
@@ -178,7 +186,7 @@ async fn read_room(ctx: &mut RouteCtx) -> ApiResult {
                 let normalized = sk_rules::normalize::normalize_campaign_state_owned(room_state)?;
                 drop(normalize_span);
                 let presence_span = sk_store::perf::span("rooms.presence");
-                let present = crate::streams::normalized_state_with_live_presence(&core, &normalized, &code)?;
+                let present = crate::streams::normalized_state_with_live_presence(&core, normalized, &code)?;
                 drop(presence_span);
                 let viewer_span = sk_store::perf::span("rooms.viewer_state_for");
                 let projected = viewer_state_for(&present, &user, Some(&Value::String(actor_id)))?.unwrap_or(Value::Null);
@@ -232,6 +240,8 @@ async fn public_die_body(ctx: &mut RouteCtx, user: Value) -> Result<axum::respon
     let code = ctx.param(0).to_uppercase();
     let state = ctx.state.clone();
     let player_id = string_or_empty(body.get("playerId"));
+    let current = get_room(&state, &code).await??;
+    let user = super::table::actor_user(user, current.state.as_ref());
     let accounts = state.accounts.clone();
     let (checked_user, checked_player, checked_code) = (user.clone(), player_id.clone(), code.clone());
     let allowed = blocking(move || can_use_hero(&accounts, &checked_user, Some(&Value::String(checked_player)), &checked_code)).await??;
@@ -247,7 +257,6 @@ async fn public_die_body(ctx: &mut RouteCtx, user: Value) -> Result<axum::respon
     }
     let sides = sides as i64;
 
-    let current = get_room(&state, &code).await??;
     let Some(current_state) = current.state.clone() else {
         return Err(ApiError::new(StatusCode::CONFLICT, "Комната ещё не готова — повторите бросок через секунду").into());
     };
@@ -335,15 +344,19 @@ async fn issue_roll_body(ctx: &mut RouteCtx, user: Value) -> Result<axum::respon
     if campaign_id.is_empty() {
         return Err(forbidden().into());
     }
+    let room = get_room(&state, &campaign_id).await??;
+    let user = super::table::actor_user(user, room.state.as_ref());
     let accounts = state.accounts.clone();
     let (checked_user, checked_player, checked_code) = (user.clone(), player.clone(), campaign_id.clone());
     if !blocking(move || can_use_hero(&accounts, &checked_user, checked_player.as_ref(), &checked_code)).await?? {
         return Err(forbidden().into());
     }
-    let room = get_room(&state, &campaign_id).await??;
     let Some(room_state) = room.state.clone() else { return Err(ApiError::new(StatusCode::FORBIDDEN, "Нет доступа к этой кампании").into()) };
     if !access(&state, &user, room).await?? {
         return Err(ApiError::new(StatusCode::FORBIDDEN, "Нет доступа к этой кампании").into());
+    }
+    if super::table::waiting(&room_state) {
+        return Err(ApiError::coded(StatusCode::FORBIDDEN, super::table::WAIT, "TABLE_WAITING").into());
     }
     let mut options = Map::new();
     if let Some(check) = nullish(body.get("checkId"), body.get("check_id")) {

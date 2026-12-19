@@ -21,6 +21,8 @@
  */
 
 import * as THREE from 'three'
+import { spellProjectileTiming } from './astohan-combat-motion'
+import { radiance } from './spell-showcase-radiance'
 import { effectLightRig, visiblePath, visualPoint } from './board3d-spell-effects'
 import { terrainHeightAt } from './board3d-terrain'
 import { projectileEndpoints, projectileVolley, spellIdFromEffect, targetOutcomeIsConfirmed } from './spell-effects'
@@ -642,20 +644,26 @@ function createMagicMissile(cue: ProjectileCue, actors: readonly Actor[], map: T
   const volley = projectileVolley(cue, reachable, byDetail(detail, 8, 5, 3))
   const count = volley.length
   group.userData.projectiles = count
-  const tailPieces = byDetail(detail, 9, 6, 3)
+  const luminous = cue.motion !== 'reduced'
+  if (luminous) group.userData.astohanPrimary = true
+  const tailPieces = luminous ? byDetail(detail, 16, 10, 5) : byDetail(detail, 9, 6, 3)
   const coreMaterial = material(additive(glow('#f4f1ff', 3.4), 1))
   const haloMaterial = material(additive(glow('#8f8cff', 1.5), .6))
-  const tailMaterial = material(additive(glow('#a9a4ff', 1.9), .9))
+  const tailMaterial = material(additive(glow(luminous ? '#ad88ff' : '#a9a4ff', 1.9), luminous ? .78 : .9))
   const burstMaterial = material(additive(glow('#d9d4ff', 2.6), .95))
   const ringMaterial = material(additive(glow('#b4aeff', 2), .9))
   const dustMaterial = material(additive(glow('#e6e2ff', 2.6), 1))
   const dartGeometry = track(new THREE.OctahedronGeometry(1, 0))
   dartGeometry.translate(0, .5, 0)
   const darts = batch(group, dartGeometry, coreMaterial, count)
-  const halos = batch(group, track(new THREE.SphereGeometry(1, byDetail(detail, 10, 8, 6), 6)), haloMaterial, count)
+  const beads = track(new THREE.SphereGeometry(1, byDetail(detail, 10, 8, 6), 6))
+  const halos = luminous ? radiance(group, { track, material }, count, '#658eff', .66) : batch(group, beads, haloMaterial, count)
   const tails = batch(group, track(rodGeometry(1, 5)), tailMaterial, count * tailPieces)
+  const wake = luminous ? radiance(group, { track, material }, count * tailPieces, '#8746ff', .33) : null
+  const filament = luminous ? batch(group, tails.mesh.geometry, material(additive('#8acfff', .86)), count * tailPieces * 2) : null
+  const drift = new THREE.Vector3(), curl = new THREE.Vector3()
   const rays = batch(group, track(rodGeometry(1, 4)), burstMaterial, count * 4)
-  const dust = batch(group, halos.mesh.geometry, dustMaterial, count * byDetail(detail, 5, 3, 1))
+  const dust = batch(group, beads, dustMaterial, count * byDetail(detail, 5, 3, 1))
   const ringGeometry = track(new THREE.TorusGeometry(1, .05, 5, byDetail(detail, 22, 14, 10)))
   const entries = volley.map(({ target }, index) => {
     const endpoint = reachable[target]
@@ -676,9 +684,8 @@ function createMagicMissile(cue: ProjectileCue, actors: readonly Actor[], map: T
     group.add(ring)
     return {
       to, end, forward, side, lane, miss, confirmed, ring,
-      launch: .04 + index * (.2 / Math.max(1, count)),
-      arrival: .46 + index * (.26 / Math.max(1, count)),
-      bow: .9 * lane * Math.min(1.4, flat.length() * .22) + (count === 1 ? .3 : 0),
+      ...spellProjectileTiming('magic-missile', index, count),
+      bow: (luminous ? 1.14 : .9) * lane * Math.min(1.4, flat.length() * .22) + (count === 1 ? .3 : 0),
       arc: .35 + .28 * Math.abs(lane) + .18 * noise(index * 3.3),
       seed: noise(index * 7.7) * 6.28,
     }
@@ -692,7 +699,7 @@ function createMagicMissile(cue: ProjectileCue, actors: readonly Actor[], map: T
     const eased = t * (.62 + .38 * t)
     orbit(entry, index, entry.launch, target).lerp(entry.end, eased)
     const swell = Math.sin(Math.PI * t)
-    target.y += swell * entry.arc
+    target.y += swell * (entry.arc + (luminous ? .15 + (1 - Math.abs(entry.lane)) * .96 + entry.lane * .2 : 0))
     target.addScaledVector(entry.side, swell * entry.bow + Math.sin(t * Math.PI * 3 + entry.seed) * .09 * swell)
     return target
   }
@@ -706,6 +713,7 @@ function createMagicMissile(cue: ProjectileCue, actors: readonly Actor[], map: T
       group.visible = progress > 0 && progress < 1
       let lightAt: THREE.Vector3 | null = null
       let lightLevel = 0
+      wake?.hideAll(); filament?.hideAll()
       entries.forEach((entry, index) => {
         const waiting = progress < entry.launch
         const t = clamp01((progress - entry.launch) / (entry.arrival - entry.launch))
@@ -714,7 +722,7 @@ function createMagicMissile(cue: ProjectileCue, actors: readonly Actor[], map: T
         if (waiting) {
           const ready = smoothstep(0, .06, progress)
           orbit(entry, index, progress, pointA)
-          halos.place(index, pointA, .07 * ready)
+          halos.place(index, pointA, (luminous ? .48 : .07) * ready)
           darts.place(index, pointA, .032 * ready, .09 * ready, .032 * ready)
           if (ready > lightLevel * .6) { lightLevel = Math.max(lightLevel, .5 * ready); lightAt = pointC.copy(hand) }
         } else if (flying) {
@@ -722,13 +730,13 @@ function createMagicMissile(cue: ProjectileCue, actors: readonly Actor[], map: T
           flight(entry, index, t, pointA)
           flight(entry, index, Math.min(1, t + .03), pointB)
           darts.stretch(index, pointA, pointB.sub(pointA).normalize().multiplyScalar(.36).add(pointA), .07, fade)
-          halos.place(index, pointA, .15 * fade, undefined, undefined, fade)
+          halos.place(index, pointA, (luminous ? .74 : .15) * fade, undefined, undefined, fade)
           if (fade > lightLevel) { lightLevel = fade; lightAt = pointC.copy(pointA) }
         } else { darts.hide(index); halos.hide(index) }
         // След: звенья по пройденному пути, сужаются и гаснут к хвосту.
         for (let piece = 0; piece < tailPieces; piece += 1) {
           const slot = index * tailPieces + piece
-          const span = .42 / tailPieces
+          const span = (luminous ? .57 : .42) / tailPieces
           const head = t - piece * span
           const trailFade = flying ? 1 : 1 - clamp01((progress - entry.arrival) / .2)
           if (waiting || head <= 0 || trailFade <= .02) { tails.hide(slot); continue }
@@ -736,10 +744,28 @@ function createMagicMissile(cue: ProjectileCue, actors: readonly Actor[], map: T
           flight(entry, index, clamp01(head), pointA)
           flight(entry, index, clamp01(head - span), pointB)
           tails.stretch(slot, pointB, pointA, .045 * (1 - piece / tailPieces * .75), level)
+          if (wake && filament && level > .001) {
+            const r = .42 - .21 * piece / tailPieces
+            wake.place(slot, pointA, r, r, r, level)
+            // Две тонкие нити обтекают сердцевину и расходятся по мере
+            // остывания. Фаза задаётся координатой вдоль пройденной дуги.
+            for (let strand = 0; strand < 2; strand++) {
+              const phase = head * 28 + strand * Math.PI + entry.seed
+              const width = .045 + .13 * piece / tailPieces
+              drift.copy(pointA).addScaledVector(entry.side, Math.cos(phase) * width)
+              drift.y += Math.sin(phase) * width
+              const back = Math.max(0, head - span) * 28 + strand * Math.PI + entry.seed
+              const spread = width + .13 / tailPieces
+              curl.copy(pointB).addScaledVector(entry.side, Math.cos(back) * spread)
+              curl.y += Math.sin(back) * spread
+              filament.stretch(slot * 2 + strand, drift, curl, .013 * level ** .3, level)
+            }
+          }
         }
         // Попадание: звезда из четырёх лучей и кольцо навстречу удару — только по известному исходу.
         const hit = clamp01((progress - entry.arrival) / .2)
         const struck = !waiting && t >= 1 && !entry.miss && hit < 1
+        if (luminous && struck) halos.place(index, entry.to, .48 + .74 * easeOutCubic(hit), undefined, undefined, (1 - hit) * (entry.confirmed ? 1 : .45))
         for (let ray = 0; ray < 4; ray += 1) {
           const slot = index * 4 + ray
           if (!struck) { rays.hide(slot); continue }
@@ -765,6 +791,7 @@ function createMagicMissile(cue: ProjectileCue, actors: readonly Actor[], map: T
       const lastArrival = entries[entries.length - 1].arrival
       ringMaterial.opacity = .9 * (1 - smoothstep(lastArrival + .08, lastArrival + .22, progress))
       darts.commit(); halos.commit(); tails.commit(); rays.commit(); dust.commit()
+      wake?.commit(); filament?.commit()
       if (lightAt) lights.add(lightAt, '#9aa0ff', 2.2 * lightLevel, 3.5)
     },
     dispose() { dispose(group) },

@@ -1,0 +1,48 @@
+/* Значение редкости приходит с предметом. Неизвестные значения остаются без подсветки. */
+:is(.item-rarity, .item-rarity-art)[data-rarity="обычный"] { --item-rarity-color: #827161; }
+:is(.item-rarity, .item-rarity-art)[data-rarity="необычный"] { --item-rarity-color: #73cf67; }
+:is(.item-rarity, .item-rarity-art)[data-rarity="редкий"] { --item-rarity-color: #53b8fa; }
+:is(.item-rarity, .item-rarity-art)[data-rarity="очень редкий"] { --item-rarity-color: #c28aff; }
+:is(.item-rarity, .item-rarity-art)[data-rarity="легендарный"] { --item-rarity-color: #ffce4d; }
+:is(.item-rarity, .item-rarity-art)[data-rarity="сюжетный"] { --item-rarity-color: #ff9038; }
+
+.item-rarity-art[data-rarity] {
+  position: relative;
+  isolation: isolate;
+  --edge: color-mix(in srgb, var(--item-rarity-color, transparent) 55%, #16120f);
+}
+
+/* У рисунков непрозрачный фон. Свет ложится поверх него, оставляя центр открытым. */
+.item-rarity-art[data-rarity]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  color: var(--item-rarity-color, transparent);
+  background:
+    radial-gradient(ellipse 75% 65% at 50% 111%, currentColor, transparent 78%),
+    radial-gradient(ellipse closest-side, transparent 61%, color-mix(in srgb, currentColor 32%, transparent) 145%);
+  box-shadow: inset 0 0 0 1px currentColor, inset 0 0 5px currentColor;
+  opacity: .8;
+}
+
+.item-rarity-art[data-rarity="обычный"]::after { opacity: .22; }
+.item-rarity-art[data-rarity="сюжетный"]::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  bottom: 10%;
+  left: 10%;
+  width: clamp(4px, 11%, 9px);
+  aspect-ratio: 1;
+  transform: rotate(45deg);
+  background: #441c08;
+  border: 1px solid #ffe6ae;
+  box-shadow: 0 0 0 1px #351606, 0 0 5px var(--item-rarity-color);
+  pointer-events: none;
+}
+
+.item-rarity-art > :is(.inv-tile-worn, .inv-tile-qty, .inv-tile-stolen, .item-stolen-mark, svg[aria-label]) {
+  z-index: 2;
+}

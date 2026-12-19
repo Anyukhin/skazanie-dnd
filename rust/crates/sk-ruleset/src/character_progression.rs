@@ -242,7 +242,11 @@ pub fn feature_choice_groups_for(actor: Option<&Value>) -> Vec<Value> {
                 Value::Object(map) => map.clone(),
                 _ => Map::new(),
             };
-            entry.insert("choiceCount".into(), js::num(choice_count_at_level(group, level)));
+            // Чемпион выбирает ещё один отличный от первого стиль. Событие
+            // включает правило явно, старые журналы не требуют нового выбора.
+            let second_style = level >= 10.0 && subclass == "чемпион" && group["id"] == "fighter-fighting-style"
+                && prop(actor, "subclassProgressionVersion").and_then(Value::as_i64) == Some(1);
+            entry.insert("choiceCount".into(), if second_style { json!(2) } else { js::num(choice_count_at_level(group, level)) });
             Value::Object(entry)
         })
         .collect()

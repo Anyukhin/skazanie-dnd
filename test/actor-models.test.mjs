@@ -29,12 +29,12 @@ test('каталог фигурок содержит шесть профилей
   assert.deepEqual(models.availableActorModels(validated).map((entry) => entry.key), validated.models.map((entry) => entry.key))
 })
 
-test('оживлённый доспех — закрытый рыцарь, а не воин с открытым лицом', () => {
-  for (const label of ['Оживлённый доспех 1', 'Оживленный доспех', 'Animated Armor 2']) {
-    assert.equal(models.resolveModelProfile({ id: 'enemy-1', label, kind: 'enemy', archetype: 'construct' }, manifest).key, 'kaykit-knight', label)
+test('оживлённый доспех обеих редакций получает собственную фигуру пустых лат', () => {
+  for (const label of ['Оживлённый доспех 1', 'Оживленный доспех', 'Живой доспех', 'Animated Armor 2']) {
+    assert.equal(models.resolveModelProfile({ id: 'enemy-1', label, kind: 'enemy', archetype: 'construct' }, manifest).key, 'astohan-figure-animated-armor', label)
   }
   // Герой с таким именем остаётся при фигуре своего класса.
-  assert.notEqual(models.resolveModelProfile({ id: 'hero-1', label: 'Оживлённый доспех', kind: 'hero', archetype: 'fighter' }, manifest).key, 'kaykit-knight')
+  assert.notEqual(models.resolveModelProfile({ id: 'hero-1', label: 'Оживлённый доспех', kind: 'hero', archetype: 'fighter' }, manifest).key, 'astohan-figure-animated-armor')
 })
 
 test('пилотный NPC-ростер получает нужные модели и права', () => {
@@ -1363,6 +1363,132 @@ const HERO_KEYS = ['hero-male', 'hero-female', 'mage-male', 'mage-female', 'rang
 const HERO_CLIPS = ['Idle_Loop', 'Walk_Loop', 'Sword_Attack', 'Spell_Simple_Shoot', 'Hit_Chest', 'Death01']
 const heroEntries = HERO_KEYS.map((key) => manifest.models.find((entry) => entry.key === key))
 const heroFile = (url) => join(fileURLToPath(new URL('../public/', import.meta.url)), url.slice(1))
+
+test('скрытность сгибает колени всех героев, сохраняя опору шага и приоритет боевых поз', async () => {
+  await withImageStub(async () => {
+    for (const { key } of heroEntries) {
+      const actor = await models.createActorModel({ id: key, label: key, kind: 'hero', modelKey: key }, {
+        manifest, height: 1.28, fetcher: async url => new Response(readFileSync(heroFile(url))),
+      })
+      try {
+        actor.rotation.y = 1.3
+        const at = name => actor.getObjectByName(name).getWorldPosition(new Vector3())
+        const feet = ['foot_l', 'foot_r', 'ball_l', 'ball_r']
+        for (const frame of [null, 0, .25, .5, .75]) {
+          actor.setPose(frame == null ? 'idle' : 'walk', frame ?? 0)
+          const base = feet.map(at), hips = at('pelvis'), head = at('Head')
+          assert.equal(actor.crouch(true, .15, true), true)
+          const halfway = at('pelvis').y
+          assert.equal(actor.crouch(true, .15, true), false)
+          assert.equal(actor.crouch(true, .15, true), undefined)
+          assert.ok(hips.y > halfway && halfway > at('pelvis').y && head.y - at('Head').y > .15, key)
+          actor.update(.016)
+          actor.crouch(true, .016, true)
+          feet.forEach((name, i) => assert.ok(at(name).distanceTo(base[i]) < .001, key + ' ' + name))
+          actor.crouch(false, .15, true)
+          assert.ok(Math.abs(at('pelvis').y - halfway) < .001)
+          actor.crouch(false, .15, true)
+          assert.ok(at('pelvis').distanceTo(hips) < .001)
+          actor.crouch(true, 1, true)
+          actor.crouch(true, .01, false)
+          assert.ok(at('pelvis').distanceTo(hips) < .001)
+        }
+        for (const pose of ['attack', 'cast', 'prone', 'unconscious']) {
+          actor.setPose('idle', 0)
+          actor.crouch(true, 1, true)
+          actor.setPose(pose, .6)
+          const head = at('Head')
+          actor.crouch(true, .1, true)
+          assert.ok(at('Head').distanceTo(head) < .001, pose)
+        }
+      } finally { actor.dispose() }
+    }
+  })
+})
+
+test('ближний удар героя ведёт кисть к цели в момент контакта и возвращает в стойку', async () => {
+  await withImageStub(async () => {
+    const fetcher = async url => new Response(readFileSync(heroFile(url)))
+    const actor = await models.createActorModel({ id: 'hero', kind: 'hero', label: 'Герой', archetype: 'fighter' }, { manifest, fetcher })
+    try {
+      assert.equal(actor.source, 'glb')
+      actor.rotation.y = Math.PI / 2
+      const location = name => actor.worldToLocal(actor.getObjectByName(name).getWorldPosition(new Vector3()))
+      const idle = location('hand_r'), hips = location('pelvis')
+      const poses = new Set()
+      for (const weapon of ['longsword', 'rapier', 'mace', 'greatsword', 'greataxe', 'glaive', 'spear', 'quarterstaff', null]) {
+        const loadout = weapon ? { main_hand: { model_key: weapon } } : {}
+        actor.setAppearance({ version: 2, profile: 'warrior', equipment: weapon ? 'unknown' : 'unarmed', loadout })
+        await actor.equipmentReady
+        actor.attack(.165)
+        const windup = location('hand_r')
+        poses.add(windup.toArray().map(n => n.toFixed(2)).join(','))
+        actor.attack(.30)
+        const hit = location('hand_r')
+        assert.ok(location('pelvis').y < hips.y && location('pelvis').z > hips.z, 'перенос веса вперёд')
+        if (weapon !== 'greataxe' && weapon !== 'glaive') assert.ok(hit.z > windup.z + .18, weapon)
+        if (weapon) {
+          const held = actor.getObjectByName(`equipment-main_hand-${weapon}-default`)
+          const forward = new Vector3(0, 1, 0).applyQuaternion(held.getWorldQuaternion(new Quaternion()))
+          assert.ok(forward.x > .87, weapon + ' направлено в сторону цели после поворота героя')
+          if (weapon === 'greatsword' || weapon === 'greataxe' || weapon === 'glaive') {
+            const support = actor.getObjectByName('hand_l').getObjectByName('grip0')
+            assert.ok(support.getWorldPosition(new Vector3()).distanceTo(held.getObjectByName('off-hand-grip').getWorldPosition(new Vector3())) < .06,
+              weapon + ' находится в обеих руках')
+          }
+        }
+        actor.attack(.49)
+        assert.ok(location('hand_r').distanceTo(hit) > .05, 'кисть продолжает движение')
+        actor.attack(.30)
+        assert.ok(location('hand_r').distanceTo(hit) < 1e-5, 'покадровая прокрутка воспроизводима')
+        actor.attack(1)
+        assert.ok(location('hand_r').distanceTo(idle) < 1e-5, 'возврат в стойку')
+      }
+      assert.ok(poses.size >= 6, 'стили отличаются замахом')
+    } finally { actor.dispose() }
+  })
+})
+
+test('лёгкая броня поверх костюма, металлические наплечники и пояс меняются на том же риге', async () => {
+  await withImageStub(async () => {
+    const fetcher = async url => new Response(readFileSync(heroFile(url)))
+    const actor = await models.createActorModel({ id: 'hero', kind: 'hero', label: 'Героиня', modelKey: 'ranger-female' }, { manifest, fetcher })
+    try {
+      const equip = async body => {
+        actor.setAppearance({ version: 2, profile: 'rogue', equipment: 'unarmed', loadout: body ? { body } : {} })
+        await actor.equipmentReady
+      }
+      await equip({ model_key: 'armor-leather' })
+      assert.equal(actor.source, 'glb')
+      const materials = () => {
+        const result = []
+        actor.traverse(item => { if (item.userData.equipmentShell) result.push(item.material) })
+        return result
+      }
+      assert.ok(materials().some(material => material.name === 'armor-shell-leather'))
+      assert.equal(actor.getObjectByName('armor-pauldron'), undefined)
+      actor.attack(.3)
+      await equip({ model_key: 'armor-chainmail', variant: 'adamantine' })
+      assert.ok(materials().some(material => material.color.b > material.color.r))
+      for (const arm of ['upperarm_r', 'upperarm_l']) {
+        const joint = actor.getObjectByName(arm)
+        const plate = joint.getObjectByName('armor-pauldron')
+        assert.equal(plate.parent, joint)
+        for (const frame of [.165, .3, .72, 1]) {
+          actor.attack(frame)
+          actor.updateMatrixWorld(true)
+          const center = new Box3().setFromObject(plate).getCenter(new Vector3())
+          assert.ok(center.distanceTo(joint.getWorldPosition(new Vector3())) < .10, 'наплечник следует суставу')
+        }
+      }
+      assert.equal(actor.getObjectByName('armor-belt').parent.name, 'pelvis')
+      await equip(null)
+      assert.equal(materials().length, 0)
+      assert.equal(actor.getObjectByName('armor-pauldron'), undefined)
+      assert.equal(actor.getObjectByName('armor-belt'), undefined)
+    } finally { actor.dispose() }
+  })
+})
 
 test('герои Quaternius: один неизменяемый выпуск, ≤3 МиБ, причёски, клипы и NOTICE', () => {
   assert.ok(heroEntries.every(Boolean), 'все шесть героев в каталоге')

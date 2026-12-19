@@ -130,7 +130,7 @@ impl Resolve<'_> {
 
     /// `diceService.roll(expression, purpose, command.actor_id, command.visibility ?? 'public')`
     /// со стенограммой, броском в `rolls` и событием `DieRolled`.
-    fn attack_roll(&mut self, expression: Value, purpose: &str, actor: &Value) -> Result<Value, Interrupt> {
+    pub(super) fn attack_roll(&mut self, expression: Value, purpose: &str, actor: &Value) -> Result<Value, Interrupt> {
         let visibility = self.visibility();
         let roll = self.roll_dice(expression, purpose, actor.clone(), visibility)?;
         self.rolls.push(roll.clone());
@@ -140,6 +140,9 @@ impl Resolve<'_> {
 
 /// `MakeAttack` (13879–15021).
 pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
+    if r.command.get("resident_id").is_some() {
+        return super::world_weapon::resolve(r);
+    }
     let state = r.state.clone();
     let actor_id = js::s(r.command.get("actor_id"));
     let actor_value = r.command.get("actor_id").cloned().unwrap_or(Value::Null);
@@ -197,19 +200,24 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
     let kind = kind.as_deref();
     let bare_armor_class = crate::damage::effective_armor_class(&state, target_ref, &target_id)?;
     let actor_at = actor_point(&state, &actor_id);
-    let target_at = if js::truthy(command.get("reaction_attack")) && js::truthy(command.get("reaction_target_position")) {
-        let position = command.get("reaction_target_position");
-        Some(Point::new(js::number(at(position, "x")), js::number(at(position, "y"))))
+    // Окно игрока разрешается после перемещения противника. Только геометрия
+    // удара использует прежнюю позицию, журнал и последствия сохраняют новую.
+    let mut before_departure;
+    let geometry = if js::truthy(command.get("reaction_attack")) && js::truthy(command.get("reaction_target_position")) {
+        before_departure = state.clone();
+        before_departure["mechanics"]["positions"][&target_id] = command["reaction_target_position"].clone();
+        &before_departure
     } else {
-        actor_point(&state, &target_id)
+        &state
     };
+    let target_at = actor_point(geometry, &target_id);
     let has_tactical_map = !crate::tactical_geometry::tactical_cell_map(&state).is_empty();
     let combat_active = game::combat_active(&state);
     let blind_allowed = crate::geometry::footprint::blind_target_allowed(&command, &r.context, Some(&state));
     if authoritative && combat_active && has_tactical_map && !crate::geometry::footprint::actor_footprint_visible(&state, &target_id, target_at) && !blind_allowed {
         return Err(rule("Цель находится в нераскрытой части карты", "TARGET_NOT_VISIBLE"));
     }
-    let cover = crate::tactical_geometry::cover_between(&state, &actor_id, &target_id, actor_at, target_at);
+    let cover = crate::tactical_geometry::cover_between(geometry, &actor_id, &target_id, actor_at, target_at);
     let cover_bonus = js::number(cover.get("armorClassBonus"));
     let armor_class = bare_armor_class + cover_bonus;
     let mut distance_feet: Option<f64> = None;
@@ -217,15 +225,15 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
         if actor_at.is_none() || target_at.is_none() {
             return Err(rule("Участники боя должны находиться на карте", "MAP_POSITION_REQUIRED"));
         }
-        distance_feet = crate::geometry::footprint::distance_between_actor_positions(&state, &actor_id, actor_at, &target_id, target_at);
+        distance_feet = crate::geometry::footprint::distance_between_actor_positions(geometry, &actor_id, actor_at, &target_id, target_at);
         let Some(profile) = profile_ref else { return Err(fault("Cannot read properties of null (reading 'range_feet')")) };
         let range = js::number(profile.get("range_feet"));
         // `null < 5`: неизвестное расстояние — ноль.
         let distance = distance_feet.unwrap_or(0.0);
-        if distance < 5.0 || distance > range {
+        if distance <= 0.0 || distance > range {
             return Err(rule("Цель находится вне дальности атаки", "TARGET_OUT_OF_RANGE"));
         }
-        crate::geometry::forced::assert_clear_actor_trajectory(&state, &actor_id, &target_id, actor_at, target_at, blind_allowed)?;
+        crate::geometry::forced::assert_clear_actor_trajectory(geometry, &actor_id, &target_id, actor_at, target_at, blind_allowed)?;
     }
     let mut modifier = match profile_ref {
         Some(profile) => js::number(profile.get("modifier")),
@@ -250,7 +258,9 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
     };
     let pending_weapon_hit = at(pending_weapon_hit_spell.as_ref(), "nextWeaponHit").filter(|value| !value.is_null()).cloned();
     let pwh = pending_weapon_hit.as_ref();
-    let pending_weapon_hit_matches = js::truthy(pwh) && profile_ref.is_some() && (!js::truthy(at(pwh, "meleeOnly")) || kind == Some("melee")) && (!js::truthy(at(pwh, "rangedOnly")) || kind == Some("ranged"));
+    let zephyr_selected = pending_weapon_hit_spell_id != "zephyr-strike" || !game::uses_2014(&state)
+        || zephyr_requested(&state, &command, &actor_id);
+    let pending_weapon_hit_matches = zephyr_selected && js::truthy(pwh) && profile_ref.is_some() && (!js::truthy(at(pwh, "meleeOnly")) || kind == Some("melee")) && (!js::truthy(at(pwh, "rangedOnly")) || kind == Some("ranged"));
     let absorbing_element_condition = actor_condition_list.iter().find(|condition| game::condition_id(condition).starts_with("absorbing-element-rider:")).cloned();
     let absorbing_element_matches = absorbing_element_condition.as_ref().is_some_and(|condition| js::is_true(condition.get("absorb_elements_rider_armed"))) && kind == Some("melee");
     let bloodied_frenzy_trait = monster_trait_for(actor_ref, "bloodied-frenzy");
@@ -275,6 +285,11 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
         r.events.push(event_from(&command, "DieRolled", Some(blessing.clone()), Some(&json!([]))));
         modifier += number(&blessing, "total");
     }
+    if actor_conditions.contains("synaptic-static") && game::uses_2014(&state) {
+        let penalty = r.attack_roll(json!("1d6"), "spell:synaptic-static:attack", &actor_value)?;
+        modifier -= number(&penalty, "total");
+        r.events.push(event_from(&command, "DieRolled", Some(penalty), Some(&json!([]))));
+    }
     if actor_conditions.contains("bane-d4") {
         let bane = r.attack_roll(Value::from("1d4"), "spell:bane:attack", &actor_value)?;
         r.events.push(event_from(&command, "DieRolled", Some(bane.clone()), Some(&json!([]))));
@@ -294,12 +309,11 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
         }
         let Some(position) = actor_point(&state, &id) else { return false };
         let Some(target_position) = target_at else { return false };
-        sk_geometry::actor_footprint::footprint_distance_feet(Some(candidate), target_ref, Some(&point_json(position)), Some(&point_json(target_position))) == Some(5.0)
+        crate::geometry::footprint::distance_between_actor_positions(&state, &id, Some(position), &target_id, Some(target_position)).is_some_and(|feet| feet <= 5.0)
     });
     let helped = actor_conditions.contains("helped");
     let hidden = actor_conditions.contains("hidden");
     let steady_aim = actor_conditions.contains("steady-aim");
-    let pack_tactics = monster_trait_for(actor_ref, "pack-tactics").is_some_and(|value| js::truthy(Some(value))) && allied_support;
     let true_strike = crate::checks::saves::active_true_strike_for(&state, &actor_id, &target_id);
     let silvery_fortune = actor_conditions.contains("silvery-fortune");
     let guiding_bolt_advantage = target_conditions.contains("guiding-bolt-advantage");
@@ -456,7 +470,9 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
     // Отражения: удар может уйти в двойника.
     let mirror_images = [3, 2, 1].into_iter().find(|count| target_conditions.contains(&format!("mirror-image:{count}"))).unwrap_or(0);
     let mut intercepted_by_image = false;
-    if mirror_images > 0 && !actor_conditions.contains("blinded") {
+    if mirror_images > 0 && game::uses_2014(&state) {
+        intercepted_by_image = crate::spells::defense::intercept(r, &state, &command, &target_id, &attack, distance_feet)?.is_some();
+    } else if mirror_images > 0 && !actor_conditions.contains("blinded") {
         let threshold = match mirror_images {
             3 => 6,
             2 => 8,
@@ -540,7 +556,7 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
         let options = ProtectiveAttackOptions { hit: true, critical, attack_total, armor_class, damage_type: Some(damage_type.clone()), distance_feet };
         let protective_options: Vec<Value> = protective_attack_reaction_options(&state, target_ref, &options)?
             .into_iter()
-            .filter(|option| !(option.get("id").and_then(Value::as_str) == Some("cast:shield") && kept >= critical_threshold))
+            .filter(|option| game::uses_2014(&state) || !(option.get("id").and_then(Value::as_str) == Some("cast:shield") && kept >= critical_threshold))
             .collect();
         let protective_choice = r.protective_choice(&protective_attack_key);
         if protective_choice.is_none() && !protective_options.is_empty() {
@@ -557,7 +573,7 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
         }
         let choice_used = |wanted: &str| protective_choice.as_ref().is_some_and(|choice| js::is_true(choice.get("use")) && choice.get("kind").and_then(Value::as_str) == Some(wanted));
         if choice_used("shield") {
-            landed = false;
+            landed = crate::spells::defense::hit_through_shield(&state, &target_id, attack_total, armor_class, kept >= critical_threshold)?;
             if !condition_ids_for(&state, &target_id).contains("shielded") {
                 r.events.push(shield_condition_event(&command, &target_id));
             }
@@ -597,7 +613,7 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
         payload.insert("mirror_images_before".into(), json!(mirror_images));
     }
     let shield_choice = r.protective_reaction_choices.get(&protective_attack_key);
-    if shield_choice.is_some_and(|choice| js::is_true(choice.get("use")) && choice.get("kind").and_then(Value::as_str) == Some("shield")) {
+    if !landed && shield_choice.is_some_and(|choice| js::is_true(choice.get("use")) && choice.get("kind").and_then(Value::as_str) == Some("shield")) {
         payload.insert("shielded_by_reaction".into(), Value::Bool(true));
     }
     if colossus_slayer {
@@ -693,7 +709,7 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
     if recharge_minimum_of(profile_ref) > 0 {
         payload.insert("recharge_action".into(), Value::Bool(true));
     }
-    payload.insert("pack_tactics".into(), Value::Bool(pack_tactics));
+    payload.insert("pack_tactics".into(), Value::Bool(swing.pack_tactics));
     payload.insert("bloodied_frenzy".into(), Value::Bool(bloodied_frenzy));
     payload.insert("charge".into(), Value::Bool(charge_active));
     // Траектория начинается с anchor тела, а не с первой клетки луча.
@@ -732,6 +748,7 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
     }
     if true_strike {
         r.events.push(remove("true-strike"));
+        r.events.extend(crate::spells::strikes::end_true_strike(&state, &command, &actor_id));
     }
     if silvery_fortune {
         r.events.push(crate::spells::enervation::remove_silvery_fortune_event(&command, &state, &actor_id, None));
@@ -756,7 +773,11 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
             r.events.push(crate::combat::npc_items::npc_equipment_spent_event(&command, &Value::Object(spent)));
         }
     }
-    let hero_expenditure = if selected_profile.is_some() && !actor_is_enemy { hero_ammunition_expenditure(actor_ref, selected_profile.as_ref()) } else { None };
+    // Зачарованный колчан восполняет только стрелы своего бонусного залпа.
+    let replaced = sk_core::game::uses_2014(&state) && r.context.truthy("swiftQuiverVolley");
+    let hero_expenditure = if selected_profile.is_some() && !actor_is_enemy && !replaced { hero_ammunition_expenditure(actor_ref, selected_profile.as_ref()) } else { None };
+    let flame_quiver = pending_weapon_hit_condition.as_ref().filter(|c| c["spell_id"] == "flame-arrows" && c["ongoing_version"] == 1);
+    let flame_shot = flame_quiver.is_some_and(|c| hero_expenditure.as_ref().is_some_and(|spent| spent["item_id"] == c["source_item_id"]));
     if let Some(expenditure) = hero_expenditure {
         let mut spent = Map::new();
         spent.insert("schema_version".into(), Value::from(AMMUNITION_SPENT_EVENT_SCHEMA_VERSION));
@@ -793,7 +814,29 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
     let on_hit = at(profile_ref, "on_hit").filter(|value| js::truthy(Some(value))).cloned();
     let mut secondary_damage: Option<(f64, String, Value)> = None;
     if landed && (configured.is_some() || js::present(command.get("damage_amount"))) {
+        let level = js::safe_int(at(actor_ref, "level"), 1);
+        let weapon_class = if game::uses_2014(&state) && level >= 9 && !actor_is_enemy && selected_profile.is_some() && !monk_bonus_attack && !replacing_weapon_hit {
+            actor_ref.and_then(crate::tables::character_class_key)
+        } else {
+            None
+        };
+        // «Жестокий критический удар» добавляет одну кость оружия, даже
+        // если у него несколько костей. Прибавка идёт после удвоения.
+        let brutal_dice = if critical && kind == Some("melee") && weapon_class.as_deref() == Some("barbarian") {
+            match level {
+                17.. => 3,
+                13.. => 2,
+                _ => 1,
+            }
+        } else {
+            0
+        };
         let damage_expression = match configured {
+            Some(expression) if brutal_dice > 0 => {
+                let parsed = sk_dice::parse_dice_expression(&js::s(Some(expression))).map_err(crate::core::dice_fault)?;
+                let count = (parsed.count * 2 + brutal_dice).min(100);
+                Some(json!(format!("{count}d{}{}", parsed.sides, crate::core::signed(parsed.modifier))))
+            }
             Some(expression) if critical => Some(Value::String(critical_damage_expression(&js::s(Some(expression)))?)),
             other => other.cloned(),
         };
@@ -846,7 +889,6 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
             r.events.push(event_from(&source, "SneakAttackApplied", Some(Value::Object(applied)), Some(&targets(&target_value))));
         }
         let marked = target_conditions.contains(&format!("hunters-mark:{actor_id}")) || target_conditions.contains("hunters-mark") || target_conditions.contains("favored-foe");
-        let level = js::safe_int(at(actor_ref, "level"), 1);
         let mark_sides = if target_conditions.contains("favored-foe") {
             if level >= 10 {
                 8
@@ -931,6 +973,12 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
         // Лишние кости от зачарований; на крите кость удваивается.
         let mut enchantment_damage = condition_numeric_bonus(&state, &actor_id, "weaponDamageBonus") as f64;
         let mut typed_condition_riders: Vec<(Value, String, String)> = Vec::new();
+        if let Some((dice, kind)) = crate::spells::strikes::elemental_damage(selected_profile.as_ref()) {
+            let dice = if critical { critical_damage_expression(&dice)? } else { dice };
+            let roll = r.attack_roll(Value::String(dice), "spell:elemental-weapon:damage", &actor_value)?;
+            r.events.push(event_from(&command, "DieRolled", Some(spread(&roll, vec![("spell_id",json!("elemental-weapon")),("damage_type",json!(kind))])), Some(&json!([]))));
+            typed_condition_riders.push((roll, kind, "elemental-weapon".into()));
+        }
         for die in condition_weapon_damage_dice(&state, &actor_id, distance_feet) {
             let expression = if critical { critical_damage_expression(&die.expression)? } else { die.expression.clone() };
             let roll = r.attack_roll(Value::String(expression), &format!("condition_damage:{}", die.condition), &actor_value)?;
@@ -957,22 +1005,38 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
         }
         let total_of = |roll: Option<&Value>| roll.map_or(0.0, |roll| number(roll, "total"));
         let folded_spell_rider_damage = if edition_spell_riders.is_empty() { total_of(hex_roll.as_ref()) + total_of(divine_favor_roll.as_ref()) } else { 0.0 };
-        // Божественная кара: 2к8 за 1-й круг, +1к8 за круг выше (до 5к8), +1к8 по нежити и исчадиям.
-        let smite_roll = match r.context.divine_smite.clone() {
+        // Улучшенная кара с 11-го уровня относится к самому оружию
+        // ближнего боя, включая его метательный режим. Она не требует
+        // ячейки. Оба источника излучения проходят сопротивление вместе.
+        let improved = level >= 11 && weapon_class.as_deref() == Some("paladin") && (kind == Some("melee") || (
+            attack_kind == "thrown" && selected_item.as_ref().is_some_and(|item| {
+                let catalog = sk_items::item_catalog::catalog_item(&js::s(coalesce(&[item.get("catalog_id"), item.get("catalogId")])));
+                let combat = catalog.and_then(|entry| entry.get("combat")).or_else(|| item.get("combat"));
+                at(combat, "kind").and_then(Value::as_str) == Some("melee")
+            })
+        ));
+        let mut typed_spell_riders = edition_spell_riders;
+        match r.context.divine_smite.clone() {
             Some(smite) => {
                 let creature_type = js::s(coalesce(&[at(target_ref, "creature_type"), at(target_ref, "creatureType"), at(target_ref, "type")])).to_lowercase();
                 let extra = if text::test(sk_core::re!(r"undead|fiend|нежить|исчади", "u"), &creature_type) { 1 } else { 0 };
                 let slot_level = js::safe_int(smite.get("slot_level"), 1);
-                let count = (1 + slot_level).min(5) + extra;
+                let count = (1 + slot_level).min(5) + extra + i64::from(improved);
                 let roll = r.attack_roll(Value::String(format!("{}d8", if critical { count * 2 } else { count })), "divine_smite_damage", &actor_value)?;
-                r.events.push(event_from(&command, "DieRolled", Some(spread(&roll, vec![("damage_type", json!("radiant")), ("divine_smite", json!(true)), ("slot_level", json!(slot_level))])), Some(&json!([]))));
-                Some(roll)
+                let mut details = spread(&roll, vec![("damage_type", json!("radiant")), ("divine_smite", json!(true)), ("slot_level", json!(slot_level))]);
+                if improved {
+                    details["improved_divine_smite"] = json!(true);
+                }
+                r.events.push(event_from(&command, "DieRolled", Some(details), Some(&json!([]))));
+                typed_spell_riders.push((roll, "radiant".into(), "divine-smite".into()));
             }
-            None => None,
-        };
-        let mut typed_spell_riders = edition_spell_riders.clone();
-        if let Some(roll) = smite_roll.as_ref().filter(|roll| number(roll, "total") > 0.0) {
-            typed_spell_riders.push((roll.clone(), "radiant".into(), "divine-smite".into()));
+            None if improved => {
+                let roll = r.attack_roll(json!(if critical { "2d8" } else { "1d8" }), "improved_divine_smite_damage", &actor_value)?;
+                let details = spread(&roll, vec![("damage_type", json!("radiant")), ("improved_divine_smite", json!(true))]);
+                r.events.push(event_from(&command_with_rules(&command, &[rule_ids::DAMAGE]), "DieRolled", Some(details), Some(&json!([]))));
+                typed_spell_riders.push((roll, "radiant".into(), "improved-divine-smite".into()));
+            }
+            None => {}
         }
         let base_damage = match &damage_roll {
             Some(roll) => number(roll, "total"),
@@ -1028,7 +1092,7 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
                 options.insert("modifier".into(), Value::from(ability_modifier(at(at(target_ref, "abilities"), &save_ability))));
                 options.insert("difficulty".into(), Value::from(save_dc));
                 options.insert("purpose".into(), Value::String(format!("monster_action_save:{}:{save_ability}", js::string(at(profile_ref, "id")))));
-                options.insert("avoid_or_end_condition".into(), if on_hit.get("condition").and_then(Value::as_str) == Some("poisoned") { json!("poisoned") } else { Value::Null });
+                options.insert("avoid_or_end_condition".into(), if game::uses_2014(&state) || on_hit["condition"] == "poisoned" { on_hit["condition"].clone() } else { Value::Null });
                 options.insert("visibility".into(), undef(command.get("visibility")));
                 let save = roll_saving_throw_check(&state, &mut r.dice, &target_id, &Value::Object(options))?;
                 r.rolls.push(save.clone());
@@ -1077,7 +1141,14 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
                 if escape > 0 {
                     condition.insert("escape_dc".into(), Value::from(escape));
                 }
-                pending_condition = Some(Value::Object(condition));
+                if sk_combat_content::combat_lab_monsters::pincer_grapple(on_hit) {
+                    if let Some(effect) = crate::combat::monster_grapple::new_grip(&state, &actor_id, &target_id) {
+                        condition.insert("effect_id".into(), Value::String(effect));
+                        pending_condition = Some(Value::Object(condition));
+                    }
+                } else {
+                    pending_condition = Some(Value::Object(condition));
+                }
             }
         }
         if charge_active {
@@ -1128,6 +1199,9 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
             payload = absorb_elements_damage_payload(&payload, &state, &target_id)?;
         }
         payload = apply_knockout_choice(payload);
+        if brutal_dice > 0 {
+            payload["brutal_critical_dice"] = json!(brutal_dice);
+        }
         if let Some(roll) = &sneak_attack_roll {
             payload = spread(
                 &payload,
@@ -1207,13 +1281,21 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
             }
             let resolved = r.resolve_damage_payload(&after_damage_state, &target_id, roll.get("total").cloned().unwrap_or(Value::Null), &Value::String(kind_name.clone()), None, None)?;
             let rider_payload = apply_knockout_choice(resolved);
-            let body = spread(&rider_payload, vec![("spell_id", Value::String(spell_id.clone())), ("spell_damage_rider", json!(true))]);
+            let passive = spell_id == "improved-divine-smite";
+            let mut body = if passive {
+                spread(&rider_payload, vec![("class_feature", json!("improved-divine-smite"))])
+            } else {
+                spread(&rider_payload, vec![("spell_id", Value::String(spell_id.clone())), ("spell_damage_rider", json!(true))])
+            };
+            if passive || (improved && spell_id == "divine-smite") {
+                body["improved_divine_smite"] = json!(true);
+            }
             let rider_event = event_from(&damage_command(&attack_command, &rider_payload), "DamageApplied", Some(body), Some(&targets(&target_value)));
             r.events.push(rider_event.clone());
             after_damage_state = apply_game_event(&after_damage_state, &rider_event)?;
             final_payload = rider_payload.clone();
-            let mut entry = component(&rider_payload, "spell");
-            entry.insert("spell_id".into(), Value::String(spell_id.clone()));
+            let mut entry = component(&rider_payload, if passive { "class" } else { "spell" });
+            entry.insert(if passive { "class_feature".into() } else { "spell_id".into() }, Value::String(spell_id.clone()));
             damage_components.push(entry);
         }
         // Доза яда расходуется первым же попаданием, которое нанесло урон.
@@ -1298,6 +1380,9 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
             if !js::is_false(retaliation.get("meleeOnly")) && !is_melee_hit {
                 continue;
             }
+            if game::uses_2014(&state) && condition.starts_with("fire-shield-") && distance_feet.is_none_or(|feet| feet > 5.0) {
+                continue;
+            }
             if let Some(within) = retaliation.get("withinFeet").filter(|value| !value.is_null()) {
                 if !distance_feet.is_some_and(|distance| distance <= js::number(Some(within))) {
                     continue;
@@ -1364,7 +1449,8 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
         damage_outcome = Some(outcome);
     }
     // Заготовленный удар тратится и промахом, если так велит карточка.
-    if let (true, Some(condition), Some(spell), Some(next)) = (landed || js::is_true(at(pwh, "resolvesOnMiss")), pending_weapon_hit_condition.as_ref(), spell_ref, pwh) {
+    let spends_rider = if flame_quiver.is_some() { flame_shot } else { landed || js::is_true(at(pwh, "resolvesOnMiss")) };
+    if let (true, Some(condition), Some(spell), Some(next)) = (spends_rider, pending_weapon_hit_condition.as_ref(), spell_ref, pwh) {
         if pending_weapon_hit_matches {
             next_weapon_hit(r, &state, &NextWeaponHit { actor: actor_ref, target: target_ref, actor_id: &actor_id, actor_value: &actor_value, target_id: &target_id, target_value: &target_value, condition, spell, next, landed, critical })?;
         }
@@ -1389,7 +1475,7 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
         if let Some(target_position) = target_at {
             let collateral = sk_npc_world::npc_positioning::npc_miss_collateral_target(&state, Some(&point_json(target_position)), Some(&js::num(attack_total)), Some(&js::num(armor_class)));
             // Промах мимо мирного сюжетного лица (Р11) его не ранит: удар уходит в сторону.
-            let collateral = collateral.filter(|collateral| !sk_scenario::protected_npcs::scenario_npc_protected(&state, &js::string(collateral.npc.get("id"))));
+            let collateral = collateral.filter(|collateral| !sk_scenario::protected_npcs::protected_from_incidental_harm(&state, &js::string(collateral.npc.get("id"))));
             if let Some(collateral) = collateral {
                 let collateral_roll = match configured {
                     Some(expression) => {
@@ -1420,7 +1506,8 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
         }
     }
     let damage_alive = damage_outcome.as_ref().is_none_or(|outcome| number(outcome, "hp_after") > 0.0);
-    if !reaction_attack && !target_is_enemy && target_living && incapacitating_condition_for(&state, &target_id).is_none() && damage_alive {
+    if !reaction_attack && !target_is_enemy && target_living && incapacitating_condition_for(&state, &target_id).is_none() && damage_alive
+        && !(game::uses_2014(&state) && intercepted_by_image) {
         let Some(target_actor) = target_ref else { return Ok(()) };
         let mut reaction_actor_id = target_value.clone();
         let near = distance_feet.is_none_or(|distance| distance <= 5.0);
@@ -1428,6 +1515,7 @@ pub fn make_attack(r: &mut Resolve<'_>) -> Flow {
         let has_protective_choice = r.protective_reaction_choices.contains_key(&protective_attack_key);
         let mut action_options: Vec<Value> = reaction_options_after_attack(&state, target_actor, &options)?
             .into_iter()
+            .filter(|option| option["id"] != "cast:hellish-rebuke" || crate::spells::defense::can_rebuke(&state, &target_id, &actor_id))
             .filter(|option| !has_protective_choice || !matches!(option.get("id").and_then(Value::as_str), Some("cast:shield" | "uncanny-dodge" | "cast:absorb-elements")))
             .collect();
         let silvery = if hit { silvery_barbs_reaction_for(&state, &actor_id, Some(target_id.as_str())) } else { None };
@@ -1528,6 +1616,31 @@ struct NextWeaponHit<'a> {
     critical: bool,
 }
 
+pub(super) fn zephyr_requested(state: &Value, command: &Value, actor: &str) -> bool {
+    game::active_actor(state).as_deref() == Some(actor)
+        && (js::is_true(command.get("zephyr_strike")) || game::is_enemy_actor(state, actor))
+        && game::has_condition(state, actor, "next-weapon-hit:zephyr-strike")
+}
+
+/// Заговор с ударом оружием использует ту же заготовленную кару.
+pub(super) fn weapon_spell_strike(r: &mut Resolve<'_>, state: &Value, actor_id: &str, target_id: &str, critical: bool, landed: bool) -> Flow {
+    let Some(condition) = game::conditions(state, actor_id).iter().find(|c| game::condition_id(c).starts_with("next-weapon-hit:")) else {
+        return Ok(());
+    };
+    let actor = game::find_actor(state, actor_id);
+    let Some(spell) = sk_combat_content::combat_spells::combat_spell_for(actor, condition.get("spell_id"), Some(&ruleset_options(state))) else {
+        return Ok(());
+    };
+    if spell["id"] == "zephyr-strike" && !zephyr_requested(state, &r.command, actor_id) {
+        return Ok(());
+    }
+    let Some(next) = spell.get("nextWeaponHit").filter(|next| next["rangedOnly"] != true) else { return Ok(()) };
+    next_weapon_hit(r, state, &NextWeaponHit {
+        actor, target: game::find_actor(state, target_id), actor_id, actor_value: &json!(actor_id), target_id, target_value: &json!(target_id),
+        condition, spell: &spell, next, landed, critical,
+    })
+}
+
 /// Заготовленный удар (14790–14925): «Палящая кара», «Гневная кара»,
 /// «Опутывающий удар», «Громовая кара», «Удар Зефира», «Молниевая стрела».
 fn next_weapon_hit(r: &mut Resolve<'_>, state: &Value, hit: &NextWeaponHit<'_>) -> Flow {
@@ -1543,12 +1656,19 @@ fn next_weapon_hit(r: &mut Resolve<'_>, state: &Value, hit: &NextWeaponHit<'_>) 
     let extra_value = js::num(extra_levels);
     let spell_id = spell.get("id").cloned().unwrap_or(Value::Null);
     let spell_key = js::string(Some(&spell_id));
+    if landed && spell_key == "thunderous-smite" {
+        crate::spells::hearing::thunder(state, &command, actor_id, &spell_key, &mut r.events);
+    }
     let conditions_command = command_with_rules(&command, &[rule_ids::CONDITIONS]);
     let mut removed = Map::new();
     copy_field(&mut removed, "condition", condition.get("id"));
     copy_field(&mut removed, "spell_id", spell.get("id"));
     removed.insert("trigger".into(), json!("weapon-hit"));
-    r.events.push(event_from(&conditions_command, "ConditionRemoved", Some(Value::Object(removed)), Some(&targets(actor_value))));
+    if spell_key == "flame-arrows" && condition["ongoing_version"] == 1 {
+        r.events.extend(crate::spells::ammunition::flame_shot(&command, condition));
+    } else {
+        r.events.push(event_from(&conditions_command, "ConditionRemoved", Some(Value::Object(removed)), Some(&targets(actor_value))));
+    }
 
     let mut hit_effect_state = r.project_events()?;
     let bonus_damage_applies = if landed { !js::is_true(next.get("replacesWeaponDamage")) } else { js::is_true(next.get("missHalfDamage")) };
@@ -1582,11 +1702,22 @@ fn next_weapon_hit(r: &mut Resolve<'_>, state: &Value, hit: &NextWeaponHit<'_>) 
     }
 
     let mut saved = spell_key == "wrathful-smite" && condition_ids_for(&hit_effect_state, target_id).contains("heroism");
+    if game::uses_2014(state) && spell_key == "wrathful-smite" {
+        saved |= crate::damage::stat_block_condition_immunities(&hit_effect_state, target_id).contains("frightened")
+            || crate::spells::protection::blocks_condition(&hit_effect_state, target_id, actor_id, "frightened");
+        if saved && js::truthy(Some(&effect_id)) {
+            r.events.push(event_from(&command_with_rules(&command, &[rule_ids::CONCENTRATION]), "ConcentrationEnded",
+                Some(json!({"effect_id":effect_id, "reason":"fear-immunity"})), Some(&targets(actor_value))));
+        }
+    }
     if js::truthy(next.get("saveAbility")) && landed && !saved && game::find_actor(&hit_effect_state, target_id).is_some_and(game::is_living_actor) {
         let ability = js::string(next.get("saveAbility"));
         let mut options = Map::new();
         options.insert("ability".into(), Value::String(ability.clone()));
         options.insert("modifier".into(), Value::from(ability_modifier(at(at(target, "abilities"), &ability))));
+        if game::uses_2014(state) {
+            options.insert("avoid_or_end_condition".into(), next["conditions"][0].clone());
+        }
         options.insert("purpose".into(), Value::String(format!("spell_next_weapon_hit_save:{spell_key}:{ability}")));
         options.insert("advantage".into(), Value::Bool(js::is_true(next.get("saveAdvantageForLarge")) && crate::areas::shape::is_large_or_larger(target)));
         options.insert("visibility".into(), undef(command.get("visibility")));
@@ -1618,12 +1749,43 @@ fn next_weapon_hit(r: &mut Resolve<'_>, state: &Value, hit: &NextWeaponHit<'_>) 
             body.insert("effect_id".into(), effect_id.clone());
             body.insert("spell_id".into(), spell_id.clone());
             body.insert("save_dc".into(), json!(save_dc));
+            if game::uses_2014(state) {
+                crate::spells::strikes::copy_deadline(&mut body, hit.condition);
+            }
             for (key, value) in extra {
                 body.insert(key.into(), value);
             }
             r.events.push(event_from(&conditions_command, "ConditionAdded", Some(Value::Object(body)), Some(&targets(target_value))));
         };
         match spell_key.as_str() {
+            "staggering-smite" if game::uses_2014(state) => {
+                // Удар погасил концентрацию. Помеха переживает её до конца хода цели.
+                let stagger = json!({
+                    "condition": "staggering-smite", "duration": "until-next-target-turn-end",
+                    "source_actor": actor_value, "spell_id": spell_id, "effect_id": format!("{}:stagger", js::s(Some(&effect_id)))
+                });
+                r.events.push(event_from(&conditions_command, "ConditionAdded", Some(stagger), Some(&targets(target_value))));
+            }
+            "banishing-smite" if game::uses_2014(state) => {
+                // Порог проверяется после обычного урона и добавки заклинания.
+                // Срок изгнания отсчитывается от сотворения, а не от попадания.
+                let hp = game::find_actor(&hit_effect_state, target_id).map_or(0, game::actor_hp);
+                if hp <= 50 && target.is_some_and(|before| game::actor_hp(before) > hp) {
+                    let timing = ["timing_version", "started_at_seconds", "expires_at_seconds", "expiry_policy"]
+                        .into_iter().filter_map(|key| condition.get(key).map(|value| (key, value.clone()))).collect();
+                    add_linked(r, json!("banished"), timing);
+                }
+            }
+            "blinding-smite" if game::uses_2014(state) => {
+                add_linked(r, json!("blinded"), vec![("repeat_save_timing", json!("turn-end")), ("save_ability", json!("con"))]);
+            }
+            "branding-smite" if game::uses_2014(state) => {
+                for hidden in game::conditions(&hit_effect_state, target_id).iter().filter(|c| c["id"] == "invisible") {
+                    let body = json!({"condition":"invisible","effect_id":hidden["effect_id"],"trigger":"branding-smite"});
+                    r.events.push(event_from(&conditions_command,"ConditionRemoved",Some(body),Some(&targets(target_value))));
+                }
+                add_linked(r, json!("branded"), Vec::new());
+            }
             "searing-smite" => add_linked(r, json!("searing-smite-flames"), vec![("start_turn_save", json!("con")), ("recurring_damage", json!("1d6")), ("recurring_damage_type", json!("fire"))]),
             "wrathful-smite" => {
                 add_linked(r, json!("wrathful-smite-frightened"), vec![("escape_check_ability", json!("wis"))]);
@@ -1662,11 +1824,9 @@ fn next_weapon_hit(r: &mut Resolve<'_>, state: &Value, hit: &NextWeaponHit<'_>) 
                     "movement_cost": 0, "movement_spent": 0, "movement_remaining": speed,
                     "spend_movement": false, "forced_movement": true, "spell_id": spell_id, "phase": "combat",
                 });
-                r.events.push(event_from(&command_with_rules(&command, &[rule_ids::TURNS]), "ActorMoved", Some(body), Some(&targets(target_value))));
+                r.events.push(event_from(&command_with_rules(&command, &[rule_ids::TURNS]), "ActorMoved", Some(crate::geometry::walk::combat::forced(&hit_effect_state, target_id, body)), Some(&targets(target_value))));
                 let moved_state = r.project_events()?;
-                let from_value = point_or_null(pushed_from);
-                let to_value = point_json(last);
-                let consequences = r.area_entry_consequences(&moved_state, target_id, Some(&from_value), Some(&to_value), Some("forced-entry"))?;
+                let consequences = r.forced_area_consequences(&moved_state, target_id, pushed_from, &path)?;
                 r.events.extend(consequences);
                 r.burning_forced_entry(target_id, &path)?;
             }
@@ -1682,7 +1842,6 @@ fn next_weapon_hit(r: &mut Resolve<'_>, state: &Value, hit: &NextWeaponHit<'_>) 
         let radius = js::safe_int(burst.get("radius"), 5).max(0) as f64;
         let burst_targets: Vec<Value> = match target_position {
             Some(target_position) => {
-                let target_actor = game::find_actor(&hit_effect_state, target_id);
                 game::list_actors(&hit_effect_state)
                     .into_iter()
                     .filter(|candidate| {
@@ -1694,8 +1853,13 @@ fn next_weapon_hit(r: &mut Resolve<'_>, state: &Value, hit: &NextWeaponHit<'_>) 
                             return false;
                         }
                         let Some(position) = actor_point(&hit_effect_state, &id) else { return false };
+                        if game::uses_2014(state) && id != target_id && !crate::geometry::forced::has_clear_actor_trajectory(
+                            &hit_effect_state, target_id, &id, Some(target_position), Some(position), true,
+                        ) {
+                            return false;
+                        }
                         // Неизвестное расстояние — цель не в области (как у `MakeAttack`).
-                        sk_geometry::actor_footprint::footprint_distance_feet(Some(candidate), target_actor, Some(&point_json(position)), Some(&point_json(target_position))).is_some_and(|distance| distance <= radius)
+                        crate::geometry::footprint::distance_between_actor_positions(&hit_effect_state, &id, Some(position), target_id, Some(target_position)).is_some_and(|distance| distance <= radius)
                     })
                     .cloned()
                     .collect()
@@ -1724,7 +1888,7 @@ fn next_weapon_hit(r: &mut Resolve<'_>, state: &Value, hit: &NextWeaponHit<'_>) 
             r.rolls.push(save.clone());
             let body = spread(&save, vec![("spell_id", spell_id.clone()), ("ability", Value::String(ability.clone())), ("difficulty", json!(save_dc)), ("saved", json!(burst_saved)), ("trigger", json!("next-weapon-hit-burst"))]);
             r.events.push(event_from(&command_with_rules(&command, &[rule_ids::SAVING_THROW]), "SpellSavingThrowResolved", Some(body), Some(&targets(&burst_target_value))));
-            let amount = saved_damage_amount(&burst_state, &burst_target_id, Some(&Value::String(ability)), burst_saved, js::truthy(burst.get("halfOnSave")), burst_roll.get("total"));
+            let amount = crate::checks::saves::spell_damage_after_save(&burst_state, &burst_target_id, Some(&Value::String(ability)), burst_saved, js::truthy(burst.get("halfOnSave")), burst_roll.get("total"));
             if amount <= 0 {
                 continue;
             }
@@ -1742,7 +1906,12 @@ fn next_weapon_hit(r: &mut Resolve<'_>, state: &Value, hit: &NextWeaponHit<'_>) 
         }
     }
 
-    if js::number(next.get("speedBonus")) > 0.0 {
+    if game::uses_2014(state) && spell_key == "zephyr-strike" {
+        // Скорость до конца хода влияет и на Рывок. Само ускорение уже не требует концентрации.
+        r.events.push(event_from(&conditions_command, "ConditionAdded", Some(json!({
+            "condition":"zephyr-strike-speed", "duration":"until-own-turn-end", "source_actor":actor_id
+        })), Some(&targets(actor_value))));
+    } else if js::number(next.get("speedBonus")) > 0.0 {
         let mut body = Map::new();
         body.insert("action_id".into(), Value::String(format!("{spell_key}:speed-bonus")));
         copy_field(&mut body, "name", spell.get("name"));
@@ -1792,13 +1961,29 @@ pub fn make_area_attack(r: &mut Resolve<'_>) -> Flow {
     let to_raw = command.get("to");
     let to = Point::new(js::number(at(to_raw, "x")), js::number(at(to_raw, "y")));
     let Some(from) = from else { return Err(rule("Метатель должен находиться на карте", "MAP_POSITION_REQUIRED")) };
-    let distance_feet = sk_geometry::actor_footprint::footprint_distance_feet(actor, Some(&json!([point_json(to)])), Some(&point_json(from)), None);
+    let precise = crate::areas::aim::point(&command);
+    let distance_feet = match precise {
+        Some(aim) => Some(crate::areas::aim::distance(&state, &actor_id, from, aim)),
+        None => sk_geometry::actor_footprint::footprint_distance_feet(actor, Some(&json!([point_json(to)])), Some(&point_json(from)), None),
+    };
     // `null > range`: неизвестное расстояние — не дальше дальности.
     if distance_feet.is_some_and(|distance| distance > js::safe_int(combat.get("normalRange"), 20) as f64) {
-        return Err(rule("Клетка находится вне дальности броска", "TARGET_OUT_OF_RANGE"));
+        return Err(rule("Точка находится вне дальности броска", "TARGET_OUT_OF_RANGE"));
     }
-    let trajectory = crate::geometry::forced::assert_clear_actor_to_point(&state, &actor_id, Some(from), to)?;
+    let scene = crate::tactical_geometry::Scene::new(&state);
+    let trajectory = if let Some(aim) = precise {
+        let origin = crate::geometry::footprint::combat_center(&state, &actor_id, from);
+        let ray = crate::tactical_geometry::combat_ray(&scene, origin, aim);
+        if ray.blocked {
+            return Err(rule("Траектория броска перекрыта", "TRAJECTORY_BLOCKED"));
+        }
+        ray.trajectory
+    } else {
+        crate::geometry::forced::assert_clear_actor_to_point(&state, &actor_id, Some(from), to)?
+    };
     let radius_feet = js::safe_int(combat.get("radius"), 5).clamp(5, 30);
+    let sphere = json!({"areaShape":"sphere"});
+    let area = crate::areas::aim::Area::for_cast(&state, &command, &sphere, radius_feet as f64);
     let affected: Vec<Value> = game::list_actors(&state)
         .into_iter()
         .filter(|candidate| {
@@ -1807,11 +1992,23 @@ pub fn make_area_attack(r: &mut Resolve<'_>) -> Flow {
                 return false;
             }
             let Some(position) = actor_point(&state, &id) else { return false };
+            if let Some(area) = &area {
+                return area.covers(&scene, position, Some(&id));
+            }
             crate::tactical_geometry::actor_footprint_cells_at(&state, &id, Some(position)).into_iter().any(|cell| crate::areas::shape::position_in_area(Some(cell), Some(to), radius_feet as f64, "sphere", f64::NAN, None))
         })
         .cloned()
         .collect();
-    let npc_affected: Vec<sk_npc_world::npc_positioning::NpcTarget> = sk_npc_world::npc_positioning::npc_targets_within_area(&state, Some(&point_json(to)), Some(&Value::from(radius_feet)))
+    let nearby = if let Some(area) = &area {
+        let mut targets = sk_npc_world::npc_positioning::placed_scene_npc_targets(&state);
+        targets.retain(|target| sk_geometry::actor_footprint::footprint_cells_for(Some(&target.placement), None)
+            .into_iter().any(|at| area.covers(&scene, Point::new(at.x as f64, at.y as f64), None)));
+        targets.sort_by(|a, b| text::locale_compare(&js::s(a.npc.get("id")), &js::s(b.npc.get("id"))));
+        targets
+    } else {
+        sk_npc_world::npc_positioning::npc_targets_within_area(&state, Some(&point_json(to)), Some(&Value::from(radius_feet)))
+    };
+    let npc_affected: Vec<sk_npc_world::npc_positioning::NpcTarget> = nearby
         .into_iter()
         .filter(|target| game::find_actor(&state, &js::string(target.npc.get("id"))).is_none())
         .collect();
@@ -1834,6 +2031,7 @@ pub fn make_area_attack(r: &mut Resolve<'_>) -> Flow {
     copy_field(&mut body, "item_name", item.get("name"));
     body.insert("from".into(), point_json(from));
     body.insert("to".into(), point_json(to));
+    copy_field(&mut body, "combat_point", command.get("combat_point"));
     body.insert("trajectory".into(), points_json(&trajectory));
     body.insert("radius_feet".into(), Value::from(radius_feet));
     copy_field(&mut body, "damage_expression", combat.get("damage"));

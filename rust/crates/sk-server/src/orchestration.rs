@@ -73,7 +73,13 @@ impl Journal for CoreJournal {
     }
 
     fn get_by_idempotency_key(&self, campaign_id: &str, key: &str) -> StoreResult<Option<CommitResult>> {
-        self.0.get_by_idempotency_key(campaign_id, key)
+        let previous = self.0.get_by_idempotency_key(campaign_id, key)?;
+        // Повтор личной команды допустим только в её маршруте. Обычный
+        // ход иначе вернул бы чужую запись как готовую механику повтора.
+        if previous.as_ref().is_some_and(|commit| commit.events.iter().any(|e| sk_rules::bestiary::is_private(e) || e["event_type"] == "WorldConversationRecorded")) {
+            return Err(sk_store::StoreError::new("IDEMPOTENCY_CONFLICT", "Ключ запроса уже использован для другого действия"));
+        }
+        Ok(previous)
     }
 }
 
@@ -84,12 +90,13 @@ impl OrchestratorJournal for CoreJournal {
 
     fn events_between(&self, campaign_id: &str, after_version: i64, up_to_version: Option<i64>) -> Option<StoreResult<Vec<Value>>> {
         OrchestratorJournal::events_between(self.0.as_ref(), campaign_id, after_version, up_to_version)
+            .map(|result| result.map(sk_rules::bestiary::public_history))
     }
 }
 
 impl NpcTurnJournal for CoreJournal {
     fn events_between(&self, campaign_id: &str, after_version: i64, up_to_version: i64) -> Option<StoreResult<Vec<Value>>> {
-        Some(self.0.get_events(campaign_id, after_version, Some(up_to_version)))
+        Some(self.0.get_events(campaign_id, after_version, Some(up_to_version)).map(sk_rules::bestiary::public_history))
     }
 }
 

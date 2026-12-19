@@ -29,10 +29,11 @@ alloc-count = []
 [dependencies]
 regex = { workspace = true, optional = true }
 axum = "0.8.9"
+base64 = "0.23.1"
 # Сжатие ответов gzip (`src/compression.rs`); та же версия, что у `sk-rules`.
 flate2 = { version = "1.1.10", default-features = false, features = ["rust_backend"] }
 futures-util = { version = "0.3.34", default-features = false, features = ["std", "async-await"] }
-hyper = { version = "1.12.0", features = ["server", "http1"] }
+hyper = { version = "1.12.0", features = ["server", "client", "http1"] }
 # Ск2: распределитель бинаря `skazanie-server` (`src/main.rs`), решение владельца.
 mimalloc = { version = "0.1.52", default-features = false }
 hyper-util = { version = "0.1.21", features = ["server", "server-graceful", "service", "tokio", "http1"] }
@@ -40,6 +41,7 @@ indexmap.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
+subtle = "2.6.1"
 tokio = { version = "1.53.2", features = ["full"] }
 tower = { version = "0.5.3", features = ["util"] }
 uuid.workspace = true
@@ -98,6 +100,12 @@ sk-themes = { path = "../sk-themes" }
 sk-turns = { path = "../sk-turns" }
 # С4: каталог шаблонов мира (`/api/world-templates`).
 sk-world-time = { path = "../sk-world-time" }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = ["Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2.190"
 
 [dev-dependencies]
 tempfile = "3.27.0"

@@ -260,6 +260,10 @@ const SHOP_IDS: &[&str] = &[
     "srd_5_2_1:material-diamond-dust-100gp",
     // Р13: жемчужина для «Опознания» — у торговцев (запись дополнена на Rust).
     "srd_5_2_1:material-pearl-100gp",
+    "srd_5_2_1:material-platinum-ring-50gp",
+    "srd_5_2_1:material-familiar-incense",
+    "srd_5_2_1:material-magic-mouth-10gp",
+    "srd_5_2_1:material-ivory-statuette-1500gp",
 ];
 
 /// Магическая добыча открыта **отдельным** списком, а не редкостью и не фактом
@@ -823,7 +827,7 @@ fn spellcasting_component_entry(input: &Value) -> Value {
 }
 
 /// `spellMaterialEntry(...)`. Материалы с указанной стоимостью берутся с
-/// карточек dnd.su; они не экипируются и не заменяются деньгами, а
+/// карточек dnd.su; их нельзя заменить деньгами, а
 /// `spell_ids` связывает вещь с заклинаниями, которым её может предъявить
 /// общий сопоставитель компонентов.
 fn spell_material_entry(input: &Value) -> Value {
@@ -857,12 +861,13 @@ fn spell_material_entry(input: &Value) -> Value {
     put(&mut entry, "price_cp", cost.clone());
     put(&mut entry, "base_price_cp", cost.clone());
     put(&mut entry, "weight", json!(0));
+    let slot = input.get("equipSlot").and_then(Value::as_str);
     put(
         &mut entry,
         "lifecycle",
-        json!({ "equippable": false, "equip_slot": null, "transferable": true, "stackable": row_or(input, "stackable", Value::Bool(false)) }),
+        json!({ "equippable": slot.is_some(), "equip_slot": slot, "transferable": true, "stackable": row_or(input, "stackable", Value::Bool(false)) }),
     );
-    put(&mut entry, "equip", Value::Null);
+    put(&mut entry, "equip", slot.map_or(Value::Null, |slot| json!({ "slot": slot })));
     put(&mut entry, "combat", Value::Null);
     put(&mut entry, "use", Value::Null);
     put(&mut entry, "attunement", json!({ "required": false }));
@@ -875,7 +880,7 @@ fn spell_material_entry(input: &Value) -> Value {
         json!({ "kind": row_or(input, "kind", Value::Null), "value_cp": cost, "spell_ids": spell_ids }),
     );
     put(&mut entry, "mechanics_status", json!("partial"));
-    put(&mut entry, "limitation", json!("Наличие настоящего компонента проверяется по каталогу экземпляра; расходование порции выполняет обработчик заклинания после успешной проверки."));
+    put(&mut entry, "limitation", row_or(input, "limitation", json!("Наличие настоящего компонента проверяется по каталогу экземпляра; расходование порции выполняет обработчик заклинания после успешной проверки.")));
     put(&mut entry, "availability", availability(&catalog_id));
     put(&mut entry, "source_page", json!(1));
     let base = js::spread(&source, json!({ "source_ref": format!("dndsu:spell:{}", spell_ids.join(",")) }));
@@ -1175,8 +1180,11 @@ pub static ITEM_ARMOR_PROFILES: LazyLock<Value> = LazyLock::new(|| {
 /// Поля экземпляра, которые переживают материализацию (`INSTANCE_FIELDS`).
 /// Происхождение — свойство **этой** вещи, а не каталожной записи, и потому
 /// обязано пережить материализацию наравне с количеством и надетостью.
-const INSTANCE_FIELDS: [&str; 20] = [
+pub const PORTRAIT_STATUETTE: &str = "srd_5_2_1:material-ivory-statuette-1500gp";
+
+const INSTANCE_FIELDS: [&str; 21] = [
     "id",
+    "portrait_actor_id",
     "item_id",
     "stock_id",
     "origin",
@@ -1333,10 +1341,30 @@ pub fn off_hand_weapon_allowed(entry_or_item: Option<&Value>) -> bool {
     spread_items(weapon_properties).iter().chain(spread_items(combat_properties).iter()).any(|property| js::string(Some(property)) == "light")
 }
 
+/// Временная вещь без товарной записи. Профиль использования задаёт сервер.
+pub fn conjured_item_use(item: Option<&Value>, ruleset_id: &str) -> Option<Value> {
+    let item = item?;
+    if ruleset_id == DND_2014_RULESET_ID && item["conjured_item_version"] == 1
+        && item["source_spell_id"] == "goodberry" && item["expires_at_seconds"].is_number() {
+        return Some(json!({"kind":"goodberry","target":"self","combat_action":"action","range_feet":0,"consumes":1}));
+    }
+    None
+}
+
 /// `itemViewerCapabilities(item, { rulesetId })`: что клиент может сделать с
 /// вещью — экипировать, применить, активировать, сколько зарядов и снарядов.
 /// Для некаталожной вещи без экипировки, настройки и перезарядки — `None`.
 pub fn item_viewer_capabilities(item: Option<&Value>, ruleset_id: &str) -> Option<Value> {
+    if ruleset_id == "dnd_5e_2014" {
+        if let Some(scroll) = item.and_then(spell_scroll) {
+            return Some(json!({"equippable":false,"usable":true,"requires_attunement":false,
+                "mechanics_status":"verified","use":scroll["use"]}));
+        }
+    }
+    if let Some(profile) = conjured_item_use(item, ruleset_id) {
+        return Some(json!({"equippable":false,"usable":true,"requires_attunement":false,
+            "use":{"kind":profile["kind"],"action_type":profile["combat_action"],"target":profile["target"],"range_feet":0}}));
+    }
     let catalog_id = js::s(coalesce(field(item, "catalog_id"), field(item, "catalogId")));
     let entry = match lookup(&catalog_id) {
         Lookup::Entry(entry) => entry,
@@ -1492,4 +1520,16 @@ fn object_of(value: &Value) -> Map<String, Value> {
         Value::Object(map) => map.clone(),
         _ => Map::new(),
     }
+}
+
+// DMG 2014, стр. 200. Только подтверждённые карточки без собственной атаки
+// и Сл спасброска. Содержимое инвентаря не может задать параметры заклинания.
+pub fn spell_scroll(item: &Value) -> Option<Value> {
+    let (spell, name, action, target, range, combat) = match item["catalog_id"].as_str()? {
+        "dnd_5e_2014:spell-scroll-magic-missile" => ("magic-missile", "Волшебная стрела", "action", "enemy", 120, true),
+        "dnd_5e_2014:spell-scroll-misty-step" => ("misty-step", "Туманный шаг", "bonus_action", "point", 30, false),
+        _ => return None,
+    };
+    Some(json!({"name":format!("Свиток «{name}»"),"use":{"kind":"spell_scroll","spell_id":spell,
+        "action_type":action,"target":target,"range_feet":range,"combat_only":combat}}))
 }

@@ -1,0 +1,6 @@
+interface:
+  display_name: "Сказание · Производительность игры"
+  short_description: "Измерь загрузку, задержку хода и p95 времени кадра"
+  default_prompt: "$skazanie-performance Замерь вход и движение в игре, сравни p95 на одном маршруте и проверь видимость у двух игроков."
+policy:
+  allow_implicit_invocation: false

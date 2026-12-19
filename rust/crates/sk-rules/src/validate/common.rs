@@ -51,7 +51,13 @@ pub fn check_command_allowed(v: &mut Validation<'_>) -> Step {
     if !is_allowed_command_type(&command_type(v)) {
         return Err(rule("Тип команды не разрешён", "COMMAND_NOT_ALLOWED"));
     }
-    Ok(())
+    crate::resolve::crown_trial::validate(v)?;
+    crate::resolve::errands::validate(v)?;
+    crate::resolve::spell::minds::validate(v)?;
+    crate::resolve::city_jobs::validate(v)?;
+    crate::resolve::road_events::validate(v)?;
+    crate::resolve::fountain::validate(v)?;
+    crate::resolve::justice::check_custody(v.state, &v.command)
 }
 
 /// Блок 3 (6160–6162): версия состояния совпадает.
@@ -73,9 +79,29 @@ const CONTINUATION_BLOCKED: [&str; 14] = [
 pub fn check_pending_reaction(v: &mut Validation<'_>) -> Step {
     let pending = sk_core::game::combat(v.state).get("reaction_window");
     let field = |key: &str| pending.and_then(|window| window.as_object()).and_then(|window| window.get(key));
-    let awaiting = js::truthy(field("pending_command")) || js::truthy(field("pending_spell_command"));
+    let awaiting = pending.is_some_and(|window| crate::reactions::waits_for_choice(v.state, window));
     let kind = command_type(v);
     let action_id = v.command.get("action_id");
+    let throwing = field("trigger").and_then(Value::as_str) == Some("throw-consent");
+    if throwing || field("trigger").and_then(Value::as_str) == Some("spell-consent") {
+        if kind != "UseCombatAction" {
+            return Err(rule(if throwing { "Сначала дождитесь согласия или отзовите бросок." } else { "Сначала дождитесь согласия или отзовите заклинание." }, "COMBAT_REACTION_PENDING"));
+        }
+        let actor = v.command.get("actor_id");
+        let answer = match action_id.and_then(Value::as_str) {
+            Some("decline-reaction") => actor == field("actor_id"),
+            Some(id) if id == if throwing { "accept-throw" } else { "accept-spell" } => actor == field("actor_id"),
+            Some(id) if id == if throwing { "withdraw-throw" } else { "withdraw-spell" } => actor == field("source_actor_id"),
+            _ => false,
+        };
+        let timeout = v.context.is_admin() && v.context.server_authoritative_combat()
+            && v.command["auto_skip_reason"] == "turn-timeout" && v.command["action_id"] == "decline-reaction";
+        let owned = v.context.get("allowedActorIds").and_then(Value::as_array).is_some_and(|ids| ids.contains(&v.command["actor_id"]));
+        if !answer || !timeout && (!owned || v.command.get("reaction_window_id") != field("id")) {
+            return Err(rule("Ответить может только владелец героя по текущему запросу.", "REACTION_NOT_AVAILABLE"));
+        }
+        return Ok(());
+    }
     let reaction_choice = kind == "UseCombatAction"
         && (action_id.and_then(Value::as_str) == Some("decline-reaction") || js_includes(field("action_ids"), action_id, "pendingReaction?.action_ids?")?);
     if awaiting && v.context.resolve_depth() <= 1 && !reaction_choice && CONTINUATION_BLOCKED.contains(&kind.as_str()) {
@@ -85,7 +111,7 @@ pub fn check_pending_reaction(v: &mut Validation<'_>) -> Step {
 }
 
 /// Блок 37 (6777–6802, с объявлениями 34–36): недособранный герой действует
-/// только командами сборки; сервер по тайм-ауту завершает за него ход.
+/// только командами сборки. Во время боя повышение уровня приостановлено.
 pub fn check_character_setup(v: &mut Validation<'_>) -> Step {
     let actor_id = js::s(v.command.get("actor_id"));
     let setup_actor = v.state.get("players").and_then(Value::as_array).into_iter().flatten().find(|actor| sk_core::game::actor_id(actor) == actor_id);
@@ -101,8 +127,26 @@ pub fn check_character_setup(v: &mut Validation<'_>) -> Step {
         && v.context.is_admin()
         && v.context.server_authoritative_combat()
         && (command_field("auto_skip_reason").and_then(Value::as_str) == Some("turn-timeout") || ends_turn && v.context.is_npc_scheduler());
-    let staged = setup_actor.get("characterSetupStage").and_then(Value::as_str) == Some("leveling") && matches!(kind.as_str(), "SetCharacterChoices" | "SetSpellSelections" | "LevelUp");
-    if !matches!(kind.as_str(), "ImportCharacter" | "RollCharacterAbilities" | "RollCharacterWealth") && !staged && !server_timeout_may_skip {
+    let leveling = setup_actor.get("characterSetupStage").and_then(Value::as_str) == Some("leveling");
+    // Уровень мог вырасти, пока действовали спутники. Сначала разрешаем
+    // завершить собственный срок, затем герой продолжит выбор способностей.
+    if leveling && kind == "ResolveGuardEncounter" && v.command["resolution"] == "serve"
+        && sk_society::law_and_order::custody_for(v.state, &actor_id).is_some()
+    {
+        return Ok(());
+    }
+    let staged = leveling && matches!(kind.as_str(), "SetCharacterChoices" | "SetSpellSelections" | "LevelUp");
+    // Обвинение нельзя отложить ради повышения. Доступность суда и
+    // принадлежность к выжившим до этого проверил crown_trial::validate.
+    // Лекарь завершает штатное восстановление отряда после боя.
+    let court = leveling && (kind == crate::resolve::crown_trial::PROPOSE
+        || (v.context.is_director() && matches!(kind.as_str(), "StartRest" | "CompleteRest")
+            && (crate::resolve::crown_trial::held(v.state) || crate::resolve::crown_trial::legacy_offer(v.state).is_some())));
+    // Повышение запрещено до конца боя, но герой уже может попасть в инициативу.
+    // Владельца, очередь и адресата окна проверяют следующие блоки валидации.
+    let pass = leveling && sk_core::game::combat_active(v.state)
+        && (kind == "EndTurn" || kind == "UseCombatAction" && command_field("action_id").and_then(Value::as_str) == Some("decline-reaction"));
+    if !matches!(kind.as_str(), "ImportCharacter" | "RollCharacterAbilities" | "RollCharacterWealth") && !staged && !server_timeout_may_skip && !pass && !court {
         return Err(rule("Сначала завершите создание этого героя", "CHARACTER_SETUP_REQUIRED"));
     }
     Ok(())

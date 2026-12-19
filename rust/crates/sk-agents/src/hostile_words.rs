@@ -9,7 +9,7 @@
 //!   оружием героя, тем же путём, что «атакую X» ([`HostileReading::Attack`];
 //!   вне боя удар открывает бой правилом удара-открытия);
 //! - мирный собеседник без листа или мирное сюжетное лицо сценария с листом
-//!   (решение владельца Р11: король Арес, маршал Ивара) — нападение по месту
+//!   (например, маршал Ивара) — нападение по месту
 //!   командой `AssaultNpc` ([`HostileReading::Assault`]): насилие при
 //!   свидетелях и испорченное отношение, без урона;
 //! - названного рядом нет — прямой ответ ([`HostileReading::Absent`]);
@@ -31,6 +31,16 @@ pub const HOSTILE_ASSAULT_KIND: &str = "hostile_assault";
 
 /// `free_action_kind` заявки, которая открывает бой командой `AttackNpc`.
 pub const HOSTILE_FIGHT_KIND: &str = "hostile_fight";
+
+pub const HOSTILE_CAPTIVE_KIND: &str = "hostile_captive";
+
+pub fn hostility_vote_text(events: &[Value]) -> &'static str {
+    if events.iter().any(|event| event.pointer("/payload/interaction/scenarioHostility/captiveId").is_some_and(Value::is_string)) {
+        "Судьба пленного Ареса вынесена на голосование. До единогласного решения отряда он остаётся под стражей."
+    } else {
+        "Нападение вынесено на голосование. Бой начнётся только при единогласном решении отряда."
+    }
+}
 
 /// Текст ведущего после `AttackNpc` из слов: бой начат, до цели надо дойти.
 pub fn fight_narration(hero_name: &str, npc_name: &str) -> String {
@@ -83,21 +93,95 @@ pub enum HostileReading {
     /// Вне боя NPC с боевым листом стоит не вплотную: бой начинается
     /// (`AttackNpc`), удар — уже в свой ход.
     Fight { npc_id: String },
+    /// Предложение отряду о судьбе пленного. До решения нет исполнения.
+    Captive,
     /// Имя подходит нескольким: вопрос.
     Ambiguous { text: String },
     /// Названного рядом нет: прямой ответ без последствий.
     Absent { text: String },
 }
 
+/// Принимаем только целую заявку с именем. Упоминание плена, обсуждение
+/// или условие не разрешают решить судьбу пленного.
+fn captive_order(words: &str) -> Option<&'static str> {
+    let order = re!(r"^(?:(?:я|мы)\s+)?(?:хочу\s+|хотим\s+)?(\p{L}+)\s+(?:пленного\s+)?(?:короля\s+)?ареса(?:\s+(страже|стражникам|под стражу))?[.!…]*$", "u");
+    let folded = fold(words.trim());
+    let found = order.captures(&folded).ok().flatten()?;
+    match (found.get(1)?.as_str(), found.get(2).is_some()) {
+        ("передаю" | "передаем" | "передать" | "сдаю" | "сдаем" | "сдать", true) => Some("HandCaptiveToGuards"),
+        ("отпускаю" | "отпускаем" | "отпустить" | "освобождаю" | "освободить", false) => Some("ReleaseCaptive"),
+        ("казню" | "казним" | "казнить", false) => Some("ExecuteCaptive"),
+        _ => None,
+    }
+}
+
+pub fn captive_reading(words: &str, state: &Value) -> Option<HostileReading> {
+    use sk_scenario::protected_npcs::{ares_held, astohan_adventure};
+    if !text::test(re!(r"(?<!\p{L})ареса(?!\p{L})", "iu"), words) || !astohan_adventure(state) {
+        return None;
+    }
+    if captive_order(words).is_some() {
+        return Some(if ares_held(state) {
+            HostileReading::Captive
+        } else {
+            HostileReading::Absent { text: "Отряд не держит Ареса в плену. Распорядиться его судьбой сейчас нельзя.".into() }
+        });
+    }
+    let mention = re!(r"(?<!\p{L})(?:казн(?:ить|ю|им)|отпуст(?:ить|им)|отпуска(?:ю|ем)|освобожд(?:аю|аем)|освободить|(?:переда|сда)\p{L}*[^.!?]{0,60}страж\p{L}*)(?!\p{L})", "iu");
+    text::test(mention, words).then(|| HostileReading::Absent {
+        text: "Судьба Ареса не изменилась. Для голосования назовите одно действие с пленным и его имя.".into(),
+    })
+}
+
+/// Номер пленного получает только сервер по текущему состоянию.
+pub fn captive_command(words: &str, state: &Value, actor_id: &str) -> Option<Value> {
+    use serde_json::json;
+    use sk_scenario::protected_npcs::{ares_held, ARES_ID};
+    let command = captive_order(words)?;
+    if !ares_held(state) {
+        return None;
+    }
+    let captive = sk_world_life::captives::held_captive_for_npc(state, Some(&json!(ARES_ID)))?;
+    let id = captive["id"].as_str()?;
+    Some(json!({ "command_type": command, "actor_id": actor_id, "captive_id": id }))
+}
+
 /// Глаголы открытого нападения на человека: если цель не найдена, отвечают,
 /// что нападать не на кого.
 fn open_attack() -> &'static Regex {
-    re!(r"(?<![\p{L}\p{M}])(?:напада\p{L}*|нападу|нападем|нападём|атаку[юе]\p{L}*|набрасыва\p{L}*с[ья]|наброшусь|набросимся|бросаюсь\s+на|бросаемся\s+на|кидаюсь\s+на|(?:начина\p{L}*|затева\p{L}*|завязыва\p{L}*|начну|начнем|начнём|затею|лезу|полезу)\s+(?:в\s+)?(?:драк\p{L}*|бой|схватк\p{L}*|потасовк\p{L}*)|убиваю|убью|убиваем|зарежу|задушу)(?![\p{L}\p{M}])", "iu")
+    re!(r"(?<![\p{L}\p{M}])(?:напада(?:ю|ем)|нападу|нападем|нападём|атаку(?:ю|ем)|набрасыва(?:юсь|емся)|наброшусь|набросимся|бросаюсь\s+на|бросаемся\s+на|кидаюсь\s+на|(?:(?:начина|затева|завязыва)(?:ю|ем)|начну|начнем|начнём|затею|лезу|полезу)\s+(?:в\s+)?(?:драк\p{L}*|бой|схватк\p{L}*|потасовк\p{L}*)|убиваю|убью|убиваем|зарежу|задушу)(?![\p{L}\p{M}])", "iu")
 }
 
 /// Глаголы удара: нападением они становятся, только если названа цель.
 fn strike() -> &'static Regex {
     re!(r"(?<![\p{L}\p{M}])(?:бью|бьем|бьём|ударяю|ударю|ударим|рублю|рубаю|рубану|рубанем|рубаним|рубаем|колю|пыряю|заколю|обрушиваю|обрушиваем|обрушу|замахиваюсь|стреляю|стреляем|выстрелю|пускаю\s+стрел\p{L}*|всаживаю|вонзаю|протыкаю|луплю|кромсаю|полосую)(?![\p{L}\p{M}])", "iu")
+}
+
+/// Инфинитив в начале заявки или сразу после намерения самого героя.
+/// «Обсуждаем, как напасть», «Ивара хочет убить» не являются командами.
+fn declared_attack() -> &'static Regex {
+    re!(r"^(?:(?:(?:я|мы)\s+)?(?:хочу|хотим|пытаюсь|пытаемся|решаю|решаем|собираюсь|собираемся|намерен[аы]?)\s+)?(?:убить|атаковать|(?:напасть|нападать)\s+на)(?![\p{L}\p{M}])", "iu")
+}
+
+pub fn mentions_attack(value: &str) -> bool {
+    text::test(open_attack(), value) || text::test(re!(r"(?<![\p{L}\p{M}])(?:убить|напасть|нападать|атаковать)(?![\p{L}\p{M}])", "iu"), value)
+}
+
+/// Вопросы, условия, косвенная речь и отказ от удара нельзя отдавать и
+/// запасному разбору «атака» после того, как этот слой пропустил их.
+pub fn discusses_attack(value: &str) -> bool {
+    if text::test(re!(r"(?<!\p{L})(?:атаку(?:ет|ют)|напада(?:ет|ют))(?!\p{L})", "iu"), value) {
+        return true;
+    }
+    // Вложенный инфинитив («Арес приказывает атаковать Ивару») ещё
+    // не означает, что герой подчинился. Обычный разбор видит в нём атаку.
+    if mentions_attack(value) && !text::test(declared_attack(), value) && !text::test(open_attack(), value) && !text::test(strike(), value) {
+        return true;
+    }
+    (mentions_attack(value) || text::test(strike(), value)) && text::test(
+        re!(r"\?|(?<![\p{L}\p{M}])(?:если|бы|ли|вдруг|предположим|допустим|думаю|представляю|обсуди\p{L}*|обсужда\p{L}*|говорю|скажу|сказал[аи]?|спрашиваю|угрожаю|не\s+(?:хочу|хотим|буду|стану|собираюсь|убить|напасть|атаковать|атакую|бью)|(?:убить|атаковать|напасть\s+на)\s+не)(?![\p{L}\p{M}])", "iu"),
+        value,
+    )
 }
 
 /// Глагол найден и не отрицается («не бью его»).
@@ -152,8 +236,7 @@ fn name_forms(word: &str) -> Vec<String> {
 }
 
 fn token_matches(token: &str, word: &str) -> bool {
-    let length = token.chars().count();
-    name_forms(word).iter().any(|form| token.starts_with(form.as_str()) && length <= form.chars().count() + 3)
+    name_forms(word).iter().any(|form| sk_story::intent_parser::same_name_token(token, form))
 }
 
 /// Слова имени и его номер: «Лев 1» → (["лев"], ["1"]).
@@ -211,7 +294,8 @@ pub fn hostile_words_reading(value_text: &str, context: &HostileContext) -> Opti
     Some(match target {
         PersonRef::Several(ids) => {
             let names: Vec<String> = ids.iter().filter_map(|id| candidate(id)).take(6).map(|candidate| clean(&candidate.name, 60)).collect();
-            HostileReading::Ambiguous { text: format!("Кого именно — {}? Назовите цель точнее или выберите её на карте. Попытка ничего не расходует.", names_line(&names)) }
+            let question = if names.len() < 2 { "Кого именно?".to_string() } else { format!("Кого именно — {}?", names_line(&names)) };
+            HostileReading::Ambiguous { text: format!("{question} Назовите цель точнее или выберите её на карте. Попытка ничего не расходует.") }
         }
         PersonRef::One(id) => {
             let target = candidate(&id)?;
@@ -229,6 +313,30 @@ pub fn hostile_words_reading(value_text: &str, context: &HostileContext) -> Opti
     })
 }
 
+/// Ответ одним именем на «Ареса или Ивару» уточняет ровно одну ранее
+/// предложенную цель. Новое намерение, вопрос и отрицание сюда не попадут.
+pub fn clarified_attack(action: &str, answer: &str, context: &HostileContext) -> Option<String> {
+    let (PersonRef::Several(ids), _) = hostile_target(action, context)? else { return None };
+    let name = answer.trim().trim_end_matches(['.', '!']);
+    if !text::test(re!(r"^[\p{L}\d-]+(?:\s+[\p{L}\d-]+){0,4}$", "u"), name) {
+        return None;
+    }
+    let words = tokens(name);
+    let mut matched = context.candidates.iter().filter(|candidate| {
+        let (parts, numbers) = name_parts(&candidate.name);
+        ids.contains(&candidate.id) && !words.is_empty() && words.iter().all(|word| {
+            if word.number { numbers.contains(&word.word) } else { parts.iter().any(|part| token_matches(&word.word, part)) }
+        })
+    });
+    let target = matched.next()?;
+    if matched.next().is_some() {
+        return None;
+    }
+    let end = affirmed_start(declared_attack(), action).or_else(|| affirmed_start(open_attack(), action)).or_else(|| affirmed_start(strike(), action))?.1;
+    let subject = if words.iter().all(|word| word.number) { target.name.as_str() } else { name };
+    Some(format!("{} {subject}", &action[..end]))
+}
+
 /// Цель нападения в общей форме ссылки на человека (`sk_rules::scene_view`)
 /// и признак выстрела; `None` — глагола нападения нет или фраза остаётся
 /// прежним путям. Названный, но отсутствующий в сцене — `Absent` с id; имя,
@@ -238,24 +346,42 @@ fn hostile_target(value_text: &str, context: &HostileContext) -> Option<(PersonR
     let value = clean(value_text, 1_000);
     // Слова в кавычках — речь героя, а не его действие.
     let narrated = text::replace_all(re!(r#"«[^»]*»|"[^"]*"|“[^”]*”|„[^“”]*[“”]"#, "gu"), &value, " ");
-    let (open, (verb_start, verb_end)) = match affirmed_start(open_attack(), &narrated) {
+    if discusses_attack(&narrated) {
+        return None;
+    }
+    let declared = affirmed_start(declared_attack(), &narrated);
+    let (open, (verb_start, verb_end)) = match declared.or_else(|| affirmed_start(open_attack(), &narrated)) {
         Some(found) => (true, found),
         None => (false, affirmed_start(strike(), &narrated)?),
     };
     // Выстрел достаёт издалека; удар рукой и клинком — только вплотную.
     let ranged = text::test(re!(r"^(?:стрел|выстрел|пуска)", "iu"), &narrated[verb_start..verb_end]);
     // Предложение, в котором стоит глагол.
-    let sentence_start = narrated[..verb_start].rfind(['.', '!', '?', '…']).map_or(0, |index| index + 1);
+    let sentence_start = narrated[..verb_start].rmatch_indices(['.', '!', '?', '…']).next().map_or(0, |(index, end)| index + end.len());
     let sentence_end = narrated[verb_end..].find(['.', '!', '?', '…']).map_or(narrated.len(), |index| verb_end + index);
     let words: Vec<Token> = tokens(&narrated[sentence_start..sentence_end]).into_iter().map(|token| Token { start: token.start + sentence_start, ..token }).collect();
     let verb_index = words.iter().position(|token| token.start >= verb_end).unwrap_or(words.len());
+    if words[verb_index..].iter().any(|token| token.word == "или") {
+        let ids = context.candidates.iter().filter(|candidate| !mentions(candidate, &words[verb_index..]).is_empty()).map(|candidate| candidate.id.clone()).collect();
+        return Some((PersonRef::Several(ids), ranged));
+    }
     let distance = |index: usize| if index >= verb_index { index - verb_index } else { verb_index - index + 100 };
     let eligible = |candidate: &&HostileCandidate| !context.in_combat || candidate.kind == HostileTargetKind::Enemy;
     let mut best: Option<(usize, usize)> = None;
     let mut matched: Vec<(&HostileCandidate, usize, usize)> = Vec::new();
+    let named_after_title = words.get(verb_index).is_some_and(|word| matches!(word.word.as_str(), "короля" | "маршала" | "капитана"))
+        && words.get(verb_index + 1).is_some_and(|name| name.upper);
     for candidate in context.candidates.iter().filter(eligible) {
-        let Some(index) = mentions(candidate, &words).into_iter().min_by_key(|&index| distance(index)) else { continue };
+        let hits = mentions(candidate, &words);
+        let Some(index) = hits.iter().copied().min_by_key(|&index| distance(index)) else { continue };
         let score = distance(index);
+        // «Убить убийцу короля Ареса» не означает «убить короля Ареса».
+        if named_after_title && !hits.contains(&(verb_index + 1)) {
+            continue;
+        }
+        if declared.is_some() && score != 0 && !(named_after_title && score == 1) {
+            continue;
+        }
         matched.push((candidate, score, index));
         if best.is_none_or(|(top, _)| score < top) {
             best = Some((score, index));
@@ -378,11 +504,19 @@ pub fn assault_narration(hero_name: &str, before: &Value, after: &Value, events:
         let region = clean(&js::s(crime.get("region_name")), 120);
         let witnesses = js::safe_int(crime.get("witnesses"), 0);
         let seen = if witnesses > 0 { "Свидетели запомнили побои" } else { "Побои не остались незамеченными" };
-        parts.push(if region.is_empty() { format!("{seen}: за отрядом числится насилие.") } else { format!("{seen}: в крае «{region}» за отрядом теперь числится насилие, и стража об этом узнает.") });
+        let actor = crime["actor_id"].as_str().unwrap_or_default();
+        if actor.is_empty() {
+            parts.push(if region.is_empty() { format!("{seen}: за отрядом числится насилие.") } else { format!("{seen}: в крае «{region}» за отрядом теперь числится насилие, и стража об этом узнает.") });
+        } else {
+            parts.push(if region.is_empty() { format!("{seen}.") } else { format!("{seen}. Об этом узнает стража края «{region}».") });
+        }
         // Решение владельца Р12: розыск объявлен сразу — по состоянию после
         // события, а не по словам.
-        let level = sk_society::law_and_order::wanted_level_here;
-        if level(after) >= 1 && level(before) < 1 {
+
+        let level = |state: &Value| sk_society::law_and_order::wanted_level_for_actor(state, actor);
+        if level(after) >= 1 && level(before) < 1 && !actor.is_empty() {
+            parts.push(format!("{hero} теперь в розыске. Стража запомнила, кто напал."));
+        } else if level(after) >= 1 && level(before) < 1 {
             parts.push("Отряд в розыске: стража его приметила, торговцы поднимут цену, а патруль остановит при следующей встрече.".to_string());
         }
     } else {
@@ -489,6 +623,44 @@ mod tests {
     }
 
     #[test]
+    fn captive_orders_require_a_single_explicit_choice() {
+        for (words, expected) in [
+            ("Отпускаю пленного Ареса", "ReleaseCaptive"),
+            ("Казнить пленного Ареса", "ExecuteCaptive"),
+            ("Передаю пленного короля Ареса страже.", "HandCaptiveToGuards"),
+        ] {
+            assert_eq!(captive_order(words), Some(expected));
+        }
+        for words in ["Казнить Ареса?", "Не отпускаю Ареса", "«Казнить Ареса»", "Если казнить Ареса", "Отпустить Ареса или казнить", "Передаю Ареса", "Отпускаю Ивару", "Когда-нибудь мы отпустим Ареса"] {
+            assert_eq!(captive_order(words), None, "{words}");
+        }
+    }
+
+    #[test]
+    fn attack_in_the_infinitive_requires_a_direct_declaration() {
+        let scene = court();
+        let choice = "Напасть на Ареса или Ивару";
+        assert_eq!(clarified_attack(choice, "Ареса", &scene).as_deref(), Some("Напасть на Ареса"));
+        for answer in ["Не Ареса", "Ареса?", "Ареса или Ивару", "Ларса", "Передумал"] {
+            assert_eq!(clarified_attack(choice, answer, &scene), None);
+        }
+        for action in ["Хочу убить короля Ареса", "Я хочу напасть на короля Ареса", "Напасть на Ареса!", "Пытаюсь атаковать Ареса"] {
+            assert_eq!(hostile_words_reading(action, &scene), Some(HostileReading::Assault { npc_id: "ares".into() }), "{action}");
+        }
+        for words in [
+            "Я не хочу убить короля Ареса", "Хочу не убить Ареса, а поговорить", "Можно напасть на Ареса?",
+            "Я хочу убить короля Ареса?", "Если я нападу на Ареса, что будет?", "Если он солжёт, убью Ареса",
+            "Я убью Ареса, если он солжёт", "Я говорю Иваре, что хочу убить короля Ареса", "Ивара хочет убить Ареса",
+            "Обсуждаем, как напасть на короля Ареса", "Хочу убить не Ареса, а дракона", "Говорю: «Хочу напасть на Ареса»",
+            "Если нападаю на Ареса, Ивара помогает", "Я хочу убить убийцу короля Ареса", "Убить время у короля Ареса",
+            "Напасть на Ареса или Ивару", "Напасть на короля Ларса", "Маршал нападает на Ареса",
+            "Арес приказывает атаковать Ивару", "Думаю о том, что нападу на Ареса",
+        ] {
+            assert!(!matches!(hostile_words_reading(words, &scene), Some(HostileReading::Assault { .. } | HostileReading::Fight { .. } | HostileReading::Attack { .. })), "{words}");
+        }
+    }
+
+    #[test]
     fn other_phrases_stay_with_the_old_paths() {
         let scene = court();
         for value in [
@@ -509,6 +681,8 @@ mod tests {
         assert!(token_matches("ларса", "ларс"));
         assert!(token_matches("ивару", "ивара"));
         assert!(token_matches("аресом", "арес"));
+        assert!(!token_matches("аресова", "арес"));
+        assert!(!token_matches("королеву", "король"));
         assert!(token_matches("орла", "орел"));
         assert!(!token_matches("ворота", "орен"));
     }

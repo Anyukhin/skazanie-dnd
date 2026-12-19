@@ -96,8 +96,17 @@ pub static WILD_SHAPE_FORMS: LazyLock<Vec<WildShapeForm>> = LazyLock::new(|| {
         .collect()
 });
 
+/// Та же запись бестиария для замены всех шести характеристик при «Превращении».
+pub fn beast_for_polymorph(id: &str) -> Option<Value> {
+    let form = WILD_SHAPE_FORMS.iter().find(|form| form.id == id)?;
+    let suffix = format!(":{}", form.id);
+    let record = array(RECORDS.get("monsters")).iter().find(|entry| jsv::string(entry.get("id")).ends_with(&suffix))?;
+    Some(enemy_from_2014(record, Some(&json!({"x":0,"y":0})), 0.0))
+}
+
 /// Друид Круга луны.
 pub fn is_moon_druid(actor: Option<&Value>) -> bool {
+    if crate::subclasses_2024::active(actor) { return false; }
     text::test(re!(r"луны|moon", "iu"), &js::s(nullish(prop(actor, "subclass"), prop(actor, "subClass"))))
 }
 

@@ -84,6 +84,9 @@ pub fn check_scenario_purse(v: &mut Validation<'_>) -> Step {
     if string_list(at(v.state.get("scenario_attention"), &["purse_paid"])).contains(&actor_key(v)) {
         return Err(rule("Этот герой уже получил кошель короля", "SCENARIO_PURSE_ALREADY_PAID"));
     }
+    if let Some(reason) = sk_social::court::audience_refusal(v.state, &actor_key(v)) {
+        return Err(rule(reason, "CROWN_SERVICE_UNAVAILABLE"));
+    }
     set_field(&mut v.command, "visibility", json!("party"));
     Ok(())
 }
@@ -140,7 +143,10 @@ pub fn check_dialogue(v: &mut Validation<'_>) -> Step {
     if command_type(v) != DIALOGUE_COMMAND_TYPE {
         return Ok(());
     }
-    let Some(dialogue) = sk_story::campaign_dialogues::dialogue_for(v.state, v.command.get("npc_id")) else {
+    let Some(dialogue) = sk_story::campaign_dialogues::dialogue_for_hero(v.state, v.command.get("npc_id"), &actor_key(v)) else {
+        if v.command["npc_id"] == sk_scenario::protected_npcs::ARES_ID && sk_scenario::protected_npcs::ares_unavailable(v.state) {
+            return Err(rule("Собеседника здесь нет", "DIALOGUE_NPC_ABSENT"));
+        }
         return Err(rule("С этим собеседником нет разговора с вариантами", "DIALOGUE_ABSENT"));
     };
     let Some(hero) = party_hero(v) else { return Err(rule("Говорит герой отряда", "ACTOR_FORBIDDEN")) };
@@ -159,6 +165,7 @@ pub fn check_dialogue(v: &mut Validation<'_>) -> Step {
             let id = js::string(npc.get("id"));
             js::is_false(npc.get("available"))
                 || js::is_false(at(v.state.get("npc_world"), &["vitals", &id, "alive"]))
+                || sk_scenario::campaign_scenario::sargat_dialogue_closed(v.state, &id)
                 || place(npc.get("location")) != place(at(v.state.get("scene"), &["location"]))
         }
     };
@@ -211,6 +218,9 @@ pub fn check_scenario_armory(v: &mut Validation<'_>) -> Step {
     }
     if string_list(at(v.state.get("scenario_attention"), &["armory_taken"])).contains(&actor_key(v)) {
         return Err(rule("Этот герой уже выбрал вещь в оружейной", "SCENARIO_ARMORY_ALREADY_TAKEN"));
+    }
+    if let Some(reason) = sk_social::court::audience_refusal(v.state, &actor_key(v)) {
+        return Err(rule(reason, "CROWN_SERVICE_UNAVAILABLE"));
     }
     if !includes(rules.get("catalog_ids"), v.command.get("catalog_id")) {
         let names: Vec<String> = rules
@@ -280,7 +290,8 @@ pub fn check_scenario_treaty(v: &mut Validation<'_>) -> Step {
         return Err(rule("Саргат не станет слушать, пока правда о походе на Вулканиса не раскрыта", "SCENARIO_TREATY_TRUTH_MISSING"));
     }
     let boss_id = js::s(rules.get("boss_npc_id"));
-    if js::is_false(at(v.state.get("npc_world"), &["vitals", &boss_id, "alive"])) {
+    if js::is_false(at(v.state.get("npc_world"), &["vitals", &boss_id, "alive"]))
+        || sk_scenario::campaign_scenario::sargat_dialogue_closed(v.state, &boss_id) {
         return Err(rule("Договариваться больше не с кем", "SCENARIO_TREATY_BOSS_GONE"));
     }
     let signed_confession = sk_story::campaign_dialogues::dialogue_flags(v.state).contains("ares-signed-confession")

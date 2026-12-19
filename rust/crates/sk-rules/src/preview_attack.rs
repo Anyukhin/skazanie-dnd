@@ -51,6 +51,7 @@ fn unique(list: Vec<String>) -> Vec<String> {
 /// Итог `attackSwingShape`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SwingShape {
+    pub pack_tactics: bool,
     pub advantage: bool,
     pub disadvantage: bool,
     pub advantage_sources: Vec<String>,
@@ -109,16 +110,31 @@ pub(crate) fn is_strength_melee_attack(profile: Option<&Value>) -> bool {
     at(profile, "kind").and_then(Value::as_str) == Some("melee") && at(profile, "ability").and_then(Value::as_str).unwrap_or("str") == "str"
 }
 
+/// Тактика стаи учитывает соседство с целью, включая край большой
+/// фигуры. При реакции цель может находиться на промежуточной клетке.
+pub fn pack_tactics_for(state: &Value, attacker_id: &str, target_id: &str, target_at: Option<Point>) -> bool {
+    let attacker = game::find_actor(state, attacker_id);
+    if target_at.is_none() || monster_trait_for(attacker, "pack-tactics").is_none() {
+        return false;
+    }
+    let enemy = game::is_enemy_actor(state, attacker_id);
+    game::list_actors(state).into_iter().any(|candidate| {
+        let id = game::actor_id(candidate);
+        id != attacker_id && id != target_id && game::is_enemy_actor(state, &id) == enemy && game::is_living_actor(candidate)
+            && crate::core::incapacitating_condition_for(state, &id).is_none()
+            && actor_point(state, &id).is_some_and(|at| distance_between_actor_positions(state, &id, Some(at), target_id, target_at).is_some_and(|feet| feet <= 5.0))
+    })
+}
+
 /// `attackSwingShape(state, attackerId, targetId, profile, options)`:
 /// преимущество, помеха и их причины.
 pub fn attack_swing_shape(state: &Value, attacker_id: &str, target_id: &str, profile: Option<&Value>, options: SwingOptions) -> SwingShape {
     let SwingOptions { actor_at, target_at, distance_feet, condition_modifiers, command_advantage, command_disadvantage, extra_advantage } = options;
     let condition_modifiers = condition_modifiers.unwrap_or_else(|| swing_condition_modifiers(state, attacker_id, target_id, profile, distance_feet));
-    let attacker = game::find_actor(state, attacker_id);
     let attacker_conditions = condition_ids_for(state, attacker_id);
     let target_conditions = condition_ids_for(state, target_id);
     let adjacent_to = |candidate_id: &str, position: Option<Point>, other_id: &str, other: Option<Point>| {
-        position.is_some() && other.is_some() && distance_between_actor_positions(state, candidate_id, position, other_id, other) == Some(5.0)
+        position.is_some() && other.is_some() && distance_between_actor_positions(state, candidate_id, position, other_id, other).is_some_and(|feet| feet <= 5.0)
     };
     let kind = at(profile, "kind").and_then(Value::as_str);
     let attacker_is_enemy = game::is_enemy_actor(state, attacker_id);
@@ -128,11 +144,7 @@ pub fn attack_swing_shape(state: &Value, attacker_id: &str, target_id: &str, pro
             game::is_enemy_actor(state, &id) != attacker_is_enemy && game::is_living_actor(candidate) && adjacent_to(&id, actor_point(state, &id), attacker_id, actor_at)
         });
     let long_range = profile.is_some() && distance_feet.is_some_and(|distance| distance > js::number(at(profile, "normal_range_feet")));
-    let allied_support = game::list_actors(state).into_iter().any(|candidate| {
-        let id = game::actor_id(candidate);
-        id != attacker_id && game::is_enemy_actor(state, &id) == attacker_is_enemy && game::is_living_actor(candidate) && adjacent_to(&id, actor_point(state, &id), target_id, target_at)
-    });
-    let pack_tactics = monster_trait_for(attacker, "pack-tactics").is_some_and(|value| js::truthy(Some(value))) && allied_support;
+    let pack_tactics = pack_tactics_for(state, attacker_id, target_id, target_at);
     let high_ground = high_ground_between(state, actor_at, target_at, distance_feet);
     let compelled_against_other = game::conditions(state, attacker_id)
         .iter()
@@ -146,6 +158,11 @@ pub fn attack_swing_shape(state: &Value, attacker_id: &str, target_id: &str, pro
         }
     };
     add(&mut advantage_sources, js::truthy(at(profile, "advantage")), "свойство атаки");
+    if target_conditions.contains("frightened") && game::uses_2014(state) && game::find_actor(state, attacker_id).is_some_and(|actor| {
+        game::is_party_summon(actor) && actor["sourceSpellId"] == "summon-shadowspawn" && actor["spirit_form"] == "fury"
+    }) {
+        advantage_sources.push("безумный ужас".into());
+    }
     add(&mut advantage_sources, attacker_conditions.contains("helped"), "помощь союзника");
     add(&mut advantage_sources, attacker_conditions.contains("hidden"), "атака из укрытия");
     add(&mut advantage_sources, attacker_conditions.contains("reckless") && (!game::uses_2014(state) || is_strength_melee_attack(profile)), "безрассудная атака");
@@ -153,7 +170,7 @@ pub fn attack_swing_shape(state: &Value, attacker_id: &str, target_id: &str, pro
     add(&mut advantage_sources, active_true_strike_for(state, attacker_id, target_id), "верный удар");
     add(&mut advantage_sources, attacker_conditions.contains("silvery-fortune"), "серебряная удача");
     add(&mut advantage_sources, target_conditions.contains("guiding-bolt-advantage"), "направляющий снаряд");
-    add(&mut advantage_sources, target_conditions.contains("faerie-fire"), "огонь фей");
+    add(&mut advantage_sources, crate::spells::visibility::outlines(state, attacker_id, target_id), "огонь фей");
     add(&mut advantage_sources, target_conditions.contains("reckless"), "цель бьётся безрассудно");
     add(&mut advantage_sources, pack_tactics, "тактика стаи");
     add(&mut advantage_sources, high_ground == "higher", "позиция выше цели");
@@ -178,6 +195,7 @@ pub fn attack_swing_shape(state: &Value, attacker_id: &str, target_id: &str, pro
     let advantage = if profile.is_some() { !advantage_sources.is_empty() } else { command_advantage || !advantage_sources.is_empty() };
     let disadvantage = if profile.is_some() { !disadvantage_sources.is_empty() } else { command_disadvantage || !disadvantage_sources.is_empty() };
     SwingShape {
+        pack_tactics,
         advantage,
         disadvantage,
         advantage_sources: unique(advantage_sources),
@@ -237,7 +255,7 @@ pub fn attack_forecast(state: &Value, attacker_id: &str, target_id: &str, option
     let armor_class = effective_armor_class(state, Some(target), target_id)? + cover_bonus;
     let modifier = js::safe_int(profile.get("modifier"), 0) + condition_numeric_bonus(state, attacker_id, "attackBonus");
     let range_feet = js::safe_int(profile.get("range_feet"), 5);
-    let in_range = distance_feet.is_some_and(|distance| distance >= 5.0 && distance <= range_feet as f64);
+    let in_range = distance_feet.is_some_and(|distance| distance > 0.0 && distance <= range_feet as f64);
     let blocked_trajectory = in_range && !has_clear_actor_trajectory(state, attacker_id, target_id, actor_at, target_at, false);
     let swing = attack_swing_shape(state, attacker_id, target_id, Some(&profile), SwingOptions { actor_at, target_at, distance_feet, ..SwingOptions::default() });
     let hit_chance = d20_hit_chance(armor_class - modifier as f64, swing.advantage, swing.disadvantage);
@@ -251,10 +269,10 @@ pub fn attack_forecast(state: &Value, attacker_id: &str, target_id: &str, option
         Value::Null
     } else if blocked_trajectory {
         Value::from("линия удара перекрыта")
-    } else if distance_feet.is_some_and(|distance| distance < 5.0) {
+    } else if distance_feet.is_some_and(|distance| distance <= 0.0) {
         Value::from("слишком близко")
     } else {
-        Value::from(format!("нужно подойти на {range_feet} фт"))
+        Value::from(format!("нужно подойти на {:.3} м", range_feet as f64 * 0.3048))
     };
     let mut result = Map::new();
     result.insert("action_id".into(), Value::String(js::s(action_id)));

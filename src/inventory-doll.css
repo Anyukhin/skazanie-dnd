@@ -96,7 +96,7 @@
 .inv-bag-tools .inventory-sort select { height: 34px; padding: 0 8px; border: 1px solid rgba(212,183,147,.16); border-radius: 5px; background: #171411; color: #c5b49e; color-scheme: dark; font: var(--fs-xs) var(--f-ui); }
 .inv-bag-tools .inventory-clear { height: 34px; display: inline-flex; align-items: center; gap: 6px; padding: 0 11px; border: 1px solid rgba(212,183,147,.15); border-radius: 5px; background: transparent; color: #8c7e6e; font-size: var(--fs-xs); cursor: pointer; }
 .inv-bag-tools .inventory-clear:hover { border-color: rgba(199,145,80,.4); color: #d1a266; }
-.inv-bag .inventory-result-count { flex: none; width: auto; margin: 0; padding: 8px 18px 0; color: #746b62; font-size: var(--fs-xs); }
+.inv-bag .inventory-result-count { flex: none; width: auto; margin: 0; padding: 8px 18px 0; color: #c2b59d; font-size: var(--fs-sm); }
 .inv-grid { flex: 1 1 auto; min-height: 120px; display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); align-content: start; gap: 14px 12px; overflow: auto; padding: 10px 18px 16px; scrollbar-width: thin; }
 .inv-tile { width: 100%; display: grid; gap: 6px; padding: 0; border: 0; background: transparent; color: inherit; text-align: center; cursor: pointer; }
 .inv-tile-art { position: relative; display: block; aspect-ratio: 1; overflow: hidden; border: 1px solid var(--edge, rgba(236,227,213,.18)); border-radius: 8px; background: #0f0d0b; }
@@ -115,7 +115,7 @@
 /* Карточка выбранной вещи: описание и все действия с ней. */
 .inv-detail { flex: none; display: grid; grid-template-columns: 132px minmax(0, 1fr) minmax(220px, 290px); gap: 18px; max-height: 48%; margin: 0 18px 18px; padding: 16px; overflow: auto; border: 1px solid rgba(201,151,79,.32); border-radius: 9px; background: linear-gradient(180deg, #1d1914, #171410); scrollbar-width: thin; }
 .inv-detail-art { position: relative; width: 132px; height: 132px; overflow: hidden; border: 1px solid var(--edge, rgba(236,227,213,.2)); border-radius: 8px; background: #0f0d0b; }
-.inv-detail-body { min-width: 0; }
+.inv-detail-body { min-width: 0; overflow-wrap: anywhere; }
 .inv-detail-meta { display: flex; align-items: center; gap: 10px; color: #a88c66; font: 600 var(--fs-xs) var(--f-label); letter-spacing: .08em; text-transform: uppercase; }
 .inv-detail h3 { margin: 3px 0 6px; color: #f0e3d1; font: 700 var(--fs-3xl)/1.1 var(--f-display); text-wrap: balance; }
 .inv-detail-description { margin: 0; color: #bcb0a1; font: var(--fs-sm)/1.5 var(--f-serif); }
@@ -127,9 +127,10 @@
 .inv-detail .item-state-list { margin-top: 10px; }
 .inv-detail .item-mechanics-limitation { margin: 10px 0 0; }
 .inv-detail-actions.item-actions { display: grid; align-content: start; gap: 8px; margin: 0; }
-.inv-detail-actions > button { width: 100%; height: 36px; justify-content: center; font-size: var(--fs-sm); }
-.inv-detail-actions > button.item-action-main { border-color: rgba(214,163,96,.6); background: #6e4929; color: #f3d9b0; }
-.inv-detail-actions > button.item-action-main:hover:not(:disabled) { background: #835733; }
+.inv-equip-action { display: grid; align-content: start; gap: 4px; text-align: center; overflow-wrap: anywhere; }
+.inv-detail-actions > button, .inv-equip-action > button { width: 100%; min-height: 36px; height: auto; justify-content: center; font-size: var(--fs-sm); }
+:is(.inv-detail-actions, .inv-equip-action) > button.item-action-main { border-color: rgba(214,163,96,.6); background: #6e4929; color: #f3d9b0; }
+:is(.inv-detail-actions, .inv-equip-action) > button.item-action-main:hover:not(:disabled) { background: #835733; }
 .inv-detail-actions .item-use-target, .inv-detail-actions .item-charge-spend { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 8px; }
 .inv-detail-actions .item-use-target select, .inv-detail-actions .item-charge-spend select { min-width: 0; height: 32px; padding: 0 6px; color-scheme: dark; }
 .inv-detail-actions .item-point-target { justify-content: space-between; }
@@ -139,6 +140,9 @@
 .inv-detail .item-transfer select, .inv-detail .item-transfer input { width: 100%; min-width: 0; height: 32px; padding: 0 7px; border: 1px solid rgba(212,183,147,.14); border-radius: 4px; background: #171411; color: #c5b49e; color-scheme: dark; font-size: var(--fs-sm); }
 .inv-detail .item-transfer button { grid-column: 1 / -1; width: 100%; height: 34px; justify-content: center; }
 .inv-detail .item-transfer .item-use-hint { grid-column: 1 / -1; }
+@media (width > 1180px) {
+  #root .inventory-page .inv-jump.game-action { display: none; }
+}
 
 /* Кукла и карточка подстраиваются под ширину своей панели, а не окна: на
    1600 px правая панель уже, чем на 1920, и карточка сжималась в столбик. */
@@ -182,12 +186,18 @@
 
 @container bag (max-width: 520px) {
   .inv-panel-head .inv-load i { width: 90px; }
+  .inventory-categories:has(.inv-slot-filter) button:not(:first-child, .inv-slot-filter) { display: none; }
   .inv-grid { grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 10px 8px; padding: 10px 12px 14px; }
   .inv-bag-tools { padding: 10px 12px; }
   .inv-bag-tools .inventory-search { max-width: none; }
-  .inv-detail { grid-template-columns: 88px minmax(0, 1fr); gap: 12px; margin: 0 12px 12px; padding: 12px; }
-  .inv-detail-art { width: 88px; height: 88px; }
+  .inv-detail { grid-template-columns: 72px minmax(0, 1fr); gap: 8px 12px; margin: 0 12px 12px; padding: 12px; overflow-wrap: anywhere; }
+  .inv-detail-art { grid-row: 1 / 3; width: 72px; height: 72px; }
+  .inv-detail-body { display: contents; }
+  .inv-detail-meta { align-self: end; flex-wrap: wrap; gap: 2px 8px; }
+  .inv-detail h3 { margin: 0; }
+  .inv-detail-body > :not(.inv-detail-meta, h3) { grid-column: 1 / -1; margin: 0; }
   .inv-detail-actions.item-actions { grid-template-columns: minmax(0, 1fr); }
+  .inv-detail-actions > button, .inv-equip-action > button, .inv-detail .item-transfer button { min-height: 44px; }
   .inv-detail .item-transfer { grid-template-columns: minmax(0, 1fr) 72px; }
   .inv-detail .item-transfer button { grid-column: 1 / -1; }
 }
@@ -211,3 +221,10 @@
   .inv-head { flex-direction: column; align-items: flex-start; }
   .inv-heroes { justify-content: flex-start; }
 }
+
+.inv-grip, .inv-contents { margin: 12px 0; color: #e8dcc4; font: 400 15px/1.45 var(--f-ui); }
+.inv-contents h4 { margin: 0; font: 600 18px var(--f-serif); }
+.inv-contents ul { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(180px,100%),1fr)); gap: 5px 16px; padding: 0; list-style: none; }
+.inv-contents li { display: flex; justify-content: space-between; gap: 6px; border-bottom: 1px solid #e8c89e26; }
+.inv-contents b { color: #d9ad5c; }
+.inv-contents p { color: #c2b59d; }

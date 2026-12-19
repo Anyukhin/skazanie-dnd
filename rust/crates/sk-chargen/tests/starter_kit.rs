@@ -609,3 +609,45 @@ fn role_recognised_class_picks_2014_class_kit() {
         assert!(kit["starterEquipmentChoices"].as_object().is_some_and(|choices| !choices.is_empty()), "{role}");
     }
 }
+
+#[test]
+fn phb_class_choices_separate_new_kits_from_recorded_ids() {
+    let catalog = catalog(true);
+    let choices = json!({ "weapon": ["shortsword"], "pack": ["diplomats-pack"], "instrument": ["lute"] });
+    let bard = json!("bard");
+    for complete in [true, false] {
+        assert_eq!(m::resolve_starter_equipment_choices(Some(&bard), Some(&choices), RULESET_2014, complete)["ok"], false);
+        assert_eq!(m::resolve_recorded_starter_equipment_choices(Some(&bard), Some(&choices), RULESET_2014, complete)["ok"], true);
+    }
+    for (class, id, count) in [
+        ("bard", "weapon", 16), ("cleric", "ranged-or-simple", 15), ("druid", "defense", 15), ("paladin", "secondary", 11),
+        ("warlock", "melee", 14), ("fighter", "melee-loadout", 299), ("paladin", "melee-loadout", 299),
+    ] {
+        assert_eq!(options(group(class_entry(&catalog, class), id)).len(), count, "{class}/{id}");
+    }
+    assert_eq!(class_entry(&catalog, "paladin")["fixed_items"][0]["strength_requirement"], 13);
+    assert_eq!(class_entry(&catalog, "barbarian")["fixed_items"][0]["name"], "Метательное копьё");
+}
+
+#[test]
+fn revised_kits_add_quivers_only_for_the_class_bows_and_keep_recorded_packs_intact() {
+    for (class, weapon, count) in [("rogue", "shortbow", 1), ("rogue", "shortsword", 0), ("ranger", "", 1), ("fighter", "", 0)] {
+        let mut choices = m::default_starter_equipment_choices(Some(&json!(class)), RULESET_2014, true).expect("варианты");
+        if class == "rogue" {
+            choices["secondary"] = json!([weapon]);
+        }
+        let base = json!({ "id":"hero", "characterClass": class, "phbCreation": { "schema_version": 1 }, "starterEquipmentChoices": choices });
+        let mut hero = m::with_starter_kit(Some(&base), &StarterKitOptions { recorded: true, ..options_2014() }).expect("комплект");
+        assert!(find(&hero, |item| item["name"] == "Колчан").is_none());
+        if class == "rogue" {
+            assert_eq!(find(&hero, |item| item["name"] == "Набор взломщика").unwrap()["weight"], 0);
+        }
+        m::complete_phb_inventory(&mut hero);
+        assert_eq!(hero["inventory"].as_array().unwrap().iter().filter(|item| item["name"] == "Колчан" && item["weight"] == 1).count(), count);
+        if class == "rogue" {
+            let pack = find(&hero, |item| item["name"] == "Набор взломщика").unwrap();
+            assert_eq!(pack["weight"], 47.5);
+            assert_eq!(pack["contents"].as_array().unwrap().len(), 14);
+        }
+    }
+}

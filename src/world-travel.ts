@@ -21,6 +21,8 @@ export const ROUTE_LABELS: Record<WorldMapRoute['kind'], string> = {
 
 export type WorldRouteSelection = { locationIds: string[]; routes: WorldMapRoute[] }
 
+export const ARRIVAL_WARNING = 'Сразу по прибытии может начаться бой. Проверьте снаряжение и подготовьте заклинания до выхода.'
+
 /**
  * Кратчайший по дням путь по открытым маршрутам; при равных днях — с меньшим
  * числом переходов. Так же выбирает сервер (`routePath`,

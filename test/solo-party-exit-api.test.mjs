@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { startTestServer } from './kit/http.mjs'
+import { createClient, expectStatus, startTestServer } from './kit/http.mjs'
 import { runnerTimeout } from './shared-runner-timeout.mjs'
 
 function cookie(response) {
@@ -42,6 +42,26 @@ async function soloCampaign(t, { code, quests = [], stateOverrides = {} }) {
   assert.equal(created.status, 201)
   return { baseUrl, adminCookie }
 }
+
+test('соло-стол не записывает автоматический голос за уход во время боя', { timeout: runnerTimeout(60_000) }, async (t) => {
+  const code = 'SOLO-FIGHT'
+  const { baseUrl, adminCookie } = await soloCampaign(t, { code, stateOverrides: {
+    enemies: [{ id: 'enemy', name: 'Страж', hp: 12, maxHp: 12, armor: 12, x: 5, y: 4 }],
+    mechanics: { combat: { active: true, round: 1, active_index: 0, initiative: [{ actor_id: 'lira', total: 12 }, { actor_id: 'enemy', total: 6 }] } },
+  } })
+  const headers = { 'Content-Type': 'application/json', Cookie: adminCookie }
+  const room = async () => (await (await fetch(baseUrl + '/api/rooms/' + code, { headers })).json()).state
+  const before = await room()
+  assert.equal(before.mechanics.combat.active, true)
+  const reply = await fetch(baseUrl + '/api/narrate', {
+    method: 'POST', headers, body: JSON.stringify({ campaignId: code, action: 'Уходим отсюда', idempotency_key: 'solo-in-combat' }),
+  })
+  assert.equal(reply.status, 400)
+  assert.equal((await reply.json()).code, 'SCENE_ADVANCE_DURING_COMBAT')
+  const after = await room()
+  assert.equal(after.agentInteraction, null)
+  assert.equal(after.state_version, before.state_version)
+})
 
 test('соло-стол уходит из локации без карточки голосования', { timeout: runnerTimeout(60_000) }, async (t) => {
   const { baseUrl, adminCookie } = await soloCampaign(t, { code: 'SOLO-EXIT' })
@@ -117,7 +137,7 @@ test('соло-переход сохраняет ID карты до Архите
   assert.equal(room.state.adventure.chapter, 2, 'повтор не должен выполнить переход второй раз')
 })
 
-test('соло-стол бросает задание своими словами, без третьего варианта в карточке', { timeout: runnerTimeout(60_000) }, async (t) => {
+test('Соло-игрок подтверждает потерю задания отдельно от ухода', { timeout: runnerTimeout(60_000) }, async (t) => {
   const { baseUrl, adminCookie } = await soloCampaign(t, {
     code: 'SOLO-DROP',
     quests: [{
@@ -126,21 +146,32 @@ test('соло-стол бросает задание своими словам�
     }],
   })
 
-  const narrated = await fetch(baseUrl + '/api/narrate', {
-    method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: adminCookie },
-    body: JSON.stringify({ campaignId: 'SOLO-DROP', action: 'Уходим отсюда и бросаем задание', idempotency_key: 'solo-drop-1' }),
-  })
-  assert.equal(narrated.status, 200)
-  const result = await narrated.json()
-  assert.ok(!result.effects.interaction, 'соло-столу карточка голосования не открывается')
-  assert.equal(result.turn_consumed, true)
-  assert.equal(result.director_transition.abandoned_quest_id, 'quest:main')
-
-  const room = await (await fetch(baseUrl + '/api/rooms/SOLO-DROP', { headers: { Cookie: adminCookie } })).json()
-  const quest = room.state.worldMemory.quests.find((item) => item.id === 'quest:main')
-  // Часы стояли на 1 из 6: обычная развязка здесь запрещена, а отказ разрешён.
-  assert.equal(quest.status, 'abandoned')
-  assert.notEqual(room.state.scene.location, 'Нижний зал')
+  const player = createClient(baseUrl, { cookie: adminCookie })
+  const room = async () => expectStatus(await player.get('/api/rooms/SOLO-DROP')).state
+  const quest = (state) => state.worldMemory.quests.find((item) => item.id === 'quest:main')
+  const before = await room()
+  // Раньше автоголос за выход сразу закрывал задание. Подтверждение
+  // необратимого шага обязательно, даже когда в отряде один герой.
+  const mixed = expectStatus(await player.post('/api/narrate', {
+    campaignId: 'SOLO-DROP', action: 'Уходим отсюда и бросаем задание', idempotency_key: 'solo-drop-1',
+  }), 400)
+  assert.equal(mixed.code, 'QUEST_CONFIRMATION_REQUIRED')
+  assert.match(mixed.error, /журнал/u)
+  assert.equal((await room()).state_version, before.state_version)
+  const proposal = expectStatus(await player.post('/api/campaigns/SOLO-DROP/quests/abandon', {
+    actor_id: 'lira', quest_id: 'quest:main', idempotency_key: 'propose',
+  })).state
+  assert.equal(quest(proposal).status, 'active')
+  assert.equal(proposal.agentInteraction.requiredVotes, 1)
+  const confirmed = expectStatus(await player.post('/api/campaigns/SOLO-DROP/party-decisions/' + proposal.agentInteraction.id + '/votes', {
+    actor_id: 'lira', option_id: 'abandon', idempotency_key: 'confirm',
+  })).state
+  assert.equal(quest(confirmed).status, 'abandoned')
+  assert.equal(confirmed.scene.location, 'Нижний зал')
+  expectStatus(await player.post('/api/narrate', {
+    campaignId: 'SOLO-DROP', action: 'Уходим отсюда', idempotency_key: 'leave',
+  }))
+  assert.notEqual((await room()).scene.location, 'Нижний зал')
 })
 
 test('уйти без слов об отказе не закрывает задание', { timeout: runnerTimeout(60_000) }, async (t) => {

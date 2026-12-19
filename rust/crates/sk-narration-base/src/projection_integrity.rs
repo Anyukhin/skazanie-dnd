@@ -27,6 +27,13 @@ pub const CANONICAL_PROJECTION_FIELDS: &[&str] = &[
     "actors",
     "merchants",
     "worldMemory",
+    "worldConversations",
+    "world_assault_request",
+    "world_assault",
+    "road_fight",
+    "bandit_camp_return",
+    "modifiedMemories",
+    "memoryInProgress",
     "worldMap",
     "social",
     "npc_world",
@@ -306,6 +313,17 @@ fn player_equal(left: &Value, right: &Value) -> bool {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn closed_world_encounter_invalidates_a_room_with_its_old_map_or_request() {
+        let finished = json!({"players":[],"mechanics":{"combat":{"active":false}}});
+        for key in ["world_assault_request", "world_assault", "road_fight", "bandit_camp_return"] {
+            let mut stale = finished.clone();
+            stale[key] = json!({"positions":{"npc":{"x":1,"y":2}}});
+            assert!(!compare_projection(&finished, &stale).matched, "{key}");
+            assert_ne!(projection_hash(&finished), projection_hash(&stale), "{key}");
+        }
+    }
 
     #[test]
     fn projection_drops_online_and_foreign_fields() {

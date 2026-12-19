@@ -97,8 +97,9 @@ test('HTTP Prayer of Healing passes time, immunity, no-spend failure, replay and
   const api = await harness(t, 'PRAYER-SOURCE-API', initialState({ withConcentration: true }))
   const before = assertStatus(await api.room(api.ownerCookie))
   const beforeState = before.state
-  const invalid = await api.command(api.ownerCookie, 'prayer-invalid', { command_type: 'CastSpell', actor_id: 'hero-slot-1', spell_id: 'prayer-of-healing', target_id: 'foe', target_ids: ['foe'] })
+  const invalid = await api.command(api.ownerCookie, 'prayer-invalid', { command_type: 'CastSpell', actor_id: 'hero-slot-1', spell_id: 'prayer-of-healing', target_id: 'foe', target_ids: ['foe', 'foe'] })
   assertStatus(invalid, 400)
+  assert.equal(invalid.body.code, 'INVALID_SPELL_TARGETS')
   assert.equal(Boolean(invalid.body.mechanics?.some((event) => event.event_type === 'TimeAdvanced')), false)
   const afterInvalid = assertStatus(await api.room(api.ownerCookie))
   assert.equal(afterInvalid.state.mechanics.resources['hero-slot-1'].spell_slots_2.current, beforeState.mechanics.resources['hero-slot-1'].spell_slots_2.current)
@@ -130,6 +131,12 @@ test('HTTP Prayer of Healing passes time, immunity, no-spend failure, replay and
   assert.equal(restored.state.mechanics.world_time.elapsed_minutes, 10)
   assert.equal(restored.state.mechanics.resources['hero-slot-1'].spell_slots_2.current, 1)
   assert.equal(restored.state.mechanics.concentration['hero-slot-1'], undefined)
+  // PHB 2014 разрешает выбрать видимое существо любой стороны.
+  const foe = assertStatus(await api.command(api.ownerCookie, 'prayer-foe', {
+    command_type: 'CastSpell', actor_id: 'hero-slot-1', spell_id: 'prayer-of-healing', target_id: 'foe', target_ids: ['foe'],
+  }))
+  assert.equal(foe.authoritative_state.mechanics.resources['hero-slot-1'].spell_slots_2.current, 0)
+  assert.equal(foe.authoritative_state.mechanics.world_time.elapsed_minutes, 20)
 })
 
 test('HTTP Spray of Cards handles cone saves, target-turn blindness expiry, no-spend failure, replay and idempotency', { timeout: runnerTimeout(90_000) }, async (t) => {

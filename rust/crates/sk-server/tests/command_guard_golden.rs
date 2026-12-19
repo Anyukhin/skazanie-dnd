@@ -248,6 +248,26 @@ fn command_guard_matches_js_golden() {
         ("LOOT_PRIMARY_EVENT_TYPES", fp::LOOT_PRIMARY_EVENT_TYPES),
     ];
     for (name, actual) in named {
+        // Команды открытого мира и бартер появились после переноса. Эталон JS содержит прежние команды.
+        let legacy;
+        let actual = if name == "PLAYER_COMBAT_COMMANDS" {
+            let turns = ["StartWorldTurns", "EndWorldTurn", "StopWorldTurns"];
+            let additions = [
+                sk_rules::resolve::road_events::COMMAND, sk_rules::resolve::city_jobs::COMMAND,
+                sk_rules::resolve::errands::COMMAND, sk_rules::resolve::errands::ENTRY,
+                sk_rules::resolve::spell::minds::COMMAND, sk_rules::resolve::fountain::COMMAND,
+            ];
+            actual.strip_prefix(&turns).expect("порядок прогулки")
+                .strip_suffix(&additions).expect("команды открытого мира")
+        } else if name == "PLAYER_LOOT_COMMANDS" {
+            actual.strip_suffix(&[sk_rules::world_chests::COMMAND]).expect("открытие сундука")
+        } else if name == "LOOT_PRIMARY_EVENT_TYPES" {
+            actual.strip_suffix(&["LootContainerCreated"]).expect("событие первого открытия")
+        } else if name == "PLAYER_MERCHANT_COMMANDS" {
+            assert!(actual.contains(&"BarterItems"));
+            legacy = actual.iter().copied().filter(|kind| *kind != "BarterItems").collect::<Vec<_>>();
+            legacy.as_slice()
+        } else { actual };
         assert!(same_list(actual, &sets[name]), "набор {name}: Rust {actual:?}, JS {}", sets[name]);
     }
 

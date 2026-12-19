@@ -1,0 +1,38 @@
+// Масштаб исходного атласа — один пиксель на метр. Озеро помечено на берегу.
+export const places = [
+  {"id": "astohan-stormberg", "name": "Штормберг", "x": 1104, "z": 216, "radius": 80, "summary": "На севере площади стоит ратуша. К западу торгуют сукном и хлебом, к востоку — рыбой и снастями. Южный тракт ведёт к озеру."},
+  {"id": "astohan-ash-watch", "name": "Пепельная застава", "x": 942, "z": 171, "radius": 23, "summary": "Сожжённая дорожная башня, с которой началась открытая охота Саргата."},
+  {"id": "astohan-mirror-lake", "name": "Озеро Двух Отражений", "x": 1110, "z": 529, "radius": 19, "summary": "Большое озеро у слияния рек, где один берег отражается даже в бурю, а другой всегда рябит."},
+  {"id": "astohan-forgotten-cliffs", "name": "Замок Забытых Скал", "x": 1434, "z": 478, "radius": 30, "summary": "Покинутая крепость Каэлана Верданта, оживающая после полуночи."},
+  {"id": "astohan-mittlayd", "name": "Митглайд", "x": 1064, "z": 755, "radius": 44, "summary": "Речной город мельников и перевозчиков, стоящий на перекрёстке южных дорог."},
+  {"id": "astohan-quiet-watch-camp", "name": "Лагерь Тихой Стражи", "x": 1416, "z": 888, "radius": 24, "summary": "Небольшой укреплённый стан на юго-восточной дороге, где сходятся дозоры равнин."},
+  {"id": "astohan-cursed-woods", "name": "Проклятый лес", "x": 272, "z": 904, "radius": 17, "summary": "Мёртвые деревья на южной границе, где старые клятвы повторяются чужими голосами."},
+  {"id": "astohan-redstone", "name": "Редстоуновка", "x": 352, "z": 648, "radius": 34, "summary": "Посёлок между башней Ломара и Диким лесом, привыкший жить рядом с чужой магией."},
+  {"id": "astohan-smugglers-cave", "name": "Пещера Чёрного Эха", "x": 88, "z": 664, "radius": 20, "summary": "Старая шахта, через которую контрабандисты обходят королевские дороги."},
+  {"id": "astohan-lomar-tower", "name": "Башня Ломара", "x": 303, "z": 431, "radius": 23, "summary": "Одинокая башня молодого чародея, окружённая выжженной землёй и защитными знаками."},
+  {"id": "astohan-wild-forest", "name": "Дикий лес", "x": 680, "z": 536, "radius": 16, "summary": "Древний круглый лес, дороги которого меняются вокруг огромного дерева в центре."},
+  {"id": "astohan-eldrin-heart", "name": "Сердце Элдрина", "x": 728, "z": 536, "radius": 16, "summary": "Великое Древо, некогда бывшее волшебником и получившее нежеланное бессмертие."},
+  {"id": "astohan-obsidian-pass", "name": "Обсидиановый перевал", "x": 456, "z": 232, "radius": 18, "summary": "Узкий проход через острые тёмные скалы к владениям дракона."},
+  {"id": "astohan-vulkanis-brazier", "name": "Жаровня Вулканиса", "x": 321, "z": 163, "radius": 23, "summary": "Горная пещера над раскалённой трещиной, где Саргат собирает останки и сокровища своего рода."},
+]
+export type Place = (typeof places)[number]
+export const links = [
+  {"from": "astohan-stormberg", "to": "astohan-ash-watch"},
+  {"from": "astohan-stormberg", "to": "astohan-mirror-lake"},
+  {"from": "astohan-ash-watch", "to": "astohan-obsidian-pass"},
+  {"from": "astohan-obsidian-pass", "to": "astohan-vulkanis-brazier"},
+  {"from": "astohan-mittlayd", "to": "astohan-quiet-watch-camp"},
+  {"from": "astohan-mirror-lake", "to": "astohan-forgotten-cliffs"},
+  {"from": "astohan-mirror-lake", "to": "astohan-wild-forest"},
+  {"from": "astohan-mirror-lake", "to": "astohan-mittlayd"},
+  {"from": "astohan-forgotten-cliffs", "to": "astohan-mittlayd"},
+  {"from": "astohan-mittlayd", "to": "astohan-redstone"},
+  {"from": "astohan-mittlayd", "to": "astohan-cursed-woods"},
+  {"from": "astohan-redstone", "to": "astohan-smugglers-cave"},
+  {"from": "astohan-redstone", "to": "astohan-lomar-tower"},
+  {"from": "astohan-redstone", "to": "astohan-wild-forest"},
+  {"from": "astohan-lomar-tower", "to": "astohan-wild-forest"},
+  {"from": "astohan-wild-forest", "to": "astohan-eldrin-heart"},
+  {"from": "astohan-smugglers-cave", "to": "astohan-cursed-woods"},
+  {"from": "astohan-smugglers-cave", "to": "astohan-vulkanis-brazier"},
+]

@@ -1,0 +1,39 @@
+.witness-dialogue, .witness-reopen {
+  position: fixed;
+  z-index: 45;
+  inset: 18% 1rem auto auto;
+  color: #f2e7d4;
+  background: linear-gradient(135deg, var(--raise), var(--panel));
+  border: 1px solid #8e744e;
+  box-shadow: inset 0 0 0 3px var(--well), inset 0 0 0 4px var(--frame), 0 10px 24px #100e0b80;
+  padding: .8rem 1rem;
+}
+.witness-dialogue {
+  width: min(27rem, calc(100vw - 2rem));
+  max-height: 68dvh;
+  overflow: auto;
+  display: grid;
+  gap: .75rem;
+  font: calc(17px * var(--hud-text-scale, 1))/1.4 var(--f-ui);
+}
+.witness-dialogue header { display: flex; justify-content: space-between; align-items: center; color: #edcc91; }
+.witness-dialogue header button { font: 1.5rem/1 Georgia, serif; color: inherit; background: none; border: 0; }
+.witness-dialogue blockquote { margin: 0; padding: .7rem .85rem; border-left: 3px solid #b78a54; background: #e8d6b3; color: #2c2015; }
+.witness-dialogue small, .witness-dialogue cite { display: block; color: #c1b59e; }
+.witness-dialogue p { margin: .25rem 0 0; }
+.witness-dialogue select { min-width: 0; width: 100%; padding: .55rem; background: #29251f; color: inherit; border: 1px solid #78634a; font-size: .9rem; }
+.witness-dialogue button, .witness-reopen { cursor: pointer; }
+
+.open-world-party .witness-dialogue, .open-world-party .witness-reopen { inset: 20% auto auto 1rem; }
+.witness-dialogue [role=alert] { color: #ffb79b; }
+
+.witness-dialogue { overscroll-behavior: contain; overflow-wrap: anywhere; grid-template-columns: minmax(0, 1fr) }
+.witness-dialogue header strong { font: 700 1.35em/1.12 var(--f-display) }
+.witness-dialogue blockquote :is(cite, small) { color: #67411c; font-style: normal }
+.witness-dialogue blockquote cite { font-weight: 700; margin-top: .3em }
+.witness-dialogue blockquote p { font: 1.07em/1.35 var(--f-serif) }
+.witness-dialogue summary { cursor: pointer; color: var(--acc2) }
+.witness-dialogue details blockquote { margin-top: .4rem }
+.witness-dialogue fieldset { display: grid; gap: .4rem; border: 0; padding: 0; margin: 0; min-width: 0 }
+.witness-dialogue legend { color: var(--acc); padding: 0 0 .35rem; font-weight: 700 }
+#root .witness-dialogue .witness-ask { height: auto; min-height: 40px; white-space: normal; justify-content: start; text-align: left; padding-block: .45rem }

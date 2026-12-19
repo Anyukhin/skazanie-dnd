@@ -262,7 +262,8 @@
   .game-area > .dialogue-composer { padding: 10px 16px 12px; border-left: 0; }
 
   /* Разделы. */
-  .party-page-header { flex-wrap: wrap; }
+  .party-page-header { flex-direction: column; align-items: flex-start; }
+  .party-page-header > div { flex: none; }
   .party-grid { grid-template-columns: minmax(0, 1fr); }
   .party-hero-card { padding: 16px; }
   .party-invite-card { flex-wrap: wrap; }

@@ -114,7 +114,9 @@ pub fn spell_creature_for(state: &Value, id: &str, spell: &Value) -> Option<Valu
         && sk_combat_content::combat_spells::canonical_combat_spell_for(spell_id, Some(&json!({ "rulesetId": "dnd_5e_2014" })))
             .is_some_and(|card| MechanicsSupport::is(card.get("mechanicsSupport"), MechanicsSupport::Verified));
     let id_text = js::s(spell_id);
-    if actor.is_some() || !verified_2014 && !["longstrider", "mass-cure-wounds"].contains(&id_text.as_str()) {
+    let social_charm = game::uses_2014(state) && (crate::spells::charm::applies(&id_text)
+        || matches!(id_text.as_str(), "modify-memory" | "remove-curse" | "greater-restoration"));
+    if actor.is_some() || !verified_2014 && !social_charm && !["longstrider", "mass-cure-wounds"].contains(&id_text.as_str()) {
         return actor.cloned();
     }
     npc_interaction_target_for_viewer(state, id).and_then(|_| npc_combat_actor_for(state, id))

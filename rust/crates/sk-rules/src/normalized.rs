@@ -197,6 +197,11 @@ impl EventChain {
         Self { raw: None, normalized: Some(start) }
     }
 
+    /// Продолжить цепочку с сырого итога уже применённых событий.
+    pub(crate) fn from_reduced(raw: Value) -> Self {
+        Self { raw: Some(raw), normalized: None }
+    }
+
     /// Состояние так, как его читал бы JS после последнего события.
     pub fn raw(&self) -> &Value {
         match (&self.raw, &self.normalized) {

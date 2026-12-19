@@ -288,7 +288,7 @@ pub fn colossus_slayer_ready(state: &Value, actor: Option<&Value>, target: Optio
         return false;
     }
     let subclass = sk_combat_content::combat_actions::normalized_combat_subclass_for(actor).unwrap_or_default();
-    if !text::test(sk_core::re!(r"охотник|hunter", "iu"), &subclass) {
+    if !text::test(sk_core::re!(r"^(охотник|hunter)$", "iu"), &subclass) {
         return false;
     }
     if game::actor_hp(target) >= game::actor_max_hp(target) {
@@ -313,9 +313,7 @@ pub fn sneak_attack_supporting_ally<'a>(state: &'a Value, attacker_id: &str, tar
     if attacker_is_enemy == target_is_enemy {
         return None;
     }
-    let target_at = game::actor_position(state, target_id)?;
-    let target = game::find_actor(state, target_id);
-    let target_anchor = json!({ "x": target_at.x, "y": target_at.y });
+    let target_at = crate::tactical_geometry::actor_point(state, target_id)?;
     game::list_actors(state).into_iter().find(|candidate| {
         let id = game::actor_id(candidate);
         if id.is_empty() || id == attacker_id || id == target_id {
@@ -328,10 +326,9 @@ pub fn sneak_attack_supporting_ally<'a>(state: &'a Value, attacker_id: &str, tar
         if !game::is_living_actor(candidate) || crate::core::incapacitating_condition_for(state, &id).is_some() {
             return false;
         }
-        let Some(at) = game::actor_position(state, &id) else { return false };
-        let anchor = json!({ "x": at.x, "y": at.y });
+        let Some(at) = crate::tactical_geometry::actor_point(state, &id) else { return false };
         // `null <= 5` в JS истинно: без площади союзник считается рядом.
-        sk_geometry::actor_footprint::footprint_distance_feet(Some(candidate), target, Some(&anchor), Some(&target_anchor)).is_none_or(|distance| distance <= 5.0)
+        crate::geometry::footprint::distance_between_actor_positions(state, &id, Some(at), target_id, Some(target_at)).is_none_or(|distance| distance <= 5.0)
     })
 }
 

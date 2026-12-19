@@ -7,8 +7,8 @@
   "compatibility_profile": "dndsu-5e-2014-official",
   "maximum_character_level": 12,
   "source_file": "dndsu-class-build-rules-1-12.json",
-  "source_sha256": "ee20a69d251ca5b9f1f636e6c0ef6ed9ff868445cd31dd327686f4ad6775530d",
-  "source_size_bytes": 10517,
+  "source_sha256": "49c7327015ac8037e6d7b3d8b7a12ee8ab62d6a86481807287fe8897c8d24a87",
+  "source_size_bytes": 10519,
   "license_id": "PROJECT-COMPATIBILITY-DATA",
   "content_origin": "bounded 2014 compatibility catalog; selectable dnd_5e_2014 preview uses it under skazanie:2014-preview-legacy-catalogs-v1 until the dedicated catalog cutover is complete",
   "verified_at": "2026-07-28"

@@ -40,6 +40,39 @@ fn deterministic_director_walks_exploration_social_and_hook() {
 }
 
 #[test]
+fn background_resident_does_not_replace_the_next_hook_or_a_witness() {
+    let mut state = road_state(&[json!({"type": "continue_exploration"})]);
+    let guide = state["social"]["npcs"][0].clone();
+    let local = json!({
+        "id": "resident-bor", "name": "Бор", "role": "носильщик", "available": true,
+        "location": "Старая дорога", "location_id": "road", "tags": ["resident", "activity:carry", "anchor:cart"],
+        "visibility": "gm_only", "reveal_on_presence": true
+    });
+    state["scene"]["location_id"] = json!("road");
+    state["scene"]["cells"] = json!([{"x": 1, "y": 2, "revealed": true}]);
+    state["npc_world"]["placements"] = json!([{"npc_id": "resident-bor", "location_id": "road", "x": 1, "y": 2}]);
+    state["social"]["npcs"] = json!([local]);
+    let public = sk_social::npc_social::npc_social_for_viewer_in(&state["social"], &json!({"isPartyMember": true}), &state);
+    assert_eq!(public["npcs"][0]["id"], "resident-bor", "с жителем можно говорить");
+    for social in [state["social"].clone(), public] {
+        state["social"] = social;
+        assert_eq!(kind(&fallback_director_intent(&state, "что дальше").unwrap()), "offer_next_hook");
+        state["social"]["npcs"].as_array_mut().unwrap().push(guide.clone());
+        assert_eq!(fallback_director_intent(&state, "что дальше").unwrap()["npc_id"], "guide");
+        let replacement = sk_story::campaign_loop_policy::authorize_director_intent(
+            &state, Some(&json!({"type":"continue_exploration"})), None,
+        ).unwrap();
+        assert_eq!(replacement["intent"]["npc_id"], "guide");
+    }
+    let brief = sk_agents::director_agent::public_director_brief(&state, "что дальше", "director/v4_story");
+    let candidates = brief["WORLD_STATE"]["available_npcs"].as_array().unwrap();
+    assert_eq!(candidates.len(), 1);
+    assert_eq!(candidates[0]["id"], "guide");
+    state["social"]["npcs"][0]["tags"] = json!(["resident", "scenario-keeper"]);
+    assert_eq!(fallback_director_intent(&state, "что дальше").unwrap()["npc_id"], "resident-bor");
+}
+
+#[test]
 fn explicit_transition_is_decided_by_players_not_model() {
     let llm = RecordingLlm::new(vec![Reply::Json(json!({ "type": "continue_exploration", "reason": "Сначала осмотреться" }))], None);
     let result = block_on(DirectorAgent::new(Some(role_client(&llm))).choose(&road_state(&[]), "Перейти дальше", None)).expect("выбор");

@@ -114,17 +114,21 @@ pub fn place_search(action: &str) -> bool {
 /// тело, остаётся целью: такая заявка идёт к броску.
 pub fn place_search_here(state: &Value, action: &str) -> bool {
     let value = narrated(action);
+    let scene_traces = re!(r"следы\s+того,?\s+что\s+(?:здесь|тут|там)\s+(?:произошло|случилось|было)", "giu");
     let topic = re!(r"(?:,?\s*(?:и|а\s+также)\s+)?вс[её](?:\s+то)?,?\s+что\s+(?:с\s+)?(?:связан\p{L}*|имеет\s+отношение)\s+(?:с|со|к)?\s*([^.!?;]*)", "iu");
     if let Some(subject) = text::capture(topic, &value, 1) {
         let people = crate::free_action_adjudication::current_social_actors(state);
         let named = people.iter().any(|npc| crate::free_action_adjudication::mentions_reference(&subject, &crate::free_action_adjudication::reference_names(npc)));
         let body = re!(r"(?<![\p{L}\p{M}])(?:труп\p{L}*|тел(?:о|а|е|у|ом|ами|ах)?|останк\p{L}*|мертвец\p{L}*|мёртв\p{L}*|мертв\p{L}*)(?![\p{L}\p{M}])", "iu");
-        if named || text::test(body, &subject) {
+        // «Ищу следы того, что здесь произошло» задаёт предмет поиска.
+        // Имя в теме такого осмотра не превращает поиск в осмотр самого NPC.
+        if (named && !text::test(scene_traces, &value)) || text::test(body, &subject) {
             return false;
         }
     }
     let value = text::replace_first(topic, &value, " ");
-    let value = text::replace_all(re!(r"следы\s+того,?\s+что\s+(?:здесь|тут|там)\s+(?:произошло|случилось|было)", "giu"), &value, " ");
+    let value = text::replace_all(scene_traces, &value, " ");
+    let value = text::replace_all(re!(r"(?<!\p{L})место\s+встречи(?!\p{L})", "giu"), &value, "место");
     let place = text::clean(state.get("scene").and_then(|scene| scene.get("location")), 160);
     let place_words: Vec<String> = text::find_all(re!(r"[\p{L}\p{M}-]+", "gu"), &place).iter().map(|word| text::lower(word)).collect();
     place_search_in(&value, &place_words)
@@ -709,6 +713,8 @@ mod tests {
         let mittlayd = at("Митглайд");
         for action in [
             "Внимательно осматриваю Митглайд: ищу следы того, что здесь произошло, и всё, что связано с драконом Саргатом.",
+            "Внимательно осматриваю Митглайд: ищу следы того, что здесь произошло, и всё, что связано с перевозчиком Ларсом.",
+            "Осмотреть место встречи",
             "Осматриваю Митглайд",
             "Обыскиваю всё вокруг и всё, что связано с драконом",
         ] {
@@ -720,6 +726,7 @@ mod tests {
             "Осматриваю Митглайд и всё, что связано с телом стражника",
             "Осматриваю Штормберг",
             "Осматриваю засов ворот",
+            "Осмотреть место встречи у колодца",
             "Ищу следы у брода",
             "Осматриваю обожжённые ладони Ларса",
         ] {

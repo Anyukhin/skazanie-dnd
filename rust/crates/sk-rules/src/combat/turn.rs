@@ -268,6 +268,12 @@ pub fn attack_action_plan(state: &Value, command: &Value, context: &Context) -> 
     AttackActionPlan { resource, boundary: Some("start"), kind: "normal".into(), extra_kind: None, id: Some(fresh_id()), limit: normal_limit, spends_action: action_free }
 }
 
+/// dnd_5e_2014:combat:grapple-shove. Стоимость назначает движок только
+/// обычным приёмам героя. Захваты из стат-блоков живут по своим правилам.
+pub(crate) fn replaces_attack(state: &Value, actor: &str, action: &str) -> bool {
+    matches!(action, "grapple" | "shove") && game::uses_2014(state) && game::combat_actor_kind(state, actor) == "player"
+}
+
 /// `hasteActionAllows(actionId)` (23820): что разрешает действие Ускорения.
 pub fn haste_action_allows(action_id: Option<&Value>) -> bool {
     matches!(js::s(action_id).as_str(), "dash" | "disengage" | "hide" | "use-object")
@@ -288,7 +294,7 @@ pub fn command_requires_normal_action_frame(command: &Value, economy: Option<&Va
     match js::s(command.get("command_type")).as_str() {
         "LootContainer" => command.get("loot_combat_action").and_then(Value::as_str) != Some("object_interaction"),
         "IdentifyEnemy" | "ProposeParley" | "NegotiateScenarioTreaty" | "CalmBeast" | "FeedBeast" | "UseMonsterAction" | "ChangeWeapon" | "MakeAreaAttack" | "OperateSceneObject" | "BarricadeDoor" | "ClearDoorBarricade" => true,
-        "OperateDoor" => matches!(js::s(command.get("intent")).as_str(), "force" | "lockpick"),
+        "OperateDoor" => command["approach"] == "mage-hand" || matches!(js::s(command.get("intent")).as_str(), "force" | "lockpick"),
         // Первое взаимодействие с предметом бесплатно; после его расхода
         // валидатор жизненного цикла поднимает команду до обычного действия.
         "EquipItem" => js::is_false(economy.and_then(|economy| economy.get("object_interaction"))),
@@ -385,6 +391,9 @@ pub fn assert_turn(command: &Value, state: &Value, context: &Context) -> Step {
                     if resource_spent(economy_at(combat, &actor_key), "reaction") {
                         return Err(rule("Реакция уже потрачена", "REACTION_SPENT"));
                     }
+                    if !crate::reactions::reaction_available(state, &actor_key) {
+                        return Err(rule("Состояние существа не позволяет совершать реакции", "REACTION_NOT_AVAILABLE"));
+                    }
                 }
                 return Ok(());
             }
@@ -440,6 +449,26 @@ pub fn assert_turn(command: &Value, state: &Value, context: &Context) -> Step {
             return Err(rule("Существо должно потратить ход на перемещение согласно приказу", "COMMAND_RESTRICTS_TURN"));
         }
     }
+    if game::uses_2014(state) && !context.truthy("compelledMove") && !matches!(command_type.as_str(), "EndTurn" | "EndCombat") {
+        if let Some(order) = actor_conditions.iter().find(|condition| condition["id"] == "compulsion-direction") {
+            if command_type == "MoveActor" || order["spell_option"] == "moved" {
+                return Err(rule("Принуждение задаёт движение в конце хода", "COMPULSION_DIRECTS_MOVEMENT"));
+            }
+        }
+    }
+    if game::uses_2014(state) && !matches!(command_type.as_str(), "EndTurn" | "EndCombat") {
+        if actor_conditions.iter().any(|c| c["id"] == "haste-lethargy") {
+            return Err(rule("После «Ускорения» до конца следующего хода нельзя двигаться и совершать действия", "HASTE_LETHARGY"));
+        }
+        if actor_conditions.iter().any(|c| c["id"] == "suggestion-turn" && c["spell_id"] == "mass-suggestion") {
+            return Err(rule("В этом ходу существо исполняет поручение", "SUGGESTION_RESTRICTS_TURN"));
+        }
+        if let Some(turn) = actor_conditions.iter().find(|condition| condition["id"] == "confusion-turn") {
+            if turn["spell_option"] != "attack" || command_type == "MakeAttack" {
+                return Err(rule("В этом ходу действия существа определило «Смятение»", "CONFUSION_RESTRICTS_TURN"));
+            }
+        }
+    }
     let incapacitating = incapacitating_condition_for(state, &actor_key);
     if let Some(incapacitating) = incapacitating {
         let exempt = matches!(command_type.as_str(), "MoveActor" | "EndTurn" | "EndCombat") || (command_type == "UseCombatAction" && action_id.and_then(Value::as_str) == Some("indomitable"));
@@ -449,22 +478,52 @@ pub fn assert_turn(command: &Value, state: &Value, context: &Context) -> Step {
     }
     let target = js::string(Some(&target_for(command)));
     let charmed_by_target = actor_conditions.iter().any(|condition| condition_text(condition) == "charmed" && js::s(at(Some(condition), "source_actor")) == target);
-    if charmed_by_target && matches!(command_type.as_str(), "MakeAttack" | "CastSpell" | "UseCombatAction") {
+    // Цели заклинаний 2014 проверяем после построения области и всех лучей,
+    // чтобы не запрещать помощь и не пропускать вред второй цели.
+    let protected_spell = command_type == "CastSpell" && !game::uses_2014(state);
+    if charmed_by_target && (matches!(command_type.as_str(), "MakeAttack" | "UseCombatAction") || protected_spell || command_type == "UseMonsterAction" && command["action_id"] == "tentacles") {
         return Err(rule("Очарованное существо не может атаковать очаровавшего его", "CHARMED_ATTACK_FORBIDDEN"));
     }
     let economy = economy_at(combat, &actor_key);
+    if game::uses_2014(state) {
+        crate::resolve::spell::summon::check_order(state, &actor_key, &command_type)?;
+    }
     assert_normal_action_frame_available(command, economy)?;
     let pending_normal_action = has_untouched_normal_action_frame(economy);
     let truthy_field = |name: &str| js::truthy(economy.and_then(|economy| economy.get(name)));
     let kind_is = |kind: &str| economy.and_then(|economy| economy.get("attack_action_kind")).and_then(Value::as_str) == Some(kind);
     let uses_2014 = sk_ruleset::rules_core::uses_dnd2014(Some(state));
+    // «Замедление» разрешает выбрать только один из двух видов действий.
+    // Реакции и бесплатные операции проверяются отдельно.
+    let slowed = uses_2014 && actor_conditions.iter().any(|entry| condition_text(entry) == "slowed");
+    // Психическая плеть Таши ограничивает только следующий ход. Несколько шагов
+    // перемещения или несколько атак в рамках одного действия допускаются.
+    let whipped = uses_2014 && actor_conditions.iter().any(|entry| entry["id"] == "mind-whip" && entry["duration"] == "until-own-turn-end");
+    let moved = js::safe_int(economy.and_then(|e| e.get("movement_spent")), 0) > 0;
+    let acted = resource_spent(economy, "action") || js::safe_int(economy.and_then(|e| e.get("attacks_used")), 0) > 0;
+    if whipped && command_type == "MoveActor" && !context.truthy("compelledMove") && (acted || resource_spent(economy, "bonus_action")) {
+        return Err(rule("После действия или бонусного действия «Психическая плеть Таши» не позволяет перемещаться", "MIND_WHIP_MOVEMENT_FORBIDDEN"));
+    }
+    let unavailable = |resource: &str| {
+        if whipped && matches!(resource, "action" | "bonus_action")
+            && (moved || resource == "action" && resource_spent(economy, "bonus_action") || resource == "bonus_action" && acted) {
+            return true;
+        }
+        resource_spent(economy, resource) || slowed && match resource {
+            "action" => resource_spent(economy, "bonus_action"),
+            "bonus_action" => resource_spent(economy, "action"),
+            _ => false,
+        }
+    };
     match command_type.as_str() {
         "CastSpell" => {
             if js::is_true(at_path(state.get("mechanics"), &["shapes", &actor_key, "form", "wild_shape"])) {
                 return Err(rule("В диком облике друид не колдует: сначала вернитесь в свой облик", "WILD_SHAPE_NO_SPELLS"));
             }
             let options = json!({ "rulesetId": state.get("ruleset_id").cloned().unwrap_or(Value::Null) });
-            let spell = sk_combat_content::combat_spells::combat_spell_for(find_actor(), command.get("spell_id"), Some(&options));
+            let spell = crate::spells::scroll::source(state, find_actor(), command)?
+                .map(|source| source.card)
+                .or_else(|| sk_combat_content::combat_spells::combat_spell_for(find_actor(), command.get("spell_id"), Some(&options)));
             let action_type = spell.as_ref().and_then(|spell| spell.get("actionType")).and_then(Value::as_str);
             let quickened = condition_ids_for(state, &actor_key).contains("metamagic-quickened") && action_type == Some("action");
             let resource = if quickened || action_type == Some("bonus_action") {
@@ -479,19 +538,19 @@ pub fn assert_turn(command: &Value, state: &Value, context: &Context) -> Step {
             if resource == "action" && (surge_magic_forbidden || haste_only_action) {
                 return Err(rule("Дополнительное действие от Всплеска действий нельзя потратить на магию", "ACTION_SURGE_MAGIC_FORBIDDEN"));
             }
-            if js::truthy(economy) && resource_spent(economy, resource) {
+            if js::truthy(economy) && unavailable(resource) {
                 return Err(spent(resource));
             }
         }
         "IdentifyEnemy" | "ReturnKnightHead" | "NegotiateScenarioTreaty" | "ProposeParley" | "CalmBeast" | "FeedBeast" => {
-            if resource_spent(economy, "action") {
+            if unavailable("action") {
                 return Err(action_spent());
             }
         }
         "LootContainer" => {
             let container = sk_director::loot_containers::loot_container_for(state, command.get("container_id"));
             let cost = sk_director::loot_containers::loot_combat_action_for(state, actor_id, container.as_ref());
-            if cost != Some("object_interaction") && resource_spent(economy, "action") {
+            if cost != Some("object_interaction") && unavailable("action") {
                 return Err(action_spent());
             }
         }
@@ -502,7 +561,7 @@ pub fn assert_turn(command: &Value, state: &Value, context: &Context) -> Step {
                 Some("free") => None,
                 _ => Some("action"),
             };
-            if let Some(resource) = resource.filter(|resource| resource_spent(economy, resource)) {
+            if let Some(resource) = resource.filter(|resource| unavailable(resource)) {
                 return Err(if resource == "bonus_action" { spent("bonus_action") } else { action_spent() });
             }
             if resource == Some("action") && (truthy_field("surged_action_only") || kind_is("haste")) {
@@ -510,17 +569,37 @@ pub fn assert_turn(command: &Value, state: &Value, context: &Context) -> Step {
             }
         }
         "UseCombatAction" => {
-            let action = sk_combat_content::combat_actions::combat_action_for(find_actor(), action_id).or_else(|| crate::enervation_link::enervation_continuation_action_for(state, actor_id, action_id));
+            let action = sk_combat_content::combat_actions::combat_action_for(find_actor(), action_id)
+                .or_else(|| crate::enervation_link::enervation_continuation_action_for(state, actor_id, action_id))
+                .or_else(|| crate::resolve::spell::flight::card(state, &actor_key, &js::s(action_id)))
+                .or_else(|| (action_id.and_then(Value::as_str) == Some("drop-prone") && uses_2014).then(crate::derived::drop_prone_card))
+                .or_else(|| crate::spells::vitality::action_for(state, actor_id, action_id))
+                .or_else(|| crate::spells::compulsion::action_for(state, actor_id, action_id))
+                .or_else(|| crate::spells::heat_metal::action_for(state, actor_id, action_id.and_then(Value::as_str)));
             let resource = match at(action.as_ref(), "actionType").and_then(Value::as_str) {
                 Some("bonus_action") => Some("bonus_action"),
                 Some("reaction") => Some("reaction"),
                 Some("free") => None,
                 _ => Some("action"),
             };
-            if let Some(resource) = resource.filter(|resource| resource_spent(economy, resource)) {
-                return Err(spent(resource));
+            let replacement = replaces_attack(state, &actor_key, &js::s(action_id));
+            if replacement && kind_is("haste") {
+                // Ускорение даёт только удар оружием. Для приёма остаётся
+                // отдельная обычная Атака, если в ней ещё есть удары.
+                if !pending_frames(economy.unwrap_or(&Value::Null)).iter().any(|frame| frame.kind == "normal" && frame.attacks_used < frame.limit) {
+                    return Err(rule("Действие Ускорения нельзя заменить захватом или толчком", "HASTE_ACTION_LIMIT"));
+                }
+                if unavailable("action") {
+                    return Err(action_spent());
+                }
+            } else if let Some(resource) = resource.filter(|resource| unavailable(resource)) {
+                let continuation = replacement && !slowed && current_frame(economy.unwrap_or(&Value::Null))
+                    .is_some_and(|frame| frame.attacks_used > 0 && frame.attacks_used < frame.limit);
+                if !continuation {
+                    return Err(spent(resource));
+                }
             }
-            if resource == Some("action") && kind_is("haste") && !haste_action_allows(action_id) && !pending_normal_action {
+            if !replacement && resource == Some("action") && kind_is("haste") && !haste_action_allows(action_id) && !pending_normal_action {
                 return Err(rule("Ускоренное действие ограничено атакой, рывком, отходом, засадой или предметом", "HASTE_ACTION_LIMIT"));
             }
         }
@@ -541,20 +620,20 @@ pub fn assert_turn(command: &Value, state: &Value, context: &Context) -> Step {
                 && js::is_true(at(use_profile, "attack_replacement"))
                 && command.get("use_mode").and_then(Value::as_str) != Some("spill")
                 && match &versioned_frame {
-                    Some(frame) => !resource_spent(economy, "action") || attacks_used > 0 && attacks_used < frame.limit,
+                    Some(frame) => !unavailable("action") || attacks_used > 0 && attacks_used < frame.limit,
                     None => attacks_used > 0 && (attacks_used as f64) < sk_combat_content::combat_actions::weapon_attacks_per_action_for(find_actor()),
                 };
-            if let Some(resource) = resource.filter(|resource| resource_spent(economy, resource) && !continuation) {
+            if let Some(resource) = resource.filter(|resource| unavailable(resource) && !continuation) {
                 return Err(if resource == "bonus_action" { spent("bonus_action") } else { action_spent() });
             }
         }
         "ActivateItem" => {
-            if resource_spent(economy, "bonus_action") {
+            if unavailable("bonus_action") {
                 return Err(spent("bonus_action"));
             }
         }
         "EquipItem" => {
-            if command.get("combat_action").and_then(Value::as_str) == Some("action") && resource_spent(economy, "action") {
+            if command.get("combat_action").and_then(Value::as_str) == Some("action") && unavailable("action") {
                 return Err(rule("Взаимодействие с предметом требует действия, но оно уже потрачено", "ACTION_SPENT"));
             }
         }
@@ -571,7 +650,11 @@ pub fn assert_turn(command: &Value, state: &Value, context: &Context) -> Step {
             if command_type == "MakeAttack" && multiattack_command {
                 check_multiattack(command, state, context, economy, find_actor(), attacks_used)?;
             }
-            if js::truthy(economy) && resource_spent(economy, "action") {
+            if js::truthy(economy) && unavailable("action") {
+                if command_type == "UseMonsterAction" && command["action_id"] == "tentacles" && context.is_npc_scheduler()
+                    && super::monster_grapple::after_pincers(state, &actor_key) {
+                    return Ok(());
+                }
                 if command_type == "MakeAttack" && is_monk_bonus_attack_context(context) {
                     return Ok(());
                 }

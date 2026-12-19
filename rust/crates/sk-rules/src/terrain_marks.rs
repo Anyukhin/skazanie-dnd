@@ -124,6 +124,10 @@ pub fn cast_cells(scene: &Scene<'_>, command: &Value, spell: &Value) -> Vec<Poin
     if !to.x.is_finite() || !to.y.is_finite() {
         return Vec::new();
     }
+    if let Some(area) = crate::areas::aim::Area::for_cast(scene.state, command, spell, radius) {
+        let center = Point::new((area.center.x + 0.5).floor(), (area.center.y + 0.5).floor());
+        return around(center, reach, |point| area.covers(scene,point,None));
+    }
     let shape = spell.get("areaShape").and_then(Value::as_str);
     if spell.get("areaOrigin").and_then(Value::as_str) == Some("self") && matches!(shape, Some("cone" | "cube")) {
         let Some(origin) = actor_point(scene.state, &actor_id) else { return Vec::new() };
@@ -162,7 +166,11 @@ pub fn cast_mark(state: &Value, command: &Value, spell: &Value, damage_type: &st
     let mut seen = std::collections::BTreeSet::new();
     let mut cells = Vec::new();
     let mut burning = Vec::new();
+    let barriers = crate::spells::globe::barriers(&scene, &js::s(command.get("actor_id")), spell);
     for point in cast_cells(&scene, command, spell) {
+        if crate::spells::globe::excludes(&scene, &barriers, Some(point), None) {
+            continue;
+        }
         if !point.x.is_finite() || !point.y.is_finite() {
             continue;
         }

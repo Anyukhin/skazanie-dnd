@@ -34,6 +34,17 @@ fn narrate(events: &[Value], state: &Value) -> String {
 }
 
 #[test]
+fn readied_spell_is_held_without_naming_it_or_drawing_a_weapon() {
+    let trigger = "враг подойдёт вплотную";
+    let spell = event("ActionReadied", json!({"trigger_label": trigger, "spell_id": "magic-missile", "spell_name": "Волшебная стрела"}), &["hero"]);
+    let text = narrate(&[spell], &state());
+    assert!(text.contains("Лира удерживает заклинание и ждёт, когда враг подойдёт вплотную."));
+    assert!(!text.contains("оружием") && !text.contains("Волшебная стрела"));
+    let attack = event("ActionReadied", json!({"trigger_label": trigger, "item_id": "staff"}), &["hero"]);
+    assert!(narrate(&[attack], &state()).contains("с оружием наготове"));
+}
+
+#[test]
 fn shared_opening_names_the_party_only_when_two_heroes_can_start() {
     let start = |order: &[&str], group: bool, opening: Value| {
         let mut state = party();
@@ -114,6 +125,7 @@ fn encounter_end_is_named_in_russian() {
     let text = |value: Value| encounter_end_text(Some(&value));
     assert_eq!(text(json!("enemies_defeated")), "противники повержены");
     assert_eq!(text(json!("party_defeated")), "отряд пал");
+    assert_eq!(text(json!("party_retreated")), "отряд оторвался от преследователей");
     assert_eq!(encounter_end_text(None), "исход подтверждён");
     assert_eq!(text(json!("some_new_code")), "исход подтверждён");
     assert_eq!(text(json!("стража разняла драку")), "стража разняла драку");
@@ -221,4 +233,19 @@ fn burning_grass_lines_name_only_the_recorded_result() {
     // Ноль урона (иммунитет) — без строки «горит».
     let immune = narrate(&[event("DamageApplied", json!({ "source": "burning-surface", "applied_amount": 0, "raw_amount": 3, "immune": true, "damage_type": "fire" }), &["wolf"])], &state());
     assert!(!immune.contains("горит:"), "{immune}");
+}
+
+#[test]
+fn stormberg_walk_names_doors_in_both_directions() {
+    for (entrance, phrase) in [
+        ("castle", "южные ворота во двор"),
+        ("court", "входит в таверну"),
+        ("tavern", "выходит из «Семи узлов»"),
+        ("south-gate", "возвращается через ворота"),
+    ] {
+        let travel = event("MapLevelChanged", json!({ "arrival_prop_id": format!("stormberg:{entrance}") }), &["hero"]);
+        let line = narrate(&[travel], &state());
+        assert!(line.contains(phrase), "{line}");
+        assert!(!line.contains("лестнице"));
+    }
 }

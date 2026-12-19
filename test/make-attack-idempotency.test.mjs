@@ -63,7 +63,8 @@ function initialState(code, { enemyHp = 100, activeActor = 'hero', withSummon = 
       armor: 13,
       speed: 30,
       alive: true,
-      x: 1,
+      // В пяти футах от цели по прямой. Диагональ превышает досягаемость.
+      x: 2,
       y: 2,
       attackBonus: 8,
       damageDice: 6,
@@ -104,7 +105,7 @@ function initialState(code, { enemyHp = 100, activeActor = 'hero', withSummon = 
       positions: {
         hero: { x: 1, y: 1 },
         enemy: { x: 2, y: 1 },
-        ...(withSummon ? { summon: { x: 1, y: 2 } } : {}),
+        ...(withSummon ? { summon: { x: 2, y: 2 } } : {}),
       },
       conditions: {},
       death: { saving_throws: {}, heroes: {}, campaign_status: 'active' },

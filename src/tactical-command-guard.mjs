@@ -1,4 +1,11 @@
 export function canIssueUiTacticalCommand(combat, command, currentActorId, activeActorIds = [currentActorId]) {
+  const consent = combat?.reaction_window
+  if (consent?.trigger === 'spell-consent' || consent?.trigger === 'throw-consent') {
+    const kind = consent.trigger === 'throw-consent' ? 'throw' : 'spell'
+    if (!consent.id || command?.command_type !== 'UseCombatAction' || consent.id !== command.reaction_window_id) return false
+    if (command.action_id === `withdraw-${kind}`) return consent.source_actor_id === command.actor_id
+    return consent.actor_id === command.actor_id && [`accept-${kind}`, 'decline-reaction'].includes(command.action_id)
+  }
   if (!combat?.active) return true
   if (command?.command_type === 'AttackNpc') return false
   if (['StartCombat', 'ResolveHeroDeath'].includes(command?.command_type)) return true
@@ -21,11 +28,11 @@ export function canIssueUiTacticalCommand(combat, command, currentActorId, activ
 export const ENERVATION_TARGET_REASON = 'Продолжение доступно только для исходной цели'
 
 /**
- * Продолжение «Обессиливания» получает target_id только из server-owned
- * action.effect. Остальные действия не получают клиентского ограничения.
+ * Для «Обессиливания» и «Ведьминого снаряда» повтор возможен только
+ * по исходной цели. Её идентификатор приходит с сервера в action.effect.
  */
 export function combatActionTargetGuard(action, targetId) {
-  if (String(action?.id ?? '') !== 'enervation-repeat') return { allowed: true, reason: null }
+  if (!['enervation-repeat', 'witch-bolt-repeat'].includes(action?.id)) return { allowed: true, reason: null }
   const effect = action?.effect
   if (!effect || typeof effect !== 'object' || Array.isArray(effect)) return { allowed: true, reason: null }
   const sourceTargetId = effect.target_id

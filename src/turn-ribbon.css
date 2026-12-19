@@ -1,0 +1,461 @@
+@import './ribbon-glyphs.css';
+
+/* Общая лента карты и ручной арены. Шаг сетки, ширину листалки и область
+   захвата разделителя использует также расчёт страниц в hotbar-layout. */
+.game-area .turn-rail[data-rows] {
+  --ribbon-edge: color-mix(in srgb, var(--acc) 44%, var(--well));
+  --ribbon-dark: color-mix(in srgb, var(--well) 70%, #080604);
+  /* Расчёт страниц округляет размер плитки до целых пикселей. Дробный шаг на длинном ряду
+     иначе уводит последнюю колонку под разделитель. */
+  --ribbon-base: clamp(36px, min(3vw, 5vh), 48px);
+  --ribbon-size: clamp(36px, var(--ribbon-base) * var(--ui-readable-scale, 1), 64px);
+  --tab-size: calc(clamp(13px, 1.05vw, 17px) * var(--hud-text-scale, 1));
+  --ribbon-line: linear-gradient(90deg, transparent, #b78550 14%, #755030 50%, #b78550 86%, transparent);
+  --ribbon-metal: repeating-conic-gradient(#4e3924 0 1deg, #b58951 1deg 2deg, #51331c 2deg 4deg);
+  --ribbon-rim: 0 0 0 2px #20130c, 0 0 0 3px #9f703d, 0 3px 10px 3px #0009;
+  border-top: 1px solid var(--ribbon-edge);
+  background: linear-gradient(180deg, var(--rail-bg), var(--ribbon-dark));
+  box-shadow: 0 -4px 12px #10090561;
+}
+@supports (width: round(nearest, 1px, 1px)) {
+  .game-area .turn-rail[data-rows] {
+    --ribbon-size: round(nearest, clamp(36px, var(--ribbon-base) * var(--ui-readable-scale, 1), 64px), 1px);
+  }
+}
+.game-area .turn-rail :is(button, summary):focus-visible {
+  outline: 2px solid var(--acc2);
+  outline-offset: -2px;
+}
+.game-area .turn-rail .hotbar-weapons {
+  display: grid;
+  grid-template-columns: repeat(2, var(--ribbon-size));
+  align-content: center;
+  gap: 3px;
+  flex: none;
+}
+.game-area .turn-rail :is(.hotbar-weapon, .hotbar-swap, .hotbar-pin) {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--ribbon-edge);
+  border-radius: 3px;
+  background: linear-gradient(#382d21, #18140f);
+  color: var(--acc2);
+  font: 600 12px/1.1 var(--f-ui);
+}
+.game-area .turn-rail .hotbar-weapon { position: relative; aspect-ratio: 1; background: radial-gradient(ellipse at 42% 60%, #36342b, #09090a); }
+.game-area .turn-rail .hotbar-weapon :is(.combat-icon, .ribbon-glyph) { position: absolute; inset: 0; width: 100%; height: 100%; }
+.game-area .turn-rail .hotbar-weapon strong,
+.game-area .turn-rail .hotbar-heading:not(:focus-visible),
+.game-area .turn-rail .hud-side-title:not(.hud-modes > *) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  overflow: hidden;
+}
+.game-area .turn-rail .hotbar-swap {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 5px;
+  min-height: 24px;
+}
+.game-area .turn-rail .hotbar-pin { width: auto; flex: none; align-self: stretch; padding: 4px; min-height: 24px; border-style: dashed; }
+.game-area .turn-rail :is(.hotbar-weapon, .hotbar-swap, .hotbar-pin):is(:hover:enabled, [aria-pressed=true], .active) {
+  border-color: var(--acc2);
+  box-shadow: inset 0 -2px var(--acc);
+  background: var(--hud-btn-on, var(--acc-soft));
+}
+.game-area .turn-rail :is(.hotbar-weapon, .hotbar-swap):disabled { opacity: .7; }
+.game-area .turn-rail .lab-hero {
+  padding: 0;
+  gap: 5px;
+  justify-items: center;
+  text-align: center;
+  font: 600 13px/1.2 var(--f-ui);
+}
+.game-area .turn-rail .lab-hero meter { height: 10px; }
+.game-area .turn-rail .lab-hero small { color: var(--text2); }
+@media (min-width: 761px) {
+  .game-area .turn-rail[data-rows="5"] { --ribbon-base: clamp(36px, min(3vw, 4vh), 44px); }
+  .game-area .turn-rail[data-rows] {
+    --hud-cell: var(--ribbon-size);
+    isolation: isolate;
+    border: 0;
+    box-shadow: none;
+    background: linear-gradient(#17120e, #0d0b09);
+    text-shadow: 0 1px 3px #000;
+    --hud-portrait: calc(var(--hud-cell) * 2);
+    --hud-hero-w: max(94px, var(--hud-portrait));
+    gap: 0 7px;
+    padding: 4px max(12px, (100% - min(1530px, var(--ribbon-fit, 1530px))) / 2) 5px;
+    grid-template-rows: auto auto auto;
+    grid-template-areas: 'hero tray side' 'hero main side' 'hero decks side';
+  }
+  /* Подложка следует за фактической высотой ряда, включая добавленные ряды. */
+  .game-area .turn-rail[data-rows]::before {
+    content: '';
+    position: relative;
+    inset: auto;
+    grid-column: 1 / -1;
+    grid-row: 2;
+    width: auto;
+    height: auto;
+    margin-inline: -5px;
+    z-index: -1;
+    border: 0;
+    border-radius: 14px;
+    background:
+      var(--ribbon-line) top / 100% 1px no-repeat,
+      var(--ribbon-line) bottom / 100% 1px no-repeat,
+      linear-gradient(#392514de, #0e0b0aed 16%, #100c0aed 80%, #372414de);
+    box-shadow: inset 0 0 0 1px #97704780, inset 0 0 0 3px #100b08, inset 0 0 0 4px #8556306b, 0 3px 9px #08050199;
+  }
+  .game-area .turn-rail::after { content: none; }
+  .game-area[data-roaming=true] .turn-rail[data-rows] {
+    background: transparent;
+    max-width: calc(var(--ribbon-fit, 1530px) + 26px);
+  }
+  .game-area .turn-rail[data-rows] > .hud-tray {
+    padding: 2px 12px;
+    border: 1px solid #936337b5;
+    border-bottom: 0;
+    border-radius: 10px 10px 0 0;
+    background: linear-gradient(#211811f2, #160f0cf0);
+    gap: 3px 8px;
+  }
+  .game-area .turn-rail .hud-tray > * + * { padding-left: 7px; }
+  .game-area .turn-rail .hud-tray .hero-pip { height: 24px; min-width: 32px; }
+  .game-area .turn-rail .hud-tray .hero-pip > span {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .game-area .turn-rail .hud-tray .hero-pip.action.ready .hero-pip-shape {
+    background: radial-gradient(circle at 30% 23%, #dcffbf, #57c98e 58%, #286b61);
+    box-shadow: 0 0 4px #529471;
+  }
+  .game-area .turn-rail .hud-tray .hero-pip.reaction.ready .hero-pip-shape {
+    background: linear-gradient(-45deg, #7872aa, #dfc1ff);
+    transform: rotate(45deg);
+    border-radius: 2px;
+    box-shadow: 0 0 4px #7f47ac;
+  }
+  .game-area .turn-rail .hud-tray .hud-slot:not([aria-pressed=true]) {
+    background: none;
+    border-color: transparent;
+    color: #e6c187;
+  }
+  .game-area .turn-rail .hud-tray .hero-cluster-resources { overflow-x: auto; scrollbar-width: thin; }
+  .game-area .turn-rail[data-rows] > .combat-hotbar {
+    padding: 6px 0;
+    border: 0;
+    box-shadow: none;
+    background: none;
+  }
+  .game-area .turn-rail .hotbar-section,
+  .game-area .turn-rail .hotbar-section.deck {
+    padding-block: 0;
+    gap: 3px 4px;
+    align-content: center;
+  }
+  .game-area .turn-rail .hotbar-actions {
+    min-height: calc(var(--hud-rows) * (var(--hud-cell) + 3px) - 3px);
+    justify-content: flex-start;
+    overscroll-behavior-x: contain;
+    scrollbar-color: #9c744b #17110b;
+  }
+  .game-area .turn-rail .hotbar-pager > button { margin: 0; }
+  .game-area .turn-rail .hotbar-section-divider { width: 16px; margin-inline: var(--ribbon-gap, 0px); }
+  .game-area .turn-rail .hotbar-section-divider[role="separator"]::after {
+    box-sizing: border-box;
+    left: 5px;
+    background: #66311d;
+    border-color: #d3a462;
+  }
+  .game-area .turn-rail .hotbar-section-divider::before {
+    inset-inline: 6px;
+    background: linear-gradient(#61361a, #da813e 22%, #562309 50%, #da813e 78%, #61361a);
+    border-inline: 1px solid #d59d57;
+    clip-path: polygon(0 0,100% 0,74% 40%,100% 50%,74% 60%,100% 100%,0 100%,26% 60%,0 50%,26% 40%);
+  }
+  .game-area .turn-rail .hotbar-section .action-tile:not(.selected):not(:hover),
+  .game-area .turn-rail .hud-reaction:not(.on):not(:hover) {
+    border-color: #8d69456e;
+    border-radius: 2px;
+    background: radial-gradient(ellipse at 50% 70%, #57453690, #100e0df5 94%);
+    box-shadow: inset 0 0 5px #0f0b09;
+  }
+  .game-area .turn-rail .hotbar-section .action-tile:enabled:is(:hover, :focus-visible) {
+    border-color: #f3cb85;
+    box-shadow: inset 0 0 0 1px #6e4224;
+  }
+  .game-area .turn-rail .hotbar-section .action-tile:is(.selected, :focus-visible) > .ribbon-glyph {
+    outline: 2px solid var(--acc2);
+    outline-offset: -2px;
+  }
+  .game-area .turn-rail .hotbar-section .action-tile > .tile-level {
+    inset: 1px auto auto 1px;
+    padding: 0 1px;
+    border: 0;
+    background: #180e0cd9;
+    color: #ffe8c5;
+    font: 700 10px/1.1 var(--f-serif);
+  }
+  .game-area .turn-rail .hotbar-section .action-tile > .tile-conc {
+    top: 50%;
+    transform: translateY(-50%);
+    right: 2px;
+    background-color: #140f0b;
+  }
+  .game-area .turn-rail .hotbar-section .action-tile > em {
+    inset: 1px 1px auto auto;
+    border-radius: 2px;
+    padding-inline: 2px;
+    font-size: clamp(11px, calc(var(--hud-cell) * .27), 15px);
+  }
+  .game-area .turn-rail .hotbar-section .action-tile[data-shortcut]::after {
+    content: attr(data-shortcut);
+    position: absolute;
+  }
+  .game-area .turn-rail .hotbar-section .action-tile:is([data-shortcut], [data-hotkey])::after {
+    bottom: 1px;
+    right: 1px;
+    z-index: 5;
+    pointer-events: none;
+    color: var(--text);
+    font: 700 clamp(10px, calc(var(--hud-cell) * .24), 13px)/1 var(--f-ui);
+    text-shadow: 0 1px 3px #000;
+  }
+  .game-area .turn-rail .hotbar-section .action-tile .action-cost::before {
+    left: 3px;
+    bottom: 2px;
+  }
+  .game-area .turn-rail .hotbar-section .action-tile .mechanics-support-badge {
+    left: 3px;
+    bottom: 13px;
+  }
+  .game-area .turn-rail .hud-panel-tools {
+    grid-template-columns: 24px;
+    grid-auto-rows: clamp(21px, calc(var(--hud-cell) / 2), 26px);
+    gap: 1px;
+    margin-left: 4px;
+  }
+  .game-area .turn-rail .hud-panel-tools > .hotbar-detail { align-self: stretch; margin: 0; height: auto; }
+  .game-area .turn-rail .hud-panel-tools > button,
+  .game-area .turn-rail .hud-panel-tools .hotbar-detail > summary {
+    width: 24px;
+    height: 100%;
+    min-height: 20px;
+    margin: 0;
+    border: 1px solid #906338;
+    border-radius: 50%;
+    background: linear-gradient(#302315, #130e09);
+  }
+  .game-area .turn-rail > .hotbar-decks { justify-content: center; }
+  .game-area .turn-rail > .hotbar-decks > .hotbar-tabs {
+    gap: 0;
+    max-width: 100%;
+    border-radius: 0 0 10px 10px;
+    scrollbar-width: thin;
+    background: var(--ribbon-line) bottom / 100% 1px no-repeat, linear-gradient(#211811f2, #160f0cf0);
+    box-shadow: 0 2px 9px #0007;
+  }
+  .game-area .turn-rail > .hotbar-decks > .hotbar-tabs button + button { border-left: 1px solid #6c4a2b94; }
+  .game-area .turn-rail > .hotbar-decks > .hotbar-tabs button {
+    min-height: 26px;
+    height: auto;
+    padding: 3px clamp(6px, .7vw, 14px);
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: none;
+    color: var(--text2);
+    font: 600 var(--tab-size)/1.1 var(--f-serif);
+  }
+  .game-area .turn-rail > .hotbar-decks > .hotbar-tabs button.icon-tab { width: 30px; }
+  .game-area .turn-rail > .hotbar-decks > .hotbar-tabs button.active {
+    color: #fff3ce;
+    box-shadow: inset 0 1px #edba79;
+    background: radial-gradient(ellipse at 50% 0%, #96502c, #522414bd 65%, transparent);
+  }
+  .game-area .turn-rail > .hotbar-decks > .hotbar-tabs button:hover:enabled { color: var(--acc2); }
+  .game-area .turn-rail[data-rows] > .turn-rail-side { gap: 8px; }
+  .game-area .turn-rail[data-rows] .turn-rail-side .hotbar-hero-cluster {
+    gap: 4px;
+    padding: 0;
+    border: none;
+    background: none;
+    box-shadow: none;
+  }
+  .game-area .turn-rail-side .hud-reaction-grid {
+    grid-template-columns: repeat(var(--reaction-cols, 1), var(--hud-cell));
+    gap: 4px;
+  }
+  .game-area .turn-rail-side .hud-reaction { width: var(--hud-cell); height: var(--hud-cell); }
+  .game-area .turn-rail-side .hud-reaction .combat-icon { width: 100%; height: 100%; }
+  .game-area .turn-rail[data-rows] .turn-rail-side .end-turn-ring {
+    width: max(94px, calc(2.2 * var(--hud-cell)));
+    height: auto;
+    aspect-ratio: 1;
+  }
+  .game-area .turn-rail-side .end-turn-ring {
+    border-radius: 50%;
+    background: var(--ribbon-metal);
+    box-shadow: var(--ribbon-rim);
+  }
+  .game-area .turn-rail-side .end-turn-ring circle { stroke-width: 4; }
+  .game-area .turn-rail-side .end-turn-ring .fill { stroke: #e7bd77; }
+  .game-area .turn-rail-side .end-turn-ring .track { stroke: #5f4c37; }
+  .game-area .turn-rail-side .end-turn-ring .end-turn-hotbar {
+    width: 84%;
+    height: 84%;
+    border: 1px solid #f4c985;
+    box-shadow: 0 0 0 1px #3a240f, inset 0 0 0 2px #190e08, inset 0 0 10px #000;
+    background: radial-gradient(ellipse at 50% 35%, #85522a, #4c2816 48%, #180f0b 82%);
+    color: #fff0c7;
+    font: 600 clamp(13px, calc(var(--hud-cell) * .35), 17px)/1 var(--f-serif);
+  }
+  .game-area .turn-rail-side .end-turn-ring .end-turn-hotbar:hover:enabled {
+    background: radial-gradient(ellipse at 50% 35%, #a3622f, #673c1f 48%, #241609 82%);
+  }
+  .game-area .turn-rail-side .end-turn-ring .end-turn-hotbar > span { padding: 0; }
+  .game-area .turn-rail-side :is(.end-turn-tag, .end-turn-move) {
+    padding: 0;
+    border: none;
+    background: none;
+    font: 600 calc(11px * var(--hud-text-scale, 1))/1.2 var(--f-ui);
+  }
+  .game-area .turn-rail-hero .hud-portrait-frame,
+  .game-area .turn-rail .lab-medallion {
+    position: relative;
+    display: block;
+    overflow: hidden;
+    border: 1px solid #c49256;
+    border-radius: 50%;
+    width: var(--hud-portrait);
+    height: var(--hud-portrait);
+    background: var(--ribbon-metal);
+    box-shadow: var(--ribbon-rim);
+  }
+  .game-area .turn-rail-hero .hud-portrait-frame > .hud-portrait,
+  .game-area .turn-rail .lab-medallion > :is(img, .hud-portrait) {
+    position: absolute;
+    inset: 4px;
+    width: calc(100% - 8px);
+    height: calc(100% - 8px);
+    border: 1px solid #f4c985;
+    border-radius: 50%;
+    box-shadow: 0 0 0 2px #302018;
+    overflow: hidden;
+    background-color: #1a110c;
+    background-size: 200%;
+    object-fit: cover;
+  }
+  .game-area .turn-rail .lab-medallion > img { padding: 8% 12% 22%; object-fit: contain; }
+  .game-area .turn-rail .lab-medallion .hud-portrait > img { width: 100%; height: 100%; object-fit: cover; }
+  .game-area .turn-rail-hero .hud-portrait-hp,
+  .game-area .turn-rail .lab-vital {
+    position: absolute;
+    inset: auto 4px 4px;
+    height: 36%;
+    border-radius: 0 0 50% 50% / 0 0 100% 100%;
+    display: grid;
+    place-items: center;
+    background: linear-gradient(transparent, #7a0d04cb 45%, #270400);
+    color: #fff4d9;
+    font: 700 clamp(13px, 1.15vw, 17px)/1 var(--f-serif);
+    text-shadow: 0 1px 3px #000;
+  }
+  .game-area .turn-rail .lab-hero meter { position: absolute; clip-path: inset(50%); width: 1px; }
+  .game-area .turn-rail .lab-medallion { grid-row: 2; }
+  .game-area .turn-rail .lab-hero { gap: 9px; }
+  .game-area .turn-rail .end-turn-dock { gap: 10px; }
+  .game-area .turn-rail .end-turn-dock :is(.end-turn-tag, .end-turn-move) { position: relative; z-index: 1; }
+  .game-area .turn-rail .lab-hero strong { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .game-area .turn-rail-hero .hud-identity strong { font-size: 15px; }
+  .game-area .turn-rail-hero .hud-actions > button { height: 25px; padding-inline: 3px; font-size: 12px; }
+}
+@media (min-width: 1601px) {
+  .game-area:not(.lab-field) .turn-rail[data-rows] { --hud-hero-w: calc(var(--hud-portrait) + 207px); }
+  .game-area .turn-rail > .turn-rail-hero > .player-hud { gap: 3px 9px; }
+}
+/* На стенде и в городе нет видимой колонки чата. Сохраняем портрет
+   и на планшете, где обычная боевая раскладка уступает место чату. */
+@media (min-width: 901px) and (max-width: 1133px) {
+  .game-area:is(.lab-field, [data-roaming=true]) > .turn-rail[data-rows] {
+    grid-template-columns: var(--hud-hero-w) minmax(0, 1fr) auto;
+    grid-template-areas: 'hero tray side' 'hero main side' 'hero decks side';
+  }
+  .game-area:is(.lab-field, [data-roaming=true]) > .turn-rail[data-rows] > .turn-rail-hero { display: grid; }
+}
+@media (max-width: 760px) {
+  .game-area .turn-rail[data-rows] { padding: 6px; gap: 5px; }
+  .game-area .turn-rail .hotbar-main { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
+  .game-area .turn-rail .hotbar-weapons { display: flex; gap: 4px; order: -1; width: fit-content; }
+  .game-area .turn-rail .hotbar-actions-shell { align-self: stretch; }
+  .game-area .turn-rail .hotbar-weapons > button { flex: none; }
+  .game-area .turn-rail .hotbar-section + .hotbar-section-divider + .hotbar-section {
+    border-left: 1px solid var(--ribbon-edge);
+    padding-left: 6px;
+  }
+  .game-area .turn-rail .hotbar-section .action-tile > :is(.tile-level, .tile-conc) {
+    position: absolute;
+    z-index: 5;
+    left: 2px;
+    top: 2px;
+    padding: 1px 2px;
+    color: #ffe8c5;
+    background: #180e0cd9;
+    font: 700 11px/1 var(--f-serif);
+    pointer-events: none;
+  }
+  .game-area .turn-rail .hotbar-section .action-tile > .tile-conc {
+    inset: 20px 2px auto auto;
+    width: 9px;
+    height: 9px;
+    padding: 0;
+    border: 1px solid var(--acc2);
+    border-radius: 50%;
+  }
+  .game-area .turn-rail .hotbar-section .action-tile > .tile-conc.holding { background: var(--acc2); }
+  .game-area .turn-rail .hud-reaction {
+    border: 1px solid var(--ribbon-edge);
+    background: var(--ribbon-dark);
+    padding: 2px;
+  }
+  .game-area .turn-rail .hotbar-weapon { width: 38px; }
+  .game-area .turn-rail .hotbar-swap { width: auto; padding-inline: 10px; }
+  .game-area .turn-rail .lab-hero { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .game-area .turn-rail .lab-medallion { display: flex; align-items: center; gap: 4px; }
+  .game-area .turn-rail .lab-medallion :is(img, .hud-portrait) { width: 32px; height: 32px; border-radius: 50%; background-size: 200%; }
+  .game-area .turn-rail .lab-hero meter { width: 64px; }
+}
+
+.game-area .turn-rail .hotbar-section .action-tile > .tile-upgrade {
+  position: absolute;
+  z-index: 5;
+  top: 0;
+  right: 1px;
+  color: #fff3d3;
+  font: 700 clamp(14px, calc(var(--ribbon-size) * .36), 19px)/1 var(--f-ui);
+  text-shadow: 0 1px 2px #100907, 0 0 3px #000;
+  pointer-events: none;
+}
+.game-area .turn-rail .hotbar-weapon:not(:has(.combat-icon, .ribbon-glyph))::before {
+  content: '—';
+  color: var(--text2);
+}
+.game-area .turn-rail .hotbar-heading:focus-visible {
+  z-index: 6;
+  width: max-content;
+  max-width: 100%;
+  height: auto;
+  padding: 2px;
+  background: var(--rail-bg);
+}

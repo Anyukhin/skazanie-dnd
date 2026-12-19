@@ -178,6 +178,27 @@ mod tests {
     }
 
     #[test]
+    fn core_catalog_keeps_the_ritual_book_distinct_from_class_spells() {
+        let mut fighter = hero("fighter", &[], &[]);
+        fighter["creationBenefits"] = json!({"ritual_book": {"source": "ritual-caster", "class_key": "wizard", "ability": "int", "rituals": ["detect-magic"]}});
+        fighter["hp"] = json!(20);
+        fighter["maxHp"] = json!(20);
+        fighter["x"] = json!(0);
+        fighter["y"] = json!(0);
+        let mut state = state();
+        state["catalog_policy_id"] = json!(sk_ruleset::catalog_policy::PHB_2014_CORE);
+        state["players"] = json!([fighter]);
+        state["partyMemberIds"] = json!(["mira"]);
+        state["scene"] = json!({"turn":1,"cells":[{"x":0,"y":0,"type":"floor","revealed":true}]});
+        let context = crate::context::Context::from_json(&json!({"allowedActorIds":["mira"],"serverAuthoritativeCombat":true}));
+        let mut ids = crate::context::sequence_uuids("ritual");
+        let mut command = json!({"command_type":"CastSpell","actor_id":"mira","spell_id":"detect-magic","as_ritual":true,"server_authoritative":true});
+        crate::validate::validate_command(&command, &state, &context, &mut ids).expect("запись в книге даёт право на ритуал");
+        command["as_ritual"] = json!(false);
+        assert_eq!(crate::validate::validate_command(&command, &state, &context, &mut ids).unwrap_err().code(), Some("SPELL_NOT_AVAILABLE"));
+    }
+
+    #[test]
     fn ritual_caster_feat_casts_only_from_its_book() {
         let mut fighter = hero("fighter", &[], &[]);
         fighter["creationBenefits"] = json!({ "ritual_book": { "source": "ritual-caster", "class_key": "wizard", "ability": "int", "rituals": ["detect-magic", "find-familiar"] } });

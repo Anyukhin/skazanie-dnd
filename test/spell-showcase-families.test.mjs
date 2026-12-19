@@ -150,6 +150,74 @@ test('3D: в каталоге нет пустых и полностью один
   assert.deepEqual([...groups.values()].filter(group => group.length > 1), [])
 })
 
+test('3D: экспорт Blender образует объёмные сетки, все части используются в игре', () => {
+  const meshes = JSON.parse(readFileSync(new URL('../src/spell-sculptures.json', import.meta.url), 'utf8'))
+  const seen = new Set()
+  for (const spell of catalog) {
+    const effect = spell.id === 'guardian-of-faith'
+      ? board3d.createPersistentSpellEffect3D({ id: 'guardian', kind: 'area', spellId: spell.id, center: { x: 7, y: 4 } }, actors, MAP)
+      : board3d.createSpellEffect3D(cueFor(spell), actors, MAP)
+    assert.ok(effect, spell.id)
+    effect.update(.8)
+    effect.group.traverseVisible(mesh => {
+      if (!mesh.name.startsWith('spell:')) return
+      const shape = mesh.name.slice('spell:'.length)
+      const { vertices, indices } = meshes[shape]
+      const { geometry } = mesh
+      assert.equal(vertices.length, geometry.attributes.position.count * 4, shape)
+      assert.equal(indices.length, geometry.index.count, shape)
+      assert.ok(indices.length % 3 === 0 && indices.every(i => Number.isInteger(i) && i >= 0 && i < vertices.length / 4))
+      assert.ok(geometry.attributes.color.array.every(Number.isFinite))
+      geometry.computeBoundingBox()
+      for (const axis of ['x', 'y', 'z']) assert.ok(geometry.boundingBox.max[axis] > geometry.boundingBox.min[axis], shape)
+      seen.add(shape)
+    })
+    effect.dispose()
+  }
+  assert.deepEqual([...seen].sort(), Object.keys(meshes).sort())
+})
+
+test('3D: стена растёт вдоль подтверждённого ряда, нет секций в тумане, отключение движения оставляет форму', () => {
+  const cells = [3, 4, 5, 6, 7].map(y => ({ x: 8, y }))
+  const cue = cueFor(catalog.find(spell => spell.id === 'wall-of-ice'), { cells, origin: actors[0], shape: 'line', center: cells[2] })
+  const wall = board3d.createSpellEffect3D(cue, actors, MAP)
+  const layer = wall.group.getObjectByName('spell:glacier')
+  assert.ok(layer?.isInstancedMesh)
+  assert.equal(layer.count, cells.length)
+  wall.update(.4)
+  const early = drawn(layer)
+  wall.update(.85)
+  assert.equal(drawn(layer), cells.length)
+  assert.ok(early < drawn(layer))
+  const transforms = Array.from({ length: layer.count }, (_, i) => layer.instanceMatrix.array.slice(i * 16, (i + 1) * 16))
+  assert.deepEqual(transforms.map(m => [m[12], m[14]]).sort(), cells.map(({ x, y }) => [x + .5, y + .5]).sort())
+  assert.ok(transforms.every(m => Math.abs(m[0]) < .001 && Math.abs(m[2]) > .5), 'локальная ось X повёрнута вдоль ряда')
+  wall.dispose()
+  const fog = map(value => setCell(value, 8, 5, { revealed: false }))
+  assert.equal(board3d.createSpellEffect3D(cue, actors, fog)?.group.getObjectByName('spell:glacier'), undefined)
+  const quiet = board3d.createSpellEffect3D({ ...cue, motion: 'reduced' }, actors, MAP)
+  const still = quiet.group.getObjectByName('spell:glacier')
+  quiet.update(.2)
+  const first = still.instanceMatrix.array.slice()
+  assert.equal(drawn(still), cells.length)
+  quiet.update(.85)
+  assert.deepEqual(still.instanceMatrix.array, first)
+  quiet.dispose()
+})
+
+test('3D: Длань Бигби не появляется на скрытой цели и не изображает захват при промахе', () => {
+  const cue = cueFor(catalog.find(spell => spell.id === 'bigby-s-hand'), { targetId: 'foe', targetIds: ['foe'] })
+  const fog = map(value => setCell(value, 7, 6, { revealed: false }))
+  assert.equal(board3d.createSpellEffect3D(cue, actors, fog), null)
+  const miss = board3d.createSpellEffect3D({ ...cue, targetOutcomes: { foe: 'miss' } }, actors, MAP)
+  assert.equal(miss?.group.getObjectByName('spell:hand'), undefined)
+  miss?.dispose()
+  const hit = board3d.createSpellEffect3D(cue, actors, MAP)
+  hit.update(.82)
+  assert.equal(drawn(hit.group.getObjectByName('spell:hand')), 1)
+  hit.dispose()
+})
+
 test('3D: волны «Левитации» поднимаются, перья «Падения пёрышком» опускаются, буферы освобождаются', () => {
   for (const [id, direction] of [['levitate', 1], ['feather-fall', -1]]) {
     const cue = cueFor(catalog.find(spell => spell.id === id), { targetId: 'ally', targetIds: ['ally'] })
@@ -168,6 +236,68 @@ test('3D: волны «Левитации» поднимаются, перья �
     effect.dispose()
     assert.equal(disposed.size, layers.length, id)
   }
+})
+
+test('3D: объём без двойного рисунка, текстуры и матрицы переиспользуются и освобождаются, в режиме без движения свечения нет', () => {
+  for (const id of ['fly', 'fireball', 'magic-missile', 'ice-knife', 'chain-lightning', 'hold-person']) {
+    const cue = cueFor(catalog.find(spell => spell.id === id), { targetIds: ['foe'], targetId: 'foe' })
+    for (const motion of ['full', 'reduced']) {
+      const effect = board3d.createSpellEffect3D({ ...cue, motion }, actors, MAP)
+      assert.ok(effect, id)
+      const full = motion === 'full'
+      assert.equal(effect.group.userData.astohanPrimary === true, full, id)
+      if (id === 'fireball') assert.equal(effect.group.userData.ownsAreaSurface === true, full)
+      const resources = new Set()
+      const textures = () => effect.group.children.map(mesh => mesh.material?.map).filter(Boolean)
+      const before = textures()
+      assert.equal(before.length > 0, full, id)
+      for (const mesh of effect.group.children) {
+        if (mesh.isInstancedMesh) resources.add(mesh)
+        if (mesh.material) resources.add(mesh.material)
+        if (mesh.geometry) resources.add(mesh.geometry)
+        if (mesh.material?.map) resources.add(mesh.material.map)
+      }
+      const disposed = new Map()
+      for (const resource of resources) resource.addEventListener('dispose', () => disposed.set(resource, (disposed.get(resource) ?? 0) + 1))
+      for (const progress of [.08, .39, .56, .71, .86, .98, 1]) {
+        effect.update(progress)
+        const now = textures()
+        assert.equal(now.length, before.length)
+        now.forEach((value, i) => assert.equal(value, before[i], id))
+        assert.ok(drawCalls(effect) <= 16, id)
+        for (const mesh of effect.group.children) {
+          if (mesh.instanceMatrix) assert.ok(mesh.instanceMatrix.array.every(Number.isFinite), id)
+        }
+      }
+      effect.dispose()
+      assert.equal(disposed.size, resources.size, id)
+      assert.ok([...disposed.values()].every(count => count === 1), id)
+    }
+  }
+})
+
+test('3D: у «Полёта» две стороны раскрываются от плеч и остаются на получателе, скрытая цель не получает крыльев', () => {
+  const cue = cueFor(catalog.find(spell => spell.id === 'fly'), { targetId: 'ally', targetIds: ['ally'] })
+  const effect = board3d.createSpellEffect3D(cue, actors, MAP)
+  const feathers = effect.group.children.find(mesh => mesh.geometry.attributes.color?.itemSize === 4)
+  assert.ok(feathers?.isInstancedMesh)
+  const spread = phase => {
+    effect.update(phase)
+    const a = feathers.instanceMatrix.array
+    let left = Infinity, right = -Infinity
+    for (let i = 0; i < feathers.count; i++) {
+      const x = a[i * 16 + 12] + a[i * 16]
+      left = Math.min(left, x)
+      right = Math.max(right, x)
+    }
+    assert.ok(Math.abs((left + right) / 2 - 3.5) < .05)
+    return right - left
+  }
+  const early = spread(.24), peak = spread(.71)
+  assert.ok(peak > 2.8 && peak > early * 1.65)
+  assert.equal(spread(.24), early, 'повтор фазы восстанавливает тот же размах')
+  effect.dispose()
+  assert.equal(board3d.createSpellEffect3D(cue, actors, map(value => setCell(value, 3, 7, { revealed: false }))), null)
 })
 
 test('3D: залп сохраняет число снарядов, скрытой и заблокированной цели не достаётся эффект', () => {
@@ -488,5 +618,49 @@ test('2D: у каждой карточки свой рисунок на одно
       assert.ok(!seen.has(trace), spell.id + ' повторяет ' + seen.get(trace))
       seen.set(trace, spell.id)
     }
+  }
+})
+
+test('3D: воспоминание идёт двумя переплетёнными нитями, подчинение натягивает одну, туман скрывает связь', () => {
+  const hidden = map(value => setCell(value, 5, 6, { revealed: false }))
+  for (const [id, strands] of [['modify-memory', 2], ['dominate-person', 1]]) {
+    const cue = cueFor(catalog.find(spell => spell.id === id), { targetId: 'foe', targetIds: ['foe'] })
+    for (const board of [MAP, hidden]) {
+      const fx = board3d.createSpellEffect3D(cue, actors, board)
+      fx.update(.65)
+      const thread = fx.group.children.find(mesh => mesh.geometry?.type === 'CylinderGeometry')
+      assert.ok(thread?.isInstancedMesh)
+      if (board === hidden) assert.equal(drawn(thread), 0)
+      else {
+        const a = thread.instanceMatrix.array
+        const knots = new Map()
+        for (let i = 0; i < thread.count; i++) {
+          const offset = i * 16
+          if (!Math.hypot(a[offset], a[offset + 1], a[offset + 2])) continue
+          const x = a[offset + 12]
+          if (x <= 2.5) continue
+          if (!knots.has(x)) knots.set(x, new Set())
+          knots.get(x).add(a[offset + 13] + ',' + a[offset + 14])
+        }
+        assert.ok(knots.size > 2)
+        assert.ok([...knots.values()].every(points => points.size === strands), id)
+      }
+      fx.dispose()
+    }
+  }
+})
+
+test('3D: малая иллюзия расходится отражениями, маскировка остаётся единой маской', () => {
+  for (const [id, count] of [['minor-illusion', 3], ['disguise-self', 1]]) {
+    const cue = cueFor(catalog.find(spell => spell.id === id), { targetId: 'mage', targetIds: ['mage'] })
+    const fx = board3d.createSpellEffect3D(cue, actors, MAP)
+    fx.update(.81)
+    const masks = fx.group.getObjectByName('spell:mask')
+    assert.equal(drawn(masks), count)
+    if (count === 3) {
+      const xs = Array.from({ length: count }, (_, i) => masks.instanceMatrix.array[16 * i + 12])
+      assert.ok(Math.max(...xs) - Math.min(...xs) > 1.5)
+    }
+    fx.dispose()
   }
 })

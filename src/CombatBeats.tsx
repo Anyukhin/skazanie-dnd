@@ -1,10 +1,66 @@
 import { Dices } from 'lucide-react'
 import type { ReactNode } from 'react'
+import { useRef, useState } from 'react'
+import './chronicle-reading.css'
 import { battleEventText, damageAmountText } from './app-shared'
 import { battleRollPlate, combatBeatGroups, type BattleRollPlate } from './combat-readability'
 import type { BattleEvent, GameState } from './types'
 
 const MODE_LABELS = { advantage: 'преимущество', disadvantage: 'помеха' } as const
+
+function focusStrike(node: HTMLDivElement | null) {
+  node?.focus({ preventScroll: true })
+}
+
+/** Расчёт занимает место списка и не закрывает дополнительную часть карты. */
+export function MiniBattleLog({ events, nameOf, onOpenChat }: {
+  events: readonly BattleEvent[]
+  nameOf: (id?: string) => string | undefined | null
+  onOpenChat: () => void
+}) {
+  const [selectedId, select] = useState<string>()
+  const opener = useRef<HTMLButtonElement | null>(null)
+  const recent = events.filter(event => event.type === 'attack' && event.roll).slice(-3)
+  if (!recent.length) return null
+  const selected = recent.find(event => event.id === selectedId)
+  const plate = selected && battleRollPlate(selected)
+  const participant = (id?: string) => {
+    const name = nameOf(id)
+    return name && name !== id ? name : 'Участник'
+  }
+  const who = (event: BattleEvent) => `${participant(event.actorId)} → ${participant(event.targetId)}`
+  function back() {
+    select(undefined)
+    requestAnimationFrame(() => opener.current?.focus())
+  }
+  return <section className="board-mini-log chronicle-strikes" aria-label="Журнал боя"
+    onKeyDown={event => {
+      if (selected && event.key === 'Escape') {
+        event.stopPropagation()
+        back()
+      }
+    }}>
+    <header><b title={selected && who(selected)}>{selected ? who(selected) : 'Журнал боя'}</b>{selected
+      ? <button type="button" className="game-action is-compact" onClick={back}>К списку</button>
+      : <button type="button" className="game-action is-compact" onClick={onOpenChat}>Открыть чат</button>}</header>
+    <div className="chronicle-strikes-body">
+      {recent.map(event => {
+        const roll = event.roll!
+        const tone = !roll.hit ? 'miss' : event.critical ? 'crit' : 'hit'
+        return <button type="button" key={event.id} className="board-mini-log-row" style={selected ? { visibility: 'hidden' } : undefined}
+          title={`Разобрать удар · ${who(event)}`} onClick={e => { opener.current = e.currentTarget; select(event.id) }}>
+          <span>{who(event)}</span><small>{roll.total}{roll.difficulty != null && ` против КД ${roll.difficulty}`}</small>
+          <em className={tone}>{!roll.hit ? 'промах' : event.critical ? 'крит' : !event.damage ? 'попадание' : ''}{roll.hit && event.damage ? ` −${event.damage}` : ''}</em>
+        </button>
+      })}
+      {selected && plate && <div className="chronicle-strike-detail" role="group" aria-label={who(selected)} tabIndex={0} ref={focusStrike}>
+        <BattleRollPlateView plate={plate} />
+        <span>{selected.itemName || selected.actionName || selected.spellName}</span>
+        {!!selected.preventedDamage && <span>Предотвращено урона · {selected.preventedDamage}</span>}
+      </div>}
+    </div>
+  </section>
+}
 
 /** Плашка броска текстом — для `aria-label` и для тестов раскладки. */
 export function battleRollPlateText(plate: BattleRollPlate): string {

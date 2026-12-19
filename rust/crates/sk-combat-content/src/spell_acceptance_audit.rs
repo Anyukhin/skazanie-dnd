@@ -349,11 +349,11 @@ fn inspect_basic_spell_evidence(record: Option<&Value>, fingerprints: &Map<Strin
     if card_ids != expected {
         push_problem(&mut result, "Нужен точный набор проверенных профилей 2014 без удаления и добавления ID.");
     }
-    let scenarios_expected: Vec<(String, String, String)> = scenario_triples(&COMMON_SCENARIOS).into_iter().chain(scenario_triples(&BASIC_SCENARIOS)).collect();
     for card in cards {
         let card = Some(card);
         let spell_id = prop(card, "spellId");
         let label = jsv::string(spell_id);
+        let scenarios_expected = basic_scenarios(&label);
         let raw = array(catalog.get("spells")).iter().find(|spell| jsv::strict_eq(spell.get("id"), spell_id));
         let source = |key: &str| jsv::path(card, &["source", key]);
         let length_truthy = |key: &str| jsv::length(prop(card, key)).is_some_and(|length| length > 0);
@@ -418,6 +418,14 @@ fn set_nested(card: &mut Map<String, Value>, key: &str, field: &str, value: Valu
     }
 }
 
+fn basic_scenarios(id: &str) -> Vec<(String, String, String)> {
+    scenario_triples(&COMMON_SCENARIOS)
+        .into_iter()
+        .chain(scenario_triples(&BASIC_SCENARIOS))
+        .chain(scenario_triples(array(pilot(id).and_then(|entry| entry.get("scenarios")))))
+        .collect()
+}
+
 fn apply_basic_spell_evidence(card: &mut Map<String, Value>, record: &Value, inspection: &Value) {
     card.insert("evidenceRecord".into(), inspection.clone());
     if !is_str(inspection.get("status"), "current") {
@@ -453,9 +461,8 @@ fn apply_basic_spell_evidence(card: &mut Map<String, Value>, record: &Value, ins
     card.insert("remaining".into(), json!([]));
     set_nested(card, "dependencies", "status", Value::from("verified"));
     let runs = array(record.get("runs"));
-    let scenarios: Vec<Value> = scenario_triples(&COMMON_SCENARIOS)
+    let scenarios: Vec<Value> = basic_scenarios(&js::s(spell_id.as_ref()))
         .into_iter()
-        .chain(scenario_triples(&BASIC_SCENARIOS))
         .map(|(id, dimension, description)| {
             let saved_scenario = array(saved.get("scenarios")).iter().find(|scenario| is_str(scenario.get("id"), &id));
             let evidence: Vec<Value> = array(saved_scenario.and_then(|scenario| scenario.get("runIds")))

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { auditCombatPresentation } from '../tools/audit-combat-presentation.mjs'
+import { canonicalCombatSpellFor } from '../server/combat-spells.mjs'
 
 test('аудит перечисляет весь spell corpus, canonical weapons и actor models', async () => {
   const report = await auditCombatPresentation()
@@ -28,6 +29,9 @@ test('аудит перечисляет весь spell corpus, canonical weapons
   assert.ok(report.equipmentModels.some((model) => model.key === 'bagpipes' && model.category === 'accessory' && model.modelExists), 'музыкальный фокус не должен считаться оружием')
   assert.equal(report.spells.find((spell) => spell.id === 'guardian-of-faith')?.mechanicsSupport, 'partial')
   assert.deepEqual(report.mechanicsSupport, { partial: 255, heuristic: 179, 'ruling-only': 5 })
+  for (const spell of report.spells) {
+    assert.equal(spell.mechanicsSupport, canonicalCombatSpellFor(spell.id, 'srd_5_2_1').mechanicsSupport, spell.id)
+  }
   assert.equal(report.counts.unsupportedSpellMechanics, 184)
   assert.equal(report.presentationReview.status, 'pending', 'структурный PASS не подтверждает просмотр или уникальность эффектов')
   assert.ok(report.presentationReview.configuredVisualProfiles <= report.counts.spells)

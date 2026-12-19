@@ -275,18 +275,9 @@ test('player combat API is server-authoritative, bounded, and durable across res
   assert.equal(startState.activePlayerId, 'hero')
   assert.ok((started.body.mechanics ?? []).length <= 20, 'start scheduling must be bounded')
   assert.ok((started.body.npc_turns ?? []).length <= 4, 'start scheduling must not loop NPC turns')
-  let clockRoom = null
-  for (let attempt = 0; attempt < 40; attempt += 1) {
-    clockRoom = await request(baseUrl, '/api/rooms/AUTH-COMBAT', { cookie: playerCookie })
-    assertStatus(clockRoom, 200, log)
-    if (clockRoom.body.state.turn_clock) break
-    await new Promise((resolve) => setTimeout(resolve, 25))
-  }
-  assert.deepEqual(clockRoom.body.state.turn_clock.actor_ids, ['hero'])
-  assert.ok(Date.parse(clockRoom.body.state.turn_clock.deadline_at) > Date.parse(clockRoom.body.state.turn_clock.started_at))
-
   const beforeRejected = await request(baseUrl, '/api/rooms/AUTH-COMBAT', { cookie: playerCookie })
   assertStatus(beforeRejected, 200, log)
+  assert.equal(beforeRejected.body.state.turn_clock, null)
   const rejectedVersion = beforeRejected.body.state.state_version
   const rejectedEnemyStatus = actor(beforeRejected.body.state, 'sentinel').healthStatus
   assert.equal(actor(beforeRejected.body.state, 'sentinel').hp, undefined)
@@ -515,6 +506,7 @@ test('player combat API is server-authoritative, bounded, and durable across res
   assert.equal(meAfterRestart.body.user.email, 'player@authoritative-combat.test')
   const roomAfterRestart = await request(baseUrl, '/api/rooms/AUTH-COMBAT', { cookie: playerCookie })
   assertStatus(roomAfterRestart, 200, log)
+  assert.equal(roomAfterRestart.body.state.turn_clock, null)
   assert.deepEqual(stableCombatProjection(roomAfterRestart.body.state), stableCombatProjection(finalState))
   assert.equal((await readMap(roomAfterRestart.body.state.scene.map)).cellAt(0, 0)?.moveCost, 2)
 
@@ -752,6 +744,7 @@ for (const withResistance of [false, true]) test(`площадной урон${w
   await server.restart()
   baseUrl = server.baseUrl
   const restored = await request(baseUrl, '/api/rooms/AUTH-COMBAT', { cookie: cookies.target })
+  assert.equal(restored.body.state.turn_clock, null)
   assert.deepEqual(restored.body.state.mechanics.combat.reaction_window, window, 'после restart сохранены то же окно и тот же ожидаемый урон')
   const resolved = await command(baseUrl, cookies.target, 'take-elemental-reaction', reaction)
   assertStatus(resolved, 200, log)

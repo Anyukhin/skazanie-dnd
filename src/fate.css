@@ -1,0 +1,75 @@
+dialog.fate-view {
+  position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none;
+  padding: 0; margin: 0; border: 0; overflow: auto; overscroll-behavior: contain;
+  color: var(--text); font: 500 calc(18px * var(--hud-text-scale, 1))/1.32 var(--f-ui);
+  background: linear-gradient(90deg, #0e0b09fa, #0e0b09bd 34%, transparent 76%),
+    linear-gradient(0deg,#0d0906d9,transparent 58%), var(--fate-art) center / cover no-repeat var(--well);
+}
+dialog.fate-view[open] { display: flex; }
+.fate-view-road { --fate-art: url('/assets/scenes/road-01.webp'); }
+.fate-view-fallen { --fate-art: url('/assets/scenes/temple-01.webp'); }
+.fate-view-ending { --fate-art: url('/assets/scenes/common-camp.webp'); }
+.fate-view-defeat { --fate-art: url('/assets/scenes/building-02.webp'); }
+.fate-view-down { --fate-art: url('/assets/scenes/temple-02.webp'); }
+.fate-view .fate-content {
+  width: min(530px,84%); margin: auto auto auto 8%; padding: 38px 0;
+  min-width: 0; overflow-wrap: anywhere; text-align: left; text-shadow: 0 2px 6px #080501;
+}
+dialog.fate-view:is(.fate-view-fallen,.fate-view-ending) {
+  background-image: linear-gradient(0deg,#0d0907 0%,#0d0907ed 20%,#0d0907a8 46%,transparent 78%),var(--fate-art);
+  background-position: center; background-size: cover;
+}
+.fate-view:is(.fate-view-fallen,.fate-view-ending) .fate-content {
+  width: min(690px,90%); text-align: center; margin: auto auto 0; padding-bottom: clamp(32px,8vh,84px);
+}
+.fate-view .fate-content:focus { outline: none; }
+.fate-content h1 { margin: 0 0 .35em; font: 500 clamp(2em,4vw,3.5em)/1.07 var(--f-serif); color: var(--text); text-wrap: balance; }
+.fate-content p { margin: 0; color: var(--text); font: 400 1.18em/1.36 var(--f-serif); white-space: pre-line; text-wrap: pretty; }
+.fate-content footer { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 1.25em 0 0; }
+.fate-view:is(.fate-view-fallen,.fate-view-ending) footer { justify-content: center; }
+.fate-content .game-action,.fate-view .fate-quiet { min-height: 42px; white-space: normal; font-size: 1em; }
+.fate-content small { display: block; margin-top: .75em; font: 500 .94em/1.2 var(--f-ui); color: var(--text2); }
+.fate-view .fate-quiet,.hud-death-saves button.fate-detail { background: none; border: 0; color: var(--acc2); padding: 0 6px; cursor: pointer; }
+.fate-view .fate-quiet:hover,.hud-death-saves button.fate-detail { text-decoration: underline; text-underline-offset: 3px; }
+.fate-content :focus-visible { outline: 2px solid var(--acc2); outline-offset: 2px; }
+.fate-content input { width: min(340px,100%); background: var(--well); border: 1px solid var(--acc); padding: .6em; color: var(--text); margin-top: 1em; font: inherit; }
+.fate-content [role=alert] { color: #ffb59c; margin-top: .8em; }
+.fate-content .fate-roads,.fate-roster { list-style: none; padding: 0; margin: 1.3em 0; border-top: 1px solid var(--frame); }
+.fate-roads button,.fate-roster > div {
+  display: grid; width: 100%; grid-template-columns: 24px minmax(0,1fr) auto; gap: 10px;
+  align-items: center; padding: .65em .3em; background: none; border: 0; border-bottom: 1px solid var(--frame);
+  color: var(--text); text-align: left; font: inherit;
+}
+.fate-roads button { cursor: pointer; }
+.fate-roads button:disabled { opacity: .6; cursor: default; }
+.fate-roads button[aria-pressed=true] { box-shadow: inset 3px 0 var(--acc); color: var(--acc2); }
+.fate-roads button:is([aria-pressed=true],:hover) { background: linear-gradient(90deg,#bd87302e,transparent); }
+.fate-roads button small,.fate-hero small { margin: 0; font-size: .88em; }
+.fate-roads button span,.fate-roster dt,.fate-hero strong { font: 500 1.25em/1.12 var(--f-serif); }
+.fate-roster > div { grid-template-columns: minmax(0,1fr) minmax(0,1.5fr); }
+.fate-roster dd { margin: 0; color: var(--text2); }
+.fate-hero { display: grid; grid-template-columns: auto minmax(0,1fr) auto auto; align-items: center; text-align: left; gap: 12px; padding-top: 1.1em; }
+.fate-reading { overflow: auto; max-height: 52dvh; text-align: left; background: #100d0ae8; padding: 1em; }
+.fate-reading h2 { color: var(--acc2); margin: 0; font: 500 1.4em var(--f-serif); }
+.fate-reading p { margin: .25em 0 1em; }
+.fate-content .hud-ds-score { display: flex; flex-wrap: wrap; gap: 2em; margin: 1.5em 0; }
+.fate-content .hud-ds-row { display: grid; grid-template-columns: repeat(3,18px); font: inherit; gap: 12px; }
+.fate-content .hud-ds-row span { grid-column: 1/-1; width: auto; }
+.fate-content .hud-ds-row.ok { color: var(--ally); }
+.fate-content .hud-ds-row.no { color: var(--enemy); }
+.fate-content .hud-ds-row > i { border: 1px solid currentColor; box-shadow: inset 0 0 0 2px var(--well); }
+@media (max-width: 750px) {
+  dialog.fate-view,dialog.fate-view:is(.fate-view-fallen,.fate-view-ending) {
+    background: linear-gradient(0deg,#0d0907,#0d0907ef 48%,#0d0907ac 84%,#0d090745),var(--fate-art) 58% center / cover no-repeat var(--well);
+  }
+  dialog.fate-view .fate-content { width: 89%; margin: auto auto 0; padding: 36px 0 24px; }
+  .fate-content footer { justify-content: center; gap: 8px; margin-top: 1em; }
+  .fate-content .game-action { width: 100%; }
+  .fate-hero { grid-template-columns: auto minmax(0,1fr); }
+  .fate-hero button { grid-column: 1/-1; }
+  .fate-roads button { grid-template-columns: 20px minmax(0,1fr); gap: 3px 9px; }
+  .fate-roads button > small { grid-column: 2; }
+}
+@media (max-height: 590px) {
+  dialog.fate-view,dialog.fate-view:is(.fate-view-fallen,.fate-view-ending) { background-image: linear-gradient(#0d0907ba,#0d0907ed),var(--fate-art); }
+}

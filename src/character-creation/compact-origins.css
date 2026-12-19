@@ -1,0 +1,94 @@
+/* Карточки отвечают за выбор. Механика и описание находятся в правой панели. */
+.creation-forge .hw-main .hw-origin-heading {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 14px;
+}
+.creation-forge .hw-origin-heading input[type=search] {
+  flex: 1;
+  min-height: 36px;
+  padding: 5px 8px;
+  font-size: 15px;
+}
+.creation-forge .hw-main .hw-race-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-top: 0;
+}
+.creation-forge .hw-main .hw-race-card {
+  padding: 3px 4px;
+  gap: 3px;
+  align-items: center;
+}
+.creation-forge .hw-main .hw-race-card > .species-art {
+  width: min(100%, clamp(52px, 7.8vh, 85px));
+  margin-bottom: 0;
+}
+.creation-forge .hw-main .hw-race-card > b {
+  font: 600 clamp(13px, 1.02vw, 17px)/1.08 var(--f-ui);
+  hyphens: auto;
+  text-wrap: balance;
+}
+.creation-forge .hw-main .hw-bg-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+.creation-forge .hw-main .hw-bg-card,
+.creation-forge .hw-main .hw-bg-custom {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  padding: 6px;
+  gap: 3px 7px;
+  min-height: 46px;
+}
+.creation-forge .hw-main :is(.hw-bg-card, .hw-bg-custom) .hw-art {
+  width: clamp(32px, 2.8vw, 46px);
+  height: auto;
+  aspect-ratio: 1;
+  grid-row: auto;
+}
+.creation-forge .hw-main .hw-bg-custom .hw-art { grid-row: 1 / 3 }
+.creation-forge .hw-main .hw-bg-card b {
+  font: 700 clamp(15px, 1.16vw, 20px)/1.07 var(--f-serif);
+  hyphens: auto;
+}
+.creation-forge .hw-main :is(.hw-bg-card, .hw-race-card):is(:hover, :focus-visible) {
+  border-color: var(--hf-gold);
+  background-color: #54351c99;
+}
+.creation-forge .hw-main :is(.hw-bg-card, .hw-race-card)[aria-checked=true] {
+  background: linear-gradient(130deg, #79431eaa, #3b2411);
+  box-shadow: inset 0 0 0 2px #241408, inset 0 0 0 3px #ce925485;
+}
+@container options (max-width: 325px) {
+  .creation-forge .hw-main .hw-race-grid { grid-template-columns: repeat(3, minmax(0, 1fr)) }
+  .creation-forge .hw-main .hw-bg-grid { grid-template-columns: minmax(0, 1fr) }
+}
+
+.creation-forge .hw-origin-jump { display: none }
+@media (max-width: 900px) {
+  .creation-forge .hf-body:is([data-step="race"], [data-step="background"]) .hf-stage { order: 1 }
+  .creation-forge .hw-main .hw-origin-heading {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 6px;
+    background: #24180f;
+  }
+  .creation-forge .hw-main .hw-origin-heading input { flex-basis: 100% }
+  .creation-forge .hw-origin-jump {
+    display: block;
+    min-height: 42px;
+    padding: 4px 10px;
+    border: 1px solid var(--hf-rule);
+    color: var(--hf-gold);
+    background: #23170e;
+    font: 600 15px var(--f-ui);
+    scroll-margin-top: 12px;
+  }
+  .creation-forge .hw-main .hw-race-card { padding-inline: 2px }
+  .creation-forge .hw-main .hw-bg-card { scroll-margin-top: 56px }
+}

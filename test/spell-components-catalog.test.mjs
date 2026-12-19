@@ -6,6 +6,8 @@ import { parseComponents } from '../tools/generate-dndsu-spells.mjs'
 
 const catalog = JSON.parse(readFileSync(new URL('../data/dndsu-spells-0-6.json', import.meta.url), 'utf8'))
 
+const overrides = JSON.parse(readFileSync(new URL('../data/dndsu-spell-mechanics-overrides.json', import.meta.url), 'utf8')).spells
+
 test('все 439 ID имеют версионированную строку компонентов без потери специальных требований', () => {
   assert.equal(catalog.componentsSchemaVersion, 1)
   assert.equal(catalog.spells.length, 439)
@@ -20,7 +22,7 @@ test('все 439 ID имеют версионированную строку к�
       assert.equal(typeof material.consumed, 'boolean', `${spell.id}: расход`)
       if (material.costGp !== null || material.consumed || material.unresolved) assert.equal(material.focusSubstitutable, false, spell.id)
     } else assert.equal(material, null, spell.id)
-    assert.deepEqual(canonicalCombatSpellFor(spell.id, { rulesetId: 'dnd_5e_2014' }).components, spell.components, spell.id)
+    assert.deepEqual(canonicalCombatSpellFor(spell.id, { rulesetId: 'dnd_5e_2014' }).components, overrides[spell.id]?.mechanics2014?.components ?? spell.components, spell.id)
     assert.equal(canonicalCombatSpellFor(spell.id, { rulesetId: 'srd_5_2_1' }).components, undefined, `${spell.id}: другая редакция`)
   }
 })
@@ -54,4 +56,19 @@ test('три карточки AI сохраняют отдельные авто�
   const coin = catalog.spells.find(entry => entry.id === 'jims-glowing-coin').components
   assert.equal(coin.material.costGp, null, '2 зм — отчисления, а не цена монетки')
   assert.equal(coin.special[0].description, '2 зм')
+})
+
+test('уточнения компонентов 2014 сохраняют цену, расход и запрет замены фокусировкой', () => {
+  const changed = catalog.spells.filter(spell => {
+    const components = overrides[spell.id]?.mechanics2014?.components
+    return components && JSON.stringify(components) !== JSON.stringify(spell.components)
+  })
+  assert.deepEqual(changed.map(spell => spell.id).sort(), ['find-familiar', 'warding-bond'])
+  for (const [id, costGp, consumed] of [['find-familiar', 10, true], ['warding-bond', 100, false]]) {
+    const material = canonicalCombatSpellFor(id, 'dnd_5e_2014').components.material
+    assert.equal(material.costGp, costGp, id)
+    assert.equal(material.consumed, consumed, id)
+    assert.equal(material.focusSubstitutable, false, id)
+    assert.ok(!material.unresolved, id)
+  }
 })

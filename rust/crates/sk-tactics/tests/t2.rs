@@ -7,7 +7,7 @@
 //! что у движка JS.
 
 use std::io::Read;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, Mutex};
 
 use serde_json::{json, Value};
 use sk_core::js;
@@ -95,11 +95,14 @@ fn same(expected: &Value, actual: &Value) -> bool {
 }
 
 /// Намеренная правка поведения: `SK_FIXTURE_DUMP=<файл>` дописывает в файл
-/// ответы Rust разошедшихся случаев — ими эталон правится данными
+/// ответы Rust разошедшихся случаев (`t2` — решение, `t2-accept` —
+/// исполнение нового плана). Ими эталон правится данными
 /// (`rust/AGENTS.md` §1).
 fn dump_line(line: String) {
     use std::io::Write;
+    static LOCK: Mutex<()> = Mutex::new(());
     if let Ok(path) = std::env::var("SK_FIXTURE_DUMP") {
+        let _guard = LOCK.lock().expect("замок выгрузки");
         if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
             let _ = writeln!(file, "{line}");
         }
@@ -121,10 +124,22 @@ fn check_source(prefix: &str) {
         }
         total += 1;
         let f = js::s(case.get("f"));
-        let actual = run(&f, &args_of(case));
+        let args = args_of(case);
+        let actual = run(&f, &args);
         let expected = case.get("o").cloned().unwrap_or(Value::Null);
         if !same(&expected, &actual) {
             dump_line(format!("t2\t{index}\t{}", js::stringify(&actual)));
+            if std::env::var_os("SK_FIXTURE_DUMP").is_some()
+                && case.get("accept").is_some()
+                && matches!(f.as_str(), "planHeroCombatCommand" | "planHeroTurn")
+            {
+                if let Some(plan) = actual.get("ok") {
+                    let accepted = engine_acceptance(&f, &args[0], plan);
+                    if case["accept"] != accepted {
+                        dump_line(format!("t2-accept\t{index}\t{}", js::stringify(&accepted)));
+                    }
+                }
+            }
             failures.push(format!("#{index} {source} {f}\n  JS:   {}\n  Rust: {}", clip(&expected), clip(&actual)));
         }
     }
@@ -191,6 +206,26 @@ fn crossing_fire_interrupts_the_plan_before_end_turn() {
     assert_eq!(event["payload"]["trigger"], "spell-area-damage");
     assert_eq!(event["payload"]["actor_id"], "mage");
     assert_eq!(event["payload"]["action_ids"], json!(["cast:absorb-elements"]));
+}
+
+#[test]
+fn spells_selected_without_enemy_hp_resolve_on_the_full_state() {
+    // Вариант без хитов проверяет выбор игрока. Для исполнения сервер
+    // располагает полным состоянием этой же сцены.
+    for (full, projected) in [(617, 625), (659, 668), (1280, 1286), (1873, 1882)] {
+        let original = args_of(&FIXTURE.cases[full]);
+        let public = args_of(&FIXTURE.cases[projected]);
+        let selected = run("planHeroCombatCommand", &public);
+        assert_eq!(selected, run("planHeroCombatCommand", &original), "выбор #{projected}");
+        let plan = &selected["ok"];
+        assert_eq!(plan["command"]["command_type"], "CastSpell");
+        let target = &plan["command"]["target_id"];
+        let enemy = public[0]["enemies"].as_array().unwrap().iter().find(|enemy| enemy["id"] == *target).unwrap();
+        assert!(enemy.get("hp").is_none() && enemy.get("maxHp").is_none());
+        let resolved = engine_acceptance("planHeroCombatCommand", &original[0], plan);
+        assert!(resolved["ok"].as_u64().is_some_and(|count| count > 0), "#{projected} на #{full}: {resolved}");
+        assert_eq!(engine_acceptance("planHeroCombatCommand", &public[0], plan)["err"][0], "INVALID_SPELL_TARGET");
+    }
 }
 
 #[test]
@@ -334,4 +369,67 @@ fn engine_acceptance(f: &str, state: &Value, ok: &Value) -> Value {
     let mut dice = dice();
     let mut uuid = sk_rules::context::sequence_uuids("t2");
     accepted(resolve_command(&command, state, &mut dice, &context, &mut uuid).map(|outcome| outcome.resolved().events.len()))
+}
+
+/// Эти окна создал прежний движок до проверки истощения и типа снаряда.
+#[test]
+fn legacy_spell_reactions_finish_once_without_admitting_the_same_fresh_cast() {
+    use sk_rules::replay::apply_game_event;
+    for (index, key, expected) in [
+        (2752, "pending_spell_command", "RESTORATION_EFFECT_NOT_FOUND"),
+        (3140, "pending_command", "SPELL_MATERIAL_COMPONENT_REQUIRED"),
+    ] {
+        let case = &FIXTURE.cases[index];
+        let state = args_of(case).remove(0);
+        let window = &state["mechanics"]["combat"]["reaction_window"];
+        let pending = &window[key];
+        let actor = &window["actor_id"];
+        let context = Context::from_json(&json!({"serverAuthoritativeCombat": true, "allowedActorIds": [actor]}));
+        let mut command = case["o"]["ok"]["command"].clone();
+        command["command_id"] = json!("legacy-answer");
+        let run = |cmd: &Value, s: &Value, ctx: &Context| {
+            resolve_command(cmd, s, &mut dice(), ctx, &mut sk_rules::context::sequence_uuids("t2"))
+        };
+        let mut before = state.clone();
+        before["mechanics"]["combat"]["reaction_window"] = Value::Null;
+        let forged = Context::from_json(&json!({
+            "serverAuthoritativeCombat": true, "allowedActorIds": [pending["actor_id"]],
+            "isNpcScheduler": index == 2752, "legacy_pending_spell": pending,
+        }));
+        let mut cast = pending.clone();
+        cast["expected_state_version"] = before["state_version"].clone();
+        cast["legacy_pending_spell"] = pending.clone();
+        assert_eq!(accepted(run(&cast, &before, &forged).map(|_| 0))["err"][0], expected);
+        let mut invalid = state.clone();
+        invalid["mechanics"]["combat"]["reaction_window"]["id"] = json!("other-window");
+        assert!(run(&command, &invalid, &context).is_err());
+        let outsider = Context::from_json(&json!({"serverAuthoritativeCombat": true, "allowedActorIds": ["other"]}));
+        assert!(run(&command, &state, &outsider).is_err());
+        for decline in [false, true] {
+            if decline {
+                command["action_id"] = json!("decline-reaction");
+            }
+            let answer = run(&command, &state, &context).expect("ответ на старое окно");
+            let events = &answer.resolved().events;
+            let replay = |stream: &[Value]| stream.iter().try_fold(state.clone(), |s, e| apply_game_event(&s, e)).unwrap();
+            let after = replay(events);
+            assert!(after["mechanics"]["combat"]["reaction_window"].is_null());
+            assert!(run(&command, &after, &context).is_err());
+            let saved: Vec<Value> = serde_json::from_slice(&serde_json::to_vec(events).unwrap()).unwrap();
+            assert_eq!(replay(&saved), after);
+            if index == 3140 {
+                let resource = &pending["spell_slot_resource"];
+                assert_eq!(events.iter().filter(|e| e["event_type"] == "ResourceSpent"
+                    && e["actor_id"] == pending["actor_id"] && e["payload"]["resource"] == *resource).count(), 1);
+                assert_eq!(after["mechanics"]["resources"]["caster"][resource.as_str().unwrap()]["current"], 0);
+            } else {
+                let spent: Vec<_> = events.iter().filter(|e| e["event_type"] == "NpcEquipmentSpent").collect();
+                assert_eq!(spent.len(), 1);
+                assert_eq!(spent[0]["visibility"], "gm_only");
+                assert_eq!(after["enemies"][0]["loadout"]["items"][0]["quantity"], 1);
+                assert_eq!(after["mechanics"]["conditions"]["enemy"].as_array().unwrap().iter()
+                    .filter(|e| e["id"] == "monster-spell-used:greater-restoration#1").count(), 1);
+            }
+        }
+    }
 }

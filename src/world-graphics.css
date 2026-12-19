@@ -1,0 +1,74 @@
+.world-graphics {
+  container-type: inline-size;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  color: var(--text, #f2e7ce);
+  font: 400 var(--fs-sm, 15px)/1.4 var(--f-ui, system-ui, sans-serif);
+}
+
+.settings-preferences-card .world-graphics {
+  padding-block: 14px;
+  border-bottom: 1px solid var(--line);
+}
+
+.world-graphics h3 {
+  margin: 0 0 4px;
+  color: var(--acc, #dbb878);
+  font: 600 var(--fs-lg, 19px)/1.25 var(--f-serif, Georgia, serif);
+}
+
+.world-graphics p {
+  margin: 0 0 4px;
+  color: var(--text2, #cfc0a5);
+  font: inherit;
+}
+
+.world-graphics-row, .world-graphics-actions, .world-graphics-actions label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 10px;
+  cursor: pointer;
+}
+
+.world-graphics-actions {
+  gap: 8px;
+  cursor: auto;
+}
+
+.world-graphics select, .world-graphics button {
+  box-sizing: border-box;
+  min-height: 36px;
+  max-width: 100%;
+  padding: 5px 9px;
+  border: 1px solid var(--line, #816849);
+  border-radius: 4px;
+  background: var(--well, #1d1914);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.world-graphics select {
+  width: 8.5em;
+}
+
+.world-graphics input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--acc, #dbb878);
+}
+
+.world-graphics :focus-visible {
+  outline: 2px solid var(--acc, #dbb878);
+  outline-offset: 2px;
+}
+
+@container (max-width: 24em) {
+  .world-graphics-row select {
+    width: 100%;
+  }
+}

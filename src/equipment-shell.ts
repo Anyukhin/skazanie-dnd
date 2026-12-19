@@ -8,6 +8,7 @@ import {
   Material,
   Matrix3,
   Matrix4,
+  Mesh,
   MeshStandardMaterial,
   Object3D,
   Quaternion,
@@ -79,7 +80,7 @@ const REGION_BONES: Record<ArmorRegion, string[]> = {
   shoulders: ['claviclel', 'clavicler', 'upperarml', 'upperarmr', 'shoulderl', 'shoulderr'],
 }
 
-const SKIP_MESH = /face|eye|brow|hair|beard|teeth|jaw|head|hand|feet|foot|boot/iu
+const SKIP_MESH = /face|eye|brow|hair|beard|teeth|jaw|head|hand|feet|foot|boot|belt|bracer|pauldron/iu
 
 function normalizedName(value: string): string {
   return value.replace(/[^a-z0-9]/giu, '').toLocaleLowerCase('en-US')
@@ -140,7 +141,7 @@ function drawPattern(kind: ArmorShellKind): Pattern | null {
         c.beginPath(); c.ellipse(x - 2, y - 2, cell * .4, cell * .3, 0, Math.PI * 1.05, Math.PI * 1.6); c.stroke()
       }
     }
-    return { map: texture(colorElement, true), bump: texture(bumpElement, false), color: '#ffffff', metalness: .72, roughness: .42, bumpScale: 2.2, repeatsPerUnit: ring ? 9 : 6 }
+    return { map: texture(colorElement, true), bump: texture(bumpElement, false), color: '#d8e6f4', metalness: .49, roughness: .55, bumpScale: .38, repeatsPerUnit: ring ? 5 : 3.5 }
   }
   if (kind === 'scale') {
     fill(c, '#3a3428'); fill(b, '#000')
@@ -160,7 +161,7 @@ function drawPattern(kind: ArmorShellKind): Pattern | null {
         b.beginPath(); b.moveTo(x - cell / 2, y); b.quadraticCurveTo(x - cell / 2, y + cell * .62, x, y + cell * .62); b.quadraticCurveTo(x + cell / 2, y + cell * .62, x + cell / 2, y); b.closePath(); b.fill()
       }
     }
-    return { map: texture(colorElement, true), bump: texture(bumpElement, false), color: '#ffffff', metalness: .62, roughness: .4, bumpScale: 2.6, repeatsPerUnit: 7 }
+    return { map: texture(colorElement, true), bump: texture(bumpElement, false), color: '#ffffff', metalness: .50, roughness: .48, bumpScale: .48, repeatsPerUnit: 3.25 }
   }
   if (kind === 'leather' || kind === 'studded') {
     fill(c, '#5a3a22'); fill(b, '#777')
@@ -245,7 +246,7 @@ function drawPattern(kind: ArmorShellKind): Pattern | null {
       b.fillStyle = '#fff'; b.beginPath(); b.arc(x, y + 12, 3.5, 0, Math.PI * 2); b.fill()
     }
   }
-  return { map: texture(colorElement, true), bump: texture(bumpElement, false), color: '#ffffff', metalness: .82, roughness: .3, bumpScale: 1.6, repeatsPerUnit: 2.5 }
+  return { map: texture(colorElement, true), bump: texture(bumpElement, false), color: '#c6ddf7', metalness: .6, roughness: .38, bumpScale: .38, repeatsPerUnit: 2.5 }
 }
 
 function patternFor(kind: ArmorShellKind): Pattern | null {
@@ -258,7 +259,7 @@ const FALLBACK_COLORS: Record<ArmorShellKind, string> = {
   chain: '#8d9196', ring: '#86887f', scale: '#9a7f50', splint: '#7c8186', plate: '#b4b9bf',
 }
 
-export function armorShellMaterial(kind: ArmorShellKind): MeshStandardMaterial {
+export function armorShellMaterial(kind: ArmorShellKind, variant?: string): MeshStandardMaterial {
   const pattern = patternFor(kind)
   const material = new MeshStandardMaterial({
     name: `armor-shell-${kind}`,
@@ -270,7 +271,54 @@ export function armorShellMaterial(kind: ArmorShellKind): MeshStandardMaterial {
     bumpScale: pattern?.bumpScale ?? 1,
   })
   material.userData.equipmentShell = true
+  if (variant === 'adamantine') {
+    material.color.multiply(new Color('#7892ab'))
+    material.metalness = .72
+  }
   return material
+}
+
+/** Рельефный край из эллиптических сечений. Все полосы рисуются за один проход. */
+export function armorTrim(kind: ArmorShellKind, shoulder: boolean, height: number): Mesh {
+  const heavy = kind === 'plate' || kind === 'splint'
+  const blue = heavy ? '#7288a0' : kind === 'scale' ? '#806037' : '#485560'
+  const brass = '#c59754', shadow = '#37292b'
+  // Высота, радиус и цвет полосы от предыдущего сечения.
+  const sections: [number, number, string][] = shoulder ? [
+    [.106, 0, brass], [.095, .059, blue], [.073, .095, blue],
+    [.032, .119, blue], [.024, .121, brass], [.019, .113, shadow],
+    [-.009, .126, blue], [-.015, .126, shadow], [-.018, .115, shadow],
+    [-.037, .119, blue], [-.044, .119, brass], [-.058, .078, shadow],
+  ] : [
+    [.028, .116, shadow], [.023, .133, shadow], [.02, .133, brass],
+    [-.02, .137, '#563427'], [-.023, .137, brass], [-.028, .117, shadow],
+  ]
+  const geometry = new BufferGeometry()
+  const positions: number[] = [], colors: number[] = []
+  const size = height / 1.3 * (shoulder ? heavy ? .91 : .78 : 1)
+  const add = (i: number, j: number, color: Color) => {
+    const [y, radius] = sections[i]
+    const a = j * Math.PI / 10
+    const dip = shoulder ? Math.max(0, .03 - y) * .52 * Math.abs(Math.cos(a)) : 0
+    positions.push(size * radius * Math.sin(a), size * (y - dip), size * radius * Math.cos(a) * (shoulder ? .93 : .89))
+    colors.push(color.r, color.g, color.b)
+  }
+  for (let i = 1; i < sections.length; i++) for (let j = 0; j < 20; j++) {
+    const color = new Color(!shoulder && i === 3 && (j === 0 || j === 19) ? '#946736' : sections[i][2])
+    add(i - 1, j, color); add(i, j, color); add(i, j + 1, color)
+    add(i - 1, j, color); add(i, j + 1, color); add(i - 1, j + 1, color)
+  }
+  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('color', new Float32BufferAttribute(colors, 3))
+  geometry.computeVertexNormals()
+  const mesh = new Mesh(geometry, new MeshStandardMaterial({
+    vertexColors: true, roughness: shoulder ? .42 : .67, metalness: shoulder ? .48 : .12, side: DoubleSide,
+  }))
+  mesh.name = shoulder ? 'armor-pauldron' : 'armor-belt'
+  mesh.castShadow = true
+  mesh.receiveShadow = true
+  mesh.userData.board3dPickable = false
+  return mesh
 }
 
 function regionWeight(mesh: SkinnedMesh, index: number, tokens: string[]): number {
@@ -345,7 +393,7 @@ export function buildArmorShellLayer(root: Object3D, layer: ArmorShellLayer, hei
   const tokens = [...new Set(layer.regions.flatMap((region) => REGION_BONES[region]))]
   const threshold = .42
   const sources: SkinnedMesh[] = []
-  root.traverse((object) => {
+  root.traverseVisible((object) => {
     if (!(object instanceof SkinnedMesh) || !object.skeleton) return
     if (object.userData.equipmentShell || object.userData.equipmentCoverageClone) return
     if (SKIP_MESH.test(object.name)) return

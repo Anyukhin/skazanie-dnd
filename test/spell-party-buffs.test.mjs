@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { resolveCommand, replayEvents } from '../server/rules-engine.mjs'
-import { canonicalCombatSpellFor } from '../server/combat-spells.mjs'
+import { resolveCommand } from '../server/rules-engine.mjs'
 import { spellRuntimeFixture } from '../eval/spell-runtime-audit.mjs'
 import { deserializeTacticalMap, serializeTacticalMap, setEdge } from '../server/tactical-map.mjs'
 import { DiceService } from '../server/dice-service.mjs'
@@ -34,16 +33,24 @@ test('Ускорение даёт преимущество только на с�
 
 test('Множественное лечащее слово требует линию обзора для каждой выбранной цели', () => {
   const fixture = spellRuntimeFixture('mass-healing-word')
+  fixture.state.players[0].hp = 30
   const map = deserializeTacticalMap(fixture.state.scene.map)
   setEdge(map, 2, 2, 2, 3, { kind: 'wall', blocksMove: true, blocksSight: true })
   fixture.state.scene.map = serializeTacticalMap(map)
   fixture.state.scene.cells = []
-  const command = authoritative({ ...fixture.command, target_ids: ['caster', 'ally'], target_id: undefined })
-  const result = resolveCommand(command, fixture.state, {
+  const cast = target_ids => resolveCommand(authoritative({ ...fixture.command, target_ids, target_id: undefined }), fixture.state, {
     diceService: dice(),
     context: { serverAuthoritativeCombat: true, allowedActorIds: ['caster'] },
   })
-  const healed = result.events.filter(event => event.event_type === 'HealingApplied').map(event => event.target_ids[0])
-  assert.deepEqual(healed, ['caster'])
+  const healed = result => result.events.filter(event => event.event_type === 'HealingApplied').map(event => event.target_ids[0])
+  const before = structuredClone(fixture.state)
+  for (const targets of [['caster', 'ally'], ['ally', 'caster']]) {
+    assert.throws(() => cast(targets), { code: 'TRAJECTORY_BLOCKED' })
+    assert.deepEqual(fixture.state, before)
+  }
+  assert.deepEqual(healed(cast(['caster'])), ['caster'])
+  setEdge(map, 2, 2, 2, 3, { kind: 'none' })
+  fixture.state.scene.map = serializeTacticalMap(map)
+  assert.deepEqual(healed(cast(['caster', 'ally'])), ['caster', 'ally'])
 })
 

@@ -1,0 +1,134 @@
+.title-menu {
+  position: fixed;
+  inset: 0;
+  isolation: isolate;
+  overflow: auto;
+  color: #ffe8bf;
+  background: radial-gradient(ellipse at 32% 40%, #371e10, #100906 72%);
+}
+.title-scene {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 78% 50%, #98491c42, transparent 56%);
+}
+.title-scene img {
+  position: absolute;
+  width: 118vw;
+  max-width: none;
+  right: -12vw;
+  top: 50%;
+  transform: translateY(-50%);
+  mask-image: linear-gradient(90deg, transparent 49%, #000 62%);
+  animation: title-camera 19s ease-in-out infinite alternate;
+  transform-origin: 75% 50%;
+}
+.title-scene::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 61% 45%, transparent 35%, #0c050365 78%, #0b0402c9),
+    linear-gradient(#0f0705a6, transparent 15%, transparent 78%, #0e0704de);
+}
+.title-motes i {
+  position: absolute;
+  bottom: -5%;
+  width: 3px;
+  height: 3px;
+  background: #ffcb74;
+  border-radius: 50%;
+  box-shadow: 0 0 8px 2px #f48f32;
+  animation: title-float linear infinite;
+}
+@keyframes title-camera { to { transform: translate(-1.5%, -49%) scale(1.075) } }
+@keyframes title-float {
+  0%, 90%, 100% { opacity: 0 }
+  24%, 64% { opacity: .6 }
+  100% { transform: translate(6vw, -100vh) }
+}
+.title-menu > section {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 53%;
+  min-height: 100%;
+  padding: 5vh 0;
+  text-align: center;
+}
+.title-crest { width: min(17vw, 225px); color: #e5b46a }
+.title-menu h1 {
+  margin: -.08em 0 0;
+  font: 700 min(8.7vw, 15vh)/1 var(--f-display);
+  letter-spacing: .018em;
+  background: linear-gradient(#c18544 6%, #fff4d2 36%, #d49249 78%, #fff1bd);
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 4px 4px #100603);
+}
+.title-rule {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 66%;
+  color: #edbe79;
+  margin: 1vh 0 4vh;
+  font-size: 13px;
+}
+.title-rule::before, .title-rule::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, #dda657);
+}
+.title-rule::after { transform: rotate(180deg) }
+.title-menu nav { display: grid; width: min(87%, 410px); gap: .6vh }
+.title-menu nav > *, .title-menu dialog > button, .title-menu .title-exit {
+  display: block;
+  background: transparent;
+  color: inherit;
+  border: 0;
+  border-radius: 0;
+  text-decoration: none;
+  text-align: center;
+  font: 600 clamp(23px, 3.6vh, 37px)/1.2 var(--f-display);
+  padding: .3em .6em;
+  cursor: pointer;
+}
+.title-menu nav > :first-child, .title-menu dialog > button {
+  background: linear-gradient(90deg, transparent, #702316 22%, #8a301d, #702316 78%, transparent);
+  border-block: 1px solid;
+  border-image: linear-gradient(90deg, transparent, #eab673 30% 70%, transparent) 1;
+  margin-bottom: 1vh;
+}
+.title-menu nav > :is(:hover, :focus-visible), .title-menu button:hover {
+  color: #fff6d8;
+  text-shadow: 0 0 15px #fdab45;
+  background-color: #db89341a;
+}
+.title-menu nav > :is(:hover, :focus-visible)::before,
+.title-menu nav > :is(:hover, :focus-visible)::after { content: '◆'; margin: 0 .9em; font-size: .45em; vertical-align: middle; color: #eeb966 }
+.title-menu .title-exit { font: 500 18px var(--f-ui); margin-top: 5vh; color: #d3b694 }
+.title-menu dialog { margin: auto; width: min(94vw, 570px); background: #21140e; color: inherit; border: 1px solid #a87b42; padding: 24px }
+.title-menu dialog::backdrop { background: #0c0503bf }
+.title-menu dialog h2 { font: 700 32px var(--f-display); margin: 0 0 18px }
+.title-menu dialog > button { margin: 20px auto 0; width: 70%; font-size: 22px }
+.title-menu dialog > label { display: grid; margin: 18px 0; gap: 8px }
+@media (max-aspect-ratio: 6/5) {
+  .title-scene img { width: 190vw; right: -2vw; top: 23%; mask-image: linear-gradient(transparent, black 16% 46%, transparent 86%) }
+  .title-scene::after { background: linear-gradient(transparent, #100704db 42%, #110906fa 85%) }
+  .title-menu > section { width: 100%; padding-top: 29vh }
+  .title-menu h1 { font-size: min(17vw, 11vh) }
+  .title-crest { width: 34vw }
+  .title-rule { margin-bottom: 2vh }
+  .title-menu .title-exit { margin-top: 2vh }
+}
+@media (prefers-reduced-motion: reduce) {
+  .title-scene img { animation: none }
+  .title-motes { display: none }
+}
+.title-invitation { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 }
+.title-invitation input { flex: 1 1 12em; min-width: 0 }
+.title-invitation [role=alert] { width: 100%; color: #fed3ac }

@@ -1,0 +1,143 @@
+/* Общая лента для боя в партии и на арене. Рамка обозначает сторону,
+   золотой портрет — текущий ход, указатель — осматриваемую фигурку. */
+.game-area.combat-active {
+  --initiative-active-size: 54px;
+  --initiative-padding: 7px;
+}
+/* Сообщения о тактике и перемирии начинаются ниже портретов.
+   При осмотре место сообщения занимает подробная подпись портрета. */
+.game-area.combat-active > .map-stage > :is(.npc-tactic-banner, .truce-banner) {
+  top: calc(10px + var(--initiative-active-size) + 2 * var(--initiative-padding) + 6px);
+  width: max-content;
+  max-width: min(620px, calc(100% - 310px));
+}
+.game-area.combat-active > .map-stage > :is(.npc-tactic-banner, .truce-banner) span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.game-area.combat-active > .status-bar:has(.initiative-avatar-button:is(:hover, :focus-visible, .focused))
+  ~ .map-stage > :is(.npc-tactic-banner, .truce-banner) { visibility: hidden; }
+@media (max-width: 760px) {
+  .game-area.combat-active > .map-stage > :is(.npc-tactic-banner, .truce-banner) {
+    max-width: calc(100% - 24px);
+  }
+}
+.game-area > .status-bar > .initiative-ribbon.combat {
+  width: max-content;
+  height: auto;
+  overflow: visible;
+  align-items: center;
+  padding: 0;
+  gap: 2px;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.status-bar .initiative-ribbon.combat > ol {
+  align-items: center;
+  gap: 5px;
+  padding: var(--initiative-padding, 7px);
+  scrollbar-width: none;
+}
+
+.status-bar .initiative-ribbon.combat li {
+  position: static;
+  opacity: 1;
+  filter: none;
+}
+.status-bar .initiative-ribbon.combat li.active::after { content: none; }
+.status-bar .initiative-ribbon.combat li .initiative-avatar-button {
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  overflow: hidden;
+  transform: none;
+  border: 2px solid #79b4ac;
+  border-radius: 4px;
+  background: #211911;
+  box-shadow: 0 2px 6px #000b;
+}
+.status-bar .initiative-ribbon.combat li.enemy .initiative-avatar-button { border-color: #e3875c; }
+.status-bar .initiative-ribbon.combat li.active .initiative-avatar-button {
+  width: var(--initiative-active-size, 54px);
+  height: var(--initiative-active-size, 54px);
+  border-color: #ffda8b;
+  box-shadow: 0 0 9px #edac56ad, 0 2px 5px #000a;
+}
+.status-bar .initiative-ribbon.combat li.defeated .initiative-avatar { filter: grayscale(1); opacity: .48; }
+.status-bar .initiative-ribbon.combat .initiative-avatar,
+.status-bar .initiative-ribbon.combat .class-emblem {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 0;
+}
+.status-bar .initiative-ribbon.combat .initiative-avatar.portrait { background-size: 200% 200%; }
+.status-bar .initiative-ribbon.combat .token-conditions {
+  top: 0;
+  left: 0;
+  transform: none;
+  gap: 0;
+  pointer-events: none;
+}
+.status-bar .initiative-ribbon.combat .token-conditions i { width: 16px; height: 16px; }
+.status-bar .initiative-ribbon.combat .token-conditions i + i { margin-left: -5px; }
+.status-bar .initiative-ribbon.combat .initiative-avatar-button:is(.focused, [data-inspecting], :hover, :focus-visible)::after {
+  content: '';
+  position: absolute;
+  z-index: 3;
+  bottom: 0;
+  border: 7px solid transparent;
+  border-bottom-color: #fff3cc;
+  filter: drop-shadow(0 -1px 2px #000);
+}
+.status-bar .initiative-ribbon.combat li .initiative-avatar-button:focus-visible {
+  outline: 2px solid #fff3cc;
+  outline-offset: 2px;
+}
+.initiative-detail {
+  display: none;
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(360px, 85vw);
+  padding: 5px 9px;
+  background: #17110af2;
+  color: #ffe8bc;
+  font: 600 14px/1.35 var(--f-ui);
+  text-align: center;
+  pointer-events: none;
+}
+.initiative-avatar-button:is(:hover, :focus-visible) + .initiative-detail,
+.initiative-ribbon:not(:has(button:hover, button:focus-visible)) .initiative-avatar-button.focused + .initiative-detail { display: block; }
+
+/* Подписи на поле появляются по запросу. Alt обрабатывает сама доска. */
+.game-area.combat-active .board3d:not([data-combat-names]) .board3d-cell
+  :is(.map-token, .enemy-token):not(.pointer-hover, :hover, :focus-visible, .initiative-focus, .journal-linked, .label-open, .command-selected)
+  > :is(.token-label, .enemy-nameplate) {
+  opacity: 0 !important;
+  visibility: hidden !important;
+}
+.game-area.combat-active .board3d[data-combat-names] .board3d-cell :is(.token-label, .enemy-nameplate) {
+  opacity: 1 !important;
+  visibility: inherit !important;
+}
+.status-bar .initiative-ribbon.combat .initiative-round-divider {
+  color: #ffe8bc;
+  text-shadow: 0 1px 3px #090501, 0 0 5px #090501;
+}
+.initiative-initials {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  z-index: 2;
+  padding: 1px 3px;
+  background: #180e07ea;
+  color: #ffe8bc;
+  font: 700 12px/1.1 var(--f-ui);
+}

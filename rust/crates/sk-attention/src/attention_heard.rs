@@ -58,7 +58,8 @@ pub const SCENARIO_LOUD_DEED_KINDS: [&str; 8] = ["violence", "murder", "cruelty"
 pub const SCENARIO_LOUD_SKILLS: [&str; 1] = ["intimidation"];
 /// События, в которых громкий поступок вообще может найтись. Остальные
 /// команды отсекаются до всякого разбора.
-const LOUD_SOURCE_EVENT_TYPES: [&str; 11] = [
+const LOUD_SOURCE_EVENT_TYPES: [&str; 12] = [
+    "SpellThunderHeard",
     "NpcConversationRecorded",
     "CaptiveInterrogated",
     "NpcAssaulted",
@@ -134,6 +135,12 @@ fn loud_deed(state: &Value, event: &Value, present: &[String], stranger_id: &str
             social(clean(prop(conversation, "npc_id"), 120), clean(prop(prop(conversation, "check"), "skill"), 40), clean(prop(conversation, "hero_id"), 120))?
         }
         "CaptiveInterrogated" => social(clean(prop(payload, "npc_id"), 120), clean(prop(payload, "skill"), 40), clean(prop(payload, "hero_id"), 120))?,
+        "SpellThunderHeard" => {
+            if sk_core::game::player_actor(state, &actor).is_none() { return None; }
+            let heard = array(prop(payload, "witness_ids"));
+            let witnesses = present.iter().filter(|id| id.as_str() != stranger_id && heard.iter().any(|v| v.as_str() == Some(id.as_str()))).cloned().collect();
+            Loud { deed: "thunder".into(), target: actor.clone(), hero: actor, witnesses }
+        }
         kind if LOUD_SOURCE_EVENT_TYPES.contains(&kind) => {
             let deed = deed_from_event(state, event)?;
             let kind = clean(deed.get("kind"), 40);

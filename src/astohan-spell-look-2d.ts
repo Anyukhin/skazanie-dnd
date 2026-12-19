@@ -1,6 +1,10 @@
 import { astohanSpellLook, astohanSpellLookFrame, type SpellLook, type SpellLookStroke } from './astohan-spell-design'
 import type { BoardContext2D, BoardScene } from './board-render'
 import type { BoardPoint, SpellAnimationCue } from './combat-animation'
+import { spellProjectileTiming } from './astohan-combat-motion'
+import { drawMissile } from './spell-flights-2d'
+import { drawMistyStep2D } from './spell-mist-2d'
+import { glint, glowSpot, noise, paintPath, smoothstep } from './spell-light-2d'
 import {
   pointCenter, projectileEndpoints, projectileVolley, spellBurstCells, spellEffectPalette,
   systemPrefersReducedMotion, targetOutcomeIsConfirmed, targetOutcomeIsMiss, trajectoryVisible,
@@ -178,12 +182,16 @@ function drawProjectiles(paint: SpellPaint, cue: Extract<SpellAnimationCue, { ki
     const length = Math.hypot(end.x - start.x, end.y - start.y)
     const clearance = radius * 1.1 + cell * (missed ? .79 : .46)
     const stop = confirmed ? 1 : Math.min(missed ? .76 : .89, unit(1 - clearance / Math.max(1, length)))
-    const flight = still ? .56 : unit((phase - .025 - index * .025) / .64)
-    const wave = (lane - (lanes - 1) / 2) * .92
+    const { launch, arrival } = spellProjectileTiming(cue.spellId, index, volley.length)
+    const flight = still ? .56 : unit((phase - launch) / (arrival - launch))
+    const impact = !still && confirmed && !missed ? unit((phase - arrival) / .21) : 0
+    const missile = cue.spellId === 'magic-missile'
+    const wave = (lane - (lanes - 1) / 2) * (missile ? 1.33 : .92)
     const curve = guided ? .09 : look.motion.turn * .5
     const at = (t: number) => {
       const point = mix(start, end, t)
-      const bend = Math.sin(t * Math.PI) * (wave + curve) * cell
+      const curl = missile ? .38 * Math.sin(2 * Math.PI * t + index * 2.4) : 0
+      const bend = Math.sin(t * Math.PI) * (wave + curve + curl) * cell
       return { x: point.x - Math.sin(angle) * bend, y: point.y + Math.cos(angle) * bend }
     }
     const head = at(stop * flight)
@@ -191,6 +199,10 @@ function drawProjectiles(paint: SpellPaint, cue: Extract<SpellAnimationCue, { ki
     const frame = astohanSpellLookFrame(look, phase, detail, still)
     const turn = at(aftermath ? stop * .5 : (stop * flight + tailAt) * .5)
     withRevealedCells(paint, [start, turn, head], cell * 1.42, () => {
+      if (missile) {
+        drawMissile(paint, t => at(stop * t), flight, still ? arrival : phase, arrival, index, confirmed && !missed)
+        return
+      }
       if (aftermath) {
         const residue = look.residue.length ? look.residue : look.strokes
         const anchor = at(confirmed ? .97 : stop * .83)
@@ -199,7 +211,10 @@ function drawProjectiles(paint: SpellPaint, cue: Extract<SpellAnimationCue, { ki
         if (detail === 'full') silhouette(paint, residue, at(stop * .45), radius * .52, { angle, alpha: .41 })
         return
       }
-      trail(paint, at, tailAt, stop * flight, cell * (guided ? .39 : lanes > 1 ? .15 : .27), .67)
+      trail(paint, at, tailAt, stop * flight, cell * (guided ? .39 : lanes > 1 ? .15 : .27), .67 * (1 - .7 * impact))
+      if (impact > 0 && impact < 1) {
+        arc(paint, head, radius * (.55 + .85 * (1 - (1 - impact) ** 3)), 0, TAU, cell * .052, paint.accent, .85 * (1 - impact))
+      }
       if (guided) {
         const knotCount = detail === 'minimal' ? 1 : 3
         for (let knot = 1; knot <= knotCount; knot += 1) {
@@ -248,21 +263,6 @@ function drawBeams(paint: SpellPaint, cue: Extract<SpellAnimationCue, { kind: 'b
   }
 }
 
-const AREA_VERTICES = [
-  [[.01, .02], [.61, .02], [.98, .51], [.65, .95], [.01, .95], [.27, .50]],
-  [[.02, .14], [.98, .14], [.98, .44], [.66, .56], [.98, .72], [.98, .89], [.02, .89]],
-  [[.02, .06], [.41, .13], [.72, .48], [.97, .19], [.97, .94], [.59, .85], [.28, .52], [.02, .83]],
-  [[.02, .06], [.97, .06], [.68, .33], [.86, .67], [.57, .94], [.19, .86], [.33, .48]],
-  [[.14, .01], [.84, .01], [.97, .36], [.81, .66], [.93, .97], [.31, .97], [.06, .72], [.21, .30]],
-  [[.02, .03], [.98, .03], [.79, .38], [.39, .44], [.74, .64], [.91, .95], [.02, .95]],
-] as const
-
-function lookIndex(key: string) {
-  let value = 0
-  for (const character of key) value = (value * 31 + character.charCodeAt(0)) >>> 0
-  return value
-}
-
 const DISTINCT_AREA_SHAPES = new Set([
   'thunderwave', 'shatter', 'sleep', 'web', 'faerie-fire', 'silence',
   'call-lightning', 'darkness', 'family-venom-cloud', 'family-wind-funnel', 'family-thunderbolt',
@@ -278,15 +278,13 @@ function drawBurst(paint: SpellPaint, cue: Extract<SpellAnimationCue, { kind: 'b
   const start = (cue.shape === 'line' || cue.shape === 'cone' || cue.originMode === 'self')
     && visiblePoint(scene, origin) ? origin : reference
   const direction = Math.atan2(reference.y - start.y, reference.x - start.x)
-  const key = lookIndex(look.key)
   const aftermath = !still && phase >= .81
-  const expansion = still ? 1 : .15 + .85 * unit((phase - .04) / .60)
-  const count = Math.max(1, Math.ceil(visible.length * expansion))
-  const active = count === visible.length ? visible : visible.sort((a, b) =>
-    Math.hypot(a.x - start.x, a.y - start.y) - Math.hypot(b.x - start.x, b.y - start.y)).slice(0, count)
-
   const areaShape = DISTINCT_AREA_SHAPES.has(cue.spellId) ? cue.spellId : look.key
   if (DISTINCT_AREA_SHAPES.has(areaShape)) {
+    const expansion = still ? 1 : .15 + .85 * unit((phase - .04) / .60)
+    const count = Math.max(1, Math.ceil(visible.length * expansion))
+    const active = count === visible.length ? visible : visible.sort((a, b) =>
+      Math.hypot(a.x - start.x, a.y - start.y) - Math.hypot(b.x - start.x, b.y - start.y)).slice(0, count)
     drawDistinctBurst(paint, areaShape, active, visible, aftermath)
     return
   }
@@ -296,37 +294,40 @@ function drawBurst(paint: SpellPaint, cue: Extract<SpellAnimationCue, { kind: 'b
   for (const spot of visible) context.rect(spot.x * cell, spot.y * cell, cell, cell)
   context.clip()
 
-  // Сплошная среда растёт по опубликованному контуру, а узор прорезает её на самой карте.
-  context.beginPath()
-  for (const spot of active) {
-    const corners = AREA_VERTICES[(key + (spot.x + spot.y) * (key % 2)) % AREA_VERTICES.length]
-    const rotate = (Math.floor(key / AREA_VERTICES.length) + (spot.x - spot.y) % 2 + 4) % 4
-    for (let index = 0; index < corners.length; index += 1) {
-      const [x, y] = corners[index]
-      const lift = aftermath ? .14 : (1 - phase) * (cue.shape === 'line' ? .16 : .1)
-      const column = rotate === 0 ? x : rotate === 1 ? 1 - y : rotate === 2 ? 1 - x : y
-      const row = rotate === 0 ? y : rotate === 1 ? x : rotate === 2 ? 1 - y : 1 - x
-      const px = (spot.x + column) * cell, py = (spot.y + row * (1 - lift) + lift * .5) * cell
-      if (index) context.lineTo(px, py)
-      else context.moveTo(px, py)
+  // Струи проходят сквозь клетки единой волной. Время их появления зависит
+  // от расстояния до источника, поэтому частицы не перескакивают между рядами.
+  context.globalCompositeOperation = 'lighter'
+  const frost = cue.spellId === 'ice-storm' || cue.spellId === 'cone-of-cold'
+  const fire = ['burning-hands', 'wall-of-fire', 'flame-strike'].includes(cue.spellId)
+  const tint = frost ? '#1671f4' : fire ? '#ff4507' : paint.primary
+  const spread = Math.min(visible.length, detail === 'full' ? 34 : detail === 'reduced' ? 20 : 10)
+  const extent = Math.max(1, ...visible.map(p => Math.hypot(p.x - start.x, p.y - start.y)))
+  const fade = still ? 1 : 1 - smoothstep(.77, 1, phase)
+  for (let i = 0; i < spread; i++) {
+    const spot = visible[Math.floor((i + .5) * visible.length / spread)]
+    const distance = Math.hypot(spot.x - start.x, spot.y - start.y)
+    const age = phase - distance / extent * .41
+    if (age <= 0) continue
+    const light = smoothstep(0, .13, age) * fade
+    const x = (spot.x + .39 + .25 * noise(i) + Math.sin(i + age * 5) * .17) * cell
+    const y = (spot.y + .5 + (frost ? 1 : -1) * (age - .3) * .97) * cell
+    glowSpot(context, { x, y }, cell * (.92 + .62 * noise(i * 3)), tint, .58 * light)
+    context.beginPath()
+    for (let j = 0; j < 5; j++) {
+      const seed = i * 7 + j
+      const p = { x: x + (noise(seed) - .5) * cell, y: y + (noise(seed * 3) - .5) * cell }
+      const angle = frost ? 1.96 : fire ? 1.19 + .51 * Math.sin(seed + phase * 7) : direction + seed
+      glint(context, p, cell * (.045 + .23 * noise(seed * 9) ** 2), angle, frost ? .23 : .34)
     }
-    context.closePath()
+    paintPath(context, paint.accent, light * .84)
   }
-  fill(context, INK, aftermath ? .48 : .68)
-  fill(context, aftermath ? paint.primary : paint.accent, aftermath ? .32 : .42 + phase * .14)
-
-  const spread = Math.min(active.length, detail === 'full' ? 22 : detail === 'reduced' ? 12 : 6)
-  const strokes = aftermath && look.residue.length ? look.residue : look.strokes
   const frame = astohanSpellLookFrame(look, phase, detail, still)
-  for (let index = 0; index < spread; index += 1) {
-    const spot = active[Math.floor((index + .5) * active.length / spread)]
-    silhouette(paint, strokes, center(paint, spot), cell * (aftermath ? .55 : .64) * frame.scale,
-      { angle: direction + frame.rotation, alpha: aftermath ? .66 : .86 })
-  }
-  // Крупный фокус читается как форма этого заклинания и остаётся внутри той же маски клеток.
-  const focus = active.length === visible.length ? reference : active[Math.floor(active.length / 2)]
-  silhouette(paint, strokes, center(paint, focus), cell * (look.span ?? 1.5) * .79 * frame.scale,
-    { angle: direction + frame.rotation, alpha: aftermath ? .58 : .9 })
+  const focus = center(paint, reference)
+  const size = cell * (look.span ?? 1.5) * .79 * frame.scale
+  glowSpot(context, focus, size * 1.48, tint, fade * .4)
+  context.globalCompositeOperation = 'source-over'
+  silhouette(paint, aftermath && look.residue.length ? look.residue : look.strokes, focus, size,
+    { angle: direction + frame.rotation, alpha: fade * .71 })
   context.restore()
 }
 
@@ -610,6 +611,12 @@ function stampChannel(paint: SpellPaint, home: BoardPoint, source: BoardPoint | 
   const alpha = aftermath ? .72 : .91
   const direction = source ? Math.atan2(home.y - source.y, home.x - source.x) : 0
   const options = { angle: frame.rotation, alpha }
+  if (detail !== 'minimal') {
+    context.save()
+    context.globalCompositeOperation = 'lighter'
+    glowSpot(context, home, radius * 1.53, paint.primary, alpha * .52)
+    context.restore()
+  }
 
   switch (look.delivery) {
     case 'ripple': {
@@ -680,6 +687,7 @@ function stampChannel(paint: SpellPaint, home: BoardPoint, source: BoardPoint | 
 }
 
 function drawChannel(paint: SpellPaint, cue: Extract<SpellAnimationCue, { kind: 'channel' }>, actors: readonly SpellEffectActor[]) {
+  if (cue.spellId === 'misty-step' && cue.channelType === 'teleport') return drawMistyStep2D(paint, cue, actors)
   const { context, scene, look, cell, phase, still, detail } = paint
   const caster = actors.find(({ id }) => id === cue.actorId)
   const fullTargets = cue.targetIds?.length ? [...new Set(cue.targetIds)] : [cue.targetId ?? cue.actorId]

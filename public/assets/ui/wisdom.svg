@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+  <defs>
+    <radialGradient id="amber" cx=".45" cy=".24" r=".78">
+      <stop stop-color="#fff5c3"/><stop offset=".45" stop-color="#ffbf5d"/>
+      <stop offset=".78" stop-color="#d16b29"/><stop offset="1" stop-color="#8f3516"/>
+    </radialGradient>
+    <linearGradient id="gold" x2=".2" y2="1">
+      <stop stop-color="#fff9d6"/><stop offset=".55" stop-color="#ffd67a"/><stop offset="1" stop-color="#db7628"/>
+    </linearGradient>
+    <g id="hemisphere" stroke-linecap="round" stroke-linejoin="round">
+      <path fill="url(#amber)" stroke="#421507" stroke-width="3" d="M47 29C47 17 33 14 29 23Q17 22 17 35Q6 38 11 50Q1 62 15 69Q18 79 28 77C33 90 48 85 47 74Z"/>
+      <path fill="none" stroke="#903b11" stroke-width="3.5" d="M29 23Q25 32 34 35T35 48M17 35Q23 34 24 40T32 43M11 50Q18 46 21 51M15 69Q11 57 24 58T31 50M28 77Q23 66 33 66T42 56M47 35Q40 35 40 29M47 69Q38 68 37 76"/>
+      <path fill="none" stroke="url(#gold)" stroke-width="3" d="M32 28Q33 20 40 24M20 31Q21 27 25 27M14 44Q14 39 19 39M27 37Q29 41 34 39M11 59Q14 53 20 54M21 71Q17 63 26 62T35 55M30 74Q30 69 34 70M40 80Q44 79 44 74"/>
+    </g>
+  </defs>
+  <circle cx="48" cy="50" r="41" fill="none" stroke="#c88739" stroke-width="1.5"/>
+  <use href="#hemisphere"/><use href="#hemisphere" transform="translate(96) scale(-1 1)"/>
+  <path fill="url(#gold)" stroke="#6b300b" stroke-width="2" d="M48 1L52 15L65 19L52 23L48 39L44 23L31 19L44 15Z"/>
+  <path fill="#fffde1" d="M48 9L50 17L57 19L50 21L48 30L46 21L39 19L46 17Z"/>
+</svg>

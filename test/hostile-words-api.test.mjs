@@ -43,7 +43,9 @@ test('мирный NPC: нападение — событиями, повтор 
   assert.match(String(first.narration), /Орен Фаль/u)
   assert.match(String(first.narration), /боя не выходит/u)
   assert.match(String(first.narration), /держится с героем недружелюбно/u, 'текст называет последствие')
-  assert.match(String(first.narration), /числится насилие/u, 'насилие при свидетелях — в книге закона')
+  assert.match(String(first.narration), /Свидетели запомнили побои/u)
+  assert.match(String(first.narration), /Борен теперь в розыске/u)
+  assert.doesNotMatch(String(first.narration), /Отряд в розыске|за отрядом/u)
   assert.equal(first.free_action_outcome, 'npc_assault')
   assert.ok(!types(first).some((type) => /Damage|Attack|Combat/u.test(type)), 'урона и боя нет')
 
@@ -54,15 +56,18 @@ test('мирный NPC: нападение — событиями, повтор 
   assert.equal(assaults.length, 1, 'одно нападение на один ключ')
   assert.equal(assaults[0].payload.npc_id, journal.events.find((event) => event.event_type === 'NpcRelationshipAdjusted')?.payload?.npc_id)
 
+  const crimes = journal.state.law.crimes.filter((crime) => crime.kind === 'violence')
+  assert.equal(crimes.length, 1, 'одно нападение — одна запись о насилии')
+  assert.equal(crimes[0].actor_id, HERO)
+  assert.ok(crimes[0].witnesses > 0)
+
   const replayed = await readJournal(server, 'HOSTILE-ASSAULT', { useSnapshots: false })
   for (const key of ['world_deeds', 'law', 'social']) {
     assert.deepEqual(replayed.state[key], journal.state[key], `replay: ${key}`)
   }
 })
 
-// Король в кампании по сценарию — мирное лицо (решение владельца Р11,
-// `test/protected-npc-api.test.mjs`); боец с листом — он же в вольной
-// кампании того же мира.
+// В вольной кампании встреча с королём не зависит от решения по сюжету.
 test('боец и отсутствующий: бой с королём вольной кампании, прямой ответ про Ларса', { timeout: runnerTimeout(120_000) }, async (t) => {
   const { say } = await astohan(t, 'HOSTILE-FIGHT', { campaignMode: 'persistent' })
   const absent = expectStatus(await say('Выхватываю меч и бью Ларса — раз не хочет говорить по-хорошему.', 'absent-1'))

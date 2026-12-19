@@ -54,6 +54,37 @@ fn scenario_state() -> Value {
 }
 
 #[test]
+fn loss_of_the_crown_and_hostility_are_not_proof_of_death() {
+    use sk_scenario::protected_npcs::{ares_dead, ares_held, ares_unavailable, crown_conflict, crown_holder, crown_independent, ARES_ID, CROWN_CONFLICT_FACT_ID, INDEPENDENT_QUEST_ID};
+    let mut state = scenario_state();
+    assert!(!crown_independent(&state));
+    state["worldMemory"] = json!({ "quests": [{ "id": INDEPENDENT_QUEST_ID }] });
+    assert!(crown_independent(&state));
+    assert!(!crown_conflict(&state));
+    state["worldMemory"] = json!({ "facts": [{ "id": CROWN_CONFLICT_FACT_ID }] });
+    assert!(crown_conflict(&state));
+    assert!(crown_independent(&state));
+    assert!(!ares_unavailable(&state));
+    state["captives"] = json!({ "captives": [{ "actor_id": ARES_ID, "status": "held" }] });
+    assert!(ares_held(&state) && ares_unavailable(&state) && !ares_dead(&state));
+    state["captives"]["captives"][0]["status"] = json!("handed_over");
+    assert!(!ares_held(&state) && ares_unavailable(&state) && !ares_dead(&state));
+    state["mechanics"] = json!({ "encounter": { "status": "ended", "outcome": "surrendered", "enemy_ids": [ARES_ID] } });
+    state["captives"]["captives"][0]["status"] = json!("released");
+    assert!(!ares_held(&state) && !ares_unavailable(&state));
+    state["npc_world"] = json!({ "vitals": { (ARES_ID): { "alive": true, "hp": 0 } } });
+    assert!(ares_unavailable(&state) && !ares_dead(&state));
+    state["npc_world"]["vitals"][ARES_ID]["alive"] = json!(false);
+    state["world_offices"] = json!({ "offices": [{ "id": "office:astohan-crown", "status": "vacant", "holder_npc_id": null }] });
+    assert!(ares_dead(&state));
+    assert_eq!(crown_holder(&state), None);
+    state["world_offices"]["offices"][0] = json!({ "id": "office:astohan-crown", "status": "held", "holder_npc_id": "astohan-ivara" });
+    assert_eq!(crown_holder(&state), Some("astohan-ivara"));
+    state["campaignConcept"]["campaign_mode"] = json!("persistent");
+    assert!(!ares_dead(&state) && !ares_unavailable(&state) && !crown_conflict(&state) && !crown_independent(&state));
+}
+
+#[test]
 fn protected_npcs_are_npcs_of_the_world_and_never_story_foes() {
     let scenario = scenario();
     let places = npc_places(scenario, &template());
@@ -68,11 +99,8 @@ fn protected_npcs_are_npcs_of_the_world_and_never_story_foes() {
         assert!(foes.contains(foe), "{foe}: противник сюжета");
         assert!(!protected.contains(&foe), "{foe} дерётся");
     }
-    // Король, маршал и хранитель архива — мирные; мелкий соглядатай без листа
-    // в список не входит: на него и так выходит нападение, а не бой.
-    for id in ["astohan-ares", "astohan-ivara", "astohan-oren"] {
-        assert!(protected.contains(&id), "{id}");
-    }
+    // Владелец открыл конфликт только с Аресом. Остальные семь лиц защищены.
+    assert_eq!(protected, ["astohan-ivara", "astohan-oren", "astohan-mira", "astohan-eldrin", "astohan-lars", "astohan-toban", "astohan-gedrik"]);
     assert!(!protected.contains(&"astohan-ash-watcher"));
 }
 
@@ -99,7 +127,7 @@ fn every_armed_npc_in_a_peaceful_place_is_protected_or_a_story_foe() {
             continue;
         }
         checked += 1;
-        assert!(protected.contains(id.as_str()) || foes.contains(id), "{id} ({place}): боевой лист в мирном месте — в protected_npc_ids или в противники сюжета");
+        assert!(id == "astohan-ares" || protected.contains(id.as_str()) || foes.contains(id), "{id} ({place}): боевой лист в мирном месте — в protected_npc_ids или в противники сюжета");
     }
     assert!(checked >= 4, "проверены NPC с листом в мирных местах: {checked}");
 }
@@ -107,13 +135,15 @@ fn every_armed_npc_in_a_peaceful_place_is_protected_or_a_story_foe() {
 #[test]
 fn protection_follows_the_scenario_and_only_it() {
     let state = scenario_state();
-    assert!(scenario_npc_protected(&state, "astohan-ares"));
+    assert!(!scenario_npc_protected(&state, "astohan-ares"));
+    assert!(scenario_npc_protected(&state, "astohan-ivara"));
     assert!(!scenario_npc_protected(&state, "astohan-lomar"));
     assert!(!scenario_npc_protected(&state, "astohan-ash-watcher"));
     // Вольная кампания того же мира сценария не ведёт — и мирных лиц у неё нет.
     let mut persistent = state.clone();
     persistent["campaignConcept"]["campaign_mode"] = json!("persistent");
     assert!(!scenario_npc_protected(&persistent, "astohan-ares"));
+    assert!(!scenario_npc_protected(&persistent, "astohan-ivara"));
     assert!(!scenario_npc_protected(&json!({}), "astohan-ares"));
 }
 

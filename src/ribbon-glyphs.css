@@ -1,0 +1,68 @@
+/* Изолируем тонировку камня от подсказок, замка и выделения кнопки. */
+.ribbon-glyph {
+  --ribbon-stone: #351e0c;
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  flex: none;
+  overflow: hidden;
+  isolation: isolate;
+  pointer-events: none;
+  border-radius: inherit;
+  background: #171311;
+}
+.ribbon-glyph[data-stone="slate"] { --ribbon-stone: #19304b; }
+.ribbon-glyph[data-stone="wine"] { --ribbon-stone: #53081d; }
+.ribbon-glyph[data-stone="amethyst"] { --ribbon-stone: #3c1958; }
+.ribbon-glyph[data-stone="gold"] { --ribbon-stone: #503409; }
+
+/* Двойной размер перед уменьшением сглаживает мелкую фактуру камня. */
+.ribbon-glyph .ribbon-glyph-face {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 200%;
+  height: 200%;
+  overflow: hidden;
+  transform-origin: top left;
+  transform: scale(.5);
+  filter: blur(.72px) brightness(1.035);
+}
+.ribbon-glyph .ribbon-glyph-art {
+  position: absolute;
+  display: block;
+  max-width: none;
+  max-height: none;
+  object-fit: fill;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.ribbon-glyph:not(.ribbon-item-art)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--ribbon-stone);
+  mix-blend-mode: screen;
+  opacity: .46;
+  mask-image: radial-gradient(ellipse, #0003 20%, #000 78%);
+}
+
+.ribbon-item-heading { display: flex; align-items: center; gap: 10px; }
+.ribbon-glyph.ribbon-item-art {
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: #efdcaa;
+}
+.ribbon-item-art > img, .ribbon-item-art > .item-atlas-crop {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  object-fit: contain;
+  border: none;
+  border-radius: inherit;
+  box-shadow: none;
+}

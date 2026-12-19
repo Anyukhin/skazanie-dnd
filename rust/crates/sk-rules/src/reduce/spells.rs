@@ -100,6 +100,28 @@ pub fn spell_cast(state: &mut Value, event: &Event) {
         .set("targetId", target_of(event))
         .opt("spellId", payload.get("spell_id").cloned())
         .opt("spellName", payload.get("name").cloned());
+    let scorch = match payload["world_scorch_version"].as_i64() {
+        Some(1) if payload["world_cast_version"] == 1 => Some(&payload["world_to"]),
+        Some(2) => payload.get("world_scorch_point").filter(|p| p.is_object()),
+        _ => None,
+    };
+    if let Some(point) = scorch {
+        let id = crate::journal::event_journal_id(state, event);
+        let traces = sk_core::js::array_mut(&mut state["mechanics"], "world_scorches");
+        if !traces.iter().any(|trace| trace["id"] == id) {
+            traces.push(json!({"id":id,"world":point,"radius_feet":payload["radius_feet"]}));
+            traces.drain(..traces.len().saturating_sub(50));
+        }
+    }
+    if payload.get("world_cast_version") == Some(&json!(1)) {
+        entry = entry.set("worldCast", true)
+            .opt("worldFrom", payload.get("world_from").cloned())
+            .opt("worldTo", payload.get("world_to").cloned())
+            .opt("radiusFeet", payload.get("radius_feet").cloned());
+    }
+    if payload.get("barrier_version").and_then(Value::as_i64) == Some(1) && payload.get("no_effect_reason").and_then(Value::as_str) == Some("magical-barrier") {
+        entry = entry.set("targetId", Value::Null).set("noEffectReason", "magical-barrier");
+    }
     if payload.get("spell_id").and_then(Value::as_str) == Some("longstrider") {
         let targets = Value::Array(event.target_ids.iter().map(|id| Value::String(id.clone())).collect());
         entry = entry.set("targetIds", sk_core::js::strings_value(unique_strings(Some(&targets))));
@@ -133,6 +155,9 @@ pub fn shape_changed(state: &mut Value, event: &Event) {
     if let Some(footprint) = actor.get("footprint") {
         original["footprint"] = footprint.clone();
     }
+    if form["polymorph_version"] == 1 {
+        original["stats"] = crate::spells::polymorph::snapshot(&actor);
+    }
     shape.insert("original".into(), original);
     {
         let mechanics = mechanics_mut(state);
@@ -153,6 +178,9 @@ pub fn shape_changed(state: &mut Value, event: &Event) {
             "speed": safe_int(form.get("speed"), 30).max(0),
             "attack_profile": if truthy(form.get("attack_profile")) { form["attack_profile"].clone() } else { Value::Null },
         });
+        if form["polymorph_version"] == 1 {
+            crate::spells::polymorph::replace(current, &form["stats"]);
+        }
         if let Some(footprint) = form_footprint {
             patch["footprint"] = footprint.to_value();
         }
@@ -202,8 +230,10 @@ pub fn summoned_creature_created(state: &mut Value, event: &Event) {
     }
     let position = json!({ "x": safe_int(summon.get("x"), 0), "y": safe_int(summon.get("y"), 0) });
     let active = truthy(combat(state).get("active"));
-    if is_hostile_summon(&summon) {
-        sk_core::js::array_mut(state, "enemies").push(sk_core::js::spread(&summon, json!({ "alive": true })));
+    let hostile = is_hostile_summon(&summon);
+    if hostile || (lifecycle && summon["turnRule"] == "group-initiative") {
+        let collection = if hostile { "enemies" } else { "actors" };
+        sk_core::js::array_mut(state, collection).push(sk_core::js::spread(&summon, json!({ "alive": true })));
         sk_core::js::object_mut(&mut state["mechanics"], "positions").insert(id.clone(), position);
         if active {
             let total = safe_int(payload.get("initiative_total"), 0);

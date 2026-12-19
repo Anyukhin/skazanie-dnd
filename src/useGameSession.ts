@@ -1,3 +1,8 @@
+import { receivePartyPing } from './party-ping'
+import { spellTargetFields } from './types'
+import { canAnswerWorldVote, worldAvailable, worldVote, type WorldAction } from './open-world-party'
+import type {Bank,HaulBank} from '../tools/open-world/ferry-trip'
+import { dialogueRoll, type DialogueRoll } from './dialogue-roll'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { emptyState } from './data'
 import {
@@ -26,7 +31,9 @@ import {
   twoPhaseCheckCommandFor,
 } from './game-session-state.mjs'
 import { withLootTakenRecord } from './loot-panel-rules.mjs'
+import { beginMerchantCommand, hasPendingMerchantCommand, merchantCommandRejected, type MerchantCommand } from './merchant-command-recovery'
 import { forgetSceneMaps, latestSceneMapHash, resolveSceneMap } from './scene-map-cache'
+import { guardCommand, guardLabels, type InquiryAnswer, type InquiryCommand } from './guard-inquiry'
 import { canIssueUiTacticalCommand } from './tactical-command-guard.mjs'
 import { isAutomaticWorldTravel } from './director-decision.mjs'
 import { stagedCommandsForPilotBuild, type AstohanPilotBuild } from './astohan-pilot-builds'
@@ -62,10 +69,9 @@ import {
   takeQueuedRoom,
 } from './room-stream.mjs'
 import type { QueuedRoomSnapshot } from './room-stream.mjs'
-import type { ActionClarification, AiTurnResult, BattleEvent, CombatVisualBatch, DiceRollEvent, EncounterDifficulty, EncounterProposal, EncounterTheme, GameEvent, GameState, GuardResolution, ItemUseOptions, LetterAddresseeKind, LootContainersProjection, Merchant, MerchantView, Message, ParleyOutcome, Player, PlayerRequestKind, ReactionMode, RestCommand, RollResult, SceneObjectIntent, TavernDiceApproach } from './types'
+import type { ActionClarification, AiTurnResult, CityJobAction, BattleEvent, CatalogPolicy, CombatVisualBatch, DiceRollEvent, EncounterDifficulty, EncounterProposal, EncounterTheme, GameEvent, GameState, GuardResolution, ItemUseOptions, LetterAddresseeKind, LootContainersProjection, Merchant, MerchantView, Message, ParleyOutcome, Player, PlayerRequestKind, ReactionMode, RestCommand, RollResult, SceneObjectIntent, TavernDiceApproach } from './types'
 
 const ACTIVE_CAMPAIGN_KEY = 'skazanie-active-campaign-v2'
-const channelNameFor = (campaignId: string) => `skazanie-room:${String(campaignId || '').toUpperCase()}`
 
 export type CaptiveInterrogationSkill = 'persuasion' | 'intimidation'
 export type CaptiveAction = 'interrogate' | 'release' | 'hand-over' | 'feed' | 'execute'
@@ -73,21 +79,34 @@ export type CaptiveAction = 'interrogate' | 'release' | 'hand-over' | 'feed' | '
 export type BeastAction = 'calm' | 'feed' | 'scare'
 
 type TacticalCommand =
+  | { command_type: 'MakeAttack'; actor_id: string; resident_id: string; item_id?: string; attack_mode?: 'melee' | 'ranged' | 'two-handed'; attack_ability?: 'str' | 'dex' }
+  | { command_type: 'OpenWorldChest'; actor_id: string; container_id: string }
+  | { command_type: 'CastSpell'; actor_id: string; spell_id: string; world_to: import('./types').WorldSpellPoint; slot_level?: number; casting_resource?: string }
+  | { command_type: 'AdvanceRoadEvent'; actor_id: string; road_id: string; road_action: string }
+  | { command_type: 'AdvanceCityJob'; actor_id: string; job_id: string; job_action: CityJobAction }
+  | {command_type:'FillWaterskin';actor_id:string}
+  | {command_type:'RequestCitadelEntry';actor_id:string;resident_id:string;reason:'map'|'duty'|'leave'}
+  | { command_type:'InteractWithSpell'; actor_id:string; resident_id:string; choice_id:string }
+  | { command_type:'AdvanceErrand'; actor_id:string; errand_id:string; resident_id:string; choice_id:string }
+  | InquiryCommand
+  | { command_type: 'MoveActor'; actor_id: string; world_walk: { version: 1; ferry_from:Bank } | { version: 1; haul_from:HaulBank } | { version: 1; path: Array<{ x: number; z: number; jump?:true; floor?:1 }> } }
   | { command_type: 'StartCombat'; actor_id: string }
   | { command_type: 'AttackNpc'; actor_id: string; npc_id: string }
-  | { command_type: 'MoveActor'; actor_id: string; to: { x: number; y: number } }
-  | { command_type: 'MakeAttack'; actor_id: string; target_id: string; item_id?: string; attack_mode?: 'melee' | 'ranged' | 'thrown' | 'two-handed'; attack_ability?: 'str' | 'dex'; sneak_attack?: boolean; knock_out?: boolean }
-  | { command_type: 'MakeAreaAttack'; actor_id: string; item_id: string; to: { x: number; y: number } }
+  | {command_type:'StartWorldTurns'|'EndWorldTurn'|'StopWorldTurns';actor_id:string}
+  | { command_type: 'MoveActor'; actor_id: string; to: { x: number; y: number }; combat_point?:{x:number;z:number}; jump?:true; walk?: import('./exploration-walk').WalkRoute }
+  | { command_type: 'MakeAttack'; actor_id: string; target_id: string; item_id?: string; attack_mode?: 'melee' | 'ranged' | 'thrown' | 'two-handed'; attack_ability?: 'str' | 'dex'; sneak_attack?: boolean; zephyr_strike?: boolean; knock_out?: boolean }
+  | { command_type: 'MakeAreaAttack'; actor_id: string; item_id: string; combat_point?: import('./world-combat-measures').CombatPoint; to: { x: number; y: number } }
   | { command_type: 'CastSpell'; actor_id: string; spell_id: string; target_id: string; missile_target_ids?: string[]; item_id?: string; spell_option?: string; slot_level?: number; casting_resource?: string; knock_out?: boolean }
-  | { command_type: 'CastSpell'; actor_id: string; spell_id: string; target_ids: string[]; missile_target_ids?: string[]; item_id?: string; spell_option?: string; slot_level?: number; casting_resource?: string; knock_out?: boolean }
-  | { command_type: 'CastSpell'; actor_id: string; spell_id: string; to: { x: number; y: number }; item_id?: string; spell_option?: string; slot_level?: number; casting_resource?: string }
-  | { command_type: 'CastSpell'; actor_id: string; spell_id: string; to: { x: number; y: number }; target_ids: string[]; missile_target_ids?: string[]; item_id?: string; spell_option?: string; slot_level?: number; casting_resource?: string; knock_out?: boolean }
-  | { command_type: 'UseCombatAction'; actor_id: string; action_id: string; target_id?: string; item_id?: string; beneficiary_id?: string }
+  | { command_type: 'CastSpell'; actor_id: string; spell_id: string; target_ids: string[]; beam_target_ids?: string[]; missile_target_ids?: string[]; item_id?: string; spell_option?: string; slot_level?: number; casting_resource?: string; knock_out?: boolean }
+  | { command_type: 'CastSpell'; actor_id: string; spell_id: string; combat_point?: import('./world-combat-measures').CombatPoint; to: { x: number; y: number }; door_id?: string; item_id?: string; spell_option?: string; slot_level?: number; casting_resource?: string }
+  | { command_type: 'CastSpell'; actor_id: string; spell_id: string; combat_point?: import('./world-combat-measures').CombatPoint; to: { x: number; y: number }; target_ids: string[]; missile_target_ids?: string[]; item_id?: string; spell_option?: string; slot_level?: number; casting_resource?: string; knock_out?: boolean }
+  | { command_type: 'UseCombatAction'; actor_id: string; action_id: string; reaction_window_id?: string; combat_point?: import('./world-combat-measures').CombatPoint; to?: { x: number; y: number }; target_id?: string; item_id?: string; beneficiary_id?: string }
   | { command_type: 'ChangeWeapon'; actor_id: string; item_id: string }
-  | { command_type: 'OperateDoor'; actor_id: string; door_id: string; intent: 'open' | 'close' | 'force' | 'lockpick' }
+  | { command_type: 'OperateDoor'; actor_id: string; door_id: string; intent: 'open' | 'close' | 'force' | 'lockpick'; approach?: 'mage-hand' }
   | { command_type: 'OperateSceneObject'; actor_id: string; prop_id: string; intent: SceneObjectIntent }
+  | { command_type: 'ProposeCrownTrial'; actor_id: string; choice: import('./types').CrownChoice; statement: string }
   | { command_type: 'UseLevelTransition'; actor_id: string; prop_id: string }
-  | { command_type: 'EndTurn'; actor_id: string }
+  | { command_type: 'EndTurn'; actor_id: string; skip_enfeeblement_save?: boolean }
   | { command_type: 'ProposeParley'; actor_id: string; skill: 'persuasion' | 'intimidation' }
   | { command_type: 'SettleParley'; actor_id: string; outcome: ParleyOutcome }
   | { command_type: 'ResolveHeroDeath'; actor_id: string; resolution: 'resurrect' | 'replace'; replacement_name?: string }
@@ -185,28 +204,24 @@ export type PendingTacticalCommand = {
 }
 
 export type CommandOutcome =
-  | { ok: true }
+  | { ok: true; lootInventory?: Player['inventory']; dialogueRoll?: DialogueRoll; errandReply?: string; spellReply?: string }
   | { ok: false; error: string; conflict?: boolean; uncertain?: boolean }
 
 export type WeaponAttackChoice = {
   attackMode?: 'melee' | 'ranged' | 'thrown' | 'two-handed'
   attackAbility?: 'str' | 'dex'
   sneakAttack?: boolean
+  zephyrStrike?: boolean
   knockOut?: boolean
   note?: string
 }
 
-type MerchantCommand =
-  | { command_type: 'BargainWithMerchant'; actor_id: string }
-  | { command_type: 'BuyItem'; actor_id: string; stock_id: string; quantity: number }
-  | { command_type: 'SellItem'; actor_id: string; item_id: string; quantity: number }
-  | { command_type: 'AppraiseItem'; actor_id: string; item_id: string }
-  | { command_type: 'PurchaseMerchantService'; actor_id: string; service_id: string }
-
 type MerchantCommandResult = {
   authoritative_state?: GameState
   merchant_view?: MerchantView
+  idempotent_replay?: boolean
   narration?: string
+  narration_message_id?: string
   room_version?: number
   error?: string
   code?: string
@@ -353,8 +368,12 @@ export function useGameSession(options: {
   const accountScopeRef = useRef(accountId)
   accountScopeRef.current = accountId
   const tacticalRecoveryByCampaign = useRef<Map<string, TacticalCommandRecovery>>(new Map())
-  const channel = useRef<BroadcastChannel | null>(null)
   const roomVersion = useRef(0)
+  const openingRoom = useRef<{ accountId: string; campaignId: string; request: Promise<void> } | null>(null)
+  // Отзыв и восстановление доступа меняют ссылку. Снимок прежнего входа
+  // устарел даже при том же номере комнаты и той же учётной записи.
+  const roomAccess = useRef({ revoked: false })
+  const [rejoined, setRejoined] = useState(0)
   const busy = useRef(false)
   const directorBusyRef = useRef(false)
   const directorPendingRequestRef = useRef<{ accountId: string; campaignId: string; actorId: string; playerAction: string; interactionId?: string; key: string } | null>(null)
@@ -362,6 +381,14 @@ export function useGameSession(options: {
   const tacticalRequestEpoch = useRef(0)
   const merchantBusyRef = useRef(false)
   const merchantEpoch = useRef(0)
+  const clearMerchantView = useCallback(() => {
+    setMerchantError(null)
+    setMerchantView(null)
+    setMerchantNarration(null)
+  }, [])
+  // При выходе GameApp размонтируется. Поздний ответ не должен записать
+  // старую кампанию поверх уже открытой под другим аккаунтом.
+  useEffect(() => () => { merchantEpoch.current += 1 }, [])
   const freeRollBusy = useRef(false)
   const questRequestBusy = useRef(false)
   const pendingQuestRequest = useRef<{ campaignId: string; playerId: string; questId: string; action: 'accept' | 'abandon'; key: string } | null>(null)
@@ -410,8 +437,10 @@ export function useGameSession(options: {
     if (stateRef.current.sessionCode === id) setPendingTacticalCommand(null)
   }, [accountId])
   useEffect(() => {
+    accountScopeRef.current = accountId
     tacticalRecoveryByCampaign.current.clear()
     setPendingTacticalCommand(null)
+    return () => { accountScopeRef.current = '' }
   }, [accountId])
   useEffect(() => {
     setPendingTacticalCommand(tacticalCommandView(pendingRecoveryForCampaign(state.sessionCode)))
@@ -421,6 +450,7 @@ export function useGameSession(options: {
   }, [])
 
   const applyRemote = useCallback((next: GameState, campaignChange = false): boolean => {
+    if (!campaignChange && roomAccess.current.revoked) return false
     // Аудит PR #131, REC-04: сменить кампанию на экране может только
     // `switchCampaign`. Любой другой снимок или ответ чужой кампании —
     // поздний хвост прежней — отбрасывается, а не перекрывает текущую.
@@ -448,7 +478,6 @@ export function useGameSession(options: {
     stateRef.current = local
     setState(local)
     persistLocal(recovered)
-    channel.current?.postMessage(recovered)
     return true
   }, [persistLocal])
 
@@ -458,7 +487,7 @@ export function useGameSession(options: {
    * кампания, потом версия — номер чужого журнала не сдвигает счётчик текущей.
    */
   const applyRoomSnapshot = useCallback((room: RoomSnapshot, sourceCampaignId: string) => {
-    if (!room.state) return
+    if (!room.state || roomAccess.current.revoked) return
     if (!roomSnapshotAcceptable(stateRef.current.sessionCode, sourceCampaignId, room.state)) return
     roomVersion.current = latestRoomVersion(roomVersion.current, room.version)
     applyRemote(room.state)
@@ -483,12 +512,16 @@ export function useGameSession(options: {
     // Запрос помнит свою кампанию: ответ, пришедший после смены кампании, к
     // новой не применяется, а запрос новой не ждёт чужой (аудит PR #131, REC-04).
     const campaignId = stateRef.current.sessionCode
+    const access = roomAccess.current
+    if (access.revoked) return Promise.resolve(false)
     if (fullRoomRequest.current?.campaignId === campaignId) return fullRoomRequest.current.request
     const request = (async () => {
       try {
         const response = await transportFetch(roomUrl(campaignId))
         if (!response.ok) return false
-        const room = roomWithSceneMap(await response.json() as RoomSnapshot & { version?: number })
+        const received = await response.json() as RoomSnapshot & { version?: number }
+        if (access !== roomAccess.current || !sameCampaign(stateRef.current.sessionCode, campaignId)) return false
+        const room = roomWithSceneMap(received)
         if (!room?.state) return false
         if (force || Number(room.version) > roomVersion.current) applyRoomSnapshot(room, campaignId)
         return true
@@ -538,22 +571,8 @@ export function useGameSession(options: {
     // persisted only by typed campaign endpoints and their event commits.
   }, [])
 
-  useEffect(() => {
-    if (!('BroadcastChannel' in window)) return
-    channel.current?.close()
-    channel.current = new BroadcastChannel(channelNameFor(state.sessionCode))
-    channel.current.onmessage = (event: MessageEvent<GameState>) => {
-      if (event.data.sessionCode !== state.sessionCode) return
-      const recovered = stateForPersistence(event.data)
-      const pendingAction = pendingActionForSnapshot(stateRef.current, recovered)
-      if (stateRef.current.pendingAction && !pendingAction) setTacticalError('Обстановка изменилась. Отправьте заявку заново, чтобы согласовать маршрут.')
-      const local = { ...recovered, pendingCheck: stateRef.current.pendingCheck, pendingAction }
-      stateRef.current = local
-      setState(local)
-    }
-    return () => channel.current?.close()
-  }, [state.sessionCode])
-
+  // Каждая вкладка получает только собственную проекцию по SSE и HTTP.
+  // Общий канал вкладок переживает смену входа и не проверяет членство.
   useEffect(() => {
     if (!state.sessionCode) {
       setConnectionState('offline')
@@ -574,7 +593,7 @@ export function useGameSession(options: {
       try {
         // Аудит PR #131, REC-04: кадр потока прежней кампании, долетевший уже
         // после переключения, не трогает ни экран, ни кэш карт, ни очередь.
-        if (!sameCampaign(stateRef.current.sessionCode, campaignId)) return
+        if (!active || revoked || !sameCampaign(stateRef.current.sessionCode, campaignId)) return
         const received = JSON.parse(event.data) as RoomSnapshot
         if (!received.state) return
         const room = roomWithSceneMap(received)
@@ -591,9 +610,12 @@ export function useGameSession(options: {
         console.warn('Realtime-событие комнаты отклонено:', error)
       }
     }
+    const receivePing = (event: MessageEvent<string>) => {
+      if (active && !revoked && sameCampaign(stateRef.current.sessionCode, campaignId)) receivePartyPing(campaignId, event.data)
+    }
     const receivePresence = (event: MessageEvent<string>) => {
       try {
-        if (!sameCampaign(stateRef.current.sessionCode, campaignId)) return
+        if (!active || revoked || !sameCampaign(stateRef.current.sessionCode, campaignId)) return
         const payload = JSON.parse(event.data) as { typing_actor_ids?: string[] }
         const typingActorIds = Array.isArray(payload.typing_actor_ids) ? payload.typing_actor_ids.map(String) : []
         setState((current) => {
@@ -616,7 +638,7 @@ export function useGameSession(options: {
     }
     const receiveNarration = (event: MessageEvent<string>) => {
       try {
-        if (!sameCampaign(stateRef.current.sessionCode, campaignId)) return
+        if (!active || revoked || !sameCampaign(stateRef.current.sessionCode, campaignId)) return
         const preview = parseNarrationPreview(event.data)
         if (!preview) return
         // Предпросмотр уходит слушателям `ai-client`, а не в состояние хука:
@@ -630,6 +652,7 @@ export function useGameSession(options: {
     const closeSource = () => {
       if (!source) return
       source.removeEventListener('room', receive as EventListener)
+      source.removeEventListener('party.ping', receivePing as EventListener)
       source.removeEventListener('presence', receivePresence as EventListener)
       source.removeEventListener('narration.start', receiveNarration as EventListener)
       source.removeEventListener('narration.chunk', receiveNarration as EventListener)
@@ -644,13 +667,27 @@ export function useGameSession(options: {
     let opened = false
     let failedConnects = 0
     const stopIfRoomMissing = async (finalState: ConnectionState = 'offline') => {
+      const access = roomAccess.current
       try {
         const response = await transportFetch(`/api/rooms/${encodeURIComponent(state.sessionCode)}`)
         const room = await response.json().catch(() => null) as { state?: unknown } | null
         if (response.ok && room?.state) return false
-      } catch { return false }
+      } catch {
+        if (finalState !== 'revoked') return false
+      }
+      if (!active || roomAccess.current !== access || !sameCampaign(stateRef.current.sessionCode, campaignId)) return true
       active = false
       closeSource()
+      if (finalState === 'revoked') {
+        const closed = { ...structuredClone(emptyState), sessionCode: campaignId, campaign: 'Доступ к кампании закрыт' }
+        stateRef.current = closed
+        setState(closed)
+        forgetSceneMaps()
+        setLastDialogueAnswer('')
+        setDialogueDraft(null)
+        setPendingClarification(null)
+        setCombatVisualBatch(null)
+      }
       setConnectionState(finalState)
       return true
     }
@@ -665,8 +702,22 @@ export function useGameSession(options: {
     // а игрок видит, что доступ к кампании закрыт.
     function receiveAccess(event: MessageEvent<string>) {
       const revocation = streamAccessRevocation(event.data)
-      if (!revocation || revoked) return
+      if (!active || !revocation || revoked || !sameCampaign(stateRef.current.sessionCode, campaignId)) return
       revoked = true
+      const denied = { revoked: true }
+      roomAccess.current = denied
+      // Поздние ответы команд и отложенные снимки содержат прежнюю проекцию.
+      // Отбрасываем их до сверки прав, даже при повторном входе тем же героем.
+      openingRoom.current = null
+      fullRoomRequest.current = null
+      queuedRooms.current = []
+      actionEpoch.current += 1
+      tacticalRequestEpoch.current += 1
+      merchantEpoch.current += 1
+      busy.current = tacticalBusyRef.current = merchantBusyRef.current = false
+      setTacticalBusy(false)
+      setMerchantBusy(false)
+      clearMerchantView()
       closeSource()
       if (retryTimer !== null) window.clearTimeout(retryTimer)
       retryTimer = null
@@ -674,9 +725,10 @@ export function useGameSession(options: {
       setConnectionState('reconnecting')
       void (async () => {
         try { await onAccessRevokedRef.current?.(revocation.reason) } catch { /* сверка аккаунта не решает судьбу потока */ }
-        if (!active) return
+        if (!active || roomAccess.current !== denied) return
         if (await stopIfRoomMissing('revoked')) return
-        if (!active) return
+        if (!active || roomAccess.current !== denied) return
+        roomAccess.current = { revoked: false }
         revoked = false
         opened = false
         failedConnects = 0
@@ -703,12 +755,14 @@ export function useGameSession(options: {
       const nextSource = new EventSource(`/api/campaigns/${encodeURIComponent(state.sessionCode)}/stream?memory_transport=${MEMORY_TRANSPORT_VERSION}`)
       source = nextSource
       nextSource.addEventListener('room', receive as EventListener)
+      nextSource.addEventListener('party.ping', receivePing as EventListener)
       nextSource.addEventListener('presence', receivePresence as EventListener)
       nextSource.addEventListener('narration.start', receiveNarration as EventListener)
       nextSource.addEventListener('narration.chunk', receiveNarration as EventListener)
       nextSource.addEventListener('narration.complete', receiveNarration as EventListener)
       nextSource.addEventListener('access', receiveAccess as EventListener)
       nextSource.onopen = () => {
+        if (!active || revoked || nextSource !== source) return
         retryDelay = 1_000
         opened = true
         failedConnects = 0
@@ -723,7 +777,7 @@ export function useGameSession(options: {
       if (retryTimer !== null) window.clearTimeout(retryTimer)
       closeSource()
     }
-  }, [applyRoomSnapshot, flushQueuedRooms, queueRoomSnapshot, refreshFullRoom, state.sessionCode])
+  }, [applyRoomSnapshot, clearMerchantView, flushQueuedRooms, queueRoomSnapshot, refreshFullRoom, rejoined, state.sessionCode])
 
   // Пакет анимации принадлежит одной кампании. При смене комнаты это состояние
   // представления сбрасывается, чтобы не проиграть последний ход чужого стола.
@@ -739,40 +793,57 @@ export function useGameSession(options: {
     if (!state.sessionCode) return
     const campaignId = state.sessionCode
     let active = true
-    const sync = async () => {
+    const sync = async (opening = false): Promise<void> => {
+      const access = roomAccess.current
+      if (access.revoked) return
       try {
         // Сервер узнаёт, какая карта уже есть, и молчит о ней, если она не
-        // менялась. Хеш недоверенный и на сервере — только ключ кэша.
-        const response = await transportFetch(roomUrl(campaignId, latestSceneMapHash()))
-        if (!response.ok) return
-        const received = await response.json() as RoomSnapshot & { version: number }
+        // менялась. При входе у нового зрителя своей карты ещё нет.
+        const response = opening
+          ? await fetchWithTimeout(roomUrl(campaignId), {}, 20_000, 'Кампания не загрузилась вовремя. Попробуйте ещё раз.')
+          : await transportFetch(roomUrl(campaignId, latestSceneMapHash()))
+        if (!response.ok && !opening) return
+        const received = await response.json() as RoomSnapshot & { version: number; error?: string }
         // Аудит PR #131, REC-04: кампания проверяется до сравнения версий.
-        if (!active || !sameCampaign(stateRef.current.sessionCode, campaignId)) return
+        if (!active || roomAccess.current !== access || accountScopeRef.current !== accountId || !sameCampaign(stateRef.current.sessionCode, campaignId)) return
+        if (opening && openingRoom.current?.request !== first) return
+        if (opening && (!response.ok || !received?.state)) throw new Error(received?.error || 'Кампания не найдена')
         const resolved = roomWithSceneMap(received)
         if (!resolved) { void refreshFullRoom(); return }
         const room = resolved as RoomSnapshot & { version: number }
         // Пустую комнату больше не засеваем демо-миром: выдуманный отряд
         // уезжал на сервер и подменял «кампаний пока нет».
-        if (room.state && room.version > roomVersion.current) {
+        if (room.state && (room.version > roomVersion.current || (opening && !roomVersion.current && !stateRef.current.players.length))) {
           if (busy.current || tacticalBusyRef.current || merchantBusyRef.current || directorBusyRef.current) {
             queueRoomSnapshot(room, campaignId)
           } else {
             applyRoomSnapshot(room, campaignId)
           }
         }
-      } catch (error) { console.warn('Комната временно недоступна:', error) }
+      } catch (error) {
+        if (opening) throw error
+        console.warn('Комната временно недоступна:', error)
+      }
     }
-    void sync()
+    // При входе по ссылке App также вызывает switchCampaign. Оба ждут один
+    // снимок, а применять его можно только здесь, с учётом уже пришедшего SSE.
+    const opening = stateRef.current.campaign === 'Загрузка кампании…' && !stateRef.current.players.length
+    if (opening) forgetSceneMaps()
+    const first = sync(opening)
+    const release = () => { if (openingRoom.current?.request === first) openingRoom.current = null }
+    if (opening) {
+      openingRoom.current = { accountId, campaignId, request: first }
+      void first.then(release, release)
+    }
     const timer = window.setInterval(sync, 15_000)
-    return () => { active = false; window.clearInterval(timer) }
-  }, [applyRemote, applyRoomSnapshot, flushQueuedRooms, persistRemote, queueRoomSnapshot, refreshFullRoom, state.sessionCode])
+    return () => { active = false; release(); window.clearInterval(timer) }
+  }, [accountId, applyRemote, applyRoomSnapshot, flushQueuedRooms, persistRemote, queueRoomSnapshot, refreshFullRoom, state.sessionCode])
 
   const commit = useCallback((next: GameState) => {
     stateRef.current = next
     setState(next)
     const shared = stateForPersistence(next)
     persistLocal(shared)
-    channel.current?.postMessage(shared)
     persistRemote(next)
   }, [persistLocal, persistRemote])
 
@@ -784,7 +855,6 @@ export function useGameSession(options: {
     setState(next)
     const shared = stateForPersistence(next)
     persistLocal(shared)
-    channel.current?.postMessage(shared)
     persistRemote(next)
   }, [persistLocal, persistRemote])
 
@@ -893,7 +963,6 @@ export function useGameSession(options: {
         authoritativeError = await normalizeCommandError(error)
       }
       if (epoch !== actionEpoch.current) {
-        busy.current = false
         return { ok: false, error: 'Действие было отменено.' }
       }
       if (authoritativeError) {
@@ -1000,7 +1069,9 @@ export function useGameSession(options: {
           }))
         })
       }
-      return { ok: true }
+      return npcDialogue && npcId
+        ? { ok: true, dialogueRoll: dialogueRoll(aiResult?.mechanics, player.id, npcId) }
+        : { ok: true }
     } catch (error) {
       if (epoch !== actionEpoch.current) return { ok: false, error: 'Действие было отменено.' }
       console.warn('Ход не удалось показать:', error instanceof Error ? error.message : error)
@@ -1321,11 +1392,16 @@ export function useGameSession(options: {
     }
   }, [accountId, responseCommandError])
 
-  const voteAgentInteraction = useCallback(async (playerId: string, optionId: string) => {
+  const pendingWorldVote = useRef<string | null>(null)
+  const voteAgentInteraction = useCallback(async (playerId: string, optionId: string, decisionId?: string) => {
     const current = stateRef.current
     const interaction = current.agentInteraction
     if (!interaction || interaction.status !== 'open' || interaction.type === 'roll'
       || !interaction.options.some((option) => option.id === optionId)) return
+    if (decisionId !== undefined) {
+      if (pendingWorldVote.current === decisionId || !canAnswerWorldVote(interaction, playerId, optionId, decisionId)) return
+      pendingWorldVote.current = decisionId
+    }
     setDirectorError(null)
     const campaignId = current.sessionCode
     try {
@@ -1336,6 +1412,8 @@ export function useGameSession(options: {
       applyCampaignResponse(campaignId, result.version, result.state!)
     } catch (error) {
       if (sameCampaign(stateRef.current.sessionCode, campaignId)) setDirectorError(partyDecisionError(error, 'Не удалось записать голос'))
+    } finally {
+      if (pendingWorldVote.current === decisionId) pendingWorldVote.current = null
     }
   }, [applyCampaignResponse, sendPartyDecision])
 
@@ -1379,7 +1457,7 @@ export function useGameSession(options: {
     const idle: CommandOutcome = { ok: false, error: 'Нет принятого решения, которое можно продолжить.' }
     if (!interaction || interaction.status !== 'resolved') return idle
     // Типизированное решение исполняет сервер и восстанавливает при reconnect.
-    if (interaction.questAbandonment || interaction.questAcceptance || interaction.scenarioTreaty || interaction.scenarioLine || isAutomaticWorldTravel(interaction)) return idle
+    if (interaction.questAbandonment || interaction.questAcceptance || interaction.scenarioTreaty || interaction.levelTransition || interaction.scenarioLine || interaction.scenarioHostility || isAutomaticWorldTravel(interaction)) return idle
     const winner = interaction.options.find((option) => option.id === interaction.resolvedOptionId)
     if (!winner) return idle
     return submitAction(`[РЕШЕНИЕ ГРУППЫ] ${winner.label}`, playerId)
@@ -1401,6 +1479,9 @@ export function useGameSession(options: {
   ): Promise<CommandOutcome> => {
     if (tacticalBusyRef.current) return { ok: false, error: 'Предыдущая команда ещё выполняется.' }
     const current = stateRef.current
+    if (!options.allowUncertainRetry && worldVote(current.agentInteraction)?.scenarioHostility) {
+      return { ok:false, error:'Дождитесь решения отряда о нападении.' }
+    }
     const existingPending = pendingRecoveryForCampaign(current.sessionCode)
     if (existingPending && !options.allowUncertainRetry) {
       return { ok: false, error: 'Предыдущее действие ещё не подтверждено. Повторите именно его.', uncertain: true }
@@ -1519,18 +1600,34 @@ export function useGameSession(options: {
       }
       if (version != null) roomVersion.current = latestRoomVersion(roomVersion.current, version)
       if (result?.mechanics?.length || result?.npc_turns?.length) {
+        const personal = authoritative.guard_case
+        const guardOutcome = personal && result.narration?.trim() && personal.actor_id === command.actor_id
+          && result.mechanics?.some(e => e.event_type === 'PersonalJusticeResolved' || e.event_type === 'GuardInquiryResolved')
+          ? { actorId: personal.actor_id, key: personal.key, text: result.narration.trim() } : undefined
         setCombatVisualBatch({
           id: `${requestId}:${result.state_version ?? version ?? 'committed'}`,
+          guardOutcome,
           events: result.mechanics ?? [],
           npcTurns: result.npc_turns ?? [],
         })
       }
       applyRemote(mergeTacticalCommandState(stateRef.current, authoritative, result ?? {}, requestId))
       forgetPendingTacticalCommand(current.sessionCode, requestId)
-      return { ok: true }
+      if (command.command_type === 'LootContainer' && !command.recipient_id) {
+        return { ok: true, lootInventory: authoritative.players.find(hero => hero.id === command.actor_id)?.inventory }
+      }
+      if (command.command_type === 'CastSpell') return { ok: true, spellReply: result?.narration?.trim() || 'Заклинание сотворено.' }
+      if (command.command_type === 'AdvanceErrand') {
+        return {ok:true,errandReply:authoritative.stormberg_errands?.[command.errand_id]?.last_reply}
+      }
+      return command.command_type === 'ChooseDialogueOption'
+        ? { ok: true, dialogueRoll: dialogueRoll(result?.mechanics, command.actor_id, command.npc_id) }
+        : { ok: true }
     } catch (error) {
-      const text = error instanceof Error ? error.message : 'Не удалось выполнить команду на сервере'
       const uncertain = isTacticalCommandUnknown(error)
+      const text = uncertain && command.command_type === 'MoveActor' && error instanceof TypeError
+        ? 'Нет ответа на запрос перемещения.'
+        : error instanceof Error ? error.message : 'Не удалось выполнить команду на сервере'
       if (uncertain) rememberPendingTacticalCommand(pending)
       else forgetPendingTacticalCommand(current.sessionCode, requestId)
       if (!requestIsCurrent()) return { ok: false, error: 'Кампания сменилась до ответа команды.' }
@@ -1698,8 +1795,89 @@ export function useGameSession(options: {
     return executeRestCommand({ command_type: 'CompleteRest', actor_id: playerId }, 'Завершить короткий отдых')
   }, [executeRestCommand])
 
-  const movePlayer = useCallback((playerId: string, x: number, y: number) => {
-    return executeTacticalCommand({ command_type: 'MoveActor', actor_id: playerId, to: { x, y } }, `Переместить героя на клетку ${x}, ${y}`)
+  const actInOpenWorld = useCallback((campaign: string, actorId: string, action: WorldAction): Promise<CommandOutcome> => {
+    const current = stateRef.current
+    const hero = current.players.find(player => player.id === actorId)
+    if (current.sessionCode !== campaign || !hero || current.agentInteraction || !worldAvailable(current, hero)) {
+      return Promise.resolve({ ok: false, error: 'Обстановка изменилась. Вернитесь к карте отряда.' })
+    }
+    if (action.type === 'chest') {
+      const known = current.world_chests?.find(c => c.id === action.containerId)
+      // Показ уже доступного игроку содержимого не создаёт вторую порцию добычи.
+      if (known?.items) return Promise.resolve({ok:true})
+      return executeTacticalCommand({
+        command_type:'OpenWorldChest', actor_id:actorId, container_id:action.containerId,
+      },'Открыть сундук')
+    }
+    if (action.type === 'residentAttack') {
+      const { itemId, attackMode, attackAbility } = action.weapon
+      return executeTacticalCommand({
+        command_type: 'MakeAttack', actor_id: actorId, resident_id: action.residentId,
+        ...(itemId && { item_id: itemId, attack_mode: attackMode, attack_ability: attackAbility }),
+      }, 'Атаковать жителя')
+    }
+    if (action.type === 'residentEffect') return executeTacticalCommand({
+      command_type: 'InteractWithSpell', actor_id: actorId, resident_id: action.residentId, choice_id: action.choiceId,
+    }, 'Использовать действующие чары')
+    if (action.type === 'residentCast') return executeTacticalCommand({
+      command_type: 'CastSpell', actor_id: actorId, spell_id: action.spellId,
+      ...spellTargetFields({ targetIds: [action.residentId], memory: action.memory }), slot_level: action.slotLevel,
+      ...(action.spellId === 'greater-restoration' ? { spell_option: 'charmed' }
+        : action.spellOption ? { spell_option: action.spellOption } : {}),
+    }, 'Сотворить заклинание в разговоре')
+    if(action.type==='turn')return executeTacticalCommand({
+      command_type:action.action==='start'?'StartWorldTurns':action.action==='end'?'EndWorldTurn':'StopWorldTurns',actor_id:actorId,
+    },'Пошаговый режим')
+    if(action.type==='ferry'){
+      const {from}=action
+      if(from!=='south'&&from!=='north')return executeTacticalCommand({
+        command_type:'MoveActor',actor_id:actorId,world_walk:{version:1,haul_from:from},
+      },{upstream:'Отправиться на Низовую пристань',downstream:'Вернуться на грузовую пристань Митглайда',
+        portage:'Отправиться в Ивовый Брод',willow:'Вернуться к волоку'}[from])
+      return executeTacticalCommand({
+        command_type:'MoveActor',actor_id:actorId,world_walk:{version:1,ferry_from:from},
+      },'Переправиться на пароме')
+    }
+    if(action.type==='water')return executeTacticalCommand({
+      command_type:'FillWaterskin',actor_id:actorId,
+    },'Наполнить бурдюк')
+    if(action.type==='entry')return executeTacticalCommand({
+      command_type:'RequestCitadelEntry',actor_id:actorId,resident_id:action.residentId,reason:action.reason,
+    },'Разговор с караулом')
+    if (action.type === 'road') {
+      const event = current.road_events?.find(e => e.id === action.roadId && e.stage !== 'done')
+      const choice = event?.choices.find(c => c.id === action.roadAction)
+      if (!event || !choice) return Promise.resolve({ ok: false, error: 'Обстановка на дороге изменилась. Проверьте доступные действия.' })
+      return executeTacticalCommand({
+        command_type: 'AdvanceRoadEvent', actor_id: actorId, road_id: event.id, road_action: choice.id,
+      }, choice.label)
+    }
+    if (action.type === 'job') {
+      const job = current.city_jobs?.find(j => j.id === action.jobId)
+      if (!job || job.action !== action.jobAction || hero.level < job.level) {
+        return Promise.resolve({ ok: false, error: 'Действие недоступно. Проверьте уровень героя и этап заказа.' })
+      }
+      return executeTacticalCommand({
+        command_type: 'AdvanceCityJob', actor_id: actorId, job_id: job.id, job_action: action.jobAction,
+      }, job.action_label || job.title)
+    }
+    if(action.type==='errand'){
+      const step=current.stormberg_errands?.[action.errandId]
+      if(!step||step.done||step.resident_id!==action.residentId||!step.choices.some(c=>c.id===action.choiceId)){
+        return Promise.resolve({ok:false,error:'Отряд уже изменил ход поручения. Сверьтесь с задачами.'})
+      }
+      return executeTacticalCommand({command_type:'AdvanceErrand',actor_id:actorId,errand_id:action.errandId,
+        resident_id:action.residentId,choice_id:action.choiceId},'Поручение жителя')
+    }
+    if (action.type !== 'move') return Promise.resolve({ok:false, error:'Откройте торговую лавку.'})
+    return executeTacticalCommand({
+      command_type: 'MoveActor', actor_id: actorId, world_walk: { version: 1, path: action.path },
+    }, 'Пройти по Асстохану')
+  }, [executeTacticalCommand])
+
+  const movePlayer = useCallback((playerId: string, x: number, y: number, walk?: import('./exploration-walk').WalkRoute, worldPoint?:{x:number;z:number}, jump?:true) => {
+    return executeTacticalCommand({ command_type: 'MoveActor', actor_id: playerId, to: { x, y }, ...(worldPoint ? {combat_point:worldPoint} : {}), ...(walk ? { walk } : {}), ...(jump ? { jump } : {}) },
+      jump ? 'Прыгнуть в выбранную точку' : worldPoint ? 'Переместить героя в выбранную точку' : walk ? 'Пройти по карте' : `Переместить героя на клетку ${x}, ${y}`)
   }, [executeTacticalCommand])
 
   /* Слова игрока едут вместе с командой: подтверждение теперь одно на всё —
@@ -1715,28 +1893,32 @@ export function useGameSession(options: {
       ...(itemId ? { item_id: itemId } : {}),
       ...(itemId && attackMode ? { attack_mode: attackMode } : {}),
       ...(itemId && attackAbility ? { attack_ability: attackAbility } : {}),
+      ...(choice.zephyrStrike ? { zephyr_strike: true } : {}),
       ...(itemId && sneakAttack ? { sneak_attack: true } : {}),
       ...(knockOut ? { knock_out: true } : {}),
     } as TacticalCommand, base, {}, { playerNote: note })
   }, [executeTacticalCommand])
 
-  const throwAreaItem = useCallback((playerId: string, itemId: string, x: number, y: number, note?: string) => {
+  const throwAreaItem = useCallback((playerId: string, itemId: string, x: number, y: number, note?: string, combatPoint?: import('./world-combat-measures').CombatPoint) => {
     const base = `Бросить предмет в клетку ${x}, ${y}`
-    return executeTacticalCommand({ command_type: 'MakeAreaAttack', actor_id: playerId, item_id: itemId, to: { x, y } }, base, {}, { playerNote: note })
+    return executeTacticalCommand({ command_type: 'MakeAreaAttack', actor_id: playerId, item_id: itemId, to: { x, y }, ...(combatPoint ? { combat_point: combatPoint } : {}) }, base, {}, { playerNote: note })
   }, [executeTacticalCommand])
 
-  const castSpell = useCallback((actorId: string, spellId: string, target: ({ targetId: string } | { targetIds: string[] } | { x: number; y: number } | { x: number; y: number; targetIds: string[] }) & { missileTargetIds?: string[]; itemId?: string; spellOption?: string; slotLevel?: number; castingResource?: string; knockOut?: boolean; note?: string }) => {
+  const castSpell = useCallback((actorId: string, spellId: string, target: { memory?: import('./types').MemoryEdit } & ({ worldTo: import('./types').WorldSpellPoint } | { targetId: string } | { targetIds: string[] } | { x: number; y: number } | { x: number; y: number; targetIds: string[] }) & { combatPoint?: import('./world-combat-measures').CombatPoint; doorId?: string; beamTargetIds?: string[]; missileTargetIds?: string[]; itemId?: string; spellOption?: string; slotLevel?: number; castingResource?: string; zephyrStrike?: boolean; knockOut?: boolean; note?: string }) => {
     const slotLevel = {
+      ...(target.zephyrStrike ? { zephyr_strike: true } : {}),
       ...(Number.isSafeInteger(target.slotLevel) && Number(target.slotLevel) > 0 ? { slot_level: Number(target.slotLevel) } : {}),
       ...(target.castingResource ? { casting_resource: target.castingResource } : {}),
     }
-    const command: TacticalCommand = 'targetId' in target
+    const command: TacticalCommand = 'worldTo' in target
+      ? { command_type: 'CastSpell', actor_id: actorId, spell_id: spellId, world_to: target.worldTo, ...slotLevel }
+      : 'targetId' in target
       ? { command_type: 'CastSpell', actor_id: actorId, spell_id: spellId, target_id: target.targetId, ...(target.missileTargetIds ? { missile_target_ids: target.missileTargetIds } : {}), ...(target.itemId ? { item_id: target.itemId } : {}), ...slotLevel, ...(target.spellOption ? { spell_option: target.spellOption } : {}), ...(target.knockOut ? { knock_out: true } : {}) }
       : 'x' in target && 'targetIds' in target
-        ? { command_type: 'CastSpell', actor_id: actorId, spell_id: spellId, to: { x: target.x, y: target.y }, target_ids: [...new Set(target.targetIds)], ...(target.missileTargetIds ? { missile_target_ids: target.missileTargetIds } : {}), ...(target.itemId ? { item_id: target.itemId } : {}), ...slotLevel, ...(target.spellOption ? { spell_option: target.spellOption } : {}), ...(target.knockOut ? { knock_out: true } : {}) }
+        ? { command_type: 'CastSpell', actor_id: actorId, spell_id: spellId, to: { x: target.x, y: target.y }, target_ids: [...new Set(target.targetIds)], ...(target.combatPoint ? { combat_point: target.combatPoint } : {}), ...(target.missileTargetIds ? { missile_target_ids: target.missileTargetIds } : {}), ...(target.itemId ? { item_id: target.itemId } : {}), ...slotLevel, ...(target.spellOption ? { spell_option: target.spellOption } : {}), ...(target.knockOut ? { knock_out: true } : {}) }
       : 'targetIds' in target
-        ? { command_type: 'CastSpell', actor_id: actorId, spell_id: spellId, target_ids: [...new Set(target.targetIds)], ...(target.missileTargetIds ? { missile_target_ids: target.missileTargetIds } : {}), ...(target.itemId ? { item_id: target.itemId } : {}), ...slotLevel, ...(target.spellOption ? { spell_option: target.spellOption } : {}), ...(target.knockOut ? { knock_out: true } : {}) }
-        : { command_type: 'CastSpell', actor_id: actorId, spell_id: spellId, to: { x: target.x, y: target.y }, ...(target.itemId ? { item_id: target.itemId } : {}), ...slotLevel, ...(target.spellOption ? { spell_option: target.spellOption } : {}) }
+        ? { command_type: 'CastSpell', actor_id: actorId, spell_id: spellId, ...spellTargetFields(target), ...(target.itemId ? { item_id: target.itemId } : {}), ...slotLevel, ...(target.spellOption ? { spell_option: target.spellOption } : {}), ...(target.knockOut ? { knock_out: true } : {}) }
+        : { command_type: 'CastSpell', actor_id: actorId, spell_id: spellId, to: { x: target.x, y: target.y }, ...(target.combatPoint ? { combat_point: target.combatPoint } : {}), ...(target.doorId ? { door_id: target.doorId } : {}), ...(target.itemId ? { item_id: target.itemId } : {}), ...slotLevel, ...(target.spellOption ? { spell_option: target.spellOption } : {}) }
     return executeTacticalCommand(command, 'Сотворить выбранное заклинание', {}, { playerNote: target.note })
   }, [executeTacticalCommand])
 
@@ -1744,17 +1926,19 @@ export function useGameSession(options: {
     return executeTacticalCommand({ command_type: 'ChangeWeapon', actor_id: playerId, item_id: itemId }, 'Сменить оружие')
   }, [executeTacticalCommand])
 
-  const operateDoor = useCallback((playerId: string, doorId: string, intent: 'open' | 'close' | 'force' | 'lockpick') => {
+  const operateDoor = useCallback((playerId: string, doorId: string, intent: 'open' | 'close' | 'force' | 'lockpick', approach?: 'mage-hand') => {
     // «Взломать» и «Выломать» — разные ярлыки, потому что это разные действия:
     // после отмычки дверь цела, после плеча от неё остаются щепки.
     const label = intent === 'lockpick'
       ? 'Взломать замок двери'
       : intent === 'force' ? 'Выломать дверь' : intent === 'close' ? 'Закрыть дверь' : 'Открыть дверь'
-    return executeTacticalCommand({ command_type: 'OperateDoor', actor_id: playerId, door_id: doorId, intent }, label)
+    return executeTacticalCommand({ command_type: 'OperateDoor', actor_id: playerId, door_id: doorId, intent, ...(approach ? { approach } : {}) }, approach ? `Волшебная рука · ${label}` : label)
   }, [executeTacticalCommand])
 
   const operateSceneObject = useCallback((actorId: string, propId: string, intent: SceneObjectIntent) => {
     const label: Record<SceneObjectIntent, string> = {
+      sit: 'Сесть за стол',
+      stand: 'Встать из-за стола',
       inspect: 'Осмотреть объект сцены',
       open: 'Открыть объект сцены',
       lockpick: 'Взломать замок объекта сцены',
@@ -1795,6 +1979,13 @@ export function useGameSession(options: {
       resume: 'Прервать переговоры и продолжить бой',
     }
     return executeTacticalCommand({ command_type: 'SettleParley', actor_id: actorId, outcome }, labels[outcome])
+  }, [executeTacticalCommand])
+
+  const answerGuardInquiry = useCallback(async (actorId: string, key: string, answer: InquiryAnswer): Promise<CommandOutcome> => {
+    const command = guardCommand(stateRef.current, actorId, key, answer)
+    if (!command) return { ok: false, error: 'Условия изменились. Проверьте сумму и доступные действия.' }
+    return executeTacticalCommand(command, guardLabels[answer.resolution],
+      answer.resolution === 'escape' ? { manualRoll: !autoRollEnabled() } : undefined)
   }, [executeTacticalCommand])
 
   /* Ответ страже. Клиент называет исход и, для побега, подход: размер виры, СЛ
@@ -1945,13 +2136,20 @@ export function useGameSession(options: {
      карты: сервер решает, дошёл ли герой до лестницы и не идёт ли бой, и
      отказывает кодами `TRANSITION_*` / `LEVEL_*`. Клиент только называет
      предмет. */
+  const proposeCrownTrial = useCallback((actorId: string, choice: import('./types').CrownChoice, statement: string) => {
+    return executeTacticalCommand({ command_type: 'ProposeCrownTrial', actor_id: actorId, choice, statement }, 'Предложить отряду решение в караульной')
+  }, [executeTacticalCommand])
+
   const useLevelTransition = useCallback((actorId: string, propId: string) => {
     return executeTacticalCommand({ command_type: 'UseLevelTransition', actor_id: actorId, prop_id: propId }, 'Перейти на другой этаж')
   }, [executeTacticalCommand])
 
-  const useCombatAction = useCallback((actorId: string, actionId: string, targetId?: string, itemId?: string, beneficiaryId?: string, note?: string, slotLevel?: number, options?: { shoveMode?: 'push', fontMode?: 'create' | 'convert', formId?: string, wakeSpellId?: 'sleep' | 'hypnotic-pattern' }) => {
+  const useCombatAction = useCallback((actorId: string, actionId: string, targetId?: string, itemId?: string, beneficiaryId?: string, note?: string, slotLevel?: number, options?: { reactionWindowId?: string, combatPoint?: import('./world-combat-measures').CombatPoint, to?: { x: number; y: number }, shoveMode?: 'push', fontMode?: 'create' | 'convert', formId?: string, wakeSpellId?: 'sleep' | 'hypnotic-pattern', readiedTrigger?: 'enemy-approaches' | 'enemy-casts-spell', readiedSpellId?: string }) => {
     return executeTacticalCommand({
       command_type: 'UseCombatAction', actor_id: actorId, action_id: actionId,
+      ...(options?.reactionWindowId ? { reaction_window_id: options.reactionWindowId } : {}),
+      ...(options?.to ? { to: options.to } : {}),
+      ...(options?.combatPoint ? { combat_point: options.combatPoint } : {}),
       ...(targetId ? { target_id: targetId } : {}),
       ...(itemId ? { item_id: itemId } : {}),
       ...(beneficiaryId ? { beneficiary_id: beneficiaryId } : {}),
@@ -1960,12 +2158,17 @@ export function useGameSession(options: {
       ...(options?.fontMode ? { font_mode: options.fontMode } : {}),
       ...(options?.formId ? { form_id: options.formId } : {}),
       ...(options?.wakeSpellId ? { wake_spell_id: options.wakeSpellId } : {}),
+      ...(options?.readiedTrigger ? { readied_trigger: options.readiedTrigger } : {}),
+      ...(options?.readiedSpellId ? { readied_spell_id: options.readiedSpellId } : {}),
     }, 'Использовать выбранное боевое действие', {}, { playerNote: note })
   }, [executeTacticalCommand])
 
-  const finishMapTurn = useCallback((actorId?: string) => {
+  const finishMapTurn = useCallback((actorId?: string, skipEnfeeblementSave = false) => {
     const current = stateRef.current
-    return executeTacticalCommand({ command_type: 'EndTurn', actor_id: actorId ?? currentTurnActorId(current) }, 'Завершить ход')
+    return executeTacticalCommand({
+      command_type: 'EndTurn', actor_id: actorId ?? currentTurnActorId(current),
+      ...(skipEnfeeblementSave ? { skip_enfeeblement_save: true } : {}),
+    }, 'Завершить ход')
   }, [executeTacticalCommand])
 
   const resolveHeroDeath = useCallback((playerId: string, resolution: 'resurrect' | 'replace', replacementName?: string) => {
@@ -2049,11 +2252,22 @@ export function useGameSession(options: {
     return executeTacticalCommand({ command_type: 'LevelUp', actor_id: playerId, expected_level: expectedLevel } as TacticalCommand, 'Повысить уровень персонажа')
   }, [executeTacticalCommand])
 
+  // Между шагами подготовки мог смениться игрок или кампания. В новой комнате
+  // слот с тем же id относится уже к другому герою.
+  const setupRoom = useCallback(() => {
+    const current = stateRef.current
+    if (accountScopeRef.current !== accountId || current.sessionCode !== state.sessionCode
+      || current.ruleset_id !== state.ruleset_id || current.catalog_policy_id !== state.catalog_policy_id) {
+      throw new Error('Комната или правила изменились. Откройте создание героя заново.')
+    }
+    return current
+  }, [accountId, state.sessionCode, state.ruleset_id, state.catalog_policy_id])
+
   const applyPilotBuild = useCallback(async (playerId: string, build: AstohanPilotBuild) => {
     const commands = stagedCommandsForPilotBuild(build, playerId)
     let stageLevel = 1
     for (const command of commands) {
-      const player = stateRef.current.players.find((candidate) => candidate.id === playerId)
+      const player = setupRoom().players.find((candidate) => candidate.id === playerId)
       if (!player) throw new Error('Герой не найден в кампании.')
       const currentLevel = player.level ?? 1
       if (command.command_type === 'LevelUp') {
@@ -2073,7 +2287,7 @@ export function useGameSession(options: {
       if (stageLevel < currentLevel) continue
       await executeCharacterBuild([command as unknown as CharacterBuildCommand])
     }
-  }, [executeCharacterBuild, levelUpCharacter])
+  }, [executeCharacterBuild, levelUpCharacter, setupRoom])
 
   /**
    * Случайный герой в кампании с повышенным стартом: выборы каждого уровня
@@ -2081,12 +2295,13 @@ export function useGameSession(options: {
    * применяет сервер — тем же путём, что ручную подготовку в редакторе.
    * Повтор после сбоя продолжает с того уровня, где подготовка остановилась.
    */
-  const advanceRandomHero = useCallback(async (playerId: string, targetLevel: number) => {
+  const advanceRandomHero = useCallback(async (playerId: string, targetLevel: number, catalogPolicy?: CatalogPolicy) => {
     for (let step = 0; step < 80; step += 1) {
-      const current = stateRef.current
+      const current = setupRoom()
+      if (current.catalog_policy_id !== catalogPolicy?.id) throw new Error('Обновите каталог создания героя для этой кампании.')
       const player = current.players.find((candidate) => candidate.id === playerId)
       if (!player) throw new Error('Герой не найден в кампании.')
-      const command = nextRandomAdvancementCommand(player, targetLevel, current.ruleset_id ?? 'srd_5_2_1')
+      const command = nextRandomAdvancementCommand(player, targetLevel, current.ruleset_id ?? 'srd_5_2_1', undefined, catalogPolicy)
       if (!command) return
       if (command.command_type === 'LevelUp') {
         const outcome = await levelUpCharacter(playerId, command.expected_level)
@@ -2096,7 +2311,7 @@ export function useGameSession(options: {
       await executeCharacterBuild([command])
     }
     throw new Error('Подготовка героя не сошлась: откройте развитие героя и завершите выбор вручную.')
-  }, [executeCharacterBuild, levelUpCharacter])
+  }, [executeCharacterBuild, levelUpCharacter, setupRoom])
 
   const setSpellBonusPreference = useCallback((playerId: string, enabled: boolean) => {
     return executeTacticalCommand({ command_type: 'SetSpellBonusPreference', actor_id: playerId, spell_id: 'bless', enabled }, enabled ? 'Использовать бонус Благословения' : 'Не использовать бонус Благословения')
@@ -2109,6 +2324,15 @@ export function useGameSession(options: {
 
   const switchCampaign = useCallback(async (code: string, prefetched?: { version?: number; state?: GameState | null }) => {
     const normalized = code.toUpperCase()
+    const access = roomAccess.current
+    const acceptAccess = () => {
+      if (access.revoked && sameCampaign(stateRef.current.sessionCode, normalized)) setRejoined((current) => current + 1)
+      roomAccess.current = { revoked: false }
+    }
+    const opening = openingRoom.current
+    if (!prefetched?.state && opening?.campaignId === normalized && opening.accountId === accountScopeRef.current
+      && !roomVersion.current && !stateRef.current.players.length) return opening.request
+    openingRoom.current = null
     actionEpoch.current += 1
     busy.current = false
     tacticalRequestEpoch.current += 1
@@ -2118,9 +2342,7 @@ export function useGameSession(options: {
     merchantBusyRef.current = false
     setMerchantBusy(false)
     setTacticalError(null)
-    setMerchantError(null)
-    setMerchantView(null)
-    setMerchantNarration(null)
+    clearMerchantView()
     // Карты прежней кампании к новой сцене отношения не имеют: дельта от них не
     // применима, и хранить их значит рисковать наложением чужой карты.
     forgetSceneMaps()
@@ -2130,6 +2352,7 @@ export function useGameSession(options: {
     // чистится и перед применением B: пока она загружалась, хвост A мог успеть.
     queuedRooms.current = queuedRoomsForCampaign(queuedRooms.current, normalized)
     if (prefetched?.state) {
+      acceptAccess()
       roomVersion.current = prefetched.version ?? 0
       applyRemote(prefetched.state, true)
       const url = new URL(window.location.href)
@@ -2144,19 +2367,22 @@ export function useGameSession(options: {
       'Кампания не загрузилась вовремя. Попробуйте ещё раз.',
     )
     const room = await response.json() as { version?: number; state?: GameState | null; error?: string }
+    if (roomAccess.current !== access && sameCampaign(stateRef.current.sessionCode, normalized)) return
     if (!response.ok || !room.state) throw new Error(room.error || 'Кампания не найдена')
+    acceptAccess()
     queuedRooms.current = queuedRoomsForCampaign(queuedRooms.current, normalized)
     roomVersion.current = room.version ?? 0
     applyRemote(room.state, true)
     const url = new URL(window.location.href)
     url.searchParams.set('room', normalized)
     window.history.replaceState(null, '', url)
-  }, [applyRemote])
+  }, [applyRemote, clearMerchantView])
 
   const loadMerchant = useCallback(async (merchantId: string, actorId: string) => {
     if (merchantBusyRef.current) return
     const current = stateRef.current
     const epoch = merchantEpoch.current
+    const isCurrent = () => epoch === merchantEpoch.current && current.sessionCode === stateRef.current.sessionCode && accountScopeRef.current === accountId
     merchantBusyRef.current = true
     setMerchantBusy(true)
     setMerchantError(null)
@@ -2164,7 +2390,8 @@ export function useGameSession(options: {
     try {
       const response = await transportFetch(`/api/campaigns/${encodeURIComponent(current.sessionCode)}/merchants/${encodeURIComponent(merchantId)}?actor_id=${encodeURIComponent(actorId)}`)
       const result = await response.json().catch(() => null) as MerchantCommandResult | MerchantView | null
-      if (epoch !== merchantEpoch.current || current.sessionCode !== stateRef.current.sessionCode) return
+      const pending = await hasPendingMerchantCommand(window, accountId, current.sessionCode, merchantId, actorId)
+      if (!isCurrent()) return
       const wrapped = result && 'merchant_view' in result ? result as MerchantCommandResult : null
       const view = wrapped?.merchant_view ?? (result && 'merchant' in result ? result as MerchantView : null)
       if (!response.ok) throw new Error(wrapped?.error || `Не удалось получить цены торговца (${response.status})`)
@@ -2174,8 +2401,9 @@ export function useGameSession(options: {
         applyRemote(mergeTacticalCommandState(stateRef.current, wrapped.authoritative_state, {}, commandId()))
       }
       setMerchantView(view)
+      if (pending) setMerchantNarration('Ответ на сделку не получен. Проверьте летопись или повторите то же действие с тем же количеством.')
     } catch (error) {
-      if (epoch !== merchantEpoch.current || current.sessionCode !== stateRef.current.sessionCode) return
+      if (!isCurrent()) return
       setMerchantView(null)
       setMerchantError(error instanceof Error ? error.message : 'Торговец временно недоступен')
     } finally {
@@ -2184,7 +2412,7 @@ export function useGameSession(options: {
         setMerchantBusy(false)
       }
     }
-  }, [applyRemote])
+  }, [accountId, applyRemote])
 
   const executeMerchantCommand = useCallback(async (merchantId: string, command: MerchantCommand) => {
     if (merchantBusyRef.current) return
@@ -2195,39 +2423,53 @@ export function useGameSession(options: {
       setMerchantError('Сначала обновите серверные котировки для выбранного героя.')
       return
     }
-    const requestId = commandId()
+    const isCurrent = () => epoch === merchantEpoch.current && current.sessionCode === stateRef.current.sessionCode && accountScopeRef.current === accountId
+    let uncertain = false
     merchantBusyRef.current = true
     setMerchantBusy(true)
     setMerchantError(null)
     setMerchantNarration(null)
     try {
+      const pending = await beginMerchantCommand(window, {
+        accountId, campaignId: current.sessionCode, merchantId, command,
+      }, expectedStateVersion, commandId)
+      if (!isCurrent()) return
+      uncertain = true
       const response = await transportFetch(`/api/campaigns/${encodeURIComponent(current.sessionCode)}/merchants/${encodeURIComponent(merchantId)}/commands`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idempotency_key: requestId, command: { ...command, expected_state_version: expectedStateVersion } }),
+        body: JSON.stringify({ idempotency_key: pending.requestId, command: { ...command, expected_state_version: pending.expectedStateVersion } }),
       })
       const result = await response.json().catch(() => null) as MerchantCommandResult | null
-      if (epoch !== merchantEpoch.current || current.sessionCode !== stateRef.current.sessionCode) return
-      if (!response.ok) throw await responseCommandError(response, result, `Торговец отклонил действие (${response.status})`)
+      if (!isCurrent()) return
+      if (!response.ok) {
+        if (merchantCommandRejected(response.status, result?.code, pending.retry)) {
+          await pending.finish()
+          uncertain = false
+        }
+        if (!isCurrent()) return
+        throw await responseCommandError(response, result, `Торговец отклонил действие (${response.status})`)
+      }
       if (!result?.authoritative_state) throw new Error('Сервер не вернул итоговое состояние сделки')
       if (!result.merchant_view) throw new Error('Сервер не вернул обновлённые котировки торговца')
       if (result.room_version != null) roomVersion.current = latestRoomVersion(roomVersion.current, result.room_version)
-      applyRemote(mergeTacticalCommandState(stateRef.current, result.authoritative_state, {
-        narration: result.narration,
-        room_version: result.room_version,
-      }, requestId))
+      applyRemote(mergeTacticalCommandState(stateRef.current, result.authoritative_state, result, pending.requestId))
       setMerchantView(result.merchant_view)
-      setMerchantNarration(result.narration?.trim() || null)
+      const narration = result.narration?.trim() || ''
+      setMerchantNarration(result.idempotent_replay ? `Сделка уже учтена. ${narration}`.trim() : narration || null)
+      await pending.finish()
+      return true
     } catch (error) {
-      if (epoch !== merchantEpoch.current || current.sessionCode !== stateRef.current.sessionCode) return
-      setMerchantError(error instanceof Error ? error.message : 'Не удалось выполнить торговую операцию')
+      if (!isCurrent()) return
+      const message = error instanceof Error ? error.message : 'Не удалось выполнить торговую операцию'
+      setMerchantError(uncertain ? `${message} Обновите витрину и повторите то же действие, чтобы узнать итог сделки.` : message)
     } finally {
       if (epoch === merchantEpoch.current) {
         merchantBusyRef.current = false
         setMerchantBusy(false)
       }
     }
-  }, [applyRemote, merchantView, responseCommandError])
+  }, [accountId, applyRemote, merchantView, responseCommandError])
 
   const bargainWithMerchant = useCallback((merchantId: string, actorId: string) => executeMerchantCommand(merchantId, {
     command_type: 'BargainWithMerchant', actor_id: actorId,
@@ -2236,6 +2478,13 @@ export function useGameSession(options: {
   const buyFromMerchant = useCallback((merchantId: string, actorId: string, stockId: string, quantity: number) => executeMerchantCommand(merchantId, {
     command_type: 'BuyItem', actor_id: actorId, stock_id: stockId, quantity: Math.max(1, Math.floor(quantity)),
   }), [executeMerchantCommand])
+
+  const barterWithMerchant = useCallback(async (merchantId: string, actorId: string,
+    offer: Array<{item_id: string; quantity: number}>, request: Array<{stock_id: string; quantity: number}>, goldCp: number, expectedPayoutCp?: number
+  ) => (await executeMerchantCommand(merchantId, {
+    command_type: 'BarterItems', actor_id: actorId, offer, request, gold_cp: goldCp,
+    ...(expectedPayoutCp == null ? {} : { expected_payout_cp: expectedPayoutCp }),
+  })) === true, [executeMerchantCommand])
 
   const sellToMerchant = useCallback((merchantId: string, actorId: string, itemId: string, quantity: number) => executeMerchantCommand(merchantId, {
     command_type: 'SellItem', actor_id: actorId, item_id: itemId, quantity: Math.max(1, Math.floor(quantity)),
@@ -2333,8 +2582,9 @@ export function useGameSession(options: {
       ? previous
       : { accountId, campaignId: current.sessionCode, actorId, playerAction, interactionId, key: commandId() }
     directorPendingRequestRef.current = pending
+    const access = roomAccess.current
     const belongsToCurrentSession = () => stateRef.current.sessionCode === pending.campaignId
-      && accountScopeRef.current === pending.accountId
+      && accountScopeRef.current === pending.accountId && roomAccess.current === access && !access.revoked
     directorBusyRef.current = true
     setDirectorBusy(true)
     setDirectorError(null)
@@ -2396,6 +2646,7 @@ export function useGameSession(options: {
     }
     if (commands.length) await executeCharacterBuild(commands)
     const mechanical = new Set<keyof Player>([
+      'subclassProgressionVersion', 'subclassSpellSwapLevel', 'bardSecrets',
       'subclass', 'classSkillProficiencies', 'selectedFeatureIds', 'knownSpellIds', 'preparedSpellIds', 'abilityScoreIncreases', 'levelFeats',
       'role', 'characterClass', 'level', 'experience', 'hp', 'maxHp', 'armor', 'speed', 'proficiency', 'abilities', 'currency',
       'inventory', 'combatActions', 'combatSpells',
@@ -2431,7 +2682,7 @@ export function useGameSession(options: {
   useEffect(() => {
     const campaignId = state.sessionCode
     const actorId = state.activePlayerId
-    if (!campaignId || !actorId) return
+    if (!campaignId || !actorId || state.partyTable?.met === false) return
     let cancelled = false
     void transportFetch(`/api/campaigns/${encodeURIComponent(campaignId)}/dialogue`)
       .then(async response => response.ok ? await response.json() as {
@@ -2447,7 +2698,7 @@ export function useGameSession(options: {
         })
       }).catch(() => {})
     return () => { cancelled = true }
-  }, [state.sessionCode, state.activePlayerId, mutate])
+  }, [state.sessionCode, state.activePlayerId, state.partyTable?.met, mutate])
 
   return {
     state,
@@ -2468,6 +2719,7 @@ export function useGameSession(options: {
     combatVisualBatch,
     merchantView,
     merchantNarration,
+    clearMerchantView,
     clearTacticalError,
     submitAction,
     confirmPendingAction,
@@ -2488,6 +2740,7 @@ export function useGameSession(options: {
     spendHitPointDie,
     completeRest,
     movePlayer,
+    actInOpenWorld, refreshFullRoom,
     attackEnemy,
     throwAreaItem,
     castSpell,
@@ -2501,6 +2754,7 @@ export function useGameSession(options: {
     lootContainer,
     beastAction,
     resolveGuardEncounter,
+    answerGuardInquiry,
     openTavernDiceRound,
     answerTavernDiceRound,
     leaveTavernDiceRound,
@@ -2509,6 +2763,7 @@ export function useGameSession(options: {
     receiveNpcBlessing,
     proposeParley,
     settleParley,
+    proposeCrownTrial,
     useLevelTransition,
     finishMapTurn,
     resolveHeroDeath,
@@ -2537,6 +2792,7 @@ export function useGameSession(options: {
     loadMerchant,
     bargainWithMerchant,
     buyFromMerchant,
+    barterWithMerchant,
     sellToMerchant,
     appraiseWithMerchant,
     purchaseMerchantService,

@@ -194,6 +194,8 @@ export type TileGroundRelief = {
 /** Ширина спада смещения от жёсткой кромки, в клетках. */
 export const TILE_RELIEF_FALLOFF = .16
 
+export type FloorStrip = { start: number; end: number; bounds: THREE.Box3 }
+
 export function createTileGroundGeometry(map: TacticalMap, options: {
   include?: (x: number, y: number, cell: TacticalCell) => boolean
   uvCells?: number
@@ -203,6 +205,7 @@ export function createTileGroundGeometry(map: TacticalMap, options: {
   indexForGrass?: boolean
   neutralShade?: boolean
   relief?: TileGroundRelief | null
+  strips?: FloorStrip[]
 } = {}): THREE.BufferGeometry {
   const positions: number[] = [], uvs: number[] = [], colors: number[] = [], indices: number[] = []
   const width = Math.max(1, map.width), height = Math.max(1, map.height)
@@ -299,10 +302,21 @@ export function createTileGroundGeometry(map: TacticalMap, options: {
     return vertex++
   }
   const quad = (a: number, b: number, c: number, d: number) => { indices.push(a, b, c, a, c, d) }
+  let strip: FloorStrip | undefined
   for (let y = 0; y < map.height; y += 1) for (let x = 0; x < map.width; x += 1) {
     const cell = cellAt(map, x, y)
     if (!cell?.revealed) continue
     if (options.include && !options.include(x, y, cell)) continue
+    // Индексы идут построчно. Границы коротких отрезков нужны крупному плану
+    // и кубическим картам теней огня, порядок вершин при этом не меняется.
+    if (options.strips) {
+      if (!strip || strip.bounds.min.z !== y || x - strip.bounds.min.x >= LANDSCAPE_CHUNK) {
+        const bounds = new THREE.Box3(new THREE.Vector3(x, 0, y), new THREE.Vector3(x + 1, 0, y + 1))
+        strip = { start: indices.length, end: 0, bounds }
+        options.strips.push(strip)
+      }
+      strip.bounds.max.x = x + 1
+    }
     const level = terrainHeightAt(map, x, y)
     const water = cell.surface === 'water'
     const smooth = !water && joins(cell)
@@ -424,6 +438,7 @@ export function createTileGroundGeometry(map: TacticalMap, options: {
     if (inS || edgeHeight('s') !== top) quad(i1, o1, o2, i2)
     if (inE || edgeHeight('e') !== top) quad(i3, i2, o2, o3)
     if (inN || edgeHeight('n') !== top) quad(o0, i0, i3, o3)
+    if (strip) strip.end = indices.length
   }
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
@@ -438,6 +453,11 @@ export function createTileGroundGeometry(map: TacticalMap, options: {
   }
   geometry.computeBoundingBox()
   geometry.computeBoundingSphere()
+  if (options.strips && geometry.boundingBox) for (const { bounds } of options.strips) {
+    bounds.min.y = geometry.boundingBox.min.y
+    bounds.max.y = geometry.boundingBox.max.y
+    bounds.expandByScalar(.001)
+  }
   if (reliefFirst) geometry.userData.grassSurfaceGrid = { firstByCell: reliefFirst, width, height, subdivisions: latticeSteps }
   return geometry
 }
@@ -626,20 +646,23 @@ export function createLavaMaterial(): THREE.MeshStandardMaterial & { userData: {
           vec2 p = vLavaXZ * 1.35;
           vec2 flow = vec2(lavaFbm(p * .6 + vec2(t * .05, -t * .03)), lavaFbm(p * .6 + vec2(4.2 - t * .04, 1.3 + t * .05)));
           float plates = lavaFbm(p + flow * 1.8 + vec2(t * .07, t * .04));
-          // Жилы — узкая полоса вокруг середины шума; плиты корки — тёмные острова.
-          float veins = 1. - smoothstep(.0, .11, abs(plates - .5));
-          float molten = smoothstep(.42, .62, lavaFbm(p * .7 - flow + vec2(-t * .03, t * .02)));
-          float pulse = .82 + .18 * sin(t * 1.7 + plates * 9.);
-          float heat = clamp(max(veins, molten * .85) * pulse, 0., 1.);
-          // У кромки лава остывает: корка шире, жар уже.
-          heat *= 1. - smoothstep(.35, 1., vCrust) * .7;
-          vec3 hot = mix(vec3(.55, .07, .01), vec3(1., .42, .06), heat);
-          hot = mix(hot, vec3(1., .82, .38), smoothstep(.8, 1., heat));
-          totalEmissiveRadiance = hot * heat * 2.6;
-          diffuseColor.rgb *= mix(1., .35, heat);
+          // На медленных плитах отдельная мелкая рябь. У края остывают
+          // прежде всего выступы, а в разломах остаются узкие светлые нити.
+          vec2 drift = p + flow + vec2(t * .05, t * .03);
+          float grain = lavaFbm(drift * 8.3);
+          float folds = lavaFbm(drift * vec2(3.2, 5.3) + grain * .56);
+          float crack = abs(plates - .5 + (folds - .5) * .19);
+          float veins = 1. - smoothstep(.005, .045, crack);
+          float molten = smoothstep(.34, .68, lavaFbm(p * .7 - flow + vec2(-t * .03, t * .02)));
+          float chill = smoothstep(.38, 1.15, vCrust + (grain - .5) * .42);
+          float heat = clamp(.15 + .63 * molten + .55 * veins + .36 * (folds - .5) - .39 * chill, 0., 1.);
+          vec3 hot = mix(vec3(.09, .002, .001), vec3(1.4, .115, .009), smoothstep(.05, .6, heat));
+          hot = mix(hot, vec3(2.6, 1.36, .27), smoothstep(.56, 1., heat));
+          totalEmissiveRadiance = hot * heat * (1.05 + grain * .84 + .13 * sin(t * 1.7 + folds * 8.));
+          diffuseColor.rgb *= (.45 + grain) * (1. - .76 * heat);
         }`)
   }
-  material.customProgramCacheKey = () => 'board3d-lava-v1'
+  material.customProgramCacheKey = () => 'board3d-lava-v2'
   return material as THREE.MeshStandardMaterial & { userData: { time: { value: number } } }
 }
 
@@ -1047,8 +1070,8 @@ export function createRockClusters(map: TacticalMap, detail: LandscapeDetail, wa
 }
 
 /** Основание травинки и её кончик (sRGB): тёмная зелень у земли, светлая на солнце. */
-const GRASS_BASE = new THREE.Color('#29491f')
-const GRASS_TIP = new THREE.Color('#8fbe57')
+const GRASS_BASE = new THREE.Color('#42512a')
+const GRASS_TIP = new THREE.Color('#a9bd60')
 
 /**
  * Низкий пучок травы: тринадцать тонких изогнутых травинок,
@@ -1058,19 +1081,18 @@ const GRASS_TIP = new THREE.Color('#8fbe57')
  */
 export function createGrassTuftGeometry(): THREE.BufferGeometry {
   const positions: number[] = [], colors: number[] = [], normals: number[] = [], indices: number[] = []
-  // Два сегмента дают изгиб, а большее число тонких blades убирает силуэт
-  // «комка». Число треугольников остаётся почти прежним: 52 вместо 54.
+  // Два сегмента дают изгиб. В острие уходит один треугольник.
   const blades = 13, segments = 2
   const color = new THREE.Color()
   for (let blade = 0; blade < blades; blade += 1) {
     const n = (salt: number) => cellNoise(blade, salt, 41)
     const yaw = blade / blades * Math.PI * 2 + n(1) * .9
-    const lean = .10 + n(2) * .24
-    const height = .14 + n(3) * .17
-    const width = .022 + n(4) * .014
+    const lean = .038 + n(2) * .119
+    const height = .086 + n(3) * .131
+    const width = .019 + n(4) * .014
     // Корни занимают квадрат примерно в треть клетки после масштаба
     // экземпляра. Поэтому силуэт не собирается в одну звезду из центра.
-    const rootX = (n(10) - .5) * .58, rootZ = (n(11) - .5) * .58
+    const rootX = (n(10) - .5) * .73, rootZ = (n(11) - .5) * .73
     const dirX = Math.cos(yaw), dirZ = Math.sin(yaw)
     // Плоскость травинки поперёк наклона: так изгиб виден сверху.
     const sideX = -dirZ, sideZ = dirX
@@ -1078,12 +1100,12 @@ export function createGrassTuftGeometry(): THREE.BufferGeometry {
     for (let step = 0; step <= segments; step += 1) {
       const t = step / segments
       const bend = t * t * lean
-      const sharedLean = t * t * .055
+      const sharedLean = t * t * .031
       const cx = rootX + dirX * bend + Math.cos(.55) * sharedLean
       const cz = rootZ + dirZ * bend + Math.sin(.55) * sharedLean
       const cy = height * t * (1 - .16 * t * lean)
       const half = width * (1 - t) * .5 + (step === segments ? 0 : .002)
-      color.copy(GRASS_BASE).lerp(GRASS_TIP, Math.pow(t, .8))
+      color.copy(GRASS_BASE).lerp(GRASS_TIP, Math.pow(t, .92) * (.66 + n(13) * .33))
       for (const side of [-1, 1]) {
         positions.push(cx + sideX * half * side, cy, cz + sideZ * half * side)
         colors.push(color.r, color.g, color.b)
@@ -1092,7 +1114,8 @@ export function createGrassTuftGeometry(): THREE.BufferGeometry {
     }
     for (let step = 0; step < segments; step += 1) {
       const a = first + step * 2
-      indices.push(a, a + 1, a + 3, a, a + 3, a + 2)
+      indices.push(a, a + 1, a + 3)
+      if (step < segments - 1) indices.push(a, a + 3, a + 2)
     }
   }
   const geometry = new THREE.BufferGeometry()
@@ -1103,20 +1126,28 @@ export function createGrassTuftGeometry(): THREE.BufferGeometry {
   return geometry
 }
 
-/** Цветок в траве: пять лепестков-ромбов вокруг серединки, лицом вверх. */
+/** Стебель и неглубокая чашка. Сбоку виден край лепестков, сверху — пыльца. */
 export function createGrassFlowerGeometry(): THREE.BufferGeometry {
-  const positions: number[] = [], indices: number[] = []
-  positions.push(0, .006, 0)
+  const positions: number[] = [0, .118, 0], indices: number[] = []
+  const colors = [1, .61, .075]
   for (let petal = 0; petal < 5; petal += 1) {
     const angle = petal / 5 * Math.PI * 2
     const base = positions.length / 3
     for (const [radius, offset] of [[.012, -.5], [.03, 0], [.012, .5]] as const) {
-      positions.push(Math.cos(angle + offset * .7) * radius, 0, Math.sin(angle + offset * .7) * radius)
+      positions.push(Math.cos(angle + offset * .7) * radius, .115 + radius * .44, Math.sin(angle + offset * .7) * radius)
+      colors.push(1, 1, 1)
     }
     indices.push(0, base + 2, base + 1, 0, base + 1, base)
   }
+  for (const [dx, dz] of [[.0025, 0], [0, .0025]]) {
+    const base = positions.length / 3
+    positions.push(-dx, 0, -dz, dx, 0, dz, dx, .118, dz, -dx, .118, -dz)
+    for (let i = 0; i < 4; i++) colors.push(.138, .39, .07)
+    indices.push(base, base + 1, base + 2, base, base + 2, base + 3)
+  }
   const geometry = new THREE.BufferGeometry()
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(positions.map((_, index) => index % 3 === 1 ? 1 : 0), 3))
   geometry.setIndex(indices)
   return geometry
@@ -1143,6 +1174,7 @@ const NATURAL_DETAIL_GRASS_OVERLAY = new Set([
   'scree', 'desert_boulders', 'dead_bramble', 'fallen_log', 'leaf_litter',
   'mushroom_cluster', 'flowers', 'scorch_mark', 'floor_crack',
 ])
+const WOODLAND_COVER = new Set(['tree_birch', 'tree_pine', 'tree_spruce', 'tree_oak', 'bush', 'shrub', 'fern', 'forest_plant'])
 
 type GrassSurfaceSampler = (x: number, z: number, fallback: number) => number
 
@@ -1189,18 +1221,26 @@ export type GrassBlendField = { touched(x: number, y: number): boolean; grassAt(
 export function createGrassTufts(map: TacticalMap, props: readonly TacticalProp[], detail: LandscapeDetail, style: GrassTuftStyle = 'tufts', blend: GrassBlendField | null = null): LandscapeInstances | null {
   if (detail === 'minimal') return null
   const occupied = new Set<string>()
+  const shade = new Set<string>()
+  const meadow = map.locationId?.startsWith('astohan-') && !['cave', 'mountain', 'swamp'].includes(map.theme)
   for (const prop of props) {
     // grass_tuft — декоративная отметка карты. Она не должна вырезать целую
     // клетку из ковра, иначе отдельные кочки остаются как вырванные острова.
     if (!prop.interactive && NATURAL_DETAIL_GRASS_OVERLAY.has(prop.assetId)) continue
-    for (const point of prop.footprint.length ? prop.footprint : [{ x: prop.x, y: prop.y }]) occupied.add(`${Math.floor(point.x)},${Math.floor(point.y)}`)
+    const cover = meadow && WOODLAND_COVER.has(prop.assetId) ? shade : occupied
+    for (const point of prop.footprint.length ? prop.footprint : [{ x: prop.x, y: prop.y }]) cover.add(`${Math.floor(point.x)},${Math.floor(point.y)}`)
   }
   const lawn = (x: number, y: number) => {
     const cell = cellAt(map, x, y)
     return Boolean(cell?.revealed && cell.passable && cell.material === 'grass' && cell.surface === 'none')
   }
   const density = detail === 'full' ? 1 : .55
-  const tufts: Array<{ matrix: THREE.Matrix4; color: THREE.Color }> = []
+  const woodland = map.theme === 'forest' || map.locationId === 'astohan-eldrin-heart'
+  const heath = map.locationId === 'astohan-ash-watch' || map.locationId === 'astohan-lomar-tower'
+  // Общая партия газона тянулась на всю карту. Крупный план теперь
+  // отсекает дальние участки штатной проверкой сферы каждого InstancedMesh.
+  const tufts = new Map<number, Array<{ matrix: THREE.Matrix4; color: THREE.Color }>>()
+  const chunksAcross = Math.ceil(map.width / LANDSCAPE_CHUNK)
   const flowers: Array<{ matrix: THREE.Matrix4; color: THREE.Color }> = []
   const object = new THREE.Object3D()
   const tint = new THREE.Color()
@@ -1213,12 +1253,17 @@ export function createGrassTufts(map: TacticalMap, props: readonly TacticalProp[
     // У подножия уступа травинка встаёт на откос, а не под него.
     object.position.set(px, grassY(x, y) + (blend?.liftAt?.(px, pz) ?? 0), pz)
     object.rotation.set(0, n(3) * Math.PI * 2, 0)
-    object.scale.set(scale, scale * (.85 + n(5) * .4), scale)
+    object.scale.set(scale, scale * (.64 + n(5) * .48), scale)
     object.updateMatrix()
     // Пучки чуть разнятся: свежие, потемнее, изредка подсохшие.
-    const dry = n(6) > .9
-    tint.setRGB(dry ? .95 : .73 + n(7) * .20, dry ? .84 : .82 + n(8) * .15, dry ? .45 : .68 + n(9) * .18)
-    tufts.push({ matrix: object.matrix.clone(), color: tint.clone() })
+    const dry = n(6) > (heath ? .58 : woodland ? .95 : .83)
+    const hue = cellNoise(Math.floor(px / 3), Math.floor(pz / 3), 663)
+    tint.setRGB(dry ? 1.17 : (woodland ? .42 : .64) + hue * .28,
+      dry ? .82 : .68 + n(8) * .12 + hue * .21, dry ? .41 : woodland ? .96 : .63 + n(9) * .19)
+    const key = Math.floor(y / LANDSCAPE_CHUNK) * chunksAcross + Math.floor(x / LANDSCAPE_CHUNK)
+    let chunk = tufts.get(key)
+    if (!chunk) { chunk = []; tufts.set(key, chunk) }
+    chunk.push({ matrix: object.matrix.clone(), color: tint.clone() })
   }
   for (let y = 0; y < map.height; y += 1) for (let x = 0; x < map.width; x += 1) {
     if (!lawn(x, y) || occupied.has(`${x},${y}`)) continue
@@ -1233,10 +1278,18 @@ export function createGrassTufts(map: TacticalMap, props: readonly TacticalProp[
     } else {
       // Пятна: плавный шум на сетке в три клетки.
       const patch = smoothNoise(x / 3.2, y / 3.2, 23)
-      const base = Math.floor((patch * 4 + cellNoise(x, y, 21)) * density)
+      // Под кронами узкая поросль оставляет место корням.
+      const base = shade.has(`${x},${y}`) ? 1 + Math.round(patch * 1.5)
+        : meadow ? Math.floor((4.8 + patch * 5 + cellNoise(x, y, 21)) * (detail === 'full' ? 1 : .84))
+        : Math.floor((patch * 4 + cellNoise(x, y, 21)) * density)
       for (let index = 0; index < base; index += 1) {
         const n = (salt: number) => cellNoise(x, y, salt + index * 17)
-        place(x, y, x + .1 + n(1) * .8, y + .1 + n(2) * .8, .75 + n(4) * .55, index * 17)
+        // Четыре первые куртины разнесены по четвертям клетки. Остальные
+        // разбросаны свободно, поэтому луг не выдаёт сетку и не лысеет.
+        const quadrant = meadow && base >= 4 && index < 4
+        const px = quadrant ? (index % 2 + n(1)) * .45 : n(1) * .9
+        const pz = quadrant ? (Math.floor(index / 2) + n(2)) * .45 : n(2) * .9
+        place(x, y, x + .05 + px, y + .05 + pz, .54 + n(4) * .26 + patch * .35, index * 17)
       }
     }
     // Кромка газона: у каждой стороны, где кончается трава, — пучки вдоль края.
@@ -1255,13 +1308,15 @@ export function createGrassTufts(map: TacticalMap, props: readonly TacticalProp[
       }
     })
     // Цветы: редкие поляны, по два-три цветка рядом.
-    if (detail === 'full' && smoothNoise(x / 2.5, y / 2.5, 91) > .62 && cellNoise(x, y, 93) > .45) {
-      const color = FLOWER_COLORS[Math.floor(cellNoise(x, y, 94) * FLOWER_COLORS.length) % FLOWER_COLORS.length]
+    if ((detail === 'full' || meadow) && smoothNoise(x / 2.5, y / 2.5, 91) > (heath ? .73 : .62)
+      && cellNoise(x, y, 93) > (detail === 'full' ? .45 : .61)) {
+      const color = FLOWER_COLORS[Math.floor(cellNoise(Math.floor(x / 3), Math.floor(y / 3), 94) * FLOWER_COLORS.length)]
       const count = 2 + Math.floor(cellNoise(x, y, 95) * 3)
       for (let index = 0; index < count; index += 1) {
         const n = (salt: number) => cellNoise(x, y, 100 + index * 11 + salt)
         const fx = x + .15 + n(1) * .7, fz = y + .15 + n(3) * .7
-        object.position.set(fx, grassY(x, y) + n(2) * .04 + (blend?.liftAt?.(fx, fz) ?? 0), fz)
+        if (blend) { const share = blend.grassAt(fx, fz); if (share >= 0 && share < .5) continue }
+        object.position.set(fx, grassY(x, y) - .008 + (blend?.liftAt?.(fx, fz) ?? 0), fz)
         object.rotation.set((n(4) - .5) * .4, n(5) * Math.PI * 2, (n(6) - .5) * .4)
         object.scale.setScalar(.8 + n(7) * .5)
         object.updateMatrix()
@@ -1280,21 +1335,31 @@ export function createGrassTufts(map: TacticalMap, props: readonly TacticalProp[
       if (blend.grassAt(px, pz) > .58) place(x, y, px, pz, .46 + n(4) * .28, 500 + index * 13)
     }
   }
-  if (!tufts.length) return null
+  if (!tufts.size) return null
   const group = new THREE.Group()
   group.name = 'landscape-grass'
   const geometry = createGrassTuftGeometry()
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .85, metalness: 0, side: THREE.DoubleSide })
-  const mesh = new THREE.InstancedMesh(geometry, material, tufts.length)
-  tufts.forEach((tuft, index) => { mesh.setMatrixAt(index, tuft.matrix); mesh.setColorAt(index, tuft.color) })
-  mesh.instanceMatrix.needsUpdate = true
-  if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
-  mesh.name = 'landscape-grass-blades'
-  mesh.receiveShadow = true
-  mesh.computeBoundingSphere()
-  group.add(mesh)
+  // У травинок обе стороны освещены рассеянным светом неба. На низкой
+  // камере перевёрнутая нормаль превращала половину пучка в чёрные иглы.
+  material.onBeforeCompile = shader => {
+    shader.fragmentShader = shader.fragmentShader.replace('#include <normal_fragment_begin>',
+      '#include <normal_fragment_begin>\nnormal *= faceDirection;')
+  }
+  material.customProgramCacheKey = () => 'meadow-leaves-v1'
+  const blades = Array.from(tufts.values(), chunk => {
+    const mesh = new THREE.InstancedMesh(geometry, material, chunk.length)
+    chunk.forEach((tuft, index) => { mesh.setMatrixAt(index, tuft.matrix); mesh.setColorAt(index, tuft.color) })
+    mesh.instanceMatrix.needsUpdate = true
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
+    mesh.name = 'landscape-grass-blades'
+    mesh.receiveShadow = true
+    mesh.computeBoundingSphere()
+    group.add(mesh)
+    return mesh
+  })
   const flowerGeometry = flowers.length ? createGrassFlowerGeometry() : null
-  const flowerMaterial = flowers.length ? new THREE.MeshStandardMaterial({ roughness: .7, metalness: 0, side: THREE.DoubleSide, emissive: '#ffffff', emissiveIntensity: .06 }) : null
+  const flowerMaterial = flowers.length ? new THREE.MeshStandardMaterial({ vertexColors: true, roughness: .7, metalness: 0, side: THREE.DoubleSide, emissive: '#ffffff', emissiveIntensity: .04 }) : null
   const blossoms = flowerGeometry && flowerMaterial ? new THREE.InstancedMesh(flowerGeometry, flowerMaterial, flowers.length) : null
   const bloomHeights = new Float32Array(flowers.length)
   if (blossoms) {
@@ -1316,14 +1381,16 @@ export function createGrassTufts(map: TacticalMap, props: readonly TacticalProp[
     const sample = grassSurfaceSampler(surfaceGeometry)
     if (!sample) return
     const matrix = new THREE.Matrix4()
-    for (let index = 0; index < mesh.count; index++) {
-      mesh.getMatrixAt(index, matrix)
-      const slope = blend?.liftAt?.(matrix.elements[12], matrix.elements[14]) ?? 0
-      matrix.elements[13] = sample(matrix.elements[12], matrix.elements[14], matrix.elements[13] - slope) + slope
-      mesh.setMatrixAt(index, matrix)
+    for (const mesh of blades) {
+      for (let index = 0; index < mesh.count; index++) {
+        mesh.getMatrixAt(index, matrix)
+        const slope = blend?.liftAt?.(matrix.elements[12], matrix.elements[14]) ?? 0
+        matrix.elements[13] = sample(matrix.elements[12], matrix.elements[14], matrix.elements[13] - slope) + slope
+        mesh.setMatrixAt(index, matrix)
+      }
+      mesh.instanceMatrix.needsUpdate = true
+      mesh.computeBoundingSphere()
     }
-    mesh.instanceMatrix.needsUpdate = true
-    mesh.computeBoundingSphere()
     if (blossoms) {
       for (let index = 0; index < blossoms.count; index++) {
         blossoms.getMatrixAt(index, matrix)
@@ -1342,7 +1409,7 @@ export function createGrassTufts(map: TacticalMap, props: readonly TacticalProp[
       disposed = true
       group.removeFromParent()
       group.clear()
-      mesh.dispose()
+      for (const mesh of blades) mesh.dispose()
       blossoms?.dispose()
       geometry.dispose()
       material.dispose()

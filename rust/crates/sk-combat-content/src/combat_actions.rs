@@ -324,6 +324,9 @@ static SUBCLASS_ACTIONS: LazyLock<Vec<(String, Vec<Value>)>> = LazyLock::new(|| 
             action("wild-shape", "Дикая форма", json!({"actionType":"bonus_action","minimumLevel":2,"resource":"wild_shape","description":"Боевой дикий облик: бонусным действием принять облик зверя (ПО 1 со 2-го уровня, с 6-го — уровень / 3): его хиты, КД, скорость и атака. Повторно — вернуться в свой облик. В облике нельзя колдовать.","effect":{"kind":"wild_shape"}})),
             action("druid-krug-luny-boevoy-dikiy-oblik", "Целебный облик", json!({"actionType":"bonus_action","minimumLevel":2,"description":"В диком облике бонусным действием потратить ячейку заклинаний и восстановить 1к8 хитов за каждый её круг.","effect":{"kind":"wild_shape_heal"}})),
         ]),
+        (normalized_text("Коллегия доблести"), vec![
+            action("extra-attack", "Дополнительная атака", json!({"target":"enemy","range":600,"minimumLevel":6,"requiresWeapon":true,"description":"Дважды атаковать оружием действием Атака.","effect":{"kind":"weapon_attack","attacks":2}})),
+        ]),
         (normalized_text("Коллегия знаний"), vec![
             action("bard-kollegiya-znaniy-ostroe-slovtso", "Острое словцо", json!({"actionType":"reaction","target":"self","minimumLevel":3,"resource":"bardic_inspiration","description":"Реакцией, когда враг в 60 футах попадает броском атаки по герою, вычесть из броска кость Вдохновения барда — удар может сорваться. Тратит одно Вдохновение.","effect":{"kind":"ally_attack_reaction","reaction":"cutting-words"}})),
         ]),
@@ -338,7 +341,7 @@ fn subclass_actions(subclass: Option<&str>) -> &'static [Value] {
     SUBCLASS_ACTIONS.iter().find(|(name, _)| *name == key).map(|(_, actions)| actions.as_slice()).unwrap_or(&[])
 }
 
-/// Боевой стиль «Оборона» (PHB 2014): реакцией, со щитом, помеха на атаку
+/// Боевой стиль «Защита» (PHB 2014): реакцией, со щитом, помеха на атаку
 /// врага по союзнику в 5 футах; каталожная «Защита» dnd.su — то же id.
 static PROTECTION_STYLE_ACTIONS: LazyLock<Vec<Value>> = LazyLock::new(|| {
     ["fighter", "paladin"]
@@ -346,7 +349,7 @@ static PROTECTION_STYLE_ACTIONS: LazyLock<Vec<Value>> = LazyLock::new(|| {
         .map(|class_key| {
             action(
                 &format!("{class_key}-zaschita"),
-                "Оборона",
+                "Защита",
                 json!({
                     "actionType": "reaction",
                     "target": "self",
@@ -381,6 +384,10 @@ fn role_text(actor: Option<&Value>) -> String {
 
 /// Класс героя по роли, полю класса и `characterClass` (`actorClass`).
 fn actor_class(actor: Option<&Value>) -> Option<&'static str> {
+    if crate::subclasses_2024::active(actor) {
+        let class = sk_ruleset::character_progression::character_class_key(actor)?;
+        return GENERATED_CLASSES.get_key_value(&class).map(|(key, _)| key.as_str());
+    }
     let role = role_text(actor);
     let patterns: [(&str, &sk_core::fancy_regex::Regex); 12] = [
         ("barbarian", re!(r"варвар|barbarian", "u")),
@@ -401,6 +408,7 @@ fn actor_class(actor: Option<&Value>) -> Option<&'static str> {
 
 /// Подкласс героя по выбору или по словам роли (`actorSubclass`).
 fn actor_subclass(actor: Option<&Value>, class_key: Option<&str>) -> Option<String> {
+    if crate::subclasses_2024::active(actor) { return None; }
     let selected = normalized_name(nullish(nullish(prop(actor, "subclass"), prop(actor, "subClass")), prop(actor, "archetype")));
     let catalog = generated_class(class_key)?;
     let subclasses = array(catalog.get("subclasses"));
@@ -426,7 +434,7 @@ fn generated_action_support(entry: &Value) -> MechanicsSupport {
 }
 
 /// Сводка встроенного каталога действий по статусам: общие действия, умения
-/// классов, манёвры, умения подклассов, боевой стиль «Оборона» и каталожные
+/// классов, манёвры, умения подклассов, боевой стиль «Защита» и каталожные
 /// действия dnd.su всех классов. Явные статусы ручных карточек разобраны при
 /// загрузке ([`action`]); оружие дыхания вида собирается под героя и сюда не
 /// входит.
@@ -476,10 +484,44 @@ fn generated_actions_for(class_key: Option<&str>, subclass: Option<&str>) -> Vec
 
 /// Подклассы класса героя из каталога.
 pub fn combat_subclass_options_for(actor: Option<&Value>) -> Vec<Value> {
+    if crate::subclasses_2024::active(actor) {
+        return crate::subclasses_2024::for_class(actor_class(actor).unwrap_or_default()).cloned().collect();
+    }
     generated_class(actor_class(actor)).map(|catalog| array(catalog.get("subclasses")).to_vec()).unwrap_or_default()
 }
 
-/// Подкласс героя, если уровень уже его открыл; иначе `None`.
+/// Включает и пассивные записи справочника. Исполнимые приёмы героя
+/// отбираются отдельно с учётом изученных умений и уровня.
+pub(crate) fn core_action_ids() -> Vec<String> {
+    let mut ids = Vec::new();
+    for class in GENERATED_CLASSES.values() {
+        for action in array(class.get("actions")) {
+            if let Some(id) = action.get("id").and_then(Value::as_str).filter(|id| sk_ruleset::catalog_policy::class_action(id)) {
+                ids.push(id.to_owned());
+            }
+        }
+    }
+    ids.extend(["fighter-indomitable".to_owned(), "paladin-aura-of-protection".to_owned()]);
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
+/// Выбор в листе включает справочные специализации своей редакции.
+pub fn normalized_character_subclass_for(actor: Option<&Value>) -> Option<String> {
+    if !crate::subclasses_2024::active(actor) {
+        return normalized_combat_subclass_for(actor);
+    }
+    if bounded_level(actor) < crate::subclasses_2024::LEVEL as f64 {
+        return None;
+    }
+    let selected = prop(actor, "subclass")?.as_str()?;
+    crate::subclasses_2024::for_class(actor_class(actor)?)
+        .find(|entry| entry["name"] == selected)
+        .map(|_| selected.to_owned())
+}
+
+/// Подкласс героя, если уровень уже его открыл и доступна механика.
 pub fn normalized_combat_subclass_for(actor: Option<&Value>) -> Option<String> {
     let class_key = actor_class(actor);
     let catalog = generated_class(class_key)?;
@@ -498,7 +540,14 @@ fn feature_selected(actor: Option<&Value>, id: Option<&Value>) -> bool {
 fn curated_actions_for(actor: Option<&Value>, class_key: Option<&str>, subclass: Option<&str>) -> Vec<&'static Value> {
     // Умение подкласса с тем же id заменяет умение класса (Боевой дикий облик
     // Круга луны — та же «Дикая форма», только бонусным действием).
-    let subclass_list = subclass_actions(subclass);
+    let subclass_list = if class_key == Some("bard") && subclass == Some("Коллегия доблести")
+        && prop(actor, "subclassProgressionVersion").and_then(Value::as_i64) != Some(1)
+    {
+        // Старые события расходуют атаки по прежнему лимиту.
+        &[][..]
+    } else {
+        subclass_actions(subclass)
+    };
     let subclass_ids: Vec<&Value> = subclass_list.iter().filter_map(|entry| entry.get("id")).collect();
     let Some(class_key) = class_key else {
         return Vec::new();
@@ -707,6 +756,13 @@ pub fn combat_action_for(actor: Option<&Value>, action_id: Option<&Value>) -> Op
 /// Сколько атак оружием стоит одно действие «Атака»: «Дополнительная атака» —
 /// свойство действия, число берётся из той же карточки.
 pub fn weapon_attacks_per_action_for(actor: Option<&Value>) -> f64 {
+    // Только дух из версионированного события призыва 2014. Число атак
+    // зависит от ячейки, без заимствования классовых особенностей героя.
+    if let Some(spirit) = actor.filter(|a| crate::combat_spells::is_party_summon(Some(a)) && a["spirit_form"].is_string()) {
+        if let Some(slot @ 2..=9) = spirit["spirit_slot"].as_u64() {
+            return (slot / 2) as f64;
+        }
+    }
     let level = bounded_level(actor);
     let Some(extra) = combat_action_for(actor, Some(&Value::from("extra-attack"))) else {
         return 1.0;

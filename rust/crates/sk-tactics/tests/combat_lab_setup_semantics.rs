@@ -44,9 +44,9 @@ fn catalog_and_builder_use_2014_only() {
     let monsters = catalog["monsters"].as_array().expect("монстры");
     assert!(monsters.iter().any(|entry| entry["id"] == "dnd_5e_2014:monster:goblin" && entry["sourceUrl"].as_str().is_some_and(|url| url.contains("dnd.su"))));
     let maps = catalog["maps"].as_array().expect("карты");
-    assert_eq!(maps.len(), 7);
+    assert_eq!(maps.len(), 11);
     let tail: Vec<Value> = maps[4..].iter().map(|map| map["id"].clone()).collect();
-    assert_eq!(tail, [json!("forest-clearing"), json!("cavern-bridge"), json!("watchtower-terrace")]);
+    assert_eq!(tail, [json!("forest-clearing"), json!("cavern-bridge"), json!("watchtower-terrace"), json!("salt-wharf"), json!("sunken-cloister"), json!("alder-ford"), json!("guild-vault")]);
 
     let config = json!({
         "mapId": "open-courtyard",
@@ -159,4 +159,76 @@ fn event_store_is_a_campaign_source() {
     assert_eq!(store.room_state("MISSING").expect("нет кампании"), None);
     drop(store);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn training_spell_selection_obeys_2014_class_level_and_capacity() {
+    let catalog = sk_tactics::combat_lab_setup::combat_lab_spell_catalog();
+    let levels = catalog["levels"].as_object().expect("заклинатели");
+    for (profile, options) in levels {
+        let (class_id, level) = profile.split_once('-').expect("класс и уровень");
+        let entry = json!({ "source":"class", "classId":class_id, "level":level.parse::<u8>().unwrap(), "spellIds":options["defaults"] });
+        assess_combat_lab_encounter(Some(&json!({"config":{"mapId":"open-courtyard","party":[entry],"enemies":[]}})), &EncounterOptions::default()).expect("готовый набор");
+        for id in options["ids"].as_array().unwrap() {
+            let card = &catalog["spells"][id.as_str().unwrap()];
+            assert!(sk_core::MechanicsSupport::executable(card.get("mechanicsSupport")));
+            assert!(card["name"].as_str().is_some_and(|s| !s.is_empty()));
+        }
+    }
+    let build = |member: Value| {
+        let config = json!({"mapId":"open-courtyard","party":[member],"enemies":[{"monsterId":"dnd_5e_2014:monster:goblin","x":8,"y":5}]});
+        build_combat_lab_state(Some(&config), &Sources::default())
+    };
+    let member = |class: &str, level: u8, ids: Value| json!({"source":"class","classId":class,"level":level,"spellIds":ids,"x":0,"y":0});
+    let state = build(member("wizard", 5, json!(["fire-bolt","fireball"]))).expect("выбор волшебника");
+    let hero = &state["players"][0];
+    assert_eq!(hero["knownSpellIds"], json!(["fire-bolt","fireball"]));
+    assert_eq!(hero["preparedSpellIds"], json!(["fireball"]));
+    for invalid in [
+        member("wizard", 4, json!(["fireball"])),
+        member("cleric", 5, json!(["fireball"])),
+        member("fighter", 5, json!(["fireball"])),
+        member("wizard", 5, json!(["fireball","fireball"])),
+        member("wizard", 5, json!("fireball")),
+        member("wizard", 5, json!(["unknown"])),
+        member("wizard", 1, json!(["fire-bolt","ray-of-frost","light","mage-hand"])),
+        member("sorcerer", 1, json!(["magic-missile","shield","burning-hands"])),
+        json!({"source":"hero","campaignId":"SOURCE-2014","heroId":"source-hero","spellIds":[],"x":0,"y":0}),
+    ] {
+        assert_eq!(code(build(invalid)).as_deref(), Some("INVALID_COMBAT_LAB_SPELLS"));
+    }
+}
+
+#[test]
+fn metric_positions_survive_setup_and_reject_invalid_footprints() {
+    use sk_tactics::combat_lab_setup::validate_training_placement;
+    let config = json!({
+        "mapId":"open-courtyard",
+        "party":[{"source":"class","classId":"wizard","level":5,"x":1,"y":1,"combat_point":{"x":1.1,"z":1.524}}],
+        "enemies":[{"monsterId":"dnd_5e_2014:monster:goblin","x":1,"y":1,"combat_point":{"x":1.95,"z":1.524}}]
+    });
+    let build = |value: &Value| build_combat_lab_state(Some(value), &Sources::default());
+    validate_training_placement(&config).expect("две раздельные фигуры с общим якорем");
+    let state = build(&config).expect("расстановка");
+    for (field, entries) in [("players", "party"), ("enemies", "enemies")] {
+        let actor = state[field][0]["id"].as_str().expect("id");
+        assert_eq!(state["mechanics"]["positions"][actor]["combat_point"], config[entries][0]["combat_point"]);
+    }
+    let generated = generate_combat_lab_encounter(Some(&json!({"config":config, "difficulty":"medium", "seed":17})), &EncounterOptions::default()).expect("подбор");
+    assert_eq!(generated["config"]["party"][0]["combat_point"], config["party"][0]["combat_point"]);
+    for (point, error) in [
+        (json!({"x":1.5, "z":1.5}), "PLACEMENT_OCCUPIED"),
+        (json!({"x":2.4, "z":1.5}), "INVALID_COMBAT_LAB_POINT"),
+        (json!({"x":1.95, "z":1.524, "y":1}), "INVALID_COMBAT_LAB_POINT"),
+        (json!({"x":"1.95","z":1.524}), "INVALID_COMBAT_LAB_POINT"),
+    ] {
+        let mut bad = config.clone();
+        bad["enemies"][0]["combat_point"] = point;
+        assert_eq!(code(build(&bad)).as_deref(), Some(error));
+        assert_eq!(validate_training_placement(&bad).unwrap_err().code.as_deref(), Some(error));
+    }
+    let mut edge = config;
+    edge["enemies"][0]["x"] = json!(0);
+    edge["enemies"][0]["combat_point"]["x"] = json!(-0.6);
+    assert_eq!(code(build(&edge)).as_deref(), Some("PLACEMENT_BLOCKED"));
 }

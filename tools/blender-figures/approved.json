@@ -1,0 +1,1187 @@
+{
+  "version": 1,
+  "source": "Сказание, Blender MCP",
+  "license": "original",
+  "models": [
+    {
+      "owner": "people",
+      "id": "trent",
+      "key": "elder-tree",
+      "name": "Трент",
+      "input": "0d7108f52f7ef9a39fffb9079aee24bdb23001b63afcf30afc4ab04519bcc5cf",
+      "blend": "e6f45c87d8c925053efd0ad6bb2d8d2ff45350bb5b58dde0e25ae36dd1b0e423",
+      "display": "5c6263d2b7a9ead4aeed33ce706147f535f0c7549e120dbdb35e100ade044213",
+      "combat": "98405bafa4dae6caa616ee7e918ad42a3a99d5f2edfee0db88dc5235636a6cb9"
+    },
+    {
+      "owner": "people",
+      "id": "eldrin",
+      "key": "elder-tree",
+      "name": "Элдрин",
+      "input": "6fbdfd086e72f19a74c3a1ddedc14758a92eda258470b481cebc4344e359990a",
+      "blend": "8940103a28b532a1a966e3e28f7d775851d01d6bad805c0c725a6b69a8399644",
+      "display": "a02c0a6fa24cd6218838ceac4a4429237afc9e91dbb93d29633736a64fc22cc1",
+      "combat": "5b16d490d03b2af338bb4c602403364490caebb2c598d447a94943d70245635f"
+    },
+    {
+      "owner": "people",
+      "id": "mounted-kaelan",
+      "key": "astohan-mounted-kaelan",
+      "name": "Каэлан Вердант",
+      "input": "ce74208713fa31f51ed4bb91a4b3d69c067e9dae65374e957f563ca565b46be5",
+      "blend": "aea6f109fb8a3a525144d79c0bc85ecd0a762fc2f8d7f5c7ca4dd25d21b9d7bd",
+      "display": "6222f07ec98961f3093fc2021bb0181c583a67f927fe291ea69235d32188916f",
+      "combat": "5b4be2adb59e11212ee080d41cd1228d4e9ca292768238b0cd0a0ec6f428a863"
+    },
+    {
+      "owner": "people",
+      "id": "ash-traveler",
+      "key": "astohan-ash-traveler",
+      "name": "Незнакомец в пепельном плаще",
+      "input": "9ab32d263de93e7f25a8f5975777d9de97ddabc98c79dfc36fbf5356bf98d972",
+      "blend": "8b16a982f78cbffb9b44bada8247c6505ea1b2eecd9f327ee2ae8bed1008add7",
+      "display": "f5b8d6d5f55fbd0241e8d3cbbd22c9d1b7dc0c33fbb0005c6f98cd37d9eeac48",
+      "combat": "3948b20b8e96e035f124cf0e9368ba4d1fa9b61deaa16dbe510fefaa273d8603"
+    },
+    {
+      "owner": "people",
+      "id": "ogre",
+      "key": "astohan-figure-ogre",
+      "name": "Огр",
+      "input": "246ffc0dfd05b34c86f53388cbb86578e62de8cfa31362ce2cb6eb0d393b4598",
+      "blend": "d7e88140d2536059973258426d01aa275d229ce29a0114bc5791e9fd5f21085d",
+      "display": "5bf44ef056227971a264aa7c4199b3f110d465a41d7074a34f59eb8764f1457e",
+      "combat": "ec565af1729688f56178b75387aac73cce4f14835be5c10cb4a1216ee533b548"
+    },
+    {
+      "owner": "people",
+      "id": "troll",
+      "key": "astohan-figure-troll",
+      "name": "Тролль",
+      "input": "51cb8e60ad9d8184623acad4cc7b09a54dd336333abdc57e8968174a7e13d6d3",
+      "blend": "766f13a071cc48ada77e7ebc541dc3f0b5a51f285b821deb8ed4e0202a0f22bd",
+      "display": "ad1d2ff8cef1d57fc58187043b03979bf8a18c202dae26cf31d121f8a6ede28d",
+      "combat": "4a9b46f0f8a7be49be847ceb3179b6814a85c36b6602614593642d3515c04a58"
+    },
+    {
+      "owner": "wild",
+      "id": "dire-wolf",
+      "key": "astohan-figure-dire-wolf",
+      "name": "Лютый волк",
+      "input": "2d6daa035595d55f51650b3f3b8d438cce2dff2de9a80c592c0f8ad5dae6cf31",
+      "blend": "95d093f419cf3fa481b4b17e2d2f0d54dee49f04c72db97a86219c179a97e346",
+      "display": "b9cb4a2634089ce4d353213a9371f2a0640a67115a3d835c0a49db20e54953bc",
+      "combat": "8306778551b1264078994db176da009e911d144d81b624fbd9580ef84a60d808"
+    },
+    {
+      "owner": "wild",
+      "id": "giant-spider",
+      "key": "astohan-figure-giant-spider",
+      "name": "Гигантский паук",
+      "input": "3ca12174a438856716c5bdc0580ea1ad5dd950a428addf6d068049d942f79774",
+      "blend": "09bb41db22d79fac7ddf5c6e369b97e29e3854d112ff524894491f09c20b9e0c",
+      "display": "bd1ba713f9475ba11cdc59250e8bb064888a03562a8056f9d1b5fb5c9b0659a2",
+      "combat": "f62feb34a7e0ba643185194cb2fb8fb456371e09262e1540f01951a1ea0c76ea"
+    },
+    {
+      "owner": "wild",
+      "id": "owlbear",
+      "key": "astohan-figure-owlbear",
+      "name": "Совомед",
+      "input": "79c2276891b099bd2c13c538d220af1521c6f8060e0515a606b0e30a794c1a78",
+      "blend": "f6f99a21754a3df95d73958cb7e1d0ccaab68f2ac9ad6ea2ab60848b4915864e",
+      "display": "44a23097e08a022856a06351eba1ce95b700a479a55c68337a99af300754ce1b",
+      "combat": "06b55c154dba2395cd5c4e231381d7b69bc05afffd03caa0e6aa445c7f99322c"
+    },
+    {
+      "owner": "people",
+      "id": "gnoll",
+      "key": "astohan-figure-gnoll",
+      "name": "Гнолл",
+      "input": "98b659648719967719a0b93da3cf9068cce928722f295e1cfef68fa3e5c39362",
+      "blend": "49941c5ad2df18d67ec90d99076ed7712e4155cf5a6bcde6c55b9c004e73c53e",
+      "display": "24b90552a6967e9d46a0e76ea4be36dc12f6978ef1928f3f4b0036f9d767b534",
+      "combat": "a5896ddd55e6187c27049fc35df69d3a996d6420de8d3eaeb20990636cb6c4a6"
+    },
+    {
+      "owner": "wild",
+      "id": "harpy",
+      "key": "astohan-figure-harpy",
+      "name": "Гарпия",
+      "input": "28cd36af2b769ba9535259955fdc3c60a2744b11247bd30b6c394629031c50b6",
+      "blend": "f6e7def7fcf08194c299d4fcad21e795077dcdfbcd798a1428f999a3d7281eb3",
+      "display": "c3a22b1072ca5be51b4ec4e8ed480e3066389ac8ede674b27444563f00156e9e",
+      "combat": "12fa7883df50cb8905eef9539cf9fa0657826a0e1265c8fa5c32379c52f43f71"
+    },
+    {
+      "owner": "wild",
+      "id": "giant-boar",
+      "key": "astohan-figure-giant-boar",
+      "name": "Гигантский кабан",
+      "input": "2e2ce50f8b45f5d601d55e31d437d93e938620d7ee190bc755bf3089efe5c074",
+      "blend": "eca757d9379816e5e0df91ec2c50246782ac64d128bcf8e12149fa9b7e547ef1",
+      "display": "7456a0674046d56e1ad092e9b9b19de23f116ef19a08d348e426ca70a5133f8c",
+      "combat": "58dcf91bad660f1d25aedab4bdad36f5a21ceeaa62fa1001299d7557c7dc5cc7"
+    },
+    {
+      "owner": "wild",
+      "id": "manticore",
+      "key": "astohan-figure-manticore",
+      "name": "Мантикора",
+      "input": "b7bbec4f35e25929d23101d20819c1335921ed2cc9fa2955921f156e2675d5aa",
+      "blend": "c5e172d21eb8293cd4527132eb5af2164413060f9f4edfb35aaadedd9fe1d95a",
+      "display": "da2bee41fff2851fcfe0e335848caec6fa5080fadc5f8490a0966b547e4b7987",
+      "combat": "138f05257cee7c2cbb9664466c2062aed32e2844d93c4abc58ddd6c5c9dc5c56"
+    },
+    {
+      "owner": "people",
+      "id": "hill-giant",
+      "key": "astohan-figure-hill-giant",
+      "name": "Холмовой великан",
+      "input": "db4e20673d5b5fd34f511c41571a12528fef2628d5cbb3ec65542fb79e06f6b4",
+      "blend": "d0adb111877cf9280e39cd781aa5d04eaf74a294926f3d8d6af201c789b3d7b6",
+      "display": "4bb94a639d78addbe0c226512cef9ffe32314bb880132b1726908e3417cdb7d2",
+      "combat": "0e4483475526e7bb9b8a6333cc0d7de2694188e40054e5bdc2ff4227a1d4aa40"
+    },
+    {
+      "owner": "wild",
+      "id": "displacer-beast",
+      "key": "astohan-figure-displacer-beast",
+      "name": "Ускользающий зверь",
+      "input": "25c0bd97d51e3906e22e395ea4c2c9fd65644dccbdcf3d6b115c34836ebb5ed5",
+      "blend": "7d1f58297597c7448270619cdd589920f2274f4d6d0eced4e01b2d5b511700fe",
+      "display": "bbb4f30b32dbf4b6711f769364862cf9b7a4d171da0eb8ab71187bf41bc88ca5",
+      "combat": "03d8a18f681cfe5b0d7e86c899ae9e1512ef2e839ff47a78f174bea921c71caa"
+    },
+    {
+      "owner": "wild",
+      "id": "wyvern",
+      "key": "astohan-figure-wyvern",
+      "name": "Виверна",
+      "input": "41ad24ff71c8daad5fe5683889e14f1e56f3ee564ba824a8072872264f3025b9",
+      "blend": "cf39115cda214c081d3a0c851d8659bb783ad760c3793fea5156297e716c83a9",
+      "display": "c36adb8e96459c7aec649f717f051a719a83f7f9c52516b76ee7386224696e5d",
+      "combat": "7ba9f5196e151dca3d445702c07c4a485005f1e342eced5b3b5bfd0247a23c94"
+    },
+    {
+      "owner": "magic",
+      "id": "awakened-shrub",
+      "key": "astohan-figure-awakened-shrub",
+      "name": "Пробуждённый куст",
+      "input": "6eb4684d681ef78c6b7212f2757aef95818d1c87637592959594af879a0bd9fa",
+      "blend": "f499cf5a7f37a226c384c68cb08bdd3d8ef58893bc1c5a5ad28a3b3b71474ec5",
+      "display": "cd8b0d2acf8c1051a6ad898d83296f68becd71541fc0f0edd9e8a4079540f897",
+      "combat": "9b055a2d00dd7d5e48b792aadb857d396a4a130de76ddaef901023f5c00cf5e7"
+    },
+    {
+      "owner": "wild",
+      "id": "hyena",
+      "key": "astohan-figure-hyena",
+      "name": "Гиена",
+      "input": "7a30b0b96f1cb588dc4870180409dfe1179b99aa3eeee809274b975e7cc832f1",
+      "blend": "cad6db0159a4e7dfa89e30603b6ffc7f61f86214879fa5b55d918c06359b45a6",
+      "display": "6c736c1c14455546d0f762161a109bea8cedd15e8d9e3c9fba840016a8659b8e",
+      "combat": "113fa9532db77c6e4f5feb3d42741c5e83574bef8de0ca60ee3a01e98c61c212"
+    },
+    {
+      "owner": "wild",
+      "id": "jackal",
+      "key": "astohan-figure-jackal",
+      "name": "Шакал",
+      "input": "63c6e71fcae80d4b26f3cb1b7a287a55f90f41f4ac503406585865de404fc624",
+      "blend": "7cfd50c79fb4bf3eea4bdad42db40567cd129811d3b4881762330e25cb84dbd8",
+      "display": "e046348d100bf54792530f5d91a1ef5382e61fa7f3d8f25ce62170c7c80761ec",
+      "combat": "80fee3889b39c4353f86eb1ea6d7e137c22b8a71eee02b5da2ab76e1be398e7b"
+    },
+    {
+      "owner": "wild",
+      "id": "brown-bear",
+      "key": "astohan-figure-brown-bear",
+      "name": "Бурый медведь",
+      "input": "d5156e4827bdf8543d581b781ca983ef3c3aa70b6b67e4db68bbb02eff5a2eba",
+      "blend": "3033086a1b20eded51e85bd235f193e3f53373ce15b3c99fab8d7a18591c9436",
+      "display": "f97d3e42bd41043504699de08f230ad55f9b9411c70a88f2846e386660f5ac77",
+      "combat": "6042b9d209e6b635aa949c4638161a5b0013f4f86bfaed3699b58cb64de50890"
+    },
+    {
+      "owner": "wild",
+      "id": "lion",
+      "key": "astohan-figure-lion",
+      "name": "Лев",
+      "input": "e3355c535e9e850bdbc8d24cd61a9472db4bf12cfbceeb9de61632ef0fcdce1c",
+      "blend": "777a70dc5c1f8ac9c6399ece4b88c951795b2826522ed7ddc50c8eb19375360c",
+      "display": "bfe7da28059a65cc3b015a85f4c1b3ac011ac90820a08b9f2dbb42eda1280406",
+      "combat": "3e9e3c56bd4d116c319b93f8b7436ab2d589711c1d4ac0ccd4b31533ba593838"
+    },
+    {
+      "owner": "wild",
+      "id": "basilisk",
+      "key": "astohan-figure-basilisk",
+      "name": "Василиск",
+      "input": "7358412f346c667ea04b47fa8d34a672e60c2b7e30b5d69329997d6d07a67a38",
+      "blend": "013055ceafe10d5f84224e39c31f90a22ecec5e818c56df554e4017cde9421ef",
+      "display": "66751bb3a517757164c4ac6e2be709cf462617a35be41300577844f0d93365f8",
+      "combat": "be62a8789e480cb66a299cb9674d84a0eb9940a418e578b0038c9b297c283eb9"
+    },
+    {
+      "owner": "wild",
+      "id": "hell-hound",
+      "key": "astohan-figure-hell-hound",
+      "name": "Адская гончая",
+      "input": "16adf1262403897d46c50748f4dcd78d8df30eaf71f2adb70ad585175a40d4b1",
+      "blend": "817d70622951e36981960e978174413bb3f077890eb971b8e3736c74e2d5a60b",
+      "display": "863b21da6034638e6eb259e9e2ec1904ab91d680d2faa5d242466f77a15c0b3e",
+      "combat": "114877669e0b77a3b11367e60ad382e93ab437cb4af4f0f962a86ca75c81c2d0"
+    },
+    {
+      "owner": "undead",
+      "id": "banshee",
+      "key": "astohan-figure-banshee",
+      "name": "Баньши",
+      "input": "ef541ceab0050f87f62732d2b8159f4a4ed90badbfaa94b72f1dadc75e51fdbc",
+      "blend": "321a26c5b7cb6c3e831b4757dc98b342fc80d708c7e18476b454cd02bcb2a138",
+      "display": "32a9c23b9ed4b8398c3e45dbaff1eb7eecd9a1c6524664fde737e6b293068c11",
+      "combat": "8cb17c306a58a0d3115b8583a9e1626aeeefcb9c60542b6a178573ec08fda580"
+    },
+    {
+      "owner": "people",
+      "id": "ettin",
+      "key": "astohan-figure-ettin",
+      "name": "Эттин",
+      "input": "bd40a6fcff2acb8e72e089b2d9dc085735b90c8348693d5a088ace43a61837b8",
+      "blend": "2ff20572f10fb12f4f4199ffeaa7b7896994d0290776e508d1cc3f11c5dc5e65",
+      "display": "0ee2747469af12fcd927ebe7f15d08b20b08219f253c07b4431b7608e4fcbdc5",
+      "combat": "aa4440544278e70f732a64a771743c69b77378a28a4809da7e6ff17e11eec37e"
+    },
+    {
+      "owner": "wild",
+      "id": "couatl",
+      "key": "astohan-figure-couatl",
+      "name": "Коатль",
+      "input": "216a193aeec9eba7138c45ca4af1654b79a51f98d90f06fe4f2ecad448feda27",
+      "blend": "a263b3538626f83eef369c349f646ed432db31fff402161914084acca736539e",
+      "display": "1abecadb433901703421933e8c4eb2d4a2490793b2bfc1012627e21531de9829",
+      "combat": "d613841be1d448060f1aba4882e1196ef6b3963287828ca59378eae549558d6f"
+    },
+    {
+      "owner": "magic",
+      "id": "air-elemental",
+      "key": "astohan-figure-air-elemental",
+      "name": "Воздушный элементаль",
+      "input": "fce12f01b6799214c472be1416568b947919829f902dfc82aebc4ae0192751b2",
+      "blend": "f415f687b25f741e96aa544115c0812af45c30151cf5e17698c199c4546ee0c9",
+      "display": "edb34a8e74e32072a3f0676463d7ad6d9bc66ad405728c8e224f63f7bed60659",
+      "combat": "1dc23e58364f09e94589d185f08f780b034ad942e699e62da95d942997edcfd3"
+    },
+    {
+      "owner": "magic",
+      "id": "water-elemental",
+      "key": "astohan-figure-water-elemental",
+      "name": "Водяной элементаль",
+      "input": "79c94a59ee934855f4093cbd51038e5c1dcec36905e83149c01def7a5def46ce",
+      "blend": "fb47952add732ffc2b71707163203a9875078f07896606a0288e75166775b938",
+      "display": "f69104c2b777b4fd914babe76dda73878ccb9abae2445855141b6f35c51f04c1",
+      "combat": "12e39e105c23f36acb94430c27476120474ab5383e7caad6a010c404b71f8ce3"
+    },
+    {
+      "owner": "wild",
+      "id": "gorgon",
+      "key": "astohan-figure-gorgon",
+      "name": "Горгона",
+      "input": "800b1947409bbac0b9161cf3787f0ae354e635f89a911548a2992c67d72b2f0e",
+      "blend": "81964a8146544bd5c9cebc659378606c5294e211dbdac3ebe9623a847b7c6ca8",
+      "display": "50be571e20c955c8a7c5df3e22cdfe6f270f569bb343aac35b02bebe2e3dd78e",
+      "combat": "5e7697b2bc086667f8c0f005c9033fc0f30fbdb7422b8a2f0baba83a3ad535db"
+    },
+    {
+      "owner": "wild",
+      "id": "chimera",
+      "key": "astohan-figure-chimera",
+      "name": "Химера",
+      "input": "650c52b507440b6e028015a36b1ad0c8fafca64b437a4d71cbdcb2e4d2cbf919",
+      "blend": "909eb5c4b7c4f35a7bdd34ff8abcfbb62b4459f1bedd3d4cfe1e2486391480c4",
+      "display": "860c65dfd4357cd8cc3233561a64cdd3180f9219e45481373178f38b1b6de9cb",
+      "combat": "a336ffd82b168f1ef91e2a8975e3b196fbd20b8ea6288ab2bcf66451a45c0e5a"
+    },
+    {
+      "owner": "people",
+      "id": "cyclops",
+      "key": "astohan-figure-cyclops",
+      "name": "Циклоп",
+      "input": "2c957b4946c9d5772d145be2527422709178b353dafd0e398466f19b2c3a8cd9",
+      "blend": "8209df1b28b5abec6e4ccd834b9de859f0befbee52a60482a81e1449146d3497",
+      "display": "96ad587cd795083e29d8bb523b2665f4be24f6ab5e14315eab5ae06fc57d0629",
+      "combat": "813308f2db3c717776e29a95f93701400c5fde4109cd207842874b56f2c3a28f"
+    },
+    {
+      "owner": "undead",
+      "id": "zombie",
+      "key": "astohan-figure-zombie",
+      "name": "Зомби",
+      "input": "b0a7534e9aee585d52f1e33c0589971e809bb46bee147cac8cdcbeeb0faf2257",
+      "blend": "4f62ae850f8e64d8492bc80cc64af9540d752f315352d728b6ea71b6b7158e10",
+      "display": "2a3f058d14194fdf56bb3a2d5c6650a725b728f37c0fc8f0b5a222c36592159e",
+      "combat": "0e47af459cafc66ba3d4cf649bdf3192ba36de36b6b990a3f27600b0df5c9d03"
+    },
+    {
+      "owner": "undead",
+      "id": "ghoul",
+      "key": "astohan-figure-ghoul",
+      "name": "Упырь",
+      "input": "7a702004c8a70d07e6141f67cbd729baae8cf5f58d32d7ed1f87a4f794c7842b",
+      "blend": "c700d61bb9d4ac5455a40da528c4bc92243f3ee0b71bbeb9b461e980e43d8114",
+      "display": "2fe4801f080537f53f3b72230d6dd3c4d83366556c97ee326c6cec91171392ce",
+      "combat": "c182428ba11e8549133d3e83ddfd9bdf5dd23e6ec9cdf374af3e12ef38ea848e"
+    },
+    {
+      "owner": "undead",
+      "id": "crawling-claw",
+      "key": "astohan-figure-crawling-claw",
+      "name": "Ползающая рука",
+      "input": "0ca89a6b34ad91ba16ccffe7afb8701bf6ceea3b5bcc40e394eb063c6548d247",
+      "blend": "7dfa4d28cc971f1aa751b3b961f3cb123471718436e688e9603d0f8aaec7e18a",
+      "display": "7300eb39396ac2cbd1e442963cde5c686509e7cf522f49c88590a917b4dbacbb",
+      "combat": "def1991049230d075833ff6ad3962f549bd0094b2915fa75a29d679e5cbfa521"
+    },
+    {
+      "owner": "undead",
+      "id": "specter",
+      "key": "astohan-figure-specter",
+      "name": "Спектр",
+      "input": "a18323a882e067420f22fd054a0962fdb1962f29f4bed6108e0c0d483644d9bd",
+      "blend": "b7e2c3fce739ec18efcc2d66ca8c68f73dba2d0bfb8dd3b4b9bf9bddeb0389ea",
+      "display": "3185747c72e26667b166c4ffb3a33920cc48de701c22632f6ed7d66850befc88",
+      "combat": "d5f1c5a8b16ee078ea33dc4294b10e2950ad70b6cad27caf6b5efa52d02046f1"
+    },
+    {
+      "owner": "undead",
+      "id": "ghast",
+      "key": "astohan-figure-ghast",
+      "name": "Вурдалак",
+      "input": "a836e81792a2ffa981edc94cccd90766f32dd331fb9250b39b085f8548dd4e13",
+      "blend": "9d74997fb0990d4ed38ed7f7aa38d0dec2430bbc0f1cf8606a5bf3bec8ee3241",
+      "display": "e258868e805bb832a5bb08249819a2048cc4a4b60a9c81b1eb1ad9ee4a703d71",
+      "combat": "356050c2669e0d325ba14e86e19f22e0f7e97c26fb522c2b7ce46b5e51f0196c"
+    },
+    {
+      "owner": "undead",
+      "id": "minotaur-skeleton",
+      "key": "astohan-figure-minotaur-skeleton",
+      "name": "Скелет минотавра",
+      "input": "a850658935129d4947209b54ebfdd3675a463540be2b50e6b7959ae47cdac419",
+      "blend": "2251b839febfeb82a0750cf10fed5b915b77f3618af3471adb1dd63acc27f222",
+      "display": "344d8f1881ab06bfffaa92fcc3cab5b77294a2fcaa118611615077a916fc5d98",
+      "combat": "4b946c5964a9fafae568589b19c35650823093c79b72eb9272918d145fcb1ded"
+    },
+    {
+      "owner": "undead",
+      "id": "wight",
+      "key": "astohan-figure-wight",
+      "name": "Умертвие",
+      "input": "a5a9c711376cd955c52eb71991214852b128c4d3d41235d03bae6060c296cd38",
+      "blend": "bd03f73ff894244c4eaa624efd09e51d469bcf809a7897fb06988622880a6a9e",
+      "display": "2c91f6682dbce211c49efc203454992d491ecdfece60b504c43de4f21134def8",
+      "combat": "61c530fe9fdf2691e2831f1b4d54feabd77c2e7904085c584714249f045f6346"
+    },
+    {
+      "owner": "undead",
+      "id": "mummy",
+      "key": "astohan-figure-mummy",
+      "name": "Мумия",
+      "input": "8965c006c4b113358d2fbd8df517149e7517b5c76fd4c280f1379a6f8bdc0c05",
+      "blend": "ba6c35c5e8112835d20268afa1b0e9d4c6430bb414d6efe6a444b1e9ca3bebdf",
+      "display": "84b7a22fabe9cec3db882e4228c6c017bc7f3043cdf693391b01003b1569e8ff",
+      "combat": "ca1da7bf8d7c902b7100b731ea533a649900363fe316b05a8f24f1ffb99caa82"
+    },
+    {
+      "owner": "undead",
+      "id": "ghost",
+      "key": "astohan-figure-ghost",
+      "name": "Привидение",
+      "input": "9186a603f532568eb1959ec9563f27f62de703b1f59c3598ccc6e57cbee1c4a1",
+      "blend": "5699e5472e7ea5b03f4ba7111c2ba692b23a6dd2e62045fb0e1dc780cb045091",
+      "display": "d989760c710744574f670df8028b35721e69e2c0d2eda9df6d11d9616c89d9c2",
+      "combat": "549406223e5987210c4322a9d589031467464242946b97ac1171a7088f3bc96e"
+    },
+    {
+      "owner": "undead",
+      "id": "flameskull",
+      "key": "astohan-figure-flameskull",
+      "name": "Пылающий череп",
+      "input": "48faa6ae6d4d0cf295f0715609c39b10123b69b2c79fe8739f2ce33eb0c73143",
+      "blend": "bd048e614cff40a4ee3d1633637b7f257e65d1fe8a3097724ef536f23292fbc8",
+      "display": "6688f05914163aef250df5c052b0176b6dd312dbb9074cf3fe0d0834029b8311",
+      "combat": "d181a76d8a2b8ce8f0d18d84a5237de4a2b85ed4ca6a51702862e8ad59fd22b4"
+    },
+    {
+      "owner": "undead",
+      "id": "vampire-spawn",
+      "key": "astohan-figure-vampire-spawn",
+      "name": "Порождение вампира",
+      "input": "98cd7443ef9b57ba7bf706a8787880bf2cb08f6b3577b969d3b325e54c56d1fc",
+      "blend": "fe6ac9d400c8df77f9ff5497aa098c5913bc72a7086a1cd15fea04c77dd25f32",
+      "display": "fb0cea63cbf393e017a9aadabad7f51efdd80ce72eab7571ace9f7ed27fc7421",
+      "combat": "e466803ae8cdcc079ea639e2d90ef936d694b7a43b24c75e261d36f499e35e39"
+    },
+    {
+      "owner": "people",
+      "id": "hobgoblin",
+      "key": "astohan-figure-hobgoblin",
+      "name": "Хобгоблин",
+      "input": "63644ac15e98b8d3386997317f0ac0cb4fc541baaabf0c456a52c894ec3bf761",
+      "blend": "aeb3c2a1f329b784ed3865d927df74fbb281a9e9f3148f6221177ad3e117720a",
+      "display": "6bf0205b7a737cb0085ee63e8b92a7a8251ace1244b429d5d43af748a9d05105",
+      "combat": "01f1cc21e82e0601378b404935ae25fb29c22b5cc8de52130dc348121c1b8f2d"
+    },
+    {
+      "owner": "people",
+      "id": "bugbear",
+      "key": "astohan-figure-bugbear",
+      "name": "Багбир",
+      "input": "299ec60deadad29a667a3105280b08d75231e44b8f4aaa3b373f269b77f56bba",
+      "blend": "ba202bc7bc5681c262c42d80d14162910c2fa2c7c8314915faad05aa18b86bed",
+      "display": "a4700c6fa9ee14e622440f8ac621f7b03447e68089f543261370c4999fd3c4b3",
+      "combat": "16290be9cd45ccfc83c513097329a10c388fbcb53361946c5545a628952e73c8"
+    },
+    {
+      "owner": "people",
+      "id": "orc",
+      "key": "astohan-figure-orc",
+      "name": "Орк",
+      "input": "a9a8e5728c5189b97716dfff1e814c41e72e1668655642f0382331a47a282036",
+      "blend": "b1e34e1e641200039ea75a326a1bf5407a60d35b64b7c04da118f4957adbbb41",
+      "display": "a29e7b7d6e3d74bea5623012e4ccfa9b27039c49775bc6a981b3d27b39d49159",
+      "combat": "b2f4ebdf118fc385abff4bc2916928b3c90b4632ae0352c753b74e48bcd04c07"
+    },
+    {
+      "owner": "magic",
+      "id": "barbed-devil",
+      "key": "astohan-figure-barbed-devil",
+      "name": "Шипастый дьявол",
+      "input": "69822b391e1f3e78d1fa252d6fb7d589e98f3f76fd3b499131f008f6a05c419b",
+      "blend": "a4723ea658e5463e4c68ad9cd965961d7856471debfeb41dcde2ae6aadf60817",
+      "display": "c477c2810b36d3e03cb30c675733164a5b1220e86096232027afbf537b88b4fb",
+      "combat": "885f47dcfb275fc330e60b7bc5094e3d12cd5347c4ca06697348a1b34160e73c"
+    },
+    {
+      "owner": "wild",
+      "id": "chuul",
+      "key": "astohan-figure-chuul",
+      "name": "Чууль",
+      "input": "0db916a47432a43b3be663c7d0ea629ef4edd6235cefe1d87bfe39e51cf975c7",
+      "blend": "c0eb93861566a680d422e82487b875663026db5a6a4ede4edfa484d537d18c96",
+      "display": "8dbc8a07a24301fd1f2f908725c97f00f7638731a3dd6ffcf325daf642c8fa45",
+      "combat": "bb49e1c74850812b7021f410f53bb957664a18a2f61a7cac6e22c909b55a79e0"
+    },
+    {
+      "owner": "magic",
+      "id": "fire-elemental",
+      "key": "astohan-figure-fire-elemental",
+      "name": "Огненный элементаль",
+      "input": "cb3ad1740f765d159b6712573c4e95efba0147d9cd14b578fb4e9816e4153d0d",
+      "blend": "ac3f90048777b8685c9ecdb84859e037d4c60a3df874ef1d05d06e42eb18da0c",
+      "display": "e22b8d527587499df7af1ef5910004fd36e84c3ebd8d6cacba24a276504ef663",
+      "combat": "3ff0e8ee11cd788720a15f9b736278246c5a9add30978a85bf6440796ab83cb8"
+    },
+    {
+      "owner": "people",
+      "id": "kobold",
+      "key": "astohan-figure-kobold",
+      "name": "Кобольд",
+      "input": "96a6648d5d313ee9a6aac0fa219214fd134fd760c6ba69495fa6d1b6b94614a9",
+      "blend": "e813ebc6c2d4846190c15ac2815c3cd620eba14f85677c247d06cd9727e031c0",
+      "display": "78da1ddaa614aa6f89a9cfa3db662d15fc834f5b62bc7fd530783932d9e968c1",
+      "combat": "52ef6df2c6f2cae0c5f8822804dd779a922ab5e5ac0180f35589bfbb70f7a196"
+    },
+    {
+      "owner": "wild",
+      "id": "gnoll-warrior",
+      "key": "astohan-figure-gnoll-warrior",
+      "name": "Гнолл-воин",
+      "input": "866d86845e74feaff3aecafeeff0a4f6deb9d5ef2a58a08b2fad7ae98ff673b4",
+      "blend": "86f6424cedb207da8253c9ad55aeaa0d98461bb1de44ed751cbcc4d024b961f8",
+      "display": "c01dd65a462aa5837754e297cd578e3761166568e8921468bd78abbc7bfb2ba7",
+      "combat": "d83ddeabb2b2e3cc60b1d6734e1a96f2fe2a090bec8840cdaf77fe7793c17225"
+    },
+    {
+      "owner": "undead",
+      "id": "ogre-zombie",
+      "key": "astohan-figure-ogre-zombie",
+      "name": "Огр-зомби",
+      "input": "723cdeacc77e4f7be6219e1913335da82d056210f6d0cba53755c7fbbc999013",
+      "blend": "1daa1751645344241b5da70bce7d337733cecbc6bf6f51e9a2bdc4f5b2d0e3d9",
+      "display": "fc3e46d6eb1dbccb0125715499837b4e054effa633b25d18f079321d3a29fbbc",
+      "combat": "99964f3bb8a5d1e8165dcf3be47247e28fc5decda1a3b9905ce7f25669ec36db"
+    },
+    {
+      "owner": "wild",
+      "id": "giant-wolf-spider",
+      "key": "astohan-figure-giant-wolf-spider",
+      "name": "Гигантский паук-волк",
+      "input": "303f7ecefd29edcb94aa173df105edaaeb366a2ea3c3ee87756fd34569eb82b4",
+      "blend": "53c2769e0b7344694963a194148e94ca3e06ca35e466d8dba20e716507858d20",
+      "display": "7eade7893db42021122b9d84856cd5c0cbabfbd64cbf62267125f098378f5155",
+      "combat": "84c16a86d8ee4c6de7e7c6db8559d9d3033fbb81700eaf3ddeb72069d659d39e"
+    },
+    {
+      "owner": "magic",
+      "id": "awakened-tree",
+      "key": "astohan-figure-awakened-tree",
+      "name": "Пробуждённое дерево",
+      "input": "3c4164d763089a77f8935965e98e2add5e66d69105228e7a866787dfea9fd051",
+      "blend": "75c283d8ee7d75bb973d31f1948cbd85df7da9f2b2e96abf06d645bebe61178e",
+      "display": "6a66d2923a4a7be4ca4f4b34ef8d0da4dcfceb29b4a3639297a78cecb8f8f40b",
+      "combat": "928827439bd015ecf65c398bd5fd9d21c7facad99936efc2f20b19a1e2182447"
+    },
+    {
+      "owner": "wild",
+      "id": "sea-serpent",
+      "key": "astohan-figure-sea-serpent",
+      "name": "Морской змей",
+      "input": "bd1c126aa6bf00136f1da9556e9042c7c99bfda98959907ca5c8014ef588a17a",
+      "blend": "8b9686621810f1c6042bd743e8eab6e60a25b8982b3cb559147a5250d8b03b7c",
+      "display": "3f8b0762c3d6fe439430e8b6d4d0e21ee06a41b1dd92ccca27668c96c8dbeb93",
+      "combat": "2d3117bb88c184dbf456ea5359430d484ce8b9ea462e33b83adc912ed16bc9ac"
+    },
+    {
+      "owner": "people",
+      "id": "sahuagin-warrior",
+      "key": "astohan-figure-sahuagin-warrior",
+      "name": "Воин сахуагинов",
+      "input": "a95277333799062290ee08abbc2ce142c3da5d25e6c9d6aaaaa398ccd5258a86",
+      "blend": "5c912ac7e8bc0ab02157b935b4394ac48311b0ebdfb691843efeede5f48b1556",
+      "display": "41314157ee748ba6937eaa6292c0955480211c5913b2838482e59ae3f5004e77",
+      "combat": "74a191ebcd6fced48699581ea42325768a73ec3996b78506d5135e16e3db0bca"
+    },
+    {
+      "owner": "wild",
+      "id": "hippopotamus",
+      "key": "astohan-figure-hippopotamus",
+      "name": "Гиппопотам",
+      "input": "0d52745ed7b74f5720abe01aa6966d708ad38e136eb0af4b73f5f2255aaf66c1",
+      "blend": "ff346ac07068cbde52e8b33597e0571acdc5cd71af3975a92fe3bb0a2c605108",
+      "display": "0d5967a0fb947bf5cf4e0f7b3d49a8372feb1702100018cb2d73ecdb62ba85ed",
+      "combat": "2f5b74c7ec6cc679780d0a556f1f52af7aeeaf3ad794ef92516a1878691897da"
+    },
+    {
+      "owner": "magic",
+      "id": "animated-armor",
+      "key": "astohan-figure-animated-armor",
+      "name": "Живой доспех",
+      "input": "dcd771f40a5738f61eda21b499d8c343689a628902574feaf9427ad7793093b1",
+      "blend": "47332bf2b4e02502ec218fbb22d6f69546547d655e59e150202384d40499ad97",
+      "display": "4859468742d84b3ceb5d3e4f195441d4c86d48686cf72120db9cfa129537b827",
+      "combat": "4e420146958b0abbe59b4beada7a91e7c6bad85d9dc27e2a5e6a66c2188d954a"
+    },
+    {
+      "owner": "magic",
+      "id": "earth-elemental",
+      "key": "astohan-figure-earth-elemental",
+      "name": "Земляной элементаль",
+      "input": "0dc838782fee03f94ba9ebebcfc805c3d2cd8fae7342af7c6c13823cb6a2bfce",
+      "blend": "a36d99649f007b6c4fe94640dfd7a491a802401df602d602e71228a1d9f75439",
+      "display": "2c93fc12b5cdadc6ef2e08fd1b890bba7f0a94110b3f9fa3b76216096ba498f5",
+      "combat": "24a670b24bd60041f0e8c50d5cd1f8e1ce41360ad526cca884ae5a6da1842cf2"
+    },
+    {
+      "owner": "magic",
+      "id": "xorn",
+      "key": "astohan-figure-xorn",
+      "name": "Зорн",
+      "input": "027f2decfe62bbbd7805363f363494bb8c6f4854ae8a833d72575ad213b96ec3",
+      "blend": "ff9e904fc3bbc2ee5fd580290a1b97fb37b0edfaaddebac8733c38450997da7a",
+      "display": "170b2b676159220d509b87d56bd1e811257e4a3ca727f7b26554b7ea1d7e5c11",
+      "combat": "2c66f0912a5cb437ed56585ec832b2fd8363239278b25a16c5472323f894cab1"
+    },
+    {
+      "owner": "wild",
+      "id": "lake-serpent",
+      "key": "astohan-figure-lake-serpent",
+      "name": "Морской змей",
+      "input": "8d6a8b8771dd1b13ba721c0c46b415a350b7465cb1e165592148a4f70062b607",
+      "blend": "117aeb7f83f9d9207bf7c7d3d8504732d5c6b87c60bf8c4fb83e787a9d73448b",
+      "display": "b2e0dcf945b161c5028e4042e82d3167a05bbae4326483de389ad247a8773fb4",
+      "combat": "980689f79261a996e25715bb0ea95d15cd9489536130a11ca8a08d2dd0361654"
+    },
+    {
+      "owner": "magic",
+      "id": "summon-spiritual-weapon",
+      "key": "astohan-summon-spiritual-weapon",
+      "name": "Духовное оружие",
+      "input": "838f3e843bf0f7a3f834f8dc63be9d3b4b8c91103d0b12c55f857f51040e6a8a",
+      "blend": "eacf8f3cd8f1ace1a4144327e5b7072723f3896e17d2b17b66076fb196f36df7",
+      "display": "6eee4a8b1be6f3a91b8008c896e75cb0e783bc84a85e6835ca36a74eeecaffb3",
+      "combat": "7547a123ad9611a1115ccb873bfc15047f496b863f27261da1bc6c17e0c28320"
+    },
+    {
+      "owner": "magic",
+      "id": "summon-phantasmal-force",
+      "key": "astohan-summon-phantasmal-force",
+      "name": "Воображаемая сила",
+      "input": "5340a99709fbf6862d4ef06df69769f0fadc784c486b26ac6210bd2631f7a31c",
+      "blend": "0710cc2b517e3f69336ea35be4152c01b8740515a4f72d24aea47cc28deabbe3",
+      "display": "7b4c965d52ef0bf7475163a49af2c106c601a48526bb5e40862fda69d7a7b0a0",
+      "combat": "d59dd27f026c1d805cd87321d8b644274857b48e77ae875396e6c292d63ac05a"
+    },
+    {
+      "owner": "magic",
+      "id": "summon-beast",
+      "key": "astohan-summon-beast",
+      "name": "Призыв духа зверя",
+      "input": "66a9e1d81d9913c6e4ac9b3352d3aca559975837ad0cf2b40837f50d8c8c62f5",
+      "blend": "d028cd5019dca1409c54015baa75a0cf1bc08cff00e4966e6bd58958fd7ce47a",
+      "display": "978432a489de06a619c577a8a7414110dab5c586388572f7337eb81aa13c2ef0",
+      "combat": "35a58adaf5b0e7872b22397aeea4a0b3fff159887b7f0ce208ec79d559566f61"
+    },
+    {
+      "owner": "magic",
+      "id": "summon-familiars",
+      "key": "astohan-summon-familiars",
+      "name": "Стая фамильяров",
+      "input": "a31c9297bc6fc3225986ea1280ae67d382ad689690085f8f2e7f2cbfc7592457",
+      "blend": "82db907bd7439b28d65dd74e4e6a93699b8277ea651d23b7594e0bad70b76d77",
+      "display": "9bdc78db97541d62e12923d8188cfa9c837c126c92ad34fad08ab18966aba069",
+      "combat": "ed6c560e55a4fd0cf9941a5fdd0cb7083d90dfef6cfeca1f6cff2b3d9db5dab6"
+    },
+    {
+      "owner": "magic",
+      "id": "summon-phantom-steed",
+      "key": "astohan-summon-phantom-steed",
+      "name": "Призрачный скакун",
+      "input": "f4703747108bcd4dfb537f5bf64c3b81c75d3580ffe48da330adebee36c97993",
+      "blend": "95140b24a58b2d92b656e2bcf02a8bcfc0ba9d08269da74e37e99474d7e16d55",
+      "display": "d2dd0473da29b86b0146c30d050aaaeee3d6427e4fe32d8211c1fafe5c23185e",
+      "combat": "7fcd575a817dd7f531a71d30853e3a586821f1319fb89eafa8c7bd352b7fe4b9"
+    },
+    {
+      "owner": "magic",
+      "id": "summon-undead",
+      "key": "astohan-summon-undead",
+      "name": "Призыв духа нежити",
+      "input": "b526cabdcd11c5f62e812ffa537dc6950e791ba96c800596d4da63e5d4a2054f",
+      "blend": "98ccd178481bf26d5b150a4adb77f0f3e1071789f09ee536fa967a38318936c9",
+      "display": "e7826ea78665b41cef75a27d0fba1445868788c417ca19ad31694a639d16a9bd",
+      "combat": "0a752f3c55cacf8a9dbaf8bf091919206c452716692f2b1438cc0a3e8ca4cf27"
+    },
+    {
+      "owner": "magic",
+      "id": "summon-shadowspawn",
+      "key": "astohan-summon-shadowspawn",
+      "name": "Призыв духа тени",
+      "input": "b4c0f2cf27f7aebc891970c0b8105cb062266e8338c3e4e22060615e8e3ba68c",
+      "blend": "c28238d6335874a8aa331d69310a9b62504727ebf8d247ae809d93bc4a2f27a1",
+      "display": "6ac243bb260db55daa737434b9f10d9f9b0b7169d8e4c457807200aa74d60296",
+      "combat": "1cba7cd6e272792bfcc4f03d999923a03cdb4bb0508f3020513ccb98e201f09d"
+    },
+    {
+      "owner": "magic",
+      "id": "summon-fey",
+      "key": "astohan-summon-fey",
+      "name": "Призыв духа феи",
+      "input": "8bf61f18fc0e4b90a967c7704c4cd6bb0f4be8a34ac91c5e69701c82974fb1cf",
+      "blend": "7dd146967435bfedfd434cc7b11e4128575166dfea9666b4c38fa3a595847dab",
+      "display": "6e539eabd0d232648e6c2b5ca363a04f3a6dc90ce125538d7d7a405c68cbf723",
+      "combat": "3efb72dbd322d2135b445cb218c340a88484e6da3360c83d4ce9549f82562b09"
+    },
+    {
+      "owner": "magic",
+      "id": "summon-animal",
+      "key": "astohan-summon-animal",
+      "name": "Дух зверя",
+      "input": "a8e2e368a978d32d28fec3875a4505637018db9c3c57cc5547b88d96bef3bb3c",
+      "blend": "0430a42520aca90877cfa672fb1c795be0ab8f6c34f34d09863a202309e89373",
+      "display": "8c408a712035aa71e0a715ce962b4e114c6a62b85e1caaeca798f7be4fe981bd",
+      "combat": "7417d3f771127c60154200f7a35c40b5fae1e1f8a69023d527ca555cd3271854"
+    },
+    {
+      "owner": "magic",
+      "id": "maw-demon",
+      "key": "astohan-figure-maw-demon",
+      "name": "Пастный демон",
+      "input": "6129c134ede8d5f1ef33d1caebcc13ac304a62675f04fda3d4976d4231e7a24a",
+      "blend": "a6e719a0d6a0364dce69be90fc6b9cc68bc1130cdb9dbcb09837442e20f9ad2a",
+      "display": "790a5d2c3829a6d7e1ade6320a37a93e445919093198d9924599115bed8a3d88",
+      "combat": "1fba0cf08af21492f3debfcf5df8b12f33174efbe7d420c5975de7a3efbe42e6"
+    },
+    {
+      "owner": "magic",
+      "id": "lesser-demon",
+      "key": "astohan-figure-lesser-demon",
+      "name": "Малый демон",
+      "input": "fb2c82089271dd6a3107f21eb07b070ee38e93310299dbdb77b14453cdef0265",
+      "blend": "cb0735227876eb054eba396b7b525caaa2bac2889e11895e3b1b54abb4d2816d",
+      "display": "05e8f6f3a096a2a2d3676bca8f17ecf3eb52786240c135172845f90ec98b0f42",
+      "combat": "d35f9868485238c220af76c7dcf27f57efc37cc0caacaea93294502bbdc97b9e"
+    },
+    {
+      "owner": "magic",
+      "id": "dretch",
+      "key": "astohan-figure-dretch",
+      "name": "Дретч",
+      "input": "d6f1cc5da1e2195b9576e8bb47bb4926139acd5162debec8a74575c58303ea67",
+      "blend": "03dc63454e9b3cf7965d590fdc0e7e647ca1ec1ec0703db7ac116a887c1d4108",
+      "display": "637db2a97831f28db675e0f33130945e348d6c91ffbb3815cfe4ca096050a7b2",
+      "combat": "b29264958dfcc2ec1b822d634b009e3c9e8757007d6ad9fd2ba83db8da1543ed"
+    },
+    {
+      "owner": "magic",
+      "id": "summon-faithful-hound",
+      "key": "astohan-summon-faithful-hound",
+      "name": "Верный страж",
+      "input": "9868b7f96ea4f2038e2191f44ef8c2d1564f2b6a4f10e5c480d03f0a7fe46e0b",
+      "blend": "8162486dd9c9b066656e4447cd9a22c5bfd604c5ac648124c02a44334e77fae4",
+      "display": "0a425309de797bbdcc58287514c394e14cf83bf97bfaf24f320e1e5a4d7e590f",
+      "combat": "af09b18255f129e7002a3d270bc8569ca7c6b68786b3205240e5b01302476c3a"
+    },
+    {
+      "owner": "magic",
+      "id": "summon-arcane-eye",
+      "key": "astohan-summon-arcane-eye",
+      "name": "Магический глаз",
+      "input": "306f31f6f669fa6622c0e82ae6b572c55d317798d27a31ffa1c7e6fc5dfe1049",
+      "blend": "ac726c3c5ec2f1e691a5fec44a1d56b0e48d9e41ce2ad7282b466b444f0124f9",
+      "display": "1f7ec98970a7445facdd802d20ae869d84150a961c8b1077809f0cb66289dd54",
+      "combat": "a7219afd43c51572ec400f5240e5ec5443f3b759a3d2b3f8eb5153d48c20fde9"
+    },
+    {
+      "owner": "magic",
+      "id": "summon-greater-steed",
+      "key": "astohan-summon-greater-steed",
+      "name": "Поиск высшего скакуна",
+      "input": "68b92ad6a01fb9b5a6bfc267d9d17339044cd44685b6831fab27a376f27719dd",
+      "blend": "3d29f585a6c7754d53e44cffc689ca904c8f9c2fbc3ebdd8d942e0dd203b1bfc",
+      "display": "f16076cce4223d9eb8522b8308faa668288f9811706b5142806835e89f0d4e40",
+      "combat": "e05294c0e529615ef711bf917f4c8d7cb41f00df871d79b2846b970fc17334ba"
+    },
+    {
+      "owner": "magic",
+      "id": "summon-greater-demon",
+      "key": "astohan-summon-greater-demon",
+      "name": "Высший демон",
+      "input": "550994ba8956577251a301c3ebb7e64647213a0a6f5849497f8210b97747c77f",
+      "blend": "0670e897b67f8bbda707dd4b34520e8c768a3c29f15d36dc5359ef30f7269834",
+      "display": "fa5bea070f5bc5037829552b37d21118b37a1eba2c4f71d553d30ef9785dd1cb",
+      "combat": "be8d101a01175d3adba7e1a8fd0d058d20c0d46aaea4f56aaebe463b3ed4cb7c"
+    },
+    {
+      "owner": "magic",
+      "id": "summon-aberration",
+      "key": "astohan-summon-aberration",
+      "name": "Призыв духа аберрации",
+      "input": "84f6e5dc9c9e6044cccf6760ced908c6c1aaab0729b591ded137f954bb6b898d",
+      "blend": "5a2a4f72b3996a95882944aeb5c785df0047542cce20b607be8ca4a2d35f9111",
+      "display": "d6a7d5cfa15ad2d0e26a1bf340bb57e43763c972034129f0f844071fe94f6a1e",
+      "combat": "19496751d1a0dc992df38e662548646ae03f1bfe182f8c992d0cb0dc202014c6"
+    },
+    {
+      "owner": "magic",
+      "id": "summon-construct",
+      "key": "astohan-summon-construct",
+      "name": "Призыв духа конструкта",
+      "input": "82d2d99d18607b7c24d8bbe9d60997557c093d3e5f295c46d4a8966fe5302211",
+      "blend": "f6cdae8e1ac7b72ff626068f5cce060b2f51a1a1799298810d31012ac03d45c8",
+      "display": "a7d05b2b4c9eabc9f12d4816d0f9d7fa79e91145dd84bc94678737557dd4c919",
+      "combat": "17b7d20f0673ba5092e79cf57401839ca3446fd7fb5e7cf7907078342bb6aba9"
+    },
+    {
+      "owner": "magic",
+      "id": "summon-elemental",
+      "key": "astohan-summon-elemental",
+      "name": "Призыв духа стихии",
+      "input": "4a0c4a59f1ff687a4e750f695bd3496d615261eb5b4af8c88bcfc1f484e1d52b",
+      "blend": "8e5cad04e9de270740fa585046ce8fd4ede6ba5b5616c3d1abf2a706dcce0fe8",
+      "display": "49c6f54d6e00258bb7c38ac1bf5986f95f6312a37bb0e24ef02938458853c056",
+      "combat": "dd4f13ac6f7475bc245619e5ee5e9256713a51e9ab908d64d2a064241aae86a5"
+    },
+    {
+      "owner": "magic",
+      "id": "summon-woodland",
+      "key": "astohan-summon-woodland",
+      "name": "Лесной дух",
+      "input": "499d62236c25a4a1a8bba5a1205ec22b31ef66b93595c6d12cc1ce18bba29bdb",
+      "blend": "f70f470df025205177c8052369eb1b54e861a6263a8a86f9e9bcfa1952427358",
+      "display": "dd8b753cf5082b0246d65f6095d64608dff70ffb71afda1c9a20e1c2fa19cd9e",
+      "combat": "a1d02167cb76d8186af824a76623a2d47aa6bd1a76127f117be804c5a662f10b"
+    },
+    {
+      "owner": "magic",
+      "id": "summon-minor-elementals",
+      "key": "astohan-summon-minor-elementals",
+      "name": "Призыв малых элементалей",
+      "input": "b33d94e4f6189cbd27302c4465589bb5cf84aa2ee66bd83226105c3cfb95efad",
+      "blend": "950055e84325a1fbc44a8d03dc7da14ed686ac1ddf75f6de58a6a17806f6d3a3",
+      "display": "31dacd6c3c5137d140f613177dcedc4c3cc45c1273ce4b46d58fc2f6dfff91f7",
+      "combat": "284280b92a2a0aa69da906e794d510bd5b7b08939a98f92e8ca6dc020f807b1e"
+    },
+    {
+      "owner": "magic",
+      "id": "summon-animated-object",
+      "key": "astohan-summon-animated-object",
+      "name": "Оживший предмет",
+      "input": "f69a89f871e231f0aa23a2c20fabe33b0fe9d22ecd830546ed35da511637e92f",
+      "blend": "9871f5e4d60395b72b2774caa98053624fbbd6f974c750ad3f639f5e18ae9f63",
+      "display": "82327ca38b417981d767f4575a20dfa001ae84e2965cc90d6f2c70c1f5ebd274",
+      "combat": "31e30c406e0df6d71367dfd9d454d2b36fbe6c330753f4a46dce423d7b994b2d"
+    },
+    {
+      "owner": "magic",
+      "id": "summon-draconic-spirit",
+      "key": "astohan-summon-draconic-spirit",
+      "name": "Призыв духа дракона",
+      "input": "e9618b8813abc6f06cf031105a6c8778bd5dee1797288aec690d0665f1a06f32",
+      "blend": "28a829328db592d04162b0b9ccea8977d7c72f74b588743242b7a07640d55cbd",
+      "display": "1a820d44f4e6b833cc880d3f2ef95577d0a86f82f59900ac74ca60b5b583d9ea",
+      "combat": "f251161f9f4c8bd0ea74a0e08a1f073dc7ec01497bfefa9831ffa0f26b8d2b77"
+    },
+    {
+      "owner": "magic",
+      "id": "summon-celestial",
+      "key": "astohan-summon-celestial",
+      "name": "Призыв духа небожителя",
+      "input": "259add02dabbf043589179616d924289dd6fcd918076b46d5f2271a99ebb1119",
+      "blend": "f52ab66e45f05762e56106c7ec09035b094add9bd650a1ccfd669253b454ca8b",
+      "display": "c50cb2f8314cd1f5aa28c9a15fb3a2f79943096f8dd94c7018a70852bc31cbe4",
+      "combat": "e7fb3f9732bb0aaa792ec94206d98d709806227583d854d21d970c0f0fe6d54f"
+    },
+    {
+      "owner": "magic",
+      "id": "summon-platinum-shield",
+      "key": "astohan-summon-platinum-shield",
+      "name": "Платиновый щит Физбана",
+      "input": "e8f567a2315d52c2c1a7a13c32d519d8444b0cdfa862fcf56261ccfadf7a9394",
+      "blend": "e1255fdb5008a07a6830f6280e03c1c16d8884671deff81e23c7188960faea3b",
+      "display": "dbc325a7ccabf0cfeb7feae8c6cdf8a3792e3b96704fc3f62fa37fd8a9e3ac2f",
+      "combat": "fea8ee85b7693c76f613bdfab29907649a21d38b357c2fbeec630d612a28d7ec"
+    },
+    {
+      "owner": "magic",
+      "id": "summon-fiend",
+      "key": "astohan-summon-fiend",
+      "name": "Призыв духа исчадия",
+      "input": "fc3078c3ca6155a2ec76c1d89d8cb6e14c7f27b03a2175a35776bdd315e15ca8",
+      "blend": "857ed8432150baaa499f36a389063458566c7fd71771e3f2fb0ff1c556c69d34",
+      "display": "f3a1a6ea061e49643901f985f2ab9f3db7ffe6729a067a26e69af2ee3a965b02",
+      "combat": "36cd9a17fb1f039439c1ab78f5a8dfb67a650b79f572247f8322a21d0f38cbe3"
+    },
+    {
+      "owner": "magic",
+      "id": "summon-fey-queen",
+      "key": "astohan-summon-fey-queen",
+      "name": "Призыв феи",
+      "input": "e0846ae1d26c563cf8eb472d6cf4112f21c95567bf57bdcb0111c90dfa51045c",
+      "blend": "f0e8405518b71febac7de14efb544a796c5e7484caa4d805f54c8a2811281909",
+      "display": "83ec929dfd78eb74c2fd79911cfaf09b7e48b1d751239dd96b040c1c243804fe",
+      "combat": "eef855cc6a974e64fdd0c5655b766c077b126a370af0b2fda120f2ecc6ef4846"
+    },
+    {
+      "owner": "magic",
+      "id": "mimic",
+      "key": "astohan-figure-mimic",
+      "name": "Мимик",
+      "input": "b42193f882e33d6f19fdebe65071965808ebc6436b14e8b9c818f7bad6d4dfcf",
+      "blend": "8520335eba5ac9bba8b6dad2691116ddb1f0e98d7ba100d904543aa33953bb5c",
+      "display": "8c4818e70f1e31a1be2b1a5cacee4c4a5030bac6b5150df90076fd084cb34aec",
+      "combat": "f52837ee4b9d34372fa69faaa49e6ca80824143209e41a17c33b5a9004f8a242"
+    },
+    {
+      "owner": "magic",
+      "id": "gelatinous-cube",
+      "key": "astohan-figure-gelatinous-cube",
+      "name": "Студенистый куб",
+      "input": "3b815bdefe2180026be5b03f9772b29a8a29816b29b79d96a273b6d232e9f7e0",
+      "blend": "f5b2800fe5b46e77e78748eb18fa8128db3410549a583a14203a07b6d99cac91",
+      "display": "f5a44be0f3461b2135f1c40a0a9ff044bbd889e537c09f5efcc4d03a0d45233f",
+      "combat": "3770764cc25464bb014bb73f6a38e48f02fbe8187e8ad9741365891a2ee4cc30"
+    },
+    {
+      "owner": "wild",
+      "id": "minotaur",
+      "key": "astohan-figure-minotaur",
+      "name": "Минотавр",
+      "input": "80d2b04a48b6d44342cf7f81952208fac9c5df88e6d4d91c6e1057146ddd0650",
+      "blend": "4c725254f5b1a66e62c53d539041f5d02b963063d4d1a86ee8d3123cff9201de",
+      "display": "c4749e7ddacb2b71791bf2354b170abf159c6be64139f1e5f1bfda4f0a73bc60",
+      "combat": "15b8cd98a43dab26932901948ecba023944868c207449e55fdca3460e2f43fbb"
+    },
+    {
+      "owner": "wild",
+      "id": "homunculus",
+      "key": "astohan-figure-homunculus",
+      "name": "Гомункул",
+      "input": "4c78eaa260979f9da2a844623d15608f7c3ba025f874543a7ca359bef316c6f2",
+      "blend": "23451fe7d9ce1cf927710d0371de5266c42c2604c57089ab523fa069151705fc",
+      "display": "3d294fef8dfeddfd893d50cdfe92f3b8e018f98c57eea3a99c54b1a7347645f0",
+      "combat": "6260c421167e250d35339490cda5d62efa4859e8d26e7991f9f0af0d8b79eca4"
+    },
+    {
+      "owner": "wild",
+      "id": "lemure",
+      "key": "astohan-figure-lemure",
+      "name": "Лемур",
+      "input": "2567ed33e5b0b3a57bb858b6cbe8a08a6d4c42ced6b09ae331877be551ab1a81",
+      "blend": "ea5334db4b3be9e6b2a8e0cd8df1f4fe592c39e785e9a4a9b54004858bd5dfd1",
+      "display": "c0f0c7b40c7fbd84a1dae5dbb7e25d4790247c0c126083e61c5ffc8cb6cbffd2",
+      "combat": "f8a82a5d3c3aa96e24955deb9ac66085fc92479ad37defaadaedcd9701e30e28"
+    },
+    {
+      "owner": "wild",
+      "id": "giant-fire-beetle",
+      "key": "astohan-figure-giant-fire-beetle",
+      "name": "Гигантский огненный жук",
+      "input": "eba716a8363253faccae0c4398bb7d876c816c0f6c4ca2be073b9ac3491e6ea5",
+      "blend": "e4b11aa0f688cf9f120c65ab026f9bf79e5ff57f353e88a1eca0a3bf774f3752",
+      "display": "b03a053c7372278a4bdea86bd468bbbf115517a3c074f06dfb7e66e881036ea4",
+      "combat": "4fbc9059faa888fe6b9c9e2466440275473bb86893fb5c0db759acfb00063360"
+    },
+    {
+      "owner": "wild",
+      "id": "scorpion",
+      "key": "astohan-figure-scorpion",
+      "name": "Скорпион",
+      "input": "ccf8082bc8f9b9353f7c242bcc5ff8b3186c9e0030510d5dcd0d99ae3f15c24c",
+      "blend": "3a1c70b3ce9794f66dc6d9fcd7e9f657bc3bfa35aa46b788ef02a4c889e37e08",
+      "display": "6a9bb601e56c3404e35360f5c242a2f80cf8afedf7f89dc9e0e9460e5e9b8c19",
+      "combat": "315635b5bb452ff9c9217bb067fe0a0298a8a7ba433359ae7b4979e363145da9"
+    },
+    {
+      "owner": "wild",
+      "id": "imp",
+      "key": "astohan-figure-imp",
+      "name": "Бес",
+      "input": "f99c82d6982d197ac5f5043f5d642dc608e5327782bfd0a67be1f7c3071dd722",
+      "blend": "83de2cb937bfb0beebd947135ab8490dc7f739267a5984d16ac39c6c86e0eb19",
+      "display": "c09057afa62faf0faaac1bbf4d75d22b69e8602eeec71694b53177878befb8ee",
+      "combat": "8dd8083e774ffce7291d42f19c4d0b005f6b83c94a58cd45c408affd1accc99c"
+    },
+    {
+      "owner": "wild",
+      "id": "wererat",
+      "key": "astohan-figure-wererat",
+      "name": "Веркрыса",
+      "input": "24bb3fbfeb16479760fb3b3acaded196a5a6e9250b9226525b8537e620a3f595",
+      "blend": "0baf5283e03cace4348d0c9f33fda6941e6ce3f78d63714a8c71b972f9df7fa2",
+      "display": "0b49a8929c4dda7dca733a843d48d3b0beafb1b3399a09fd987ea5be5713b37f",
+      "combat": "2ba255d9f17d0bdbc1b49b65eb13a11ff2534cda01f4159598a1e02d6828af85"
+    },
+    {
+      "owner": "wild",
+      "id": "werewolf",
+      "key": "astohan-figure-werewolf",
+      "name": "Вервольф",
+      "input": "350eceaa21c5193e3f8f3219aa9c059f09c13dd009dadcfdac58cf98d2cc8440",
+      "blend": "89e2f0717d8b4a5444cfbeb4568fbe0a6ebd682b2c7825e133ade675843554cf",
+      "display": "c24f88bdfccd7d3ba8122d6bbc283090829a6188aa114be180e465168e7e2290",
+      "combat": "d2afb9ee0641828c22e2e7ded341cf5f2dc5ceb494032e5b057bff74544b1693"
+    },
+    {
+      "owner": "magic",
+      "id": "black-pudding",
+      "key": "astohan-figure-black-pudding",
+      "name": "Чёрная слизь",
+      "input": "ce8a04fe43d6d5b9338e8eb6252a00fae1f70806806afe636c785469c8ef1394",
+      "blend": "839dd746865338c2a23661d24adeba6ea21d183eaf92258d37ad038c3278be6a",
+      "display": "cad3de7668cdb9c6cdeb44b1f5391824308cf236e3c9a263b36653bb99360662",
+      "combat": "a15f4c3a6ee81cf6ab05013d7faa3f5ad37ea5e21b3e1b42e8d4860da5066143"
+    },
+    {
+      "owner": "wild",
+      "id": "succubus",
+      "key": "astohan-figure-succubus",
+      "name": "Суккуб / Инкуб",
+      "input": "1d88846233f7f0bcc1f42d314fb77a552f383ce5daab8a891139acb6850237be",
+      "blend": "7d55d2486031beede94c4fcb5b8f6169effab299d2bee2ce0f8b293b5bc79600",
+      "display": "c1ba86972f4d972638dfc5fcad0fa6605d6fc9dd36513bcd902b12080573bb25",
+      "combat": "644daace4f61d5b5a4c363e3715680d254dc10eab127cdf49ba98542fbcd6348"
+    },
+    {
+      "owner": "magic",
+      "id": "helmed-horror",
+      "key": "astohan-figure-helmed-horror",
+      "name": "Шлемоносный ужас",
+      "input": "d265254bc6f30a0ad9cc8ab8794e144f67b569635148d5dcd00f509547de0539",
+      "blend": "1ecb3333d95184ae5fcfb96c7d6f455b5833cf7a2ae8b6fe10ca4477160f185b",
+      "display": "59214ef81246cf4dcb8e7fc7c66615088132220da6b512de2ca95d436062c911",
+      "combat": "09ef8c9fb6c20dbd388aa49450f780f26ce40eadcafa281e5ead5919dddb827e"
+    },
+    {
+      "owner": "wild",
+      "id": "flesh-golem",
+      "key": "astohan-figure-flesh-golem",
+      "name": "Мясной голем",
+      "input": "ac86f2628ed5ce5e0474745cc60d81b3fafea824592234bb8a81c1a6674902a8",
+      "blend": "0cb37b39b682a918cb9b80df545dd8f62cf458e0208771817344621c7e465c30",
+      "display": "5ec89c48628c885a4a0f59ca4051ad7c241e968bcad094cc2d80aece8421c476",
+      "combat": "25af3990ec94390d626a4e9ac55d0cbfd25f8c56b8e131786c782d8c7ebd09b3"
+    },
+    {
+      "owner": "wild",
+      "id": "medusa",
+      "key": "astohan-figure-medusa",
+      "name": "Медуза",
+      "input": "5b58a7c239b966342af550df1335aca3499009b02e29d34a3ff686e187f9840c",
+      "blend": "fbf2d5fc39aff1440952e56a676d8e61cad1c49841769d87fa1833cf92d584c4",
+      "display": "31a05ee140ded187d503852beae4ee61b9c49dd4aec38f3837fa6dcf2b30d8f4",
+      "combat": "dc9ba866a7a1d4b731df38aa4a60444a7912107f66e619ed86414e7f595c6a0b"
+    },
+    {
+      "owner": "wild",
+      "id": "mammoth",
+      "key": "astohan-figure-mammoth",
+      "name": "Мамонт",
+      "input": "41d72d67d69c2d54dc6174f9500ed3e7d8d23209e401a125226ba94d0ae0ed51",
+      "blend": "3756a3d0dceafe3138393e32824c4aee328975b90c768a02646812513f6582de",
+      "display": "7768ad9097adc5fbb380c986e83a870671042db48b4cadd07788803193cf9692",
+      "combat": "86c1379918256d4ded87bf4e3312bbd95babff7f33659c32863f9af46a57fcb4"
+    },
+    {
+      "owner": "wild",
+      "id": "vrock",
+      "key": "astohan-figure-vrock",
+      "name": "Врок",
+      "input": "4719f361e3b5df4b15fe122c54437064a9a6c0752f88dfb50828dcfa0b64b9b8",
+      "blend": "d8e4b73dfb72c0491c69f381611bf98595892ccd86e8bab9a53546204189e021",
+      "display": "3bc6f02eab220fa6aff572f6286150ea5514e5777aad1d275603dfd439b8daae",
+      "combat": "b564e19a76106a1b5c2f42450782f20d2b2d86d6cc84fc9e971ed55621312d3f"
+    },
+    {
+      "owner": "wild",
+      "id": "drider",
+      "key": "astohan-figure-drider",
+      "name": "Драук",
+      "input": "adcb79c28c93836dafec60fe7b7e769063f8561646606ed7489eb0db801d87e1",
+      "blend": "47dff63215c2b2028af0ae5f6842c5bf8bdd4822426332a812f382299b3df969",
+      "display": "b42662e6c45250fdeb114f90543600f855dae30de67312dc55e10d60f7eda751",
+      "combat": "b9ea46bd744f6534bf120a2a17986c760a15a8ba8b660833871a1f1b06c7fe4c"
+    },
+    {
+      "owner": "wild",
+      "id": "young-white-dragon",
+      "key": "astohan-figure-young-white-dragon",
+      "name": "Молодой белый дракон",
+      "input": "0d5e33b51c17d598652a2984929717321671c1f210878ab443143005327dbb8c",
+      "blend": "82582139e5fe6825bb07c583dfd97c3d2d1e715ab2c063cb778df35be2d0a48c",
+      "display": "ffdcf6419a14257edda38e19ae702bc97c73980f03b1b859cca5537cfc0528bb",
+      "combat": "94ad0cff85273dbb47beca5d1f50dc9f75f1e44acdf93a351ee2d8e33911bd2e"
+    },
+    {
+      "owner": "wild",
+      "id": "young-brass-dragon",
+      "key": "astohan-figure-young-brass-dragon",
+      "name": "Молодой латунный дракон",
+      "input": "9eb04a77051e6cbe545ee5800fbcac21432f3240b9223b4248a7dc00ab57f94b",
+      "blend": "7771e0d027268dcea64158b8e957c42ff4a5f85c6dbbd0e8dcbad65718fd99ec",
+      "display": "6e379378a8e292cc002d47d3a8681c23d564e489779ddcbcc9d6da12dbaeaa2a",
+      "combat": "821b3f3393aaa7e965e17af85c82aa390061efb50023f5ec750de859dbacf4a2"
+    },
+    {
+      "owner": "wild",
+      "id": "goblin-minion",
+      "key": "astohan-figure-goblin-minion",
+      "name": "Гоблин-налётчик",
+      "input": "2a23525f3c140bc04e95dc660b6b3aecb4bc89da13cfd3f451ecf362d00452ee",
+      "blend": "652d59d5b00622bcf4d38adbf2df445b55683656675ea7f4c2131286a57404b9",
+      "display": "9b1a63e096874b60c9feb3c9e70c1a45ec5868389f74c889b13bb2c8b6b91e90",
+      "combat": "a2c71c556adeacacdeba200b347bb3a4e4cec49be9d66688997475e2ca682121"
+    },
+    {
+      "owner": "wild",
+      "id": "goblin-warrior",
+      "key": "astohan-figure-goblin-warrior",
+      "name": "Гоблин-воин",
+      "input": "414be1c2ce8a626855fe0069297044f0d3039a8e3ec44e62be516049d7bab1bf",
+      "blend": "32ebaf56138e45aa81c835303fe9ce3f35ee5f9180982f636b23df90583a1b7c",
+      "display": "98706c7df87798bc6f7061a532dfaa0136c8d96ebb4e898251acea886ff4c16b",
+      "combat": "ac3cb6a8f8385c807376a3e5086be4148bab17d4cc3d886dc7f70c55d2af027b"
+    },
+    {
+      "owner": "wild",
+      "id": "giant-centipede",
+      "key": "astohan-figure-giant-centipede",
+      "name": "Гигантская многоножка",
+      "input": "e5aa226cce142906c4928f8afc716c18568bbb30ccb18916138d891e32702bbe",
+      "blend": "f2e975dcd67a7d611b5deff67135a81126482d247b365599c9df36bc51d9f2a9",
+      "display": "d4ae5f50745040f9f2b47151464596c9566477925ae4eec0f8d3bdf7fe29c4ea",
+      "combat": "75e520175d2123a1d5fdc263636bd5da636211ea512da0e7dbb7017af93448c3"
+    },
+    {
+      "owner": "magic",
+      "id": "violet-fungus",
+      "key": "astohan-figure-violet-fungus",
+      "name": "Лиловый гриб",
+      "input": "f907b4a71c75e870d4c56efc9e0791ade83ac63834caa86ad41024138b53af5c",
+      "blend": "8356cfa21ae8543221fad3eee3be982ebdd4d4992fe8325f1acdaddb3faf8426",
+      "display": "ab45fc9953d2a59131e048c66ba6697f979e0bc880a88628d01427ccb963cb83",
+      "combat": "03eb960ed16b2438868a12aa19882eee0b6bc9a892d3e11918e6c0dce3b66115"
+    },
+    {
+      "owner": "wild",
+      "id": "ankylosaurus",
+      "key": "astohan-figure-ankylosaurus",
+      "name": "Анкилозавр",
+      "input": "5793993225d75a4523f64b0681248f6b77be9a696d03acc6c64aa313ddb325be",
+      "blend": "fb3069d5afca49c4dc063a97fa73dd6b428c6cc27c8a25927e950720a4d31e27",
+      "display": "cbf6a5fbf54957d63207887820f8fab21ca392f8896d40beab0d7d30d6763ee7",
+      "combat": "c80eedc71dcef9078a4060d110516f78f7d463c7430ec262279f7a5b780780fd"
+    },
+    {
+      "owner": "wild",
+      "id": "tiger",
+      "key": "astohan-figure-tiger",
+      "name": "Тигр",
+      "input": "1768315c29095a77c1225ecd02fcc74fc53949c183ba15719876c9dac7bf2d8f",
+      "blend": "99cd0222860cb47287d8344ef7d2c59a9da0773df4be7a03e9a65815c7a94aaf",
+      "display": "a9b4ee166710816a6c236aa0f7d5be4c9f6ee01ecae1ffc22afc569988fe77f6",
+      "combat": "9afd8fff537a5581f42a7405360186549983a58d4db1ef6c0cc0ce8dd75e850e"
+    },
+    {
+      "owner": "wild",
+      "id": "giant-elk",
+      "key": "astohan-figure-giant-elk",
+      "name": "Гигантский лось",
+      "input": "6809d4e7726c3d219f41c15d4cb1b5343c77a01e5c8e8e39d8e2e1bc9bb09ea2",
+      "blend": "1864b21699ae3adbe8bbe721a7c7ed7da5abcb7905f24151a43c9d1cd6522fe4",
+      "display": "54c7d1f499492e65adfd4ccc231b2ffb0ea17086604c2891b01b9da1685af1cb",
+      "combat": "9aa6e4a0015bda30257cdae76bb46340824084bf137f7b4e16b313ebd448e036"
+    },
+    {
+      "owner": "magic",
+      "id": "ochre-jelly",
+      "key": "astohan-figure-ochre-jelly",
+      "name": "Золотистый студень",
+      "input": "0bff9644a1491e873c7e46a0b75daf21f8deb3e5f0b6dce403c805ca1322b62e",
+      "blend": "aaf18eb178a6906354f9eb98da0116429ec60c82f9aa25415bd27be5c3c898f5",
+      "display": "c15fe78a7c679abf06c6f574fce4e57b57a2222b864c9656de96d7e95039d9c8",
+      "combat": "ec426b003d122576a0bb914d798d42a7bd6228cdc8758fa0921c3dbe60980d23"
+    },
+    {
+      "owner": "wild",
+      "id": "giant-scorpion",
+      "key": "astohan-figure-giant-scorpion",
+      "name": "Гигантский скорпион",
+      "input": "765150e2f779b8c2fb47b68b180c9736f97b18ccddceeeb4b3959c62cc15707a",
+      "blend": "bfcc6138ae4df0dd4326cbf18ae1594ce8f6ccf19b8a52c188c6b0065323e6eb",
+      "display": "6b4aba47b061908cfca831b888803a89258a926e9e5def5a2ffad8563297be82",
+      "combat": "1b878c1972c86a00bfba619f4d7dbee382f433d2054d54f231bb5521faa87d85"
+    },
+    {
+      "owner": "wild",
+      "id": "giant-crocodile",
+      "key": "astohan-figure-giant-crocodile",
+      "name": "Гигантский крокодил",
+      "input": "6b8f28e228f36cc30cfe2f6a6a6ec02fedaf619938a3a67668698befb62e1edd",
+      "blend": "eee0e07c3e1945fb1b771e41b07f19c35bdbe9dc10dcc0212c024dc2022eb306",
+      "display": "338b71d98fadd3e4de62f458462347670fe6f6a1506cbcc7e54605a260f69206",
+      "combat": "5c37a6f839832887d0a163eb8a389a495836e3bfcfc6f0445080b1f291d98efb"
+    },
+    {
+      "owner": "wild",
+      "id": "minotaur-of-baphomet",
+      "key": "astohan-figure-minotaur-of-baphomet",
+      "name": "Минотавр Бафомета",
+      "input": "b2706a61324a4541db828118909986f577d873149f01ea5c3d09f7bb7a630707",
+      "blend": "9830922753a6dfbd6590b78bf3b700a7f50c1d7eef723580ada9a3da59ef8bb5",
+      "display": "ca627b659a6dfc8da77e01e0c4c0845cfab77c91dfb1e51409eb7531efb894a8",
+      "combat": "51734b5656e868740aac87ba58a525c6421c3313484b66b7dbe05198e99a6bb4"
+    }
+  ]
+}

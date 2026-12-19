@@ -1,12 +1,14 @@
 //! Перенос `server/combat-lab-maps.mjs`: независимый от кампании набор арен
 //! боевого стенда — двор, разрушенный зал, болотная переправа, зал колонн,
-//! лесная поляна, пещерный мост и терраса дозорной башни.
+//! лесная поляна, пещерный мост, терраса дозорной башни и четыре авторские арены.
 //!
 //! Каждая арена собирается тем же API тактической карты, что и в JS, затем
 //! проверяется (`validate_tactical_map`, досягаемость точек появления) и
 //! отдаётся записью каталога в форме JS: клетки для интерфейса, сериализованная
 //! карта, точки появления, рекомендуемые противники, число препятствий и
 //! рельеф. Каталог неизменяем: наружу уходят копии.
+
+mod authored;
 
 use std::collections::HashSet;
 use std::sync::LazyLock;
@@ -130,7 +132,11 @@ fn create_map(spec: &ArenaSpec) -> Result<Value, String> {
     };
     let build = |map: &mut TacticalMap| -> MapResult<()> {
         (spec.build)(map, spec.width, spec.height)?;
-        wall_edges_around_obstacles(map)?;
+        if map.props.iter().all(|prop| prop.loose_weight_lb.is_some()) {
+            wall_edges_around_obstacles(map)?;
+        } else {
+            authored::cover_edges(map)?;
+        }
         add_spawns(map, "party", spec.party)?;
         add_spawns(map, "enemy", spec.enemies)?;
         add_spawns(map, "neutral", spec.neutral)
@@ -186,6 +192,16 @@ const TOWER_PARTY: Points = &[(1, 7), (2, 7), (1, 8), (2, 8), (3, 7), (3, 8)];
 const TOWER_ENEMIES: Points = &[(8, 1), (9, 1), (10, 1), (8, 2), (9, 2), (10, 2), (8, 3), (9, 3), (10, 3), (7, 1), (7, 2), (7, 3)];
 
 fn build_open_courtyard(map: &mut TacticalMap, _width: i64, _height: i64) -> MapResult<()> {
+    // Указана полная масса конкретных учебных грузов. Остальным бочкам,
+    // ящикам и камням прежних карт масса автоматически не приписывается.
+    for (id, asset, x, y, lb) in [
+        ("yard-oak-cask", "barrel", 2, 1, 70),
+        ("yard-stone-crate", "crate", 2, 4, 240),
+        ("yard-granite", "boulder", 7, 4, 1250),
+    ] {
+        tm::add_prop(map, &json!({"id":id, "assetId":asset, "x":x as f64 + 0.5, "y":y as f64 + 0.5,
+            "footprint":[{"x":x,"y":y}], "looseWeightLb":lb, "blocksMove":true, "destructible":true, "hp":if asset == "boulder" {27} else {10}}))?;
+    }
     difficult(map, &difficult_rect(10, 6, 3, 2, 6, 2), Some("rubble"))?;
     for (x, y) in [(4, 1), (5, 1), (4, 4), (5, 4)] {
         obstacle(map, x, y, "none")?;
@@ -366,7 +382,7 @@ static SPECS: [ArenaSpec; 7] = [
 /// `COMBAT_LAB_MAPS`: каталог арен в порядке JS. Арены — постоянные данные
 /// сборки: отказ сборки арены — ошибка кода, а не данных кампании.
 pub static COMBAT_LAB_MAPS: LazyLock<Vec<Value>> =
-    LazyLock::new(|| SPECS.iter().map(|spec| create_map(spec).unwrap_or_else(|error| panic!("{error}"))).collect());
+    LazyLock::new(|| SPECS.iter().chain(&authored::ARENAS).map(|spec| create_map(spec).unwrap_or_else(|error| panic!("{error}"))).collect());
 
 /// `combatLabMapById(id)`: копия арены (`String(id)`), чтобы сборка боя не
 /// могла изменить библиотеку.

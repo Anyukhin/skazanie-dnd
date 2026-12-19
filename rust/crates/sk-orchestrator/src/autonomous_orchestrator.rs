@@ -33,7 +33,7 @@ use sk_agents::free_action_adjudication::{
     free_action_resolution_policy, free_action_success_promise, harmless_free_action_reading, has_recognized_free_action_approach, impossible_manual_feat_refusal, interpret_free_action, loot_approach_destination, mundane_action_outcome, passage_destination_place, previous_failed_attempt, resolve_corpse_search,
     resolve_exploration_command, resolve_hazard_contact, resolve_inventory_transfer, resolve_pickpocket, roleplay_speech_reading, situation_fingerprint, stakes_for, unavailable_hazard_contact_reason, verify_means, FreeActionError, MundaneContext, FREE_ACTION_RESOLUTION_POLICY_VERSION, SKILL_LABELS_RU,
 };
-use sk_agents::hostile_words::{assault_narration, fight_narration, HOSTILE_ASSAULT_KIND, HOSTILE_FIGHT_KIND};
+use sk_agents::hostile_words::{assault_narration, fight_narration, HOSTILE_ASSAULT_KIND, HOSTILE_CAPTIVE_KIND, HOSTILE_FIGHT_KIND};
 use sk_agents::free_action_outcomes as outcomes;
 use sk_agents::lore_author::LoreAuthor;
 use sk_agents::nearest_check::{inquiry_goal, inquiry_nothing_text, inquiry_question, nearest_check_reading, plain_answer_for, refine_pattern_reading, unanswered_inquiry_detail, PlainAnswerContext};
@@ -877,7 +877,11 @@ fn available_npc(state: &Value, requested_id: Option<&Value>) -> Option<Value> {
     list(at(Some(state), &["social", "npcs"]))
         .iter()
         .find(|npc| {
-            if js::truthy(requested_id) && !same(get(Some(npc), "id"), requested_id) {
+            if js::truthy(requested_id) {
+                if !same(get(Some(npc), "id"), requested_id) {
+                    return false;
+                }
+            } else if sk_social::npc_social::background_resident(npc) {
                 return false;
             }
             let now = npc_profile_at_world_time(npc, state);
@@ -1237,6 +1241,10 @@ pub struct UnknownAction {
     pub intent: Option<Value>,
     pub verified_roll: Option<Value>,
     pub confirmed_action: bool,
+    /// Состав голосования от сервера, только для атаки через AttackNpc.
+    pub hostility_voters: Option<Value>,
+    /// Отпечаток исходного запроса до объединения с уточнением.
+    pub hostility_fingerprint: Option<String>,
     /// Прочтение завершённой заявки из проверенной серверной трассы.
     pub replay_reading: Option<Value>,
 }
@@ -1254,6 +1262,8 @@ impl UnknownAction {
             intent: field("intent").filter(|value| !value.is_null()).cloned(),
             verified_roll: field("verifiedRoll").filter(|value| !value.is_null()).cloned(),
             confirmed_action: js::truthy(field("confirmedAction")),
+            hostility_voters: None,
+            hostility_fingerprint: None,
             replay_reading: None,
         }
     }
@@ -1426,7 +1436,26 @@ impl AutonomousCampaignOrchestrator {
             .collect();
         let full_context = js::spread(&json!({ "isDirector": true, "serverAuthoritativeCombat": true, "allowedActorIds": allowed }), context.clone());
         let resolved = self.rules_engine.resolve_plan(&proposed, state, &full_context)?;
-        let events = list(resolved.get("events")).to_vec();
+        let mut events = list(resolved.get("events")).to_vec();
+        if let Some(expected) = context.get("scenarioHostilityCaptive") {
+            // Слова героя предлагают выбор. Даже ошибочный план с готовым
+            // исходом не должен попасть в журнал до согласия отряда.
+            let vote = events.iter().any(|event| {
+                let marker = &event["payload"]["interaction"]["scenarioHostility"];
+                type_is(event, "PartyDecisionOpened") && marker["captiveId"] == *expected
+                    && sk_memory::party_decision::scenario_captive_command(marker).is_some_and(|kind| {
+                        proposed.iter().any(|c| c["command_type"] == kind && c["captive_id"] == *expected)
+                    })
+            });
+            if !vote || events.iter().any(|event| !matches!(event["event_type"].as_str(), Some("ActionDeclared" | "PartyDecisionOpened"))) {
+                return Err(OrchestratorError::coded("SCENARIO_HOSTILITY_CONFIRMATION_REQUIRED", "Судьбу Ареса должен подтвердить весь отряд"));
+            }
+        }
+        if let Some(fingerprint) = context.get("scenarioHostilityFingerprint").and_then(Value::as_str) {
+            if let Some(opened) = events.iter_mut().find(|event| type_is(event, "PartyDecisionOpened") && event.pointer("/payload/interaction/scenarioHostility").is_some()) {
+                opened["narration_request_fingerprint"] = json!(fingerprint);
+            }
+        }
         if events.is_empty() {
             return Err(OrchestratorError::plain("Autonomous command batch produced no events"));
         }
@@ -2196,7 +2225,20 @@ impl AutonomousCampaignOrchestrator {
             if actual.is_empty() {
                 return Ok(json!({ "state": state, "state_version": loaded.state_version, "events": [], "commands": [], "rolls": [], "duplicate": false }));
             }
-            let committed = self.run_commands(campaign_id, idempotency_key, &actual, &json!({ "allowedActorIds": [actor_id] }), Some(version.get()))?;
+            let mut context = json!({ "allowedActorIds": [actor_id] });
+            if let Some(voters) = &request.hostility_voters {
+                context["scenarioHostilityVoters"] = voters.clone();
+                context["scenarioHostilityNow"] = json!((self.now)());
+                context["scenarioTreatyNow"] = context["scenarioHostilityNow"].clone();
+            }
+            if let Some(fingerprint) = &request.hostility_fingerprint {
+                context["scenarioHostilityFingerprint"] = json!(fingerprint);
+            }
+            if is_str(get(request.intent.as_ref(), "free_action_kind"), HOSTILE_CAPTIVE_KIND) {
+                context["isDirector"] = Value::Bool(false);
+                context["scenarioHostilityCaptive"] = actual.iter().find_map(|command| command.get("captive_id")).cloned().unwrap_or(Value::Null);
+            }
+            let committed = self.run_commands(campaign_id, idempotency_key, &actual, &context, Some(version.get()))?;
             if let Some(next) = committed.get("state_version").and_then(Value::as_i64) {
                 version.set(next);
             }
@@ -2308,22 +2350,43 @@ impl AutonomousCampaignOrchestrator {
         // Нападение на мирного NPC (план Асстохана 3.5): насилие и отношение —
         // событиями, без урона и без броска.
         // Боец не вплотную — бой открывает `AttackNpc`, удар идёт в свой ход.
-        if kind_is(HOSTILE_ASSAULT_KIND) || kind_is(HOSTILE_FIGHT_KIND) {
+        if kind_is(HOSTILE_ASSAULT_KIND) || kind_is(HOSTILE_FIGHT_KIND) || kind_is(HOSTILE_CAPTIVE_KIND) {
             let fight = kind_is(HOSTILE_FIGHT_KIND);
+            let captive = kind_is(HOSTILE_CAPTIVE_KIND);
             let npc_id = list(get(request.intent.as_ref(), "targets")).first().map(|target| js::string(Some(target))).unwrap_or_default();
-            let command_type = if fight { "AttackNpc" } else { sk_society::npc_assault::ASSAULT_COMMAND_TYPE };
-            let command = json!({ "command_type": command_type, "actor_id": actor_id, "npc_id": npc_id });
+            let command = if captive {
+                if request.hostility_voters.is_none() {
+                    return Ok(answer_only(plain(None, "clarification", str_value("Не удалось определить состав отряда для голосования. Судьба пленного не изменилась."))));
+                }
+                let Some(command) = sk_agents::hostile_words::captive_command(&action, state, &actor_id) else {
+                    return Ok(answer_only(plain(None, "clarification", str_value("Отряд больше не держит Ареса в плену."))));
+                };
+                command
+            } else {
+                let command_type = if fight { "AttackNpc" } else { sk_society::npc_assault::ASSAULT_COMMAND_TYPE };
+                json!({ "command_type": command_type, "actor_id": actor_id, "npc_id": npc_id })
+            };
             let attempt = run(vec![declaration.clone(), Some(command)]).and_then(|commit| verify_duplicate(Some(&commit), false).map(|_| commit));
             return match attempt {
                 Ok(commit) => {
                     let hero_name = actor.map(|actor| js::s(nullish(actor.get("character"), actor.get("name")))).unwrap_or_default();
                     let after = commit.get("state").unwrap_or(state);
-                    if fight {
+                    if fight || captive {
+                        if list(commit.get("events")).iter().any(|e| type_is(e, "PartyDecisionOpened") && e.pointer("/payload/interaction/scenarioHostility").is_some()) {
+                            let words = sk_agents::hostile_words::hostility_vote_text(list(commit.get("events")));
+                            return Ok(committed_reply(meta, "hostility_vote", str_value(words), &commit));
+                        }
                         let npc_name = list(at(Some(state), &["social", "npcs"])).iter().find(|npc| js::string(npc.get("id")) == npc_id).map(|npc| js::s(npc.get("name"))).unwrap_or_default();
                         return Ok(committed_reply(meta, "npc_fight", str_value(fight_narration(&hero_name, &npc_name)), &commit));
                     }
                     let narration = assault_narration(&hero_name, state, after, list(commit.get("events")));
                     Ok(committed_reply(meta, "npc_assault", str_value(narration), &commit))
+                }
+                Err(error) if captive && error.is_rules_validation() => {
+                    Ok(answer_only(plain(None, "clarification", str_value(format!("{}. Судьба пленного не изменилась.", error.message())))))
+                }
+                Err(error) if error.code() == Some("PARTY_DECISION_CONFLICT") => {
+                    Ok(answer_only(plain(None, "clarification", str_value("Сначала завершите текущее голосование отряда. Новое нападение не объявлено."))))
                 }
                 Err(error) if error.is_rules_validation() => Ok(plain(None, "clarification", str_value(format!("{} Попытка ничего не расходует.", error.message())))),
                 Err(error) => Err(error),
@@ -2443,7 +2506,7 @@ impl AutonomousCampaignOrchestrator {
                 let inside = if js::truthy(location) { format!(" — внутри «{}»", text::head(&js::string(location), 80)) } else { String::new() };
                 format!("{hero_name} уже под крышей{inside}: дверь позади, можно осмотреться.")
             } else if is_str(passage_plan.get("reason"), "destination_mismatch") {
-                "Здесь такого здания нет — до него ещё надо дойти.".to_string()
+                return Ok(answer_only(plain(meta, "clarification", str_value("Такого здания здесь не видно. Осмотритесь или выберите другое место на карте мира."))));
             } else if is_str(passage_plan.get("reason"), "alternate_route") {
                 "Так не пролезть: нужен лаз — окно, пролом или щель. Укажите его на карте.".to_string()
             } else {
@@ -3162,8 +3225,10 @@ impl AutonomousCampaignOrchestrator {
         }
         // Согласование рискованной импровизации обязательно и с автоброском:
         // проверка регистрируется в реестре бросков, коммита нет.
+        let hearing = sk_core::game::uses_2014(state) && sk_rules::preview_checks::hearing_check(reading.get("skill"), &action);
         if let (None, Some(registry)) = (verified_roll, &self.roll_registry) {
             let mut preview_options = Map::new();
+            if hearing { preview_options.insert("sense".into(), str_value("hearing")); }
             preview_options.insert("actorId".into(), str_value(actor_id.clone()));
             preview_options.insert("kind".into(), str_value("check"));
             put(&mut preview_options, "ability", reading.get("ability"));
@@ -3222,6 +3287,7 @@ impl AutonomousCampaignOrchestrator {
         check.insert("actor_id".into(), str_value(actor_id.clone()));
         put(&mut check, "ability", reading.get("ability"));
         put(&mut check, "skill", reading.get("skill"));
+        if hearing { check.insert("sense".into(), str_value("hearing")); }
         put(&mut check, "difficulty", resolution.get("difficulty"));
         put(&mut check, "difficulty_category", resolution.get("difficulty_category"));
         if let Some(payload) = verified_payload {
@@ -3514,7 +3580,7 @@ impl AutonomousCampaignOrchestrator {
             let actor_id = js::s(get(index_of(get(combat, "initiative"), get(combat, "active_index")), "actor_id"));
             let actor = game::find_actor(state, &actor_id);
             let living_enemies: Vec<&Value> = list(state.get("enemies")).iter().filter(|enemy| game::is_living_actor(enemy)).collect();
-            let living_heroes: Vec<&Value> = list(state.get("players")).iter().filter(|hero| game::is_living_actor(hero)).collect();
+            let living_heroes: Vec<&Value> = list(state.get("players")).iter().filter(|hero| game::is_living_actor(hero) && !game::world_bystander(state, &game::actor_id(hero))).collect();
             let mut hero_rule = String::new();
             let commands: Vec<Value> = if let Some(window) = get(combat, "reaction_window").filter(|window| js::truthy(Some(window))) {
                 // Выбор реакции — такая же серверная политика, как и выбор хода.

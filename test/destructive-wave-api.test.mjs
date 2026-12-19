@@ -99,7 +99,7 @@ test('HTTP Tempest cleric 9 reaches Destructive Wave without a grant', { timeout
   assert.match(String(hero.subclass), /бур/iu)
   const destructive = hero.combatSpells.find((spell) => spell.id === 'destructive-wave')
   assert.ok(destructive?.prepared)
-  assert.equal(destructive.mechanicsSupport, 'partial')
+  assert.equal(destructive.mechanicsSupport, 'verified')
 
   const roomBeforeEncounter = expectStatus(await api.request('/api/rooms/' + CAMPAIGN, { cookie: adminCookie }))
   const encounter = expectStatus(await api.request('/api/campaigns/' + CAMPAIGN + '/encounters/assemble', {
@@ -117,6 +117,15 @@ test('HTTP Tempest cleric 9 reaches Destructive Wave without a grant', { timeout
   }
   const cast = expectStatus(await api.command(playerCookie, 'tempest-cast', castCommand))
   assert.ok(cast.mechanics.some((event) => event.event_type === 'SpellCast'))
+  const wave = cast.mechanics.filter(event => event.payload?.spell_id === 'destructive-wave')
+  const saves = wave.filter(event => event.event_type === 'SpellSavingThrowResolved')
+  assert.deepEqual(saves.map(event => event.target_ids), [[caster.id]])
+  assert.equal(saves[0].payload.ability, 'con')
+  const damage = wave.filter(event => event.event_type === 'DamageApplied')
+  assert.deepEqual(damage.map(event => event.payload.damage_type), ['thunder', 'radiant'])
+  assert.deepEqual(damage.map(event => event.target_ids), [[caster.id], [caster.id]])
+  assert.equal(cast.mechanics.some(event => event.event_type === 'ConditionAdded' && event.payload.condition === 'prone' && event.target_ids.includes(caster.id)),
+    !saves[0].payload.saved)
   assert.equal(cast.authoritative_state.mechanics.resources['hero-slot-1'].spell_slots_5.current,
     combatState.mechanics.resources['hero-slot-1'].spell_slots_5.current - 1)
   const repeated = expectStatus(await api.command(playerCookie, 'tempest-cast', castCommand))

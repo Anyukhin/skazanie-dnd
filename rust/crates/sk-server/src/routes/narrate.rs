@@ -34,6 +34,7 @@ use axum::http::StatusCode;
 use serde_json::{json, Map, Value};
 use sk_agents::free_action_adjudication::assert_free_action_confirmation;
 use sk_agents::player_request_router::{propose_agent_interaction, propose_routed_travel, resolve_party_decision};
+use sk_character::quest_decisions::{propose_quest_abandonment, QuestDecisionRequest};
 use sk_core::{js, text};
 use sk_director::director_scene_transition::{director_transition_fingerprint, resolved_party_decision_reference};
 use sk_orchestrator::game_orchestrator::{authored_dialogue_request_fingerprint, authored_narration_replay_matches, HandleInput, NarrationProgress, NarrationStart};
@@ -172,7 +173,8 @@ fn explicit_narration_npc_id(state: &Value, user: &Value, player_id: &str, raw: 
     let viewer = json!({ "playerId": player_id, "isAdmin": user.get("role").and_then(Value::as_str) == Some("admin"), "isPartyMember": true, "state": state });
     let visible = npc_social_for_viewer(&social, &viewer);
     let listed = |social: &Value| social.get("npcs").and_then(Value::as_array).cloned().unwrap_or_default();
-    if !listed(&visible).iter().any(|npc| js::string(npc.get("id")) == npc_id) {
+    if sk_projection::viewer_projection::street_resident_unavailable(state, &npc_id)
+        || !listed(&visible).iter().any(|npc| js::string(npc.get("id")) == npc_id) {
         return Err(policy_error("Выбранный собеседник не виден этому игроку", "NPC_NOT_VISIBLE"));
     }
     let profile = listed(&social).into_iter().find(|npc| js::string(npc.get("id")) == npc_id).map(|persisted| npc_profile_at_world_time(&persisted, state));
@@ -301,10 +303,14 @@ async fn narrate_body(ctx: &mut RouteCtx, user: Value) -> Result<axum::response:
     let Some(trusted) = room.state.clone() else {
         return Err(ApiError::new(StatusCode::NOT_FOUND, "Кампания не найдена").into());
     };
+    let user = super::table::actor_user(user, Some(&trusted));
     let accounts = state.accounts.clone();
     let (checked_user, checked_room) = (user.clone(), room.clone());
     if !blocking(move || can_access_room(&accounts, Some(&checked_user), &checked_room)).await?? {
         return Err(ApiError::new(StatusCode::FORBIDDEN, NO_ACCESS).into());
+    }
+    if super::table::waiting(&trusted) {
+        return Err(ApiError::coded(StatusCode::FORBIDDEN, super::table::WAIT, "TABLE_WAITING").into());
     }
     let requested_player = js::s(body.get("actor_id"));
     let player_id = if requested_player.is_empty() { or_empty(trusted.get("activePlayerId")) } else { requested_player };
@@ -442,6 +448,51 @@ fn interaction_description(effects: &Value) -> Result<Value, Failure> {
     }
 }
 
+/// Уточняем только видимое принятое поручение короля. Голосование остаётся
+/// обычным PartyDecisionOpened, ни одного голоса за игрока здесь нет.
+async fn propose_crown_refusal(core: &Rc<GameCore>, turn: &Turn, previous: Option<&sk_store::CommitResult>) -> Result<Value, Failure> {
+    let Turn { app, campaign_id, player_id, action, idempotency_key, state, .. } = turn;
+    let quest = if let Some(previous) = previous {
+        previous.events.iter().find_map(|event| event.pointer("/payload/interaction/questAbandonment/questId"))
+            .ok_or_else(|| policy_error("Этот ключ уже использован для другого действия", "IDEMPOTENCY_CONFLICT"))?
+    } else {
+        let mut active = state.pointer("/worldMemory/quests").and_then(Value::as_array).into_iter().flatten().filter(|quest| {
+            quest["status"] == "active" && matches!(quest["visibility"].as_str(), Some("party" | "public"))
+                && quest.pointer("/responsibility/npc_id").and_then(Value::as_str) == Some(sk_scenario::protected_npcs::ARES_ID)
+                && quest["id"].as_str().is_some_and(|id| !id.starts_with("quest:chapter:"))
+        });
+        let Some(quest) = active.next() else {
+            return Ok(director_reply(json!("У отряда нет принятого поручения Ареса. О своём отказе от службы можно сказать королю лично."), empty_effects(), state));
+        };
+        if active.next().is_some() {
+            return Ok(director_reply(json!("У отряда несколько поручений короля. Выберите нужное в журнале заданий и предложите отказаться от него."), empty_effects(), state));
+        }
+        &quest["id"]
+    };
+    let voters = crate::access::unanimous_voter_snapshot(app, campaign_id, state).await?;
+    let journal = crate::projection::HookedJournal(&core.events);
+    let executor = sk_store::executor::AuthoritativeExecutor::new(&journal);
+    let actor = json!(player_id);
+    let key = json!(idempotency_key);
+    let request = QuestDecisionRequest {
+        campaign_id,
+        actor_id: Some(&actor),
+        quest_id: Some(quest),
+        idempotency_key: Some(&key),
+        voter_snapshot: &|_| voters.clone(),
+        now: sk_core::clock::now_ms(),
+        action: Some("abandon"),
+    };
+    let executed = propose_quest_abandonment(&executor, request, action).map_err(|error| Failure::new(error.message(), Some(error.code())))?;
+    let commit = executed.commit;
+    let current = if executed.replayed { state } else { commit.state.as_ref() };
+    let mut result = director_reply(json!("Отказ от поручения Ареса вынесен на голосование. До решения отряда задание остаётся в силе."), empty_effects(), current);
+    result["mechanics"] = Value::Array(commit.events);
+    result["authoritative_state"] = current.clone();
+    result["idempotent_replay"] = Value::Bool(executed.replayed);
+    Ok(result)
+}
+
 async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message_id: &str, transport: &Arc<Mutex<Transport>>, reservation: &mut Option<Value>) -> Result<Value, Caught> {
     let Turn { app, user, body, action, request_kind, conversation_only, campaign_id, room, state, player_id, explicit_npc_id, npc_dialogue, authored_dialogue_replay, idempotency_key } = turn;
     let (conversation_only, request_kind) = (*conversation_only, *request_kind);
@@ -478,6 +529,14 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
         let raw_action = js::s(body.get("action"));
         let mut validate = |context: &Value| -> Result<(), sk_core::RuleError> {
             let kind = context.get("kind").and_then(Value::as_str);
+            if kind == Some("custody-escape") {
+                let escape = sk_orchestrator::game_orchestrator::inquiry_intent(&raw_action).is_some_and(|(verb, _)| verb == "escape");
+                let current = sk_society::law_and_order::custody_for(state, player_id);
+                if !escape || context["actor_id"] != *player_id || context["policy"] != sk_society::law_and_order::JUSTICE_POLICY_ID
+                    || (previous.is_none() && !current.is_some_and(|case| case["case_key"] == context["case_key"])) {
+                    return Err(sk_core::RuleError::new("ROLL_CONTEXT_MISMATCH", "Кость относится к другому делу или действию"));
+                }
+            }
             if kind == Some("free_action") {
                 assert_free_action_confirmation(Some(context), &raw_action, before.as_ref()).map_err(|error| sk_core::RuleError::new(error.code.unwrap_or_default(), error.message))?;
             }
@@ -500,8 +559,47 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
 
     let mut director_resolution: Option<Value> = None;
     let mut director_replay: Option<(sk_store::CommitResult, Value)> = None;
+    let previous = core.events.get_by_idempotency_key(campaign_id, idempotency_key).map_err(Failure::from)?;
+    if let Some(commit) = previous.as_ref().filter(|_| user["role"] == "admin") {
+        crate::access::check_street_replay(app, user, campaign_id, state, &commit.events).await?;
+    }
+    if previous.is_none() && sk_rules::resolve::crown_trial::held(state) {
+        return Err(policy_error("Стража не выпускает отряд. Предложите защиту или побег в окне суда.", "CROWN_CUSTODY").into());
+    }
+    let crown_refusal = !conversation_only && explicit_npc_id.is_empty() && !authored_dialogue_replay && verified_roll.is_null()
+        && !js::truthy(body.get("clarification_id")) && !js::truthy(body.get("confirmed_proposal_id"))
+        && sk_scenario::protected_npcs::astohan_adventure(state)
+        && sk_story::court_intent::proposes_abandonment(action);
+    // У аварийного повтора следа оркестратора может ещё не быть. Сверяем
+    // маршрут и слова с событием до вопросов, разговора и хода Режиссёра.
+    let mut hostility_replay = None;
+    if let Some(commit) = &previous {
+        let opened = commit.events.iter().find(|event| event["event_type"] == "PartyDecisionOpened");
+        let interaction = opened.and_then(|event| event.pointer("/payload/interaction"));
+        let conflict = || policy_error("Этот ключ идемпотентности уже использован для другого игрового действия", "IDEMPOTENCY_CONFLICT");
+        if get(interaction, "crownTrial").is_some() || (!crown_refusal && get(interaction, "questAbandonment").is_some()) {
+            return Err(conflict().into());
+        }
+        if get(interaction, "scenarioHostility").is_some() {
+            let matches = if authored_dialogue_request_fingerprint(&commit.events).is_some() {
+                authored_narration_replay_matches(&commit.events, campaign_id, player_id, action, explicit_npc_id, body)
+            } else {
+                // Первые записи свободных атак содержат только объявление.
+                // Команда с кнопки такого объявления не создаёт.
+                explicit_npc_id.is_empty() && commit.events.iter().any(|event| {
+                    event["event_type"] == "ActionDeclared" && event["actor_id"].as_str() == Some(player_id.as_str())
+                        && event.pointer("/payload/action").and_then(Value::as_str) == Some(action.as_str())
+                })
+            };
+            if conversation_only || !verified_roll.is_null() || !matches {
+                return Err(conflict().into());
+            }
+            hostility_replay = Some(commit);
+            authored_dialogue_replay = true;
+        }
+    }
     if !conversation_only && explicit_npc_id.is_empty() && !authored_dialogue_replay {
-        let duplicate = core.events.get_by_idempotency_key(campaign_id, idempotency_key).map_err(Failure::from)?;
+        let duplicate = previous.as_ref();
         let duplicate_scene = duplicate.as_ref().and_then(|commit| commit.events.iter().find(|event| event.get("event_type").and_then(Value::as_str) == Some("SceneAdvanced"))).cloned();
         let interaction = state.get("agentInteraction");
         if let Some(commit) = duplicate.as_ref().filter(|commit| authored_dialogue_request_fingerprint(&commit.events).is_some()) {
@@ -517,7 +615,7 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
             let party_decision = resolved_party_decision_reference(get(scene.get("payload"), "party_decision"), true).map_err(|error| Failure::new(error.message, error.code.as_deref()))?.unwrap_or(Value::Null);
             let resolution = json!({ "type": "scene_request", "decision": action, "destinationHint": "", "partyDecision": party_decision });
             if let Some(duplicate) = duplicate {
-                director_replay = Some((duplicate, resolution));
+                director_replay = Some((duplicate.clone(), resolution));
             }
         } else if get(interaction, "status").and_then(Value::as_str) == Some("resolved") && js::truthy(get(interaction, "resolvedOptionId")) {
             director_resolution = resolve_party_decision(Some(&action_value), state);
@@ -538,6 +636,10 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
     // там решение принимает кубик, а не отряд.
     let solo_exit = match director_interaction.as_ref().filter(|proposal| proposal.get("type").and_then(Value::as_str) == Some("vote")) {
         Some(_) => {
+            sk_rules::validate::assert_scene_change_available(state).map_err(Failure::from)?;
+            if sk_scenario::party_exit_intent::classify_party_decision(action).abandons_quest {
+                return Err(crate::director_transition::separate_quest_decision().into());
+            }
             let accounts = app.accounts.clone();
             let (campaign, voters_state) = (campaign_id.clone(), state.clone());
             blocking(move || crate::access::campaign_voter_count(&accounts, &campaign, &voters_state)).await?? <= 1
@@ -557,6 +659,19 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
     };
     let services = crate::orchestration::orchestration(core, app)?;
     let branch = async {
+        if let Some(commit) = hostility_replay {
+            let mut result = director_reply(json!(sk_agents::hostile_words::hostility_vote_text(&commit.events)), empty_effects(), state);
+            result["provider"] = json!("deterministic-free-action");
+            result["turn_id"] = json!(sk_orchestrator::game_orchestrator::structured_command_turn_id(campaign_id, idempotency_key));
+            result["free_action_outcome"] = json!("hostility_vote");
+            result["idempotent_replay"] = Value::Bool(true);
+            result["mechanics"] = Value::Array(commit.events.clone());
+            result["authoritative_state"] = state.clone();
+            return Ok(result);
+        }
+        if crown_refusal {
+            return propose_crown_refusal(core, turn, previous.as_ref()).await;
+        }
         if let Some((duplicate, resolution)) = director_replay {
             return replay_director_scene_transition(core, app, &services, campaign_id, state, user, action, idempotency_key, &duplicate, resolution).await;
         }
@@ -603,6 +718,19 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
         let mut patch = Map::new();
         let treaty_voters = crate::access::scenario_treaty_voter_snapshot(app, campaign_id, state, player_id).await?;
         patch.insert("scenarioTreatyVoters".into(), treaty_voters);
+        // Состав для нападения определяет сервер независимо от сценария.
+        let hostility_voters = if !conversation_only && (!js::truthy(state.pointer("/mechanics/combat/active"))
+            || state["world_assault"].is_object() || state["road_fight"].is_object())
+        {
+            crate::access::hostility_voter_snapshot(app, user, campaign_id, state).await?
+        } else {
+            Value::Null
+        };
+        patch.insert("scenarioHostilityVoters".into(), hostility_voters);
+        let voters = if !conversation_only && matches!(state["scene"]["location_id"].as_str(), Some("astohan-lomar-tower" | "astohan-stormberg")) {
+            crate::access::unanimous_voter_snapshot(app, campaign_id, state).await?
+        } else { Value::Null };
+        patch.insert("levelTransitionVoters".into(), voters);
         if barrier_request {
             let line_voters = crate::access::scenario_line_voter_snapshot(app, campaign_id, state, player_id).await?;
             if !line_voters.is_null() {
@@ -627,6 +755,10 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
         patch.insert("manualRoll".into(), Value::Bool(body.get("manual_roll") == Some(&Value::Bool(true))));
         patch.insert("confirmedProposalId".into(), body.get("confirmed_proposal_id").filter(|value| value.is_string()).cloned().unwrap_or(Value::Null));
         patch.insert("user".into(), user.clone());
+        let consent = if !conversation_only {
+            crate::access::spell_consent_actors(app, campaign_id, state, allowed.as_array().map(Vec::as_slice).unwrap_or_default()).await?
+        } else { Value::Null };
+        patch.insert("spellConsentActors".into(), consent);
         patch.insert("allowedActorIds".into(), allowed);
         let mut fields = js::spread(body, Value::Object(patch));
         // `/api/narrate` принимает только прозу: пакет команд, его отпечаток и
@@ -730,12 +862,20 @@ async fn turn_body(core: &Rc<GameCore>, turn: &Turn, hub: &NarrationHub, message
     // Вторая фаза ручного броска приходит с тем же текстом действия: реплика
     // игрока уже записана первой фазой.
     let player_entry = (!meta_command && !js::truthy(get(body.get("roll"), "roll_id")) && !js::truthy(body.get("confirmed_proposal_id")) && !text::trim(action).is_empty()).then(|| {
-        json!({
+        let mut entry = json!({
             "id": player_message_id(idempotency_key),
             "text": action,
             "speaker": "player",
             "author": nullish(nullish(get(player.as_ref(), "character"), get(player.as_ref(), "name")), None).cloned().unwrap_or_else(|| json!("Герой")),
-        })
+        });
+        let personal_explanation = result["mechanics"].as_array().is_some_and(|events| events.iter().any(|event| {
+            event["event_type"] == "PersonalJusticeResolved"
+                || (event["event_type"] == "GuardInquiryResolved" && event["payload"]["resolution"] == "explain")
+        }));
+        if personal_explanation || (result["narration_visibility"] == "specific_player" && result["request_kind"] == "question") {
+            entry["knowledge_gate"] = json!({ "visibility": "specific_player", "player_ids": [player_id], "fact_ids": [], "source_event_ids": [] });
+        }
+        entry
     });
     let authoritative = result.get("authoritative_state").filter(|state| js::truthy(Some(state))).cloned();
     let projected = match &authoritative {

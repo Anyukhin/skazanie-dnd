@@ -1,0 +1,5522 @@
+{
+  "residents": [
+    {
+      "id": "astohan-stormberg-palace-0-resident-0",
+      "name": "Лоцман",
+      "role": "рыбак",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-palace-0",
+      "building_name": "Ратуша Штормберга",
+      "x": 1101.65,
+      "z": 190.6,
+      "route": [],
+      "greeting": "Впервые в Штормберге? Дайте взглянуть на карту. Видите, где я палец держу? Зимой сюда намыло целую косу.",
+      "outside": false
+    },
+    {
+      "id": "astohan-stormberg-palace-0-resident-1",
+      "name": "Портовый писарь",
+      "role": "писарь",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-palace-0",
+      "building_name": "Ратуша Штормберга",
+      "x": 1109.9,
+      "z": 190.6,
+      "route": [],
+      "greeting": "Я записываю приход судов. Как звалась ваша посудина? С берега в тумане и носа не разглядеть.",
+      "outside": false
+    },
+    {
+      "id": "astohan-stormberg-palace-0-resident-2",
+      "name": "Архивистка",
+      "role": "учётчица грузов",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-palace-0",
+      "building_name": "Ратуша Штормберга",
+      "x": 1098.6,
+      "z": 194,
+      "route": [
+        {
+          "x": 1098.6,
+          "z": 194
+        },
+        {
+          "x": 1101.6,
+          "z": 194
+        }
+      ],
+      "greeting": "За старыми промерами? Придётся подождать. Вчера у нас протекла крыша, теперь сушу свитки по одному.",
+      "outside": false,
+      "pause_ms": [
+        4000,
+        2000
+      ]
+    },
+    {
+      "id": "astohan-stormberg-palace-0-resident-3",
+      "name": "Посыльная Инга",
+      "role": "посыльная",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-palace-0",
+      "building_name": "Ратуша Штормберга",
+      "x": 1102,
+      "z": 201.4,
+      "route": [
+        {
+          "x": 1102,
+          "z": 201.4
+        },
+        {
+          "x": 1102,
+          "z": 210.4
+        },
+        {
+          "x": 1100.6,
+          "z": 210.4
+        },
+        {
+          "x": 1102,
+          "z": 210.4
+        }
+      ],
+      "greeting": "В ратушу? Заходи прямо. А мне к фонтану, там меня с самой зари ждут.",
+      "outside": true,
+      "pause_ms": [
+        4000,
+        1000,
+        6000,
+        0
+      ],
+      "open_minute": 427,
+      "close_minute": 1184
+    },
+    {
+      "id": "astohan-stormberg-palace-0-resident-4",
+      "name": "Водонос Нильс",
+      "role": "водонос",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-palace-0",
+      "building_name": "Ратуша Штормберга",
+      "x": 1099.5,
+      "z": 212.86,
+      "route": [
+        {
+          "x": 1099.5,
+          "z": 212.86
+        }
+      ],
+      "greeting": "Инга обещала весточку с рейда. У меня брат на «Ласточке» ходит, четвёртый месяц его нет.",
+      "outside": true,
+      "open_minute": 374,
+      "close_minute": 1078
+    },
+    {
+      "id": "astohan-stormberg-palace-0-resident-5",
+      "name": "Звонарь Густав",
+      "role": "дозорный",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-palace-0",
+      "building_name": "Ратуша Штормберга",
+      "x": 1110.15,
+      "z": 209.12,
+      "route": [
+        {
+          "x": 1110.15,
+          "z": 209.12
+        },
+        {
+          "x": 1110.15,
+          "z": 206.45
+        }
+      ],
+      "greeting": "Пока сигнал не дадут, за верёвку не тяну. Иначе вся гавань решит, что лоцман уже на причале.",
+      "outside": true,
+      "pause_ms": [
+        8000,
+        3000
+      ]
+    },
+    {
+      "id": "astohan-stormberg-palace-0-resident-6",
+      "name": "Водоноска Фрида",
+      "role": "водонос",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-palace-0",
+      "building_name": "Ратуша Штормберга",
+      "x": 1097.48,
+      "z": 213.07,
+      "route": [
+        {
+          "x": 1097.48,
+          "z": 213.07
+        }
+      ],
+      "greeting": "Сначала вёдра наполняю для пекаря, потом несу воду в храм. А Нильс опять на рейд глядит.",
+      "outside": true,
+      "open_minute": 448,
+      "close_minute": 1226
+    },
+    {
+      "id": "astohan-stormberg-palace-0-resident-7",
+      "name": "Городская дозорная",
+      "role": "дозорная",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-palace-0",
+      "building_name": "Ратуша Штормберга",
+      "x": 1105.95,
+      "z": 201.5,
+      "route": [
+        {
+          "x": 1105.95,
+          "z": 201.5
+        },
+        {
+          "x": 1105.95,
+          "z": 212
+        }
+      ],
+      "greeting": "За печатью на грузовую ведомость иди в ратушу. А весы ищи на рыбном рынке, к востоку отсюда.",
+      "outside": true,
+      "pause_ms": [
+        3000,
+        5000
+      ],
+      "open_minute": 360,
+      "close_minute": 1200
+    },
+    {
+      "id": "astohan-stormberg-palace-0-resident-8",
+      "name": "Писец Олаф",
+      "role": "писец",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-palace-0",
+      "building_name": "Ратуша Штормберга",
+      "x": 1096,
+      "z": 208,
+      "route": [
+        {
+          "x": 1096,
+          "z": 208
+        }
+      ],
+      "greeting": "Письмо под диктовку? Говори как дома. Я потом сам расставлю все эти «милостивые государи».",
+      "outside": true
+    },
+    {
+      "id": "astohan-stormberg-palace-0-resident-9",
+      "name": "Переписчица Лотта",
+      "role": "переписчица",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-palace-0",
+      "building_name": "Ратуша Штормберга",
+      "x": 1094.5,
+      "z": 205.5,
+      "route": [
+        {
+          "x": 1094.5,
+          "z": 205.5
+        },
+        {
+          "x": 1094.5,
+          "z": 210.5
+        }
+      ],
+      "greeting": "Олаф вечно макает перо до самой бородки. А кляксы потом мне соскребать.",
+      "outside": true,
+      "pause_ms": [
+        4000,
+        4500
+      ],
+      "open_minute": 379,
+      "close_minute": 1088
+    },
+    {
+      "id": "astohan-stormberg-palace-0-resident-10",
+      "name": "Проситель Клаус",
+      "role": "лодочник",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-palace-0",
+      "building_name": "Ратуша Штормберга",
+      "x": 1096.5,
+      "z": 203.5,
+      "route": [
+        {
+          "x": 1096.5,
+          "z": 203.5
+        },
+        {
+          "x": 1091.5,
+          "z": 203.5
+        }
+      ],
+      "greeting": "В ратушу иду за местом у причала. Лодка ещё на стапеле, а очередь уже до осени.",
+      "outside": true,
+      "pause_ms": [
+        2000,
+        1500
+      ],
+      "open_minute": 416,
+      "close_minute": 1162
+    },
+    {
+      "id": "astohan-stormberg-palace-0-resident-11",
+      "name": "Печатница Хельга",
+      "role": "печатница",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-palace-0",
+      "building_name": "Ратуша Штормберга",
+      "x": 1108.5,
+      "z": 202.5,
+      "route": [
+        {
+          "x": 1108.5,
+          "z": 202.5
+        },
+        {
+          "x": 1113.5,
+          "z": 202.5
+        }
+      ],
+      "greeting": "Листы с расписанием приливов сохнут. Одна капля, и полпорта сядет на мель.",
+      "outside": true,
+      "pause_ms": [
+        3000,
+        2500
+      ],
+      "open_minute": 363,
+      "close_minute": 1056
+    },
+    {
+      "id": "astohan-stormberg-palace-0-resident-12",
+      "name": "Стражник Эмиль",
+      "role": "дозорный",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-palace-0",
+      "building_name": "Ратуша Штормберга",
+      "x": 1105.95,
+      "z": 201.5,
+      "route": [
+        {
+          "x": 1105.95,
+          "z": 201.5
+        },
+        {
+          "x": 1105.95,
+          "z": 212
+        }
+      ],
+      "greeting": "Проверяю, заперты ли двери ратуши. Если ждёшь гонца, стой у фонаря.",
+      "outside": true,
+      "pause_ms": [
+        3000,
+        5000
+      ],
+      "open_minute": 1200,
+      "close_minute": 360
+    },
+    {
+      "id": "astohan-stormberg-court-1-resident-0",
+      "name": "Судья",
+      "role": "судья",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-court-1",
+      "building_name": "Городской суд",
+      "x": 1084,
+      "z": 190.25,
+      "route": [],
+      "greeting": "Скамьи пока свободны. Как позовут свидетелей, в зале прошу тишины.",
+      "outside": false
+    },
+    {
+      "id": "astohan-stormberg-court-1-resident-1",
+      "name": "Секретарь суда",
+      "role": "учётчица грузов",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-court-1",
+      "building_name": "Городской суд",
+      "x": 1087.8,
+      "z": 191.75,
+      "route": [],
+      "greeting": "Протокол уже переписан начисто. Чернила ещё сырые, берегите рукав.",
+      "outside": false
+    },
+    {
+      "id": "astohan-stormberg-court-1-resident-2",
+      "name": "Бондарь Ганс",
+      "role": "мастер по ремонту",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-court-1",
+      "building_name": "Городской суд",
+      "x": 1088.1,
+      "z": 203.35,
+      "route": [
+        {
+          "x": 1088.1,
+          "z": 203.35
+        }
+      ],
+      "greeting": "Я днище менял, а сосед обручи гнул. Вот и скажи, чья бочка?",
+      "outside": true,
+      "open_minute": 373,
+      "close_minute": 1076
+    },
+    {
+      "id": "astohan-stormberg-court-1-resident-3",
+      "name": "Глашатай",
+      "role": "дозорный",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-court-1",
+      "building_name": "Городской суд",
+      "x": 1086.5,
+      "z": 200.45,
+      "route": [
+        {
+          "x": 1086.5,
+          "z": 200.45
+        },
+        {
+          "x": 1086.5,
+          "z": 203.1
+        }
+      ],
+      "greeting": "Бондари здесь? Сейчас будут оглашать решение по их делу.",
+      "outside": true,
+      "pause_ms": [
+        4000,
+        6000
+      ]
+    },
+    {
+      "id": "astohan-stormberg-court-1-resident-4",
+      "name": "Бондарь Рольф",
+      "role": "бондарь",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-court-1",
+      "building_name": "Городской суд",
+      "x": 1083,
+      "z": 204.5,
+      "route": [
+        {
+          "x": 1083,
+          "z": 204.5
+        },
+        {
+          "x": 1091,
+          "z": 204.5
+        }
+      ],
+      "greeting": "Ганс донышко вставил, а кто бочку три дня распаривал? Пусть судья рассудит.",
+      "outside": true,
+      "pause_ms": [
+        5000,
+        4500
+      ],
+      "open_minute": 447,
+      "close_minute": 1224
+    },
+    {
+      "id": "astohan-stormberg-prison-2-resident-0",
+      "name": "Надзиратель",
+      "role": "дозорный",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-prison-2",
+      "building_name": "Городская тюрьма",
+      "x": 1121.7,
+      "z": 195,
+      "route": [],
+      "greeting": "Коли принёс передачу, оставь у стола. Миску потом забери, с ними у нас вечная путаница.",
+      "outside": false
+    },
+    {
+      "id": "astohan-stormberg-prison-2-resident-1",
+      "name": "Караульная",
+      "role": "дозорная",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-prison-2",
+      "building_name": "Городская тюрьма",
+      "x": 1126.5,
+      "z": 200.75,
+      "route": [
+        {
+          "x": 1126.5,
+          "z": 200.75
+        }
+      ],
+      "greeting": "Передачи оставляй надзирателю. Булки разламываем при тебе.",
+      "outside": true,
+      "open_minute": 360,
+      "close_minute": 1200
+    },
+    {
+      "id": "astohan-stormberg-prison-2-resident-2",
+      "name": "Прачка Эллен",
+      "role": "прачка",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-prison-2",
+      "building_name": "Городская тюрьма",
+      "x": 1127,
+      "z": 205,
+      "route": [
+        {
+          "x": 1127,
+          "z": 205
+        },
+        {
+          "x": 1120,
+          "z": 205
+        }
+      ],
+      "greeting": "У караульных воротники чёрные, хоть щёткой три. На чём они там спят?",
+      "outside": true,
+      "pause_ms": [
+        4000,
+        3500
+      ],
+      "open_minute": 390,
+      "close_minute": 1110
+    },
+    {
+      "id": "astohan-stormberg-prison-2-resident-3",
+      "name": "Караульный Сивард",
+      "role": "дозорный",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-prison-2",
+      "building_name": "Городская тюрьма",
+      "x": 1126.5,
+      "z": 200.75,
+      "route": [
+        {
+          "x": 1126.5,
+          "z": 200.75
+        }
+      ],
+      "greeting": "Тихо сегодня. За стеной слышно, как надзиратель тасует карты.",
+      "outside": true,
+      "open_minute": 1200,
+      "close_minute": 360
+    },
+    {
+      "id": "astohan-stormberg-tavern-3-resident-0",
+      "name": "Матильда, хозяйка таверны",
+      "role": "кухарка постоялого двора",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tavern-3",
+      "building_name": "Таверна «Медный якорь»",
+      "x": 1128.31,
+      "z": 210.65,
+      "route": [],
+      "greeting": "Садитесь у огня. Всё, что осталось от обеда, в котле. Хлеб берите сами.",
+      "outside": false,
+      "merchant_id": "astohan-stormberg-tavern-3"
+    },
+    {
+      "id": "astohan-stormberg-tavern-3-resident-1",
+      "name": "Постоялец",
+      "role": "рыбак",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tavern-3",
+      "building_name": "Таверна «Медный якорь»",
+      "x": 1124.28,
+      "z": 214.35,
+      "route": [],
+      "greeting": "С моря сегодня тянет туманом. Пожалуй, пережду до утра.",
+      "outside": false
+    },
+    {
+      "id": "astohan-stormberg-tavern-3-resident-2",
+      "name": "Посудомойка Минна",
+      "role": "кухарка постоялого двора",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tavern-3",
+      "building_name": "Таверна «Медный якорь»",
+      "x": 1116.46,
+      "z": 215.85,
+      "route": [
+        {
+          "x": 1116.46,
+          "z": 215.85
+        }
+      ],
+      "greeting": "Даю коту хвосты, а он всю рыбу норовит утащить. Чистая морока.",
+      "outside": true
+    },
+    {
+      "id": "astohan-stormberg-tavern-3-resident-3",
+      "name": "Юнга",
+      "role": "рыбак",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tavern-3",
+      "building_name": "Таверна «Медный якорь»",
+      "x": 1118.6,
+      "z": 214.33,
+      "route": [
+        {
+          "x": 1118.6,
+          "z": 214.33
+        },
+        {
+          "x": 1114.75,
+          "z": 214.33
+        },
+        {
+          "x": 1114.75,
+          "z": 209.58
+        },
+        {
+          "x": 1114.75,
+          "z": 214.33
+        }
+      ],
+      "greeting": "Кот наш здесь? Одноухий такой. В прошлый раз он под скамьёй полдня проспал.",
+      "outside": true,
+      "pause_ms": [
+        3000,
+        2000,
+        4000,
+        0
+      ],
+      "open_minute": 427,
+      "close_minute": 1184
+    },
+    {
+      "id": "astohan-stormberg-tavern-3-resident-4",
+      "name": "Ложечник Герт",
+      "role": "резчик ложек",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tavern-3",
+      "building_name": "Таверна «Медный якорь»",
+      "x": 1113.5,
+      "z": 204,
+      "route": [
+        {
+          "x": 1113.5,
+          "z": 204
+        },
+        {
+          "x": 1113.5,
+          "z": 211
+        }
+      ],
+      "greeting": "Из груши вырезаю ложки для таверны. Из липы у них за неделю черенки ломаются.",
+      "outside": true,
+      "pause_ms": [
+        5000,
+        1500
+      ],
+      "open_minute": 374,
+      "close_minute": 1078
+    },
+    {
+      "id": "astohan-stormberg-tavern-3-resident-5",
+      "name": "Судомойка Ада",
+      "role": "судомойка",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tavern-3",
+      "building_name": "Таверна «Медный якорь»",
+      "x": 1115,
+      "z": 202,
+      "route": [
+        {
+          "x": 1115,
+          "z": 202
+        },
+        {
+          "x": 1115,
+          "z": 206
+        }
+      ],
+      "greeting": "Сегодня дюжину ложек отмыла, а на столе одиннадцать. Снова гляну в котле.",
+      "outside": true,
+      "pause_ms": [
+        5000,
+        2500
+      ],
+      "open_minute": 411,
+      "close_minute": 1152
+    },
+    {
+      "id": "astohan-stormberg-tavern-3-resident-6",
+      "name": "Скрипачка Мира",
+      "role": "проводница",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tavern-3",
+      "building_name": "Таверна «Медный якорь»",
+      "x": 1123.2,
+      "z": 208.71,
+      "route": [
+        {
+          "x": 1123.2,
+          "z": 208.71
+        }
+      ],
+      "greeting": "Струну пока подтягиваю. Начну с той, под которую здесь стучат кружками.",
+      "outside": false,
+      "open_minute": 1080,
+      "close_minute": 120
+    },
+    {
+      "id": "astohan-stormberg-tavern-3-resident-7",
+      "name": "Боцман Эгиль",
+      "role": "рыбак",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tavern-3",
+      "building_name": "Таверна «Медный якорь»",
+      "x": 1123.43,
+      "z": 210.8,
+      "route": [
+        {
+          "x": 1123.43,
+          "z": 210.8
+        }
+      ],
+      "greeting": "Мира обещала сыграть наш походный марш. Надеюсь, половицы выдержат.",
+      "outside": false,
+      "open_minute": 1080,
+      "close_minute": 120
+    },
+    {
+      "id": "astohan-stormberg-tavern-3-resident-8",
+      "name": "Служанка Лисбет",
+      "role": "повариха",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tavern-3",
+      "building_name": "Таверна «Медный якорь»",
+      "x": 1126.17,
+      "z": 209.52,
+      "route": [
+        {
+          "x": 1126.17,
+          "z": 209.52
+        },
+        {
+          "x": 1126.17,
+          "z": 210.61
+        }
+      ],
+      "greeting": "Две ухи к круглому столу, к камину ещё хлеба. Скажи, если захочешь добавки.",
+      "outside": false,
+      "pause_ms": [
+        6000,
+        4000
+      ],
+      "open_minute": 1080,
+      "close_minute": 120
+    },
+    {
+      "id": "astohan-stormberg-tavern-3-resident-9",
+      "name": "Картограф Реми",
+      "role": "мельничный мастер",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tavern-3",
+      "building_name": "Таверна «Медный якорь»",
+      "x": 1125.27,
+      "z": 214.99,
+      "route": [
+        {
+          "x": 1125.27,
+          "z": 214.99
+        }
+      ],
+      "greeting": "Весь день сушил карту у огня. Острова теперь в складках, хоть заново рисуй.",
+      "outside": false,
+      "open_minute": 1080,
+      "close_minute": 120
+    },
+    {
+      "id": "astohan-stormberg-tavern-3-resident-10",
+      "name": "Шкипер Нанна",
+      "role": "озёрная рыбачка",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tavern-3",
+      "building_name": "Таверна «Медный якорь»",
+      "x": 1125.27,
+      "z": 216.88,
+      "route": [
+        {
+          "x": 1125.27,
+          "z": 216.88
+        }
+      ],
+      "greeting": "Уговорила Реми нанести на карту нашу отмель. Теперь осталось придумать ей имя.",
+      "outside": false,
+      "open_minute": 1080,
+      "close_minute": 120
+    },
+    {
+      "id": "astohan-stormberg-tavern-3-resident-11",
+      "name": "Костяшник Оттар",
+      "role": "носильщик",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tavern-3",
+      "building_name": "Таверна «Медный якорь»",
+      "x": 1122.26,
+      "z": 214.76,
+      "route": [
+        {
+          "x": 1122.26,
+          "z": 214.76
+        }
+      ],
+      "greeting": "У меня костяшки из яблони. Стук звонче, а раскололась всего одна.",
+      "outside": false,
+      "open_minute": 1080,
+      "close_minute": 120
+    },
+    {
+      "id": "astohan-stormberg-temple-4-resident-0",
+      "name": "Смотритель",
+      "role": "следопыт",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-temple-4",
+      "building_name": "Храм моряков",
+      "x": 1128.45,
+      "z": 228.4,
+      "route": [],
+      "greeting": "На рассвете солнце на миг освещает самую первую строчку в книге.",
+      "outside": false
+    },
+    {
+      "id": "astohan-stormberg-temple-4-resident-1",
+      "name": "Рулевой Эрик",
+      "role": "рыбак",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-temple-4",
+      "building_name": "Храм моряков",
+      "x": 1116.57,
+      "z": 228.89,
+      "route": [
+        {
+          "x": 1116.57,
+          "z": 228.89
+        }
+      ],
+      "greeting": "В море ухожу завтра. Мать велела взять розмарин и за неё тоже.",
+      "outside": true
+    },
+    {
+      "id": "astohan-stormberg-temple-4-resident-2",
+      "name": "Смотрительница храма",
+      "role": "садовница",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-temple-4",
+      "building_name": "Храм моряков",
+      "x": 1118.6,
+      "z": 227.35,
+      "route": [
+        {
+          "x": 1118.6,
+          "z": 227.35
+        },
+        {
+          "x": 1116,
+          "z": 227.35
+        }
+      ],
+      "greeting": "Чуешь, как пахнет розмарин? По веточке даю каждому, кто впервые выходит в море.",
+      "outside": true,
+      "pause_ms": [
+        5000,
+        2000
+      ],
+      "open_minute": 390,
+      "close_minute": 1110
+    },
+    {
+      "id": "astohan-stormberg-temple-4-resident-3",
+      "name": "Паломник Халль",
+      "role": "паломник",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-temple-4",
+      "building_name": "Храм моряков",
+      "x": 1114,
+      "z": 218,
+      "route": [
+        {
+          "x": 1114,
+          "z": 218
+        },
+        {
+          "x": 1107,
+          "z": 218
+        }
+      ],
+      "greeting": "До храма шёл вдоль воды. В сапогах полно песку, надо вытряхнуть перед входом.",
+      "outside": true,
+      "pause_ms": [
+        6000,
+        1500
+      ],
+      "open_minute": 427,
+      "close_minute": 1184
+    },
+    {
+      "id": "astohan-stormberg-temple-4-resident-4",
+      "name": "Цветочница Лина",
+      "role": "цветочница",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-temple-4",
+      "building_name": "Храм моряков",
+      "x": 1114.5,
+      "z": 219.5,
+      "route": [
+        {
+          "x": 1114.5,
+          "z": 219.5
+        },
+        {
+          "x": 1114.5,
+          "z": 226.5
+        }
+      ],
+      "greeting": "Белые гвоздики беру в храм. Красные оставляю морякам на свидания.",
+      "outside": true,
+      "pause_ms": [
+        2000,
+        3500
+      ],
+      "open_minute": 374,
+      "close_minute": 1078
+    },
+    {
+      "id": "astohan-stormberg-tower-5-resident-0",
+      "name": "Дозорный",
+      "role": "дозорный",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tower-5",
+      "building_name": "Западная дозорная башня",
+      "x": 1038.4,
+      "z": 211.38,
+      "route": [
+        {
+          "x": 1038.4,
+          "z": 211.38
+        },
+        {
+          "x": 1038.4,
+          "z": 214.5
+        }
+      ],
+      "greeting": "У подворья с утра обоз. Пропущу его, когда рынок разойдётся.",
+      "outside": true,
+      "pause_ms": [
+        4000,
+        3000
+      ],
+      "open_minute": 360,
+      "close_minute": 1200
+    },
+    {
+      "id": "astohan-stormberg-tower-5-resident-1",
+      "name": "Привратник Арне",
+      "role": "привратник",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tower-5",
+      "building_name": "Западная дозорная башня",
+      "x": 1031,
+      "z": 218,
+      "route": [
+        {
+          "x": 1031,
+          "z": 218
+        }
+      ],
+      "greeting": "Обозы пускаю по одному. Пешим оставляем проход сбоку, у башни.",
+      "outside": true
+    },
+    {
+      "id": "astohan-stormberg-tower-5-resident-2",
+      "name": "Обозница Мета",
+      "role": "обозница",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tower-5",
+      "building_name": "Западная дозорная башня",
+      "x": 1032,
+      "z": 217,
+      "route": [
+        {
+          "x": 1032,
+          "z": 217
+        },
+        {
+          "x": 1039,
+          "z": 217
+        }
+      ],
+      "greeting": "Колёса встали в колею. Пока Арне машет, трогаемся!",
+      "outside": true,
+      "pause_ms": [
+        5000,
+        1500
+      ],
+      "open_minute": 373,
+      "close_minute": 1076
+    },
+    {
+      "id": "astohan-stormberg-tower-5-resident-3",
+      "name": "Сборщица пошлин Лив",
+      "role": "сборщица пошлин",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tower-5",
+      "building_name": "Западная дозорная башня",
+      "x": 1039.5,
+      "z": 211,
+      "route": [
+        {
+          "x": 1039.5,
+          "z": 211
+        },
+        {
+          "x": 1046.5,
+          "z": 211
+        }
+      ],
+      "greeting": "Мелочь пересчитываю дважды. Вчера вместо гроша подсунули жетон из бани.",
+      "outside": true,
+      "pause_ms": [
+        6000,
+        4500
+      ],
+      "open_minute": 410,
+      "close_minute": 1150
+    },
+    {
+      "id": "astohan-stormberg-tower-5-resident-4",
+      "name": "Дозорная Альма",
+      "role": "дозорная",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tower-5",
+      "building_name": "Западная дозорная башня",
+      "x": 1038.4,
+      "z": 211.38,
+      "route": [
+        {
+          "x": 1038.4,
+          "z": 211.38
+        },
+        {
+          "x": 1038.4,
+          "z": 214.5
+        }
+      ],
+      "greeting": "До рассвета пропускаем пеших. Телеги ждут у подворья.",
+      "outside": true,
+      "pause_ms": [
+        4000,
+        3000
+      ],
+      "open_minute": 1200,
+      "close_minute": 360
+    },
+    {
+      "id": "astohan-stormberg-tower-6-resident-0",
+      "name": "Дозорный",
+      "role": "дозорный",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tower-6",
+      "building_name": "Восточная дозорная башня",
+      "x": 1169.6,
+      "z": 220.62,
+      "route": [
+        {
+          "x": 1169.6,
+          "z": 220.62
+        },
+        {
+          "x": 1169.6,
+          "z": 217.5
+        }
+      ],
+      "greeting": "Туман с моря ползёт. Лоцман велел звонить чаще.",
+      "outside": true,
+      "pause_ms": [
+        4000,
+        3000
+      ],
+      "open_minute": 360,
+      "close_minute": 1200
+    },
+    {
+      "id": "astohan-stormberg-tower-6-resident-1",
+      "name": "Дозорная Сигне",
+      "role": "дозорная",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tower-6",
+      "building_name": "Восточная дозорная башня",
+      "x": 1169,
+      "z": 213,
+      "route": [
+        {
+          "x": 1169,
+          "z": 213
+        },
+        {
+          "x": 1161,
+          "z": 213
+        }
+      ],
+      "greeting": "У восточной башни чайки громче рожка. Смену показываю рукой.",
+      "outside": true,
+      "pause_ms": [
+        6000,
+        1500
+      ]
+    },
+    {
+      "id": "astohan-stormberg-tower-6-resident-2",
+      "name": "Дозорная Тильда",
+      "role": "дозорная",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tower-6",
+      "building_name": "Восточная дозорная башня",
+      "x": 1169.6,
+      "z": 220.62,
+      "route": [
+        {
+          "x": 1169.6,
+          "z": 220.62
+        },
+        {
+          "x": 1169.6,
+          "z": 217.5
+        }
+      ],
+      "greeting": "Три фонаря на рейде. Лоцман ещё не спит.",
+      "outside": true,
+      "pause_ms": [
+        4000,
+        3000
+      ],
+      "open_minute": 1200,
+      "close_minute": 360
+    },
+    {
+      "id": "astohan-stormberg-house-7-resident-0",
+      "name": "Лоцман Торбен",
+      "role": "лоцман",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-house-7",
+      "building_name": "Дом лоцмана",
+      "x": 1135.5,
+      "z": 190.5,
+      "route": [
+        {
+          "x": 1135.5,
+          "z": 190.5
+        },
+        {
+          "x": 1135.5,
+          "z": 197.5
+        }
+      ],
+      "greeting": "Корабли по осадке узнаю. Этот вёз камень, а теперь пустой, видишь красную полосу?",
+      "outside": true,
+      "pause_ms": [
+        5000,
+        3500
+      ],
+      "open_minute": 389,
+      "close_minute": 1108
+    },
+    {
+      "id": "astohan-stormberg-shop-8-resident-0",
+      "name": "Бастиан, цирюльник",
+      "role": "цирюльник",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-8",
+      "building_name": "Цирюльня «Медный гребень»",
+      "x": 1082.44,
+      "z": 207.35,
+      "route": [],
+      "greeting": "Голову чуть влево… Вот так! Виски уберём, а эту прядь оставим. С ней у вас вид настоящего капитана.",
+      "outside": false,
+      "merchant_id": "astohan-stormberg-shop-8",
+      "open_minute": 480,
+      "close_minute": 1200
+    },
+    {
+      "id": "astohan-stormberg-shop-8-resident-1",
+      "name": "Ученик Леон",
+      "role": "мастер по ремонту",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-8",
+      "building_name": "Цирюльня «Медный гребень»",
+      "x": 1088.45,
+      "z": 207.8,
+      "route": [
+        {
+          "x": 1088.45,
+          "z": 207.8
+        },
+        {
+          "x": 1091.15,
+          "z": 207.8
+        }
+      ],
+      "greeting": "Полотенца горячие, вода свежая. Хозяин говорит, теперь можно и меня к клиентам подпустить.",
+      "outside": true,
+      "pause_ms": [
+        2000,
+        6000
+      ],
+      "open_minute": 409,
+      "close_minute": 1148
+    },
+    {
+      "id": "astohan-stormberg-shop-8-resident-2",
+      "name": "Матрос Йорн",
+      "role": "рыбак",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-8",
+      "building_name": "Цирюльня «Медный гребень»",
+      "x": 1090.86,
+      "z": 205.72,
+      "route": [
+        {
+          "x": 1090.86,
+          "z": 205.72
+        }
+      ],
+      "greeting": "Капитан пообещал отпуск на берегу, если бороду приведу в порядок. А что с ней не так?",
+      "outside": true,
+      "open_minute": 446,
+      "close_minute": 1222
+    },
+    {
+      "id": "astohan-stormberg-shop-8-resident-3",
+      "name": "Уличный музыкант Ян",
+      "role": "музыкант",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-8",
+      "building_name": "Цирюльня «Медный гребень»",
+      "x": 1092.5,
+      "z": 214.5,
+      "route": [
+        {
+          "x": 1092.5,
+          "z": 214.5
+        },
+        {
+          "x": 1098.5,
+          "z": 214.5
+        }
+      ],
+      "greeting": "У фонтана играю вполголоса. Вода подхватывает припев.",
+      "outside": true,
+      "pause_ms": [
+        6000,
+        1500
+      ]
+    },
+    {
+      "id": "astohan-stormberg-shop-8-resident-4",
+      "name": "Танцовщица Тора",
+      "role": "танцовщица",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-8",
+      "building_name": "Цирюльня «Медный гребень»",
+      "x": 1093,
+      "z": 216,
+      "route": [
+        {
+          "x": 1093,
+          "z": 216
+        },
+        {
+          "x": 1099,
+          "z": 216
+        }
+      ],
+      "greeting": "Считай за мной, раз, два, три, каблук! На четвёртом камне не поскользнись.",
+      "outside": true,
+      "pause_ms": [
+        2000,
+        3500
+      ]
+    },
+    {
+      "id": "astohan-stormberg-forge-9-resident-0",
+      "name": "Рагнар, кузнец",
+      "role": "деревенский кузнец",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-forge-9",
+      "building_name": "Городская кузница",
+      "x": 1084.15,
+      "z": 235.44,
+      "route": [],
+      "greeting": "Порт заказал целый ящик скоб. Сына за углём уже дважды посылал.",
+      "outside": false,
+      "merchant_id": "astohan-stormberg-forge-9",
+      "open_minute": 480,
+      "close_minute": 1200
+    },
+    {
+      "id": "astohan-stormberg-forge-9-resident-1",
+      "name": "Угольщик Матс",
+      "role": "носильщик",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-forge-9",
+      "building_name": "Городская кузница",
+      "x": 1078.2,
+      "z": 242.54,
+      "route": [
+        {
+          "x": 1078.2,
+          "z": 242.54
+        }
+      ],
+      "greeting": "Под дождём уголь отсырел. Сухие мешки сложил у самых дверей.",
+      "outside": true,
+      "open_minute": 426,
+      "close_minute": 1182
+    },
+    {
+      "id": "astohan-stormberg-forge-9-resident-2",
+      "name": "Подмастерье",
+      "role": "водонос",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-forge-9",
+      "building_name": "Городская кузница",
+      "x": 1084.4,
+      "z": 242.22,
+      "route": [
+        {
+          "x": 1084.4,
+          "z": 242.22
+        },
+        {
+          "x": 1079.58,
+          "z": 242.22
+        }
+      ],
+      "greeting": "Бочка с утра полная была. К полудню ещё две натаскаю.",
+      "outside": true,
+      "pause_ms": [
+        3000,
+        4000
+      ],
+      "open_minute": 373,
+      "close_minute": 1076
+    },
+    {
+      "id": "astohan-stormberg-forge-9-resident-3",
+      "name": "Кузнец Бо",
+      "role": "кузнец",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-forge-9",
+      "building_name": "Городская кузница",
+      "x": 1084,
+      "z": 245,
+      "route": [
+        {
+          "x": 1084,
+          "z": 245
+        },
+        {
+          "x": 1092,
+          "z": 245
+        }
+      ],
+      "greeting": "Остывшую поковку отнесу мастеру. Пусть взглянет на шов.",
+      "outside": true,
+      "pause_ms": [
+        6000,
+        3500
+      ],
+      "open_minute": 410,
+      "close_minute": 1150
+    },
+    {
+      "id": "astohan-stormberg-forge-9-resident-4",
+      "name": "Угольщица Эва",
+      "role": "угольщица",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-forge-9",
+      "building_name": "Городская кузница",
+      "x": 1083,
+      "z": 247,
+      "route": [
+        {
+          "x": 1083,
+          "z": 247
+        },
+        {
+          "x": 1075,
+          "z": 247
+        }
+      ],
+      "greeting": "Пустые мешки вытряхиваю подальше от белья. Один раз уже пришлось перестирывать.",
+      "outside": true,
+      "pause_ms": [
+        5000,
+        2500
+      ],
+      "open_minute": 447,
+      "close_minute": 1224
+    },
+    {
+      "id": "astohan-stormberg-hall-10-resident-0",
+      "name": "Кладовщица",
+      "role": "учётчица грузов",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-hall-10",
+      "building_name": "Склад парусины",
+      "x": 1152.1,
+      "z": 170.9,
+      "route": [
+        {
+          "x": 1152.1,
+          "z": 170.9
+        },
+        {
+          "x": 1152.1,
+          "z": 174.85
+        }
+      ],
+      "greeting": "Руки сухие? Подержите край, пока я перевязываю рулон.",
+      "outside": false,
+      "pause_ms": [
+        4000,
+        3000
+      ]
+    },
+    {
+      "id": "astohan-stormberg-hall-10-resident-1",
+      "name": "Грузчик",
+      "role": "носильщик",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-hall-10",
+      "building_name": "Склад парусины",
+      "x": 1150.08,
+      "z": 179.56,
+      "route": [
+        {
+          "x": 1150.08,
+          "z": 179.56
+        },
+        {
+          "x": 1150.08,
+          "z": 182.72
+        },
+        {
+          "x": 1144.6,
+          "z": 182.72
+        },
+        {
+          "x": 1150.08,
+          "z": 182.72
+        }
+      ],
+      "greeting": "Тринадцатый тюк наш. Хоть бы на таможне заметили метку на верёвке.",
+      "outside": true,
+      "pause_ms": [
+        3000,
+        1000,
+        5000,
+        0
+      ],
+      "open_minute": 426,
+      "close_minute": 1182
+    },
+    {
+      "id": "astohan-stormberg-hall-10-resident-2",
+      "name": "Укладчик Вальтер",
+      "role": "укладчик парусины",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-hall-10",
+      "building_name": "Склад парусины",
+      "x": 1151,
+      "z": 183.5,
+      "route": [
+        {
+          "x": 1151,
+          "z": 183.5
+        },
+        {
+          "x": 1159,
+          "z": 183.5
+        }
+      ],
+      "greeting": "Тюки перекатываем вдвоём. Один раз попробовал сам, так до обеда под ним и лежал.",
+      "outside": true,
+      "pause_ms": [
+        3000,
+        2500
+      ],
+      "open_minute": 373,
+      "close_minute": 1076
+    },
+    {
+      "id": "astohan-stormberg-hall-10-resident-3",
+      "name": "Мерщица Хильда",
+      "role": "мерщица парусины",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-hall-10",
+      "building_name": "Склад парусины",
+      "x": 1150.5,
+      "z": 184.5,
+      "route": [
+        {
+          "x": 1150.5,
+          "z": 184.5
+        },
+        {
+          "x": 1141.5,
+          "z": 184.5
+        }
+      ],
+      "greeting": "Меряю ткань по кромке. Середина тянется, на целом парусе локоть набежит.",
+      "outside": true,
+      "pause_ms": [
+        6000,
+        1500
+      ],
+      "open_minute": 410,
+      "close_minute": 1150
+    },
+    {
+      "id": "astohan-stormberg-house-11-resident-0",
+      "name": "Счетовод Вигго",
+      "role": "счетовод",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-house-11",
+      "building_name": "Дом казначея",
+      "x": 1084,
+      "z": 181,
+      "route": [
+        {
+          "x": 1084,
+          "z": 181
+        },
+        {
+          "x": 1093,
+          "z": 181
+        }
+      ],
+      "greeting": "Сошлись расходы до монеты. Дома пересчитаю ещё раз, уж больно гладко вышло.",
+      "outside": true,
+      "pause_ms": [
+        6000,
+        1500
+      ],
+      "open_minute": 406,
+      "close_minute": 1142
+    },
+    {
+      "id": "astohan-stormberg-shop-13-resident-0",
+      "name": "Ларс, судовой поставщик",
+      "role": "торговец",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-13",
+      "building_name": "Портовая лавка",
+      "x": 1145.65,
+      "z": 201.44,
+      "route": [],
+      "greeting": "На карте ищешь лавку? Мы сюда переехали весной. Старую у самой воды затопило.",
+      "outside": false,
+      "merchant_id": "astohan-stormberg-shop-13",
+      "open_minute": 480,
+      "close_minute": 1200
+    },
+    {
+      "id": "astohan-stormberg-shop-13-resident-1",
+      "name": "Повариха из «Медного якоря»",
+      "role": "кухарка постоялого двора",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-13",
+      "building_name": "Портовая лавка",
+      "x": 1146,
+      "z": 212.6,
+      "route": [
+        {
+          "x": 1146,
+          "z": 212.6
+        },
+        {
+          "x": 1151.6,
+          "z": 212.6
+        }
+      ],
+      "greeting": "Лисса для меня камбалу ниткой метит. Да в этот раз я ещё и за крабами пришла.",
+      "outside": true,
+      "pause_ms": [
+        4000,
+        5500
+      ],
+      "open_minute": 426,
+      "close_minute": 1182
+    },
+    {
+      "id": "astohan-stormberg-shop-13-resident-2",
+      "name": "Матрос Бьерн",
+      "role": "матрос",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-13",
+      "building_name": "Портовая лавка",
+      "x": 1136,
+      "z": 211,
+      "route": [
+        {
+          "x": 1136,
+          "z": 211
+        },
+        {
+          "x": 1136,
+          "z": 204
+        }
+      ],
+      "greeting": "В портовой лавке ищу иглу потолще. Штопать буду прямо на палубе.",
+      "outside": true,
+      "pause_ms": [
+        4000,
+        3500
+      ]
+    },
+    {
+      "id": "astohan-stormberg-shop-13-resident-3",
+      "name": "Канатчица Ильва",
+      "role": "канатчица",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-13",
+      "building_name": "Портовая лавка",
+      "x": 1138,
+      "z": 212.5,
+      "route": [
+        {
+          "x": 1138,
+          "z": 212.5
+        },
+        {
+          "x": 1131,
+          "z": 212.5
+        }
+      ],
+      "greeting": "Смотри на ладонь, вот так канат скатываю. За день кожа красная до локтей.",
+      "outside": true,
+      "pause_ms": [
+        2000,
+        2500
+      ],
+      "open_minute": 410,
+      "close_minute": 1150
+    },
+    {
+      "id": "astohan-stormberg-shop-14-resident-0",
+      "name": "Янна, рыбачка",
+      "role": "озёрная рыбачка",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-14",
+      "building_name": "Рыбный ряд",
+      "x": 1157.15,
+      "z": 201.44,
+      "route": [],
+      "greeting": "С утра привезли камбалу. Снимать с крючков буду, как остынет.",
+      "outside": false,
+      "merchant_id": "astohan-stormberg-shop-14",
+      "open_minute": 480,
+      "close_minute": 1200
+    },
+    {
+      "id": "astohan-stormberg-shop-14-resident-1",
+      "name": "Рыбачка Лисса",
+      "role": "озёрная рыбачка",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-14",
+      "building_name": "Рыбный ряд",
+      "x": 1152.1,
+      "z": 207.9,
+      "route": [
+        {
+          "x": 1152.1,
+          "z": 207.9
+        }
+      ],
+      "greeting": "Камбалу с красной ниткой уже купили. А вот эту гляди, ещё жабрами шевелит!",
+      "outside": true,
+      "open_minute": 426,
+      "close_minute": 1182
+    },
+    {
+      "id": "astohan-stormberg-shop-14-resident-2",
+      "name": "Солильщица Эдда",
+      "role": "солильщица рыбы",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-14",
+      "building_name": "Рыбный ряд",
+      "x": 1157,
+      "z": 212,
+      "route": [
+        {
+          "x": 1157,
+          "z": 212
+        }
+      ],
+      "greeting": "Сельдь укладываю спинкой вниз. Возьми одну за хвост, видишь, как блестит?",
+      "outside": true
+    },
+    {
+      "id": "astohan-stormberg-shop-14-resident-3",
+      "name": "Разносчик Уле",
+      "role": "разносчик рыбы",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-14",
+      "building_name": "Рыбный ряд",
+      "x": 1154,
+      "z": 214,
+      "route": [
+        {
+          "x": 1154,
+          "z": 214
+        },
+        {
+          "x": 1147,
+          "z": 214
+        }
+      ],
+      "greeting": "К вечеру от этой корзины и спина рыбьей чешуёй покроется.",
+      "outside": true,
+      "pause_ms": [
+        5000,
+        3500
+      ]
+    },
+    {
+      "id": "astohan-stormberg-shop-14-resident-4",
+      "name": "Чистильщица рыбы Нора",
+      "role": "чистильщица рыбы",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-14",
+      "building_name": "Рыбный ряд",
+      "x": 1156.5,
+      "z": 208,
+      "route": [
+        {
+          "x": 1156.5,
+          "z": 208
+        },
+        {
+          "x": 1162.5,
+          "z": 208
+        }
+      ],
+      "greeting": "Чешую собираю в горшок. Живописец обещал показать, как из неё краску делать.",
+      "outside": true,
+      "pause_ms": [
+        3000,
+        1500
+      ],
+      "open_minute": 447,
+      "close_minute": 1224
+    },
+    {
+      "id": "astohan-stormberg-shop-15-resident-0",
+      "name": "Хальв, солевар",
+      "role": "носильщик",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-15",
+      "building_name": "Соляная лавка",
+      "x": 1140.35,
+      "z": 230.56,
+      "route": [],
+      "greeting": "Мелкую соль берут на кухню, крупную — в порт. Только не смешивай ковши.",
+      "outside": false,
+      "merchant_id": "astohan-stormberg-shop-15",
+      "open_minute": 480,
+      "close_minute": 1200
+    },
+    {
+      "id": "astohan-stormberg-shop-15-resident-1",
+      "name": "Приёмщица улова",
+      "role": "учётчица грузов",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-15",
+      "building_name": "Соляная лавка",
+      "x": 1146.1,
+      "z": 223.7,
+      "route": [
+        {
+          "x": 1146.1,
+          "z": 223.7
+        }
+      ],
+      "greeting": "Дважды взвешиваю. В первый раз с корзиной, во второй одну корзину. Гляди, сколько воды натекло.",
+      "outside": true,
+      "open_minute": 426,
+      "close_minute": 1182
+    },
+    {
+      "id": "astohan-stormberg-shop-15-resident-2",
+      "name": "Солеварка Агна",
+      "role": "солеварка",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-15",
+      "building_name": "Соляная лавка",
+      "x": 1144,
+      "z": 218,
+      "route": [
+        {
+          "x": 1144,
+          "z": 218
+        },
+        {
+          "x": 1137,
+          "z": 218
+        }
+      ],
+      "greeting": "Соль в мешках бережём от сырости. Под каждый кладу по паре досок.",
+      "outside": true,
+      "pause_ms": [
+        6000,
+        2500
+      ],
+      "open_minute": 373,
+      "close_minute": 1076
+    },
+    {
+      "id": "astohan-stormberg-shop-15-resident-3",
+      "name": "Грузчик Йост",
+      "role": "грузчик",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-15",
+      "building_name": "Соляная лавка",
+      "x": 1139.5,
+      "z": 219.5,
+      "route": [
+        {
+          "x": 1139.5,
+          "z": 219.5
+        },
+        {
+          "x": 1133.5,
+          "z": 219.5
+        }
+      ],
+      "greeting": "Доски под соль притащил. Теперь бы кто мне спину разогнул.",
+      "outside": true,
+      "pause_ms": [
+        4000,
+        4500
+      ],
+      "open_minute": 410,
+      "close_minute": 1150
+    },
+    {
+      "id": "astohan-stormberg-shop-16-resident-0",
+      "name": "Тиль, сетевяз",
+      "role": "рыбак",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-16",
+      "building_name": "Снасти и сети",
+      "x": 1152.35,
+      "z": 230.56,
+      "route": [],
+      "greeting": "Видишь, как меняется размер ячеи? Это ловушка для креветок.",
+      "outside": false,
+      "merchant_id": "astohan-stormberg-shop-16",
+      "open_minute": 480,
+      "close_minute": 1200
+    },
+    {
+      "id": "astohan-stormberg-shop-16-resident-1",
+      "name": "Старик Брин",
+      "role": "рыбак",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-16",
+      "building_name": "Снасти и сети",
+      "x": 1153.65,
+      "z": 221.3,
+      "route": [
+        {
+          "x": 1153.65,
+          "z": 221.3
+        },
+        {
+          "x": 1153.65,
+          "z": 224.66
+        },
+        {
+          "x": 1150.55,
+          "z": 224.66
+        },
+        {
+          "x": 1153.65,
+          "z": 224.66
+        }
+      ],
+      "greeting": "Внук сети чинит. Узел у него теперь мельче моего, а ведь зимой ещё путался.",
+      "outside": true,
+      "pause_ms": [
+        3000,
+        1000,
+        8000,
+        1000
+      ],
+      "open_minute": 426,
+      "close_minute": 1182
+    },
+    {
+      "id": "astohan-stormberg-shop-16-resident-2",
+      "name": "Рыбак Кнут",
+      "role": "рыбак",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-16",
+      "building_name": "Снасти и сети",
+      "x": 1158,
+      "z": 219,
+      "route": [
+        {
+          "x": 1158,
+          "z": 219
+        },
+        {
+          "x": 1150,
+          "z": 219
+        }
+      ],
+      "greeting": "Поплавки выстругал из коры. Чайки их принимают за хлеб, так и норовят утащить.",
+      "outside": true,
+      "pause_ms": [
+        2000,
+        2500
+      ],
+      "open_minute": 373,
+      "close_minute": 1076
+    },
+    {
+      "id": "astohan-stormberg-shop-16-resident-3",
+      "name": "Мастер сетей Свен",
+      "role": "сетевяз",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-16",
+      "building_name": "Снасти и сети",
+      "x": 1158,
+      "z": 217,
+      "route": [
+        {
+          "x": 1158,
+          "z": 217
+        },
+        {
+          "x": 1165,
+          "z": 217
+        }
+      ],
+      "greeting": "У Кнута в снастях нашёл медную пуговицу. Ходит у нас по дну модник.",
+      "outside": true,
+      "pause_ms": [
+        4000,
+        4500
+      ],
+      "open_minute": 410,
+      "close_minute": 1150
+    },
+    {
+      "id": "astohan-stormberg-house-17-resident-0",
+      "name": "Вязальщица сетей",
+      "role": "проводница",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-house-17",
+      "building_name": "Дом вязальщицы сетей",
+      "x": 1161.22,
+      "z": 193.56,
+      "route": [
+        {
+          "x": 1161.22,
+          "z": 193.56
+        },
+        {
+          "x": 1161.22,
+          "z": 188.36
+        }
+      ],
+      "greeting": "Видишь дырку у самого поплавка? Тут наш одноухий и пролез.",
+      "outside": true,
+      "pause_ms": [
+        5000,
+        4000
+      ],
+      "open_minute": 406,
+      "close_minute": 1142
+    },
+    {
+      "id": "astohan-stormberg-house-17-resident-1",
+      "name": "Сетевязка Рика",
+      "role": "сетевязка",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-house-17",
+      "building_name": "Дом вязальщицы сетей",
+      "x": 1164,
+      "z": 190,
+      "route": [
+        {
+          "x": 1164,
+          "z": 190
+        },
+        {
+          "x": 1164,
+          "z": 199
+        }
+      ],
+      "greeting": "Вернула соседке иглу. Свою за ухом нашла, пока к ней шла.",
+      "outside": true,
+      "pause_ms": [
+        6000,
+        2500
+      ],
+      "open_minute": 443,
+      "close_minute": 1216
+    },
+    {
+      "id": "astohan-stormberg-hall-18-resident-0",
+      "name": "Таможенница",
+      "role": "учётчица грузов",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-hall-18",
+      "building_name": "Таможня",
+      "x": 1133.1,
+      "z": 156.9,
+      "route": [
+        {
+          "x": 1133.1,
+          "z": 156.9
+        },
+        {
+          "x": 1133.1,
+          "z": 160.85
+        }
+      ],
+      "greeting": "Товар везёте? Личные вещи можете не развязывать.",
+      "outside": false,
+      "pause_ms": [
+        4000,
+        3000
+      ]
+    },
+    {
+      "id": "astohan-stormberg-hall-18-resident-1",
+      "name": "Таможенная писчица",
+      "role": "учётчица грузов",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-hall-18",
+      "building_name": "Таможня",
+      "x": 1131.08,
+      "z": 165.56,
+      "route": [
+        {
+          "x": 1131.08,
+          "z": 165.56
+        },
+        {
+          "x": 1131.08,
+          "z": 168.72
+        },
+        {
+          "x": 1125.6,
+          "z": 168.72
+        },
+        {
+          "x": 1131.08,
+          "z": 168.72
+        }
+      ],
+      "greeting": "По ведомости двенадцать тюков, а я насчитала тринадцать. Вот и пересчитываем с утра.",
+      "outside": true,
+      "pause_ms": [
+        3000,
+        1000,
+        5000,
+        0
+      ],
+      "open_minute": 426,
+      "close_minute": 1182
+    },
+    {
+      "id": "astohan-stormberg-tavern-19-resident-0",
+      "name": "Лотта, хозяйка двора",
+      "role": "трактирщик",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tavern-19",
+      "building_name": "Постоялый двор «Три чайки»",
+      "x": 1110.1,
+      "z": 158.11,
+      "route": [],
+      "greeting": "Тише, голубчики. Наверху спит ночная смена. Что подать к столу?",
+      "outside": false,
+      "merchant_id": "astohan-stormberg-tavern-19"
+    },
+    {
+      "id": "astohan-stormberg-tavern-19-resident-1",
+      "name": "Горничная",
+      "role": "кухарка постоялого двора",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tavern-19",
+      "building_name": "Постоялый двор «Три чайки»",
+      "x": 1108.82,
+      "z": 156.45,
+      "route": [
+        {
+          "x": 1108.82,
+          "z": 156.45
+        },
+        {
+          "x": 1112.75,
+          "z": 156.45
+        }
+      ],
+      "greeting": "У самой лестницы всю ночь топают. Хотите выспаться — берите койку у окна.",
+      "outside": false,
+      "pause_ms": [
+        4000,
+        3000
+      ]
+    },
+    {
+      "id": "astohan-stormberg-tavern-19-resident-2",
+      "name": "Хозяйка Марта",
+      "role": "хозяйка постоялого двора",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tavern-19",
+      "building_name": "Постоялый двор «Три чайки»",
+      "x": 1112,
+      "z": 167,
+      "route": [
+        {
+          "x": 1112,
+          "z": 167
+        },
+        {
+          "x": 1103,
+          "z": 167
+        }
+      ],
+      "greeting": "В «Трёх чайках» утром пахнет кофе. Мелю сама, за стенкой всё равно уже встали.",
+      "outside": true,
+      "pause_ms": [
+        5000,
+        1500
+      ],
+      "open_minute": 407,
+      "close_minute": 1144
+    },
+    {
+      "id": "astohan-stormberg-tavern-19-resident-3",
+      "name": "Рыбачка Ханна",
+      "role": "озёрная рыбачка",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tavern-19",
+      "building_name": "Постоялый двор «Три чайки»",
+      "x": 1112.24,
+      "z": 157.73,
+      "route": [
+        {
+          "x": 1112.24,
+          "z": 157.73
+        }
+      ],
+      "greeting": "Заложила брошь за комнату. Утром сдам улов и выкуплю.",
+      "outside": false,
+      "open_minute": 1080,
+      "close_minute": 120
+    },
+    {
+      "id": "astohan-stormberg-tavern-19-resident-4",
+      "name": "Лоцман Карл",
+      "role": "рыбак",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tavern-19",
+      "building_name": "Постоялый двор «Три чайки»",
+      "x": 1114.12,
+      "z": 157.33,
+      "route": [
+        {
+          "x": 1114.12,
+          "z": 157.33
+        }
+      ],
+      "greeting": "Брошь Ханны я ещё с ярмарки помню. Ракушка с жемчужиной.",
+      "outside": false,
+      "open_minute": 1080,
+      "close_minute": 120
+    },
+    {
+      "id": "astohan-stormberg-tavern-19-resident-5",
+      "name": "Посыльный Руди",
+      "role": "следопыт",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tavern-19",
+      "building_name": "Постоялый двор «Три чайки»",
+      "x": 1117.77,
+      "z": 160.34,
+      "route": [
+        {
+          "x": 1117.77,
+          "z": 160.34
+        },
+        {
+          "x": 1117.77,
+          "z": 161.65
+        }
+      ],
+      "greeting": "Дожидаюсь хозяина синего сундука. Со мной его собака никак не поладит.",
+      "outside": false,
+      "pause_ms": [
+        6000,
+        4000
+      ],
+      "open_minute": 1080,
+      "close_minute": 120
+    },
+    {
+      "id": "astohan-stormberg-house-20-resident-0",
+      "name": "Фонарщик Отто",
+      "role": "фонарщик",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-house-20",
+      "building_name": "Дом смотрителя маяка",
+      "x": 1093.5,
+      "z": 168.5,
+      "route": [
+        {
+          "x": 1093.5,
+          "z": 168.5
+        },
+        {
+          "x": 1103.5,
+          "z": 168.5
+        }
+      ],
+      "greeting": "Забираю у смотрителя старые фитили. Для уличных фонарей они ещё годятся.",
+      "outside": true,
+      "pause_ms": [
+        5000,
+        1500
+      ]
+    },
+    {
+      "id": "astohan-stormberg-house-21-resident-0",
+      "name": "Шкипер Ларс",
+      "role": "шкипер",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-house-21",
+      "building_name": "Дом шкипера",
+      "x": 1135.5,
+      "z": 247.5,
+      "route": [
+        {
+          "x": 1135.5,
+          "z": 247.5
+        },
+        {
+          "x": 1135.5,
+          "z": 254.5
+        }
+      ],
+      "greeting": "Моя команда на берегу с рассвета. Собираю по одному, точно рассыпанные бусы.",
+      "outside": true,
+      "pause_ms": [
+        3000,
+        3500
+      ]
+    },
+    {
+      "id": "astohan-stormberg-hall-22-resident-0",
+      "name": "Корабельный плотник",
+      "role": "мастер по ремонту",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-hall-22",
+      "building_name": "Дом корабельщиков",
+      "x": 1159.1,
+      "z": 253.9,
+      "route": [
+        {
+          "x": 1159.1,
+          "z": 253.9
+        },
+        {
+          "x": 1159.1,
+          "z": 257.85
+        }
+      ],
+      "greeting": "Стапель удлиняем. Впервые у нас будут строить двухмачтовое судно.",
+      "outside": false,
+      "pause_ms": [
+        4000,
+        3000
+      ]
+    },
+    {
+      "id": "astohan-stormberg-hall-22-resident-1",
+      "name": "Грузчик",
+      "role": "носильщик",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-hall-22",
+      "building_name": "Дом корабельщиков",
+      "x": 1157.08,
+      "z": 262.56,
+      "route": [
+        {
+          "x": 1157.08,
+          "z": 262.56
+        },
+        {
+          "x": 1157.08,
+          "z": 265.72
+        },
+        {
+          "x": 1151.6,
+          "z": 265.72
+        },
+        {
+          "x": 1157.08,
+          "z": 265.72
+        }
+      ],
+      "greeting": "Корабельщики просили оставить пеньку под навесом. Вымокнет, потом и не поднимешь.",
+      "outside": true,
+      "pause_ms": [
+        3000,
+        1000,
+        5000,
+        0
+      ],
+      "open_minute": 426,
+      "close_minute": 1182
+    },
+    {
+      "id": "astohan-stormberg-hall-22-resident-2",
+      "name": "Корабельный плотник Магнус",
+      "role": "плотник",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-hall-22",
+      "building_name": "Дом корабельщиков",
+      "x": 1153,
+      "z": 267,
+      "route": [
+        {
+          "x": 1153,
+          "z": 267
+        },
+        {
+          "x": 1144,
+          "z": 267
+        }
+      ],
+      "greeting": "Стружку отдаю в трактир. На ней там коптят рыбу.",
+      "outside": true,
+      "pause_ms": [
+        3000,
+        4500
+      ],
+      "open_minute": 373,
+      "close_minute": 1076
+    },
+    {
+      "id": "astohan-stormberg-shop-24-resident-0",
+      "name": "Дагна, ткачиха",
+      "role": "торговка",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-24",
+      "building_name": "Суконная лавка",
+      "x": 1067.65,
+      "z": 201.44,
+      "route": [],
+      "greeting": "Потрогай кромку. Дождь эту шерсть не промочит.",
+      "outside": false,
+      "merchant_id": "astohan-stormberg-shop-24",
+      "open_minute": 480,
+      "close_minute": 1200
+    },
+    {
+      "id": "astohan-stormberg-shop-24-resident-1",
+      "name": "Парусный мастер",
+      "role": "мастер по ремонту",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-24",
+      "building_name": "Суконная лавка",
+      "x": 1062,
+      "z": 212.6,
+      "route": [
+        {
+          "x": 1062,
+          "z": 212.6
+        },
+        {
+          "x": 1056.4,
+          "z": 212.6
+        }
+      ],
+      "greeting": "Синий красивый, спору нет. Только мне бы парусину поплотнее, на штопку.",
+      "outside": true,
+      "pause_ms": [
+        4000,
+        5500
+      ],
+      "open_minute": 426,
+      "close_minute": 1182
+    },
+    {
+      "id": "astohan-stormberg-shop-24-resident-2",
+      "name": "Белошвейка Эльза",
+      "role": "белошвейка",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-24",
+      "building_name": "Суконная лавка",
+      "x": 1060,
+      "z": 214,
+      "route": [
+        {
+          "x": 1060,
+          "z": 214
+        },
+        {
+          "x": 1068,
+          "z": 214
+        }
+      ],
+      "greeting": "Невеста просила вышить на платке две чайки. Жених хочет третью, на счастье.",
+      "outside": true,
+      "pause_ms": [
+        3000,
+        3500
+      ],
+      "open_minute": 373,
+      "close_minute": 1076
+    },
+    {
+      "id": "astohan-stormberg-shop-24-resident-3",
+      "name": "Красильщик Мортен",
+      "role": "красильщик",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-24",
+      "building_name": "Суконная лавка",
+      "x": 1066.5,
+      "z": 212.5,
+      "route": [
+        {
+          "x": 1066.5,
+          "z": 212.5
+        },
+        {
+          "x": 1073.5,
+          "z": 212.5
+        }
+      ],
+      "greeting": "Синяя краска под ногтями неделю держится. Вот бы на ткани так же!",
+      "outside": true,
+      "pause_ms": [
+        4000,
+        3500
+      ],
+      "open_minute": 410,
+      "close_minute": 1150
+    },
+    {
+      "id": "astohan-stormberg-shop-25-resident-0",
+      "name": "Альбин, красильщик",
+      "role": "мастер по ремонту",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-25",
+      "building_name": "Красильня",
+      "x": 1055.65,
+      "z": 201.44,
+      "route": [],
+      "greeting": "Сегодня крашу в синий. Вчерашний заказ узнаешь по моим рукам.",
+      "outside": false,
+      "merchant_id": "astohan-stormberg-shop-25",
+      "open_minute": 480,
+      "close_minute": 1200
+    },
+    {
+      "id": "astohan-stormberg-shop-25-resident-1",
+      "name": "Ткачиха Берта",
+      "role": "весовщица зерновой площади",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-25",
+      "building_name": "Красильня",
+      "x": 1055.9,
+      "z": 208.4,
+      "route": [
+        {
+          "x": 1055.9,
+          "z": 208.4
+        }
+      ],
+      "greeting": "Синий холст берут на флаги. Разок промою в море, и он уже ни капли не линяет.",
+      "outside": true,
+      "open_minute": 426,
+      "close_minute": 1182
+    },
+    {
+      "id": "astohan-stormberg-shop-25-resident-2",
+      "name": "Коробейник Понт",
+      "role": "коробейник",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-25",
+      "building_name": "Красильня",
+      "x": 1050.5,
+      "z": 212.5,
+      "route": [
+        {
+          "x": 1050.5,
+          "z": 212.5
+        },
+        {
+          "x": 1043.5,
+          "z": 212.5
+        }
+      ],
+      "greeting": "Ленты, напёрстки, костяные пуговки! Сначала глянь на свет, потом выбирай.",
+      "outside": true,
+      "pause_ms": [
+        2000,
+        3500
+      ],
+      "open_minute": 373,
+      "close_minute": 1076
+    },
+    {
+      "id": "astohan-stormberg-shop-25-resident-3",
+      "name": "Суконщица Гунна",
+      "role": "суконщица",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-25",
+      "building_name": "Красильня",
+      "x": 1049,
+      "z": 207,
+      "route": [
+        {
+          "x": 1049,
+          "z": 207
+        },
+        {
+          "x": 1043,
+          "z": 207
+        }
+      ],
+      "greeting": "Считаю рулоны с конца ряда. У прилавка постоянно кто-нибудь отвлекает.",
+      "outside": true,
+      "pause_ms": [
+        2000,
+        2500
+      ],
+      "open_minute": 410,
+      "close_minute": 1150
+    },
+    {
+      "id": "astohan-stormberg-shop-26-resident-0",
+      "name": "Отто, пекарь",
+      "role": "мельник",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-26",
+      "building_name": "Хлебный ряд",
+      "x": 1062.35,
+      "z": 230.56,
+      "route": [],
+      "greeting": "Нижний ряд уже готов. Дай только вынуть, пока корка не сгорела.",
+      "outside": false,
+      "merchant_id": "astohan-stormberg-shop-26",
+      "open_minute": 480,
+      "close_minute": 1200
+    },
+    {
+      "id": "astohan-stormberg-shop-26-resident-1",
+      "name": "Пекарь",
+      "role": "мельничный мастер",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-26",
+      "building_name": "Хлебный ряд",
+      "x": 1061.9,
+      "z": 223.7,
+      "route": [
+        {
+          "x": 1061.9,
+          "z": 223.7
+        }
+      ],
+      "greeting": "За хлебом приходи пораньше. Моряки скупают все сухари, как только в порту поднимут флаги.",
+      "outside": true,
+      "open_minute": 426,
+      "close_minute": 1182
+    },
+    {
+      "id": "astohan-stormberg-shop-26-resident-2",
+      "name": "Пирожница Дагни",
+      "role": "пирожница",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-26",
+      "building_name": "Хлебный ряд",
+      "x": 1065,
+      "z": 218,
+      "route": [
+        {
+          "x": 1065,
+          "z": 218
+        },
+        {
+          "x": 1073,
+          "z": 218
+        }
+      ],
+      "greeting": "Пирог с луком круглый, с капустой треугольный. А этот кривой мне самой.",
+      "outside": true,
+      "pause_ms": [
+        2000,
+        2500
+      ],
+      "open_minute": 373,
+      "close_minute": 1076
+    },
+    {
+      "id": "astohan-stormberg-shop-26-resident-3",
+      "name": "Мельник Расмус",
+      "role": "мельник",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-26",
+      "building_name": "Хлебный ряд",
+      "x": 1063.5,
+      "z": 219.5,
+      "route": [
+        {
+          "x": 1063.5,
+          "z": 219.5
+        },
+        {
+          "x": 1070.5,
+          "z": 219.5
+        }
+      ],
+      "greeting": "С новой мельницы привёз муку. У Дагни тесто поднялось выше формы.",
+      "outside": true,
+      "pause_ms": [
+        6000,
+        4500
+      ],
+      "open_minute": 410,
+      "close_minute": 1150
+    },
+    {
+      "id": "astohan-stormberg-shop-27-resident-0",
+      "name": "Мирта, свечница",
+      "role": "торговка",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-27",
+      "building_name": "Свечная лавка",
+      "x": 1050.35,
+      "z": 230.56,
+      "route": [],
+      "greeting": "Толстые делаю для маяка. Одной хватает от сумерек до зари.",
+      "outside": false,
+      "merchant_id": "astohan-stormberg-shop-27",
+      "open_minute": 480,
+      "close_minute": 1200
+    },
+    {
+      "id": "astohan-stormberg-shop-27-resident-1",
+      "name": "Садовница Руна",
+      "role": "садовница",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-27",
+      "building_name": "Свечная лавка",
+      "x": 1054.35,
+      "z": 221.3,
+      "route": [
+        {
+          "x": 1054.35,
+          "z": 221.3
+        },
+        {
+          "x": 1054.35,
+          "z": 224.66
+        },
+        {
+          "x": 1057.45,
+          "z": 224.66
+        },
+        {
+          "x": 1054.35,
+          "z": 224.66
+        }
+      ],
+      "greeting": "Нижний ящик не трогай, там сливы. Спелые такие, что кожица от пальца лопается.",
+      "outside": true,
+      "pause_ms": [
+        3000,
+        1000,
+        8000,
+        1000
+      ],
+      "open_minute": 426,
+      "close_minute": 1182
+    },
+    {
+      "id": "astohan-stormberg-shop-27-resident-2",
+      "name": "Свечница Герда",
+      "role": "свечница",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-27",
+      "building_name": "Свечная лавка",
+      "x": 1054,
+      "z": 218,
+      "route": [
+        {
+          "x": 1054,
+          "z": 218
+        },
+        {
+          "x": 1046,
+          "z": 218
+        }
+      ],
+      "greeting": "В тёплую погоду свечи вожу в соломе. Так на боку не остаётся вмятин.",
+      "outside": true,
+      "pause_ms": [
+        6000,
+        1500
+      ],
+      "open_minute": 373,
+      "close_minute": 1076
+    },
+    {
+      "id": "astohan-stormberg-shop-27-resident-3",
+      "name": "Пасечник Асгер",
+      "role": "пасечник",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-27",
+      "building_name": "Свечная лавка",
+      "x": 1053.5,
+      "z": 216.5,
+      "route": [
+        {
+          "x": 1053.5,
+          "z": 216.5
+        },
+        {
+          "x": 1060.5,
+          "z": 216.5
+        }
+      ],
+      "greeting": "Воск отдаю Герде, мёд оставляю пекарям. Всё равно потом у них же покупаю пряники.",
+      "outside": true,
+      "pause_ms": [
+        6000,
+        1500
+      ],
+      "open_minute": 410,
+      "close_minute": 1150
+    },
+    {
+      "id": "astohan-stormberg-house-28-resident-0",
+      "name": "Хозяин дома",
+      "role": "мастер по ремонту",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-house-28",
+      "building_name": "Дом ткача",
+      "x": 1064.35,
+      "z": 191.88,
+      "route": [],
+      "greeting": "А вы к кому? Если ищете мастерскую, поглядите на вывески у дороги. Здесь семья живёт.",
+      "outside": false
+    },
+    {
+      "id": "astohan-stormberg-house-28-resident-1",
+      "name": "Прядильщица Енна",
+      "role": "прядильщица",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-house-28",
+      "building_name": "Дом ткача",
+      "x": 1072.5,
+      "z": 187.5,
+      "route": [
+        {
+          "x": 1072.5,
+          "z": 187.5
+        },
+        {
+          "x": 1072.5,
+          "z": 195.5
+        }
+      ],
+      "greeting": "Отнесу ткачу пряжу. С вечера смотала четыре клубка, пятый теперь ищи у кота.",
+      "outside": true,
+      "pause_ms": [
+        3000,
+        4500
+      ],
+      "open_minute": 443,
+      "close_minute": 1216
+    },
+    {
+      "id": "astohan-stormberg-house-28-resident-2",
+      "name": "Ткач Рагнар",
+      "role": "ткач",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-house-28",
+      "building_name": "Дом ткача",
+      "x": 1074,
+      "z": 189,
+      "route": [
+        {
+          "x": 1074,
+          "z": 189
+        },
+        {
+          "x": 1074,
+          "z": 198
+        }
+      ],
+      "greeting": "Полосатый холст готов. Осталось придумать, как вынести его через эту узкую дверь.",
+      "outside": true,
+      "pause_ms": [
+        3000,
+        1500
+      ],
+      "open_minute": 390,
+      "close_minute": 1110
+    },
+    {
+      "id": "astohan-stormberg-tavern-30-resident-0",
+      "name": "Бруно, хозяин подворья",
+      "role": "трактирщик",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tavern-30",
+      "building_name": "Подворье «На тракте»",
+      "x": 1056.1,
+      "z": 172.11,
+      "route": [],
+      "greeting": "Лошадей под крышу, возы во двор, а сами за стол. Сколько вас кормить?",
+      "outside": false,
+      "merchant_id": "astohan-stormberg-tavern-30"
+    },
+    {
+      "id": "astohan-stormberg-tavern-30-resident-1",
+      "name": "Конюх",
+      "role": "возчик",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tavern-30",
+      "building_name": "Подворье «На тракте»",
+      "x": 1054.82,
+      "z": 170.45,
+      "route": [
+        {
+          "x": 1054.82,
+          "z": 170.45
+        },
+        {
+          "x": 1058.75,
+          "z": 170.45
+        }
+      ],
+      "greeting": "Вам с дороги? Ноги у огня обсушите. Возчики ещё во дворе, до ужина время есть.",
+      "outside": false,
+      "pause_ms": [
+        4000,
+        3000
+      ]
+    },
+    {
+      "id": "astohan-stormberg-tavern-30-resident-2",
+      "name": "Конюх Фальк",
+      "role": "горный проводник",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tavern-30",
+      "building_name": "Подворье «На тракте»",
+      "x": 1064.1,
+      "z": 181.72,
+      "route": [
+        {
+          "x": 1064.1,
+          "z": 181.72
+        }
+      ],
+      "greeting": "Для гнедой овёс замочил отдельно. Старушка она уже.",
+      "outside": true,
+      "open_minute": 407,
+      "close_minute": 1144
+    },
+    {
+      "id": "astohan-stormberg-tavern-30-resident-3",
+      "name": "Возница",
+      "role": "горный проводник",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tavern-30",
+      "building_name": "Подворье «На тракте»",
+      "x": 1062.22,
+      "z": 179.42,
+      "route": [
+        {
+          "x": 1062.22,
+          "z": 179.42
+        },
+        {
+          "x": 1062.22,
+          "z": 182.2
+        }
+      ],
+      "greeting": "Ждём, пока дозорный пропустит. Хорошо хоть лошадей успели напоить.",
+      "outside": true,
+      "pause_ms": [
+        3000,
+        5000
+      ]
+    },
+    {
+      "id": "astohan-stormberg-tavern-30-resident-4",
+      "name": "Конюшая Майя",
+      "role": "конюшая",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tavern-30",
+      "building_name": "Подворье «На тракте»",
+      "x": 1060.5,
+      "z": 183.5,
+      "route": [
+        {
+          "x": 1060.5,
+          "z": 183.5
+        },
+        {
+          "x": 1051.5,
+          "z": 183.5
+        }
+      ],
+      "greeting": "После дороги даю лошадям пройтись шагом. Гнедая уже сама ведёт меня по кругу.",
+      "outside": true,
+      "pause_ms": [
+        4000,
+        4500
+      ],
+      "open_minute": 391,
+      "close_minute": 1112
+    },
+    {
+      "id": "astohan-stormberg-tavern-30-resident-5",
+      "name": "Сеновоз Борк",
+      "role": "возчик сена",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tavern-30",
+      "building_name": "Подворье «На тракте»",
+      "x": 1063,
+      "z": 184,
+      "route": [
+        {
+          "x": 1063,
+          "z": 184
+        },
+        {
+          "x": 1072,
+          "z": 184
+        }
+      ],
+      "greeting": "Сено сухое, можно под крышу. Только вилы у конюха заберу.",
+      "outside": true,
+      "pause_ms": [
+        4000,
+        4500
+      ],
+      "open_minute": 428,
+      "close_minute": 1186
+    },
+    {
+      "id": "astohan-stormberg-tavern-30-resident-6",
+      "name": "Купчиха Эрика",
+      "role": "учётчица грузов",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tavern-30",
+      "building_name": "Подворье «На тракте»",
+      "x": 1058.46,
+      "z": 175.16,
+      "route": [
+        {
+          "x": 1058.46,
+          "z": 175.16
+        }
+      ],
+      "greeting": "За столиком делим дорожные расходы. За постой мне платить, за овёс соседу.",
+      "outside": false,
+      "open_minute": 1080,
+      "close_minute": 120
+    },
+    {
+      "id": "astohan-stormberg-tavern-30-resident-7",
+      "name": "Обозник Маркус",
+      "role": "носильщик",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tavern-30",
+      "building_name": "Подворье «На тракте»",
+      "x": 1057.97,
+      "z": 174.03,
+      "route": [
+        {
+          "x": 1057.97,
+          "z": 174.03
+        }
+      ],
+      "greeting": "Овёс подорожал, а Эрика про лишнюю лошадь забыла.",
+      "outside": false,
+      "open_minute": 1080,
+      "close_minute": 120
+    },
+    {
+      "id": "astohan-stormberg-tavern-30-resident-8",
+      "name": "Конюший Берг",
+      "role": "горный проводник",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tavern-30",
+      "building_name": "Подворье «На тракте»",
+      "x": 1061.8,
+      "z": 171.4,
+      "route": [
+        {
+          "x": 1061.8,
+          "z": 171.4
+        },
+        {
+          "x": 1060.15,
+          "z": 171.4
+        }
+      ],
+      "greeting": "Проверю ещё раз, закрыты ли ворота. На дворе гуляет ветер.",
+      "outside": false,
+      "pause_ms": [
+        6000,
+        4000
+      ],
+      "open_minute": 1080,
+      "close_minute": 120
+    },
+    {
+      "id": "astohan-stormberg-house-31-resident-0",
+      "name": "Подмастерье Лейф",
+      "role": "переплётчик",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-house-31",
+      "building_name": "Дом переплётчика",
+      "x": 1078,
+      "z": 167,
+      "route": [
+        {
+          "x": 1078,
+          "z": 167
+        },
+        {
+          "x": 1087,
+          "z": 167
+        }
+      ],
+      "greeting": "Сшиваю тетради льняной нитью. Морские журналы у нас даже после шторма целы.",
+      "outside": true,
+      "pause_ms": [
+        3000,
+        4500
+      ],
+      "open_minute": 406,
+      "close_minute": 1142
+    },
+    {
+      "id": "astohan-stormberg-house-32-resident-0",
+      "name": "Стекольщик Витт",
+      "role": "стекольщик",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-house-32",
+      "building_name": "Дом глашатая",
+      "x": 1091,
+      "z": 219,
+      "route": [
+        {
+          "x": 1091,
+          "z": 219
+        },
+        {
+          "x": 1099,
+          "z": 219
+        }
+      ],
+      "greeting": "Несём новое стекло глашатаю. Если крикнет прямо в окно, опять пойдёт трещина.",
+      "outside": true,
+      "pause_ms": [
+        2000,
+        3500
+      ],
+      "open_minute": 406,
+      "close_minute": 1142
+    },
+    {
+      "id": "astohan-stormberg-house-32-resident-1",
+      "name": "Певица Сольвейг",
+      "role": "певица",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-house-32",
+      "building_name": "Дом глашатая",
+      "x": 1090.5,
+      "z": 220.5,
+      "route": [
+        {
+          "x": 1090.5,
+          "z": 220.5
+        },
+        {
+          "x": 1090.5,
+          "z": 227.5
+        }
+      ],
+      "greeting": "Глашатай у меня берёт уроки дыхания. Петь ему пока не даю.",
+      "outside": true,
+      "pause_ms": [
+        2000,
+        3500
+      ]
+    },
+    {
+      "id": "astohan-stormberg-house-33-resident-0",
+      "name": "Погонщик Курт",
+      "role": "погонщик",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-house-33",
+      "building_name": "Дом возчика",
+      "x": 1035.5,
+      "z": 218.5,
+      "route": [
+        {
+          "x": 1035.5,
+          "z": 218.5
+        },
+        {
+          "x": 1042.5,
+          "z": 218.5
+        }
+      ],
+      "greeting": "Мул на запах пряников сам сворачивает к рынку. Попробуй его переубеди.",
+      "outside": true,
+      "pause_ms": [
+        5000,
+        1500
+      ],
+      "open_minute": 406,
+      "close_minute": 1142
+    },
+    {
+      "id": "astohan-stormberg-forge-34-resident-0",
+      "name": "Франц, медник",
+      "role": "мастер по ремонту",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-forge-34",
+      "building_name": "Медная мастерская",
+      "x": 1060.35,
+      "z": 255.56,
+      "route": [],
+      "greeting": "Весь день латаю днища котлов. К вечеру принесу хозяевам на кухню.",
+      "outside": false,
+      "merchant_id": "astohan-stormberg-forge-34",
+      "open_minute": 480,
+      "close_minute": 1200
+    },
+    {
+      "id": "astohan-stormberg-forge-34-resident-1",
+      "name": "Медник",
+      "role": "мастер по ремонту",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-forge-34",
+      "building_name": "Медная мастерская",
+      "x": 1060.6,
+      "z": 248.28,
+      "route": [
+        {
+          "x": 1060.6,
+          "z": 248.28
+        },
+        {
+          "x": 1065.42,
+          "z": 248.28
+        }
+      ],
+      "greeting": "Слушай, как звенит! Это я колокольчик для рыбацкой лодки отлил.",
+      "outside": true,
+      "pause_ms": [
+        3000,
+        4000
+      ],
+      "open_minute": 443,
+      "close_minute": 1216
+    },
+    {
+      "id": "astohan-stormberg-forge-34-resident-2",
+      "name": "Чеканщик Арвид",
+      "role": "чеканщик",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-forge-34",
+      "building_name": "Медная мастерская",
+      "x": 1062,
+      "z": 245,
+      "route": [
+        {
+          "x": 1062,
+          "z": 245
+        },
+        {
+          "x": 1052,
+          "z": 245
+        }
+      ],
+      "greeting": "Выбиваю на медных мисках рыбок. Повариха велела пометить одну крабом.",
+      "outside": true,
+      "pause_ms": [
+        6000,
+        1500
+      ],
+      "open_minute": 390,
+      "close_minute": 1110
+    },
+    {
+      "id": "astohan-stormberg-house-35-resident-0",
+      "name": "Лудильщик Фриц",
+      "role": "лудильщик",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-house-35",
+      "building_name": "Дом медника",
+      "x": 1051,
+      "z": 247,
+      "route": [
+        {
+          "x": 1051,
+          "z": 247
+        },
+        {
+          "x": 1060,
+          "z": 247
+        }
+      ],
+      "greeting": "Дырявые кастрюли собираю с утра. К ужину возвращаю целыми.",
+      "outside": true,
+      "pause_ms": [
+        6000,
+        2500
+      ],
+      "open_minute": 406,
+      "close_minute": 1142
+    },
+    {
+      "id": "astohan-stormberg-hall-36-resident-0",
+      "name": "Мастер гильдии",
+      "role": "мастер по ремонту",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-hall-36",
+      "building_name": "Гильдия мастеров",
+      "x": 1078.9,
+      "z": 259.1,
+      "route": [
+        {
+          "x": 1078.9,
+          "z": 259.1
+        },
+        {
+          "x": 1078.9,
+          "z": 255.15
+        }
+      ],
+      "greeting": "Хочешь в ученики? Сначала найди мастера, который за тебя поручится.",
+      "outside": false,
+      "pause_ms": [
+        4000,
+        3000
+      ]
+    },
+    {
+      "id": "astohan-stormberg-hall-36-resident-1",
+      "name": "Старшина Рольв",
+      "role": "старшина гильдии",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-hall-36",
+      "building_name": "Гильдия мастеров",
+      "x": 1084,
+      "z": 247.5,
+      "route": [
+        {
+          "x": 1084,
+          "z": 247.5
+        },
+        {
+          "x": 1093,
+          "z": 247.5
+        }
+      ],
+      "greeting": "У мастеров сегодня спор о вывеске. Каждый хочет свои клещи посередине.",
+      "outside": true,
+      "pause_ms": [
+        6000,
+        1500
+      ],
+      "open_minute": 426,
+      "close_minute": 1182
+    },
+    {
+      "id": "astohan-stormberg-shop-37-resident-0",
+      "name": "Куно, кожевник",
+      "role": "мастер по ремонту",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-37",
+      "building_name": "Лавка кожевника",
+      "x": 1097.15,
+      "z": 235.44,
+      "route": [],
+      "greeting": "Для сапог бери мягкую кожу. Та, что на раме, пойдёт на упряжь.",
+      "outside": false,
+      "merchant_id": "astohan-stormberg-shop-37",
+      "open_minute": 480,
+      "close_minute": 1200
+    },
+    {
+      "id": "astohan-stormberg-shop-37-resident-1",
+      "name": "Ремесленник Стен",
+      "role": "шорник",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-37",
+      "building_name": "Лавка кожевника",
+      "x": 1100.5,
+      "z": 222.5,
+      "route": [
+        {
+          "x": 1100.5,
+          "z": 222.5
+        },
+        {
+          "x": 1100.5,
+          "z": 216.5
+        }
+      ],
+      "greeting": "Пряжку подгоняю прямо на ремне. Дырка лишняя останется, если на глаз мерить.",
+      "outside": true,
+      "pause_ms": [
+        3000,
+        3500
+      ],
+      "open_minute": 426,
+      "close_minute": 1182
+    },
+    {
+      "id": "astohan-stormberg-shop-37-resident-2",
+      "name": "Разносчица Грета",
+      "role": "разносчица молока",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-37",
+      "building_name": "Лавка кожевника",
+      "x": 1096,
+      "z": 230,
+      "route": [
+        {
+          "x": 1096,
+          "z": 230
+        },
+        {
+          "x": 1088,
+          "z": 230
+        }
+      ],
+      "greeting": "Кувшины пустые звенят куда громче полных. Домой меня за квартал слышно.",
+      "outside": true,
+      "pause_ms": [
+        3000,
+        2500
+      ],
+      "open_minute": 373,
+      "close_minute": 1076
+    },
+    {
+      "id": "astohan-stormberg-shop-38-resident-0",
+      "name": "Теодор, алхимик",
+      "role": "алхимик",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-38",
+      "building_name": "Алхимическая лавка «Вереск»",
+      "x": 1115.65,
+      "z": 235.44,
+      "route": [],
+      "greeting": "Крышки, прошу вас, не трогайте. Этот состав я перегонял девять раз. На десятый запахло бы капустой.",
+      "outside": false,
+      "merchant_id": "astohan-stormberg-shop-38",
+      "open_minute": 480,
+      "close_minute": 1200
+    },
+    {
+      "id": "astohan-stormberg-shop-38-resident-1",
+      "name": "Сборщик трав Руф",
+      "role": "следопыт",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-38",
+      "building_name": "Алхимическая лавка «Вереск»",
+      "x": 1117.13,
+      "z": 242.77,
+      "route": [
+        {
+          "x": 1117.13,
+          "z": 242.77
+        }
+      ],
+      "greeting": "За вереском я хожу на косогор. А мята растёт за последними домами, прямо у канавы.",
+      "outside": true,
+      "open_minute": 426,
+      "close_minute": 1182
+    },
+    {
+      "id": "astohan-stormberg-shop-38-resident-2",
+      "name": "Травница",
+      "role": "травница",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-38",
+      "building_name": "Алхимическая лавка «Вереск»",
+      "x": 1115.2,
+      "z": 241.4,
+      "route": [
+        {
+          "x": 1115.2,
+          "z": 241.4
+        },
+        {
+          "x": 1115.2,
+          "z": 243.7
+        }
+      ],
+      "greeting": "Мяту развешу к вечеру. Сейчас весь запах ветром сдует.",
+      "outside": true,
+      "pause_ms": [
+        3000,
+        4000
+      ],
+      "open_minute": 373,
+      "close_minute": 1076
+    },
+    {
+      "id": "astohan-stormberg-shop-38-resident-3",
+      "name": "Продавщица мяты Аста",
+      "role": "торговка мятой",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-38",
+      "building_name": "Алхимическая лавка «Вереск»",
+      "x": 1108,
+      "z": 223,
+      "route": [
+        {
+          "x": 1108,
+          "z": 223
+        },
+        {
+          "x": 1102,
+          "z": 223
+        }
+      ],
+      "greeting": "Мяту разотри между пальцев. Эту срезала на рассвете.",
+      "outside": true,
+      "pause_ms": [
+        2000,
+        3500
+      ],
+      "open_minute": 410,
+      "close_minute": 1150
+    },
+    {
+      "id": "astohan-stormberg-shop-38-resident-4",
+      "name": "Ученик Юст",
+      "role": "ученик лекаря",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-38",
+      "building_name": "Алхимическая лавка «Вереск»",
+      "x": 1108,
+      "z": 227.5,
+      "route": [
+        {
+          "x": 1108,
+          "z": 227.5
+        },
+        {
+          "x": 1113,
+          "z": 227.5
+        }
+      ],
+      "greeting": "Надо выучить названия кореньев. Пока отличаю только хрен, да и то по запаху.",
+      "outside": true,
+      "pause_ms": [
+        2000,
+        2500
+      ],
+      "open_minute": 447,
+      "close_minute": 1224
+    },
+    {
+      "id": "astohan-stormberg-house-39-resident-0",
+      "name": "Хозяин дома",
+      "role": "лекарь",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-house-39",
+      "building_name": "Дом лекаря",
+      "x": 1125.12,
+      "z": 236.35,
+      "route": [],
+      "greeting": "А вы к кому? Если ищете мастерскую, поглядите на вывески у дороги. Здесь семья живёт.",
+      "outside": false
+    },
+    {
+      "id": "astohan-stormberg-house-40-resident-0",
+      "name": "Сапожница Вера",
+      "role": "сапожница",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-house-40",
+      "building_name": "Дом сапожника",
+      "x": 1104,
+      "z": 247,
+      "route": [
+        {
+          "x": 1104,
+          "z": 247
+        },
+        {
+          "x": 1104,
+          "z": 257
+        }
+      ],
+      "greeting": "Мерку снимаю к вечеру. Пройдёшься по городу, сам поймёшь почему.",
+      "outside": true,
+      "pause_ms": [
+        6000,
+        2500
+      ],
+      "open_minute": 406,
+      "close_minute": 1142
+    },
+    {
+      "id": "astohan-stormberg-house-41-resident-0",
+      "name": "Хозяин дома",
+      "role": "мастер по ремонту",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-house-41",
+      "building_name": "Дом резчика",
+      "x": 1113.65,
+      "z": 253.62,
+      "route": [],
+      "greeting": "А вы к кому? Если ищете мастерскую, поглядите на вывески у дороги. Здесь семья живёт.",
+      "outside": false
+    },
+    {
+      "id": "astohan-stormberg-house-41-resident-1",
+      "name": "Резчик Ульф",
+      "role": "резчик",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-house-41",
+      "building_name": "Дом резчика",
+      "x": 1105.5,
+      "z": 261.5,
+      "route": [
+        {
+          "x": 1105.5,
+          "z": 261.5
+        },
+        {
+          "x": 1105.5,
+          "z": 256.5
+        }
+      ],
+      "greeting": "Из обрезков делаю свистульки. Соседи уже просят перейти на шахматы.",
+      "outside": true,
+      "pause_ms": [
+        3000,
+        3500
+      ],
+      "open_minute": 443,
+      "close_minute": 1216
+    },
+    {
+      "id": "astohan-stormberg-house-42-resident-0",
+      "name": "Хозяин дома",
+      "role": "мастер по ремонту",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-house-42",
+      "building_name": "Дом бочара",
+      "x": 1125.35,
+      "z": 256.88,
+      "route": [],
+      "greeting": "А вы к кому? Если ищете мастерскую, поглядите на вывески у дороги. Здесь семья живёт.",
+      "outside": false
+    },
+    {
+      "id": "astohan-stormberg-house-42-resident-1",
+      "name": "Обручник Эйнар",
+      "role": "обручник",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-house-42",
+      "building_name": "Дом бочара",
+      "x": 1134,
+      "z": 254,
+      "route": [
+        {
+          "x": 1134,
+          "z": 254
+        },
+        {
+          "x": 1134,
+          "z": 244
+        }
+      ],
+      "greeting": "Прокачу обруч туда и назад, сразу видно, где кривит.",
+      "outside": true,
+      "pause_ms": [
+        6000,
+        1500
+      ],
+      "open_minute": 443,
+      "close_minute": 1216
+    },
+    {
+      "id": "astohan-stormberg-forge-43-resident-0",
+      "name": "Свенд, коваль",
+      "role": "деревенский кузнец",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-forge-43",
+      "building_name": "Кузня обозников",
+      "x": 1079.85,
+      "z": 279.56,
+      "route": [],
+      "greeting": "Оставляй лошадей у входа. Пока обедать будешь, успею подковать обеих.",
+      "outside": false,
+      "merchant_id": "astohan-stormberg-forge-43",
+      "open_minute": 480,
+      "close_minute": 1200
+    },
+    {
+      "id": "astohan-stormberg-forge-43-resident-1",
+      "name": "Подмастерье",
+      "role": "водонос",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-forge-43",
+      "building_name": "Кузня обозников",
+      "x": 1079.6,
+      "z": 272.78,
+      "route": [
+        {
+          "x": 1079.6,
+          "z": 272.78
+        },
+        {
+          "x": 1084.42,
+          "z": 272.78
+        }
+      ],
+      "greeting": "Опять у обоза ось треснула. Попросили воды, обод остудить.",
+      "outside": true,
+      "pause_ms": [
+        3000,
+        4000
+      ],
+      "open_minute": 443,
+      "close_minute": 1216
+    },
+    {
+      "id": "astohan-stormberg-forge-43-resident-2",
+      "name": "Колёсник Тео",
+      "role": "колёсник",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-forge-43",
+      "building_name": "Кузня обозников",
+      "x": 1083,
+      "z": 271,
+      "route": [
+        {
+          "x": 1083,
+          "z": 271
+        },
+        {
+          "x": 1093,
+          "z": 271
+        }
+      ],
+      "greeting": "Меряю колею у трактира. Для здешней дороги нужны колёса пошире.",
+      "outside": true,
+      "pause_ms": [
+        4000,
+        1500
+      ],
+      "open_minute": 390,
+      "close_minute": 1110
+    },
+    {
+      "id": "astohan-stormberg-tavern-44-resident-0",
+      "name": "Элла, трактирщица",
+      "role": "кухарка постоялого двора",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tavern-44",
+      "building_name": "Трактир «Первый привал»",
+      "x": 1092.69,
+      "z": 281.35,
+      "route": [],
+      "greeting": "Садитесь у огня. Всё, что осталось от обеда, в котле. Хлеб берите сами.",
+      "outside": false,
+      "merchant_id": "astohan-stormberg-tavern-44"
+    },
+    {
+      "id": "astohan-stormberg-tavern-44-resident-1",
+      "name": "Возчик",
+      "role": "возчик",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tavern-44",
+      "building_name": "Трактир «Первый привал»",
+      "x": 1096.72,
+      "z": 276.65,
+      "route": [],
+      "greeting": "Как смеркнётся, ворота запрут. Хочешь выехать до утра — собирайся сейчас.",
+      "outside": false
+    },
+    {
+      "id": "astohan-stormberg-tavern-44-resident-2",
+      "name": "Постоялица Элла",
+      "role": "путешественница",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tavern-44",
+      "building_name": "Трактир «Первый привал»",
+      "x": 1105,
+      "z": 269,
+      "route": [
+        {
+          "x": 1105,
+          "z": 269
+        },
+        {
+          "x": 1105,
+          "z": 280
+        }
+      ],
+      "greeting": "Разминаю ноги перед дорогой. Вчера весь день на козлах тряслась.",
+      "outside": true,
+      "pause_ms": [
+        2000,
+        4500
+      ],
+      "open_minute": 407,
+      "close_minute": 1144
+    },
+    {
+      "id": "astohan-stormberg-tavern-44-resident-3",
+      "name": "Возница Освальд",
+      "role": "горный проводник",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tavern-44",
+      "building_name": "Трактир «Первый привал»",
+      "x": 1096.86,
+      "z": 283.66,
+      "route": [
+        {
+          "x": 1096.86,
+          "z": 283.66
+        }
+      ],
+      "greeting": "Наконец-то можно вытянуть ноги. Кони едят, очередь за мной.",
+      "outside": false,
+      "open_minute": 1080,
+      "close_minute": 120
+    },
+    {
+      "id": "astohan-stormberg-tavern-44-resident-4",
+      "name": "Певчая Юна",
+      "role": "посыльная",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tavern-44",
+      "building_name": "Трактир «Первый привал»",
+      "x": 1097.22,
+      "z": 282.12,
+      "route": [
+        {
+          "x": 1097.22,
+          "z": 282.12
+        }
+      ],
+      "greeting": "Вечером здесь поют на три голоса. Четвёртый обычно доносится со двора.",
+      "outside": false,
+      "open_minute": 1080,
+      "close_minute": 120
+    },
+    {
+      "id": "astohan-stormberg-tavern-44-resident-5",
+      "name": "Кухарка Эльна",
+      "role": "лагерная повариха",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-tavern-44",
+      "building_name": "Трактир «Первый привал»",
+      "x": 1094.32,
+      "z": 278.51,
+      "route": [
+        {
+          "x": 1094.32,
+          "z": 278.51
+        },
+        {
+          "x": 1096.28,
+          "z": 278.51
+        }
+      ],
+      "greeting": "Пирог ещё горячий. Сядь поближе, отрежу горбушку.",
+      "outside": false,
+      "pause_ms": [
+        6000,
+        4000
+      ],
+      "open_minute": 1080,
+      "close_minute": 120
+    },
+    {
+      "id": "astohan-stormberg-shop-45-resident-0",
+      "name": "Веста, лавочница",
+      "role": "торговка",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-45",
+      "building_name": "Дорожные припасы",
+      "x": 1113.56,
+      "z": 281.65,
+      "route": [],
+      "greeting": "На перевал? Сухари в дороге растрясёт в крошку, лучше бери крупу.",
+      "outside": false,
+      "merchant_id": "astohan-stormberg-shop-45",
+      "open_minute": 480,
+      "close_minute": 1200
+    },
+    {
+      "id": "astohan-stormberg-shop-45-resident-1",
+      "name": "Купец Аксель",
+      "role": "купец",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-shop-45",
+      "building_name": "Дорожные припасы",
+      "x": 1106,
+      "z": 284.5,
+      "route": [
+        {
+          "x": 1106,
+          "z": 284.5
+        },
+        {
+          "x": 1106,
+          "z": 280.5
+        }
+      ],
+      "greeting": "Сушёные груши в дорогу беру мешками. В пути их и вместо денег принимают.",
+      "outside": true,
+      "pause_ms": [
+        4000,
+        2500
+      ],
+      "open_minute": 426,
+      "close_minute": 1182
+    },
+    {
+      "id": "astohan-stormberg-house-46-resident-0",
+      "name": "Проводник Хакон",
+      "role": "проводник",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-house-46",
+      "building_name": "Дом проводника",
+      "x": 1127,
+      "z": 269,
+      "route": [
+        {
+          "x": 1127,
+          "z": 269
+        },
+        {
+          "x": 1117,
+          "z": 269
+        }
+      ],
+      "greeting": "До поворота путь ровный. Дальше гляди под ноги, щебень сыплется.",
+      "outside": true,
+      "pause_ms": [
+        2000,
+        2500
+      ],
+      "open_minute": 406,
+      "close_minute": 1142
+    },
+    {
+      "id": "astohan-stormberg-house-47-resident-0",
+      "name": "Каменщик Хельм",
+      "role": "каменщик",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-house-47",
+      "building_name": "Дом каменщика",
+      "x": 992,
+      "z": 181,
+      "route": [
+        {
+          "x": 992,
+          "z": 181
+        },
+        {
+          "x": 1000,
+          "z": 181
+        }
+      ],
+      "greeting": "Несу образец камня к подъёму. После дождя станет ясно, скользит ли подошва.",
+      "outside": true,
+      "pause_ms": [
+        6000,
+        1500
+      ],
+      "open_minute": 406,
+      "close_minute": 1142
+    },
+    {
+      "id": "astohan-stormberg-house-47-resident-1",
+      "name": "Носильщица Ливия",
+      "role": "носильщица",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-house-47",
+      "building_name": "Дом каменщика",
+      "x": 993,
+      "z": 183,
+      "route": [
+        {
+          "x": 993,
+          "z": 183
+        },
+        {
+          "x": 1002,
+          "z": 183
+        }
+      ],
+      "greeting": "Камень в корзину кладу стоймя, так лямки меньше режут.",
+      "outside": true,
+      "pause_ms": [
+        3000,
+        3500
+      ],
+      "open_minute": 443,
+      "close_minute": 1216
+    },
+    {
+      "id": "astohan-stormberg-house-48-resident-0",
+      "name": "Звонарка Ингрид",
+      "role": "звонарка",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-house-48",
+      "building_name": "Дом звонаря",
+      "x": 1016,
+      "z": 181,
+      "route": [
+        {
+          "x": 1016,
+          "z": 181
+        },
+        {
+          "x": 1007,
+          "z": 181
+        }
+      ],
+      "greeting": "Репетирую перезвон на ходу. Два коротких шага, один длинный.",
+      "outside": true,
+      "pause_ms": [
+        2000,
+        1500
+      ],
+      "open_minute": 406,
+      "close_minute": 1142
+    },
+    {
+      "id": "astohan-stormberg-house-49-resident-0",
+      "name": "Стеклодув Альв",
+      "role": "стеклодув",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-house-49",
+      "building_name": "Дом стекольщика",
+      "x": 1026,
+      "z": 181,
+      "route": [
+        {
+          "x": 1026,
+          "z": 181
+        },
+        {
+          "x": 1035,
+          "z": 181
+        }
+      ],
+      "greeting": "Пузырьки в стекле ловят солнце. Фонарщик просит самые чистые пластины.",
+      "outside": true,
+      "pause_ms": [
+        6000,
+        2500
+      ],
+      "open_minute": 406,
+      "close_minute": 1142
+    },
+    {
+      "id": "astohan-stormberg-house-50-resident-0",
+      "name": "Чистильщица фонарей Ида",
+      "role": "чистильщица фонарей",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-house-50",
+      "building_name": "Дом фонарщика",
+      "x": 1043.5,
+      "z": 182,
+      "route": [
+        {
+          "x": 1043.5,
+          "z": 182
+        },
+        {
+          "x": 1035.5,
+          "z": 182
+        }
+      ],
+      "greeting": "Сажу снимаю золой. Смешно звучит, а ты погляди, какое теперь стекло.",
+      "outside": true,
+      "pause_ms": [
+        5000,
+        4500
+      ]
+    },
+    {
+      "id": "astohan-stormberg-house-51-resident-0",
+      "name": "Бочар Бруно",
+      "role": "бочар",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-house-51",
+      "building_name": "Дом бондаря стражи",
+      "x": 1017,
+      "z": 185,
+      "route": [
+        {
+          "x": 1017,
+          "z": 185
+        },
+        {
+          "x": 1007,
+          "z": 185
+        }
+      ],
+      "greeting": "Караул заказал кадку для воды. Вдвоём еле докатили до поворота.",
+      "outside": true,
+      "pause_ms": [
+        3000,
+        2500
+      ],
+      "open_minute": 406,
+      "close_minute": 1142
+    },
+    {
+      "id": "astohan-stormberg-house-52-resident-0",
+      "name": "Башмачница Роза",
+      "role": "башмачница",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-house-52",
+      "building_name": "Дом башмачника",
+      "x": 1028.5,
+      "z": 185.5,
+      "route": [
+        {
+          "x": 1028.5,
+          "z": 185.5
+        },
+        {
+          "x": 1018.5,
+          "z": 185.5
+        }
+      ],
+      "greeting": "Сандалии за каменной пылью и не разглядишь. Устроюсь поближе к хлебному запаху.",
+      "outside": true,
+      "pause_ms": [
+        2000,
+        3500
+      ],
+      "open_minute": 406,
+      "close_minute": 1142
+    },
+    {
+      "id": "astohan-stormberg-house-53-resident-0",
+      "name": "Пекарка Фенна",
+      "role": "пекарка",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-house-53",
+      "building_name": "Дом пекаря",
+      "x": 1036,
+      "z": 185,
+      "route": [
+        {
+          "x": 1036,
+          "z": 185
+        },
+        {
+          "x": 1046,
+          "z": 185
+        }
+      ],
+      "greeting": "К первой смене пеку с тмином. Вторая просит без корки, представляешь?",
+      "outside": true,
+      "pause_ms": [
+        5000,
+        4500
+      ],
+      "open_minute": 406,
+      "close_minute": 1142
+    },
+    {
+      "id": "astohan-stormberg-house-54-resident-0",
+      "name": "Ключница Ирма",
+      "role": "ключница",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-house-54",
+      "building_name": "Дом ключницы",
+      "x": 1002,
+      "z": 174,
+      "route": [
+        {
+          "x": 1002,
+          "z": 174
+        },
+        {
+          "x": 1002,
+          "z": 162
+        }
+      ],
+      "greeting": "Проверяю связку на каждом повороте. На подъёме один звон, на спуске другой.",
+      "outside": true,
+      "pause_ms": [
+        5000,
+        1500
+      ],
+      "open_minute": 406,
+      "close_minute": 1142
+    },
+    {
+      "id": "astohan-stormberg-house-54-resident-1",
+      "name": "Дозорная Хильде",
+      "role": "дозорная",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-house-54",
+      "building_name": "Дом ключницы",
+      "x": 1002,
+      "z": 146,
+      "route": [
+        {
+          "x": 1002,
+          "z": 146
+        },
+        {
+          "x": 1002,
+          "z": 158
+        }
+      ],
+      "greeting": "Сверху мостовую видно до самого перекрёстка. По утрам считаю телеги.",
+      "outside": true,
+      "pause_ms": [
+        2000,
+        1500
+      ]
+    },
+    {
+      "id": "astohan-stormberg-house-55-resident-0",
+      "name": "Гонец Олле",
+      "role": "гонец",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-house-55",
+      "building_name": "Дом смотрителя ворот",
+      "x": 1006,
+      "z": 171,
+      "route": [
+        {
+          "x": 1006,
+          "z": 171
+        },
+        {
+          "x": 1006,
+          "z": 159
+        }
+      ],
+      "greeting": "Подъём беру мелким шагом. Так наверху ещё остаётся дыхание прочесть депешу.",
+      "outside": true,
+      "pause_ms": [
+        2000,
+        2500
+      ]
+    },
+    {
+      "id": "astohan-stormberg-house-55-resident-1",
+      "name": "Караульный Торд",
+      "role": "караульный",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-house-55",
+      "building_name": "Дом смотрителя ворот",
+      "x": 1006,
+      "z": 153,
+      "route": [
+        {
+          "x": 1006,
+          "z": 153
+        },
+        {
+          "x": 1006,
+          "z": 142
+        }
+      ],
+      "greeting": "Держись края на спуске. Телеги тут разгоняются быстрее лошадей.",
+      "outside": true,
+      "pause_ms": [
+        2000,
+        3500
+      ]
+    },
+    {
+      "id": "astohan-ash-watch-hall-0-resident-0",
+      "name": "Смотритель",
+      "role": "следопыт",
+      "location_id": "astohan-ash-watch",
+      "building_id": "astohan-ash-watch-hall-0",
+      "building_name": "Караульная Пепельной заставы",
+      "x": 946.4,
+      "z": 153.55,
+      "route": [],
+      "greeting": "На рассвете солнце на миг освещает самую первую строчку в книге.",
+      "outside": false
+    },
+    {
+      "id": "astohan-ash-watch-hall-0-resident-1",
+      "name": "Посыльная",
+      "role": "посыльная",
+      "location_id": "astohan-ash-watch",
+      "building_id": "astohan-ash-watch-hall-0",
+      "building_name": "Караульная Пепельной заставы",
+      "x": 944.1,
+      "z": 163.55,
+      "route": [
+        {
+          "x": 944.1,
+          "z": 163.55
+        },
+        {
+          "x": 945.5,
+          "z": 163.55
+        }
+      ],
+      "greeting": "Отдохну минутку, и снова в путь. С утра уже две пары подошв истёрла.",
+      "outside": true,
+      "pause_ms": [
+        2000,
+        3000
+      ]
+    },
+    {
+      "id": "astohan-forgotten-cliffs-hall-2-resident-0",
+      "name": "Смотритель",
+      "role": "следопыт",
+      "location_id": "astohan-forgotten-cliffs",
+      "building_id": "astohan-forgotten-cliffs-hall-2",
+      "building_name": "Караульня скал",
+      "x": 1412.3808,
+      "z": 470.5184,
+      "route": [],
+      "greeting": "На рассвете солнце на миг освещает самую первую строчку в книге.",
+      "outside": false
+    },
+    {
+      "id": "astohan-mittlayd-tavern-0-resident-0",
+      "name": "Фема",
+      "role": "кухарка постоялого двора",
+      "location_id": "astohan-mittlayd",
+      "building_id": "astohan-mittlayd-tavern-0",
+      "building_name": "Жернова и весла",
+      "x": 1062.65,
+      "z": 732.69,
+      "route": [],
+      "greeting": "К перевалу собрался? Загляни в книгу у стены, Йост там дорогу записал.",
+      "outside": false
+    },
+    {
+      "id": "astohan-mittlayd-tavern-0-resident-1",
+      "name": "Йост",
+      "role": "рыбак",
+      "location_id": "astohan-mittlayd",
+      "building_id": "astohan-mittlayd-tavern-0",
+      "building_name": "Жернова и весла",
+      "x": 1067.35,
+      "z": 736.72,
+      "route": [],
+      "greeting": "Три весла на ольхе сам привязал. В половодье развилку и с лодки видно.",
+      "outside": false
+    },
+    {
+      "id": "astohan-mittlayd-tavern-0-resident-2",
+      "name": "Рыбачка",
+      "role": "озёрная рыбачка",
+      "location_id": "astohan-mittlayd",
+      "building_id": "astohan-mittlayd-tavern-0",
+      "building_name": "Жернова и весла",
+      "x": 1066.1,
+      "z": 742.55,
+      "route": [
+        {
+          "x": 1066.1,
+          "z": 742.55
+        },
+        {
+          "x": 1067.5,
+          "z": 742.55
+        }
+      ],
+      "greeting": "Ищи Йоста за столом. Он сюда каждый вечер заходит.",
+      "outside": true,
+      "pause_ms": [
+        2000,
+        3000
+      ]
+    },
+    {
+      "id": "astohan-mittlayd-shop-1-resident-0",
+      "name": "Герд, мельник",
+      "role": "мастер по ремонту",
+      "location_id": "astohan-mittlayd",
+      "building_id": "astohan-mittlayd-shop-1",
+      "building_name": "Мельница перевозчиков",
+      "x": 1044.9125,
+      "z": 741.0228,
+      "route": [],
+      "greeting": "Слышишь, как стучит? Сын уверяет, что по стуку угадает, чьё зерно мелем.",
+      "outside": false
+    },
+    {
+      "id": "astohan-mittlayd-shop-1-resident-1",
+      "name": "Носильщик",
+      "role": "носильщик",
+      "location_id": "astohan-mittlayd",
+      "building_id": "astohan-mittlayd-shop-1",
+      "building_name": "Мельница перевозчиков",
+      "x": 1050.124,
+      "z": 744.2125,
+      "route": [
+        {
+          "x": 1050.124,
+          "z": 744.2125
+        },
+        {
+          "x": 1050.8451,
+          "z": 743.0125
+        }
+      ],
+      "greeting": "Спина уже гудит. Хорошо, осталось всего два тюка.",
+      "outside": true,
+      "pause_ms": [
+        2000,
+        3000
+      ]
+    },
+    {
+      "id": "astohan-mittlayd-forge-2-resident-0",
+      "name": "Эрнст, кузнец",
+      "role": "деревенский кузнец",
+      "location_id": "astohan-mittlayd",
+      "building_id": "astohan-mittlayd-forge-2",
+      "building_name": "Кузница у переправы",
+      "x": 1082.5439,
+      "z": 759.1418,
+      "route": [],
+      "greeting": "К переправе спешишь? До следующего парома я тебе и петли выкую, и сдачу отсчитаю.",
+      "outside": false
+    },
+    {
+      "id": "astohan-mittlayd-forge-2-resident-1",
+      "name": "Водонос",
+      "role": "водонос",
+      "location_id": "astohan-mittlayd",
+      "building_id": "astohan-mittlayd-forge-2",
+      "building_name": "Кузница у переправы",
+      "x": 1081.7053,
+      "z": 753.0646,
+      "route": [
+        {
+          "x": 1081.7053,
+          "z": 753.0646
+        },
+        {
+          "x": 1080.3412,
+          "z": 753.3796
+        }
+      ],
+      "greeting": "Чуть помедлишь — и опять зовут. Кузнецу на день бочки воды мало.",
+      "outside": true,
+      "pause_ms": [
+        2000,
+        3000
+      ]
+    },
+    {
+      "id": "astohan-mittlayd-forge-2-resident-2",
+      "name": "Караульный Лейф",
+      "role": "караульный",
+      "location_id": "astohan-mittlayd",
+      "building_id": "astohan-mittlayd-forge-2",
+      "building_name": "Кузница у переправы",
+      "x": 1099,
+      "z": 737.8,
+      "route": [
+        {
+          "x": 1099,
+          "z": 737.8
+        },
+        {
+          "x": 1095,
+          "z": 740.3
+        }
+      ],
+      "greeting": "Я держу северо-восточный въезд. Про перевал расспроси Йоста в «Жерновах и вёслах». Он там и карту оставил.",
+      "outside": true,
+      "pause_ms": [
+        9000,
+        5000
+      ]
+    },
+    {
+      "id": "astohan-mittlayd-hall-3-resident-0",
+      "name": "Смотритель",
+      "role": "следопыт",
+      "location_id": "astohan-mittlayd",
+      "building_id": "astohan-mittlayd-hall-3",
+      "building_name": "Гильдия лодочников",
+      "x": 1072.1616,
+      "z": 781.7341,
+      "route": [],
+      "greeting": "На рассвете солнце на миг освещает самую первую строчку в книге.",
+      "outside": false
+    },
+    {
+      "id": "astohan-mittlayd-hall-3-resident-1",
+      "name": "Посыльная",
+      "role": "посыльная",
+      "location_id": "astohan-mittlayd",
+      "building_id": "astohan-mittlayd-hall-3",
+      "building_name": "Гильдия лодочников",
+      "x": 1061.9142,
+      "z": 781.2055,
+      "route": [
+        {
+          "x": 1061.9142,
+          "z": 781.2055
+        },
+        {
+          "x": 1062.1573,
+          "z": 782.5842
+        }
+      ],
+      "greeting": "Отдохну минутку, и снова в путь. С утра уже две пары подошв истёрла.",
+      "outside": true,
+      "pause_ms": [
+        2000,
+        3000
+      ]
+    },
+    {
+      "id": "astohan-mittlayd-hall-3-resident-2",
+      "name": "Дозорный Каспар",
+      "role": "дозорный",
+      "location_id": "astohan-mittlayd",
+      "building_id": "astohan-mittlayd-hall-3",
+      "building_name": "Гильдия лодочников",
+      "x": 1094,
+      "z": 777.5,
+      "route": [
+        {
+          "x": 1094,
+          "z": 777.5
+        },
+        {
+          "x": 1090,
+          "z": 774
+        }
+      ],
+      "greeting": "В лагерь Тихой Стражи держись юго-восточного тракта. За грузом к реке? Спроси про грузовую пристань.",
+      "outside": true,
+      "pause_ms": [
+        9000,
+        5000
+      ]
+    },
+    {
+      "id": "astohan-mittlayd-shop-9-resident-0",
+      "name": "Клара, весовщица",
+      "role": "учётчица грузов",
+      "location_id": "astohan-mittlayd",
+      "building_id": "astohan-mittlayd-shop-9",
+      "building_name": "Мучная лавка",
+      "x": 1043.6678,
+      "z": 772.0532,
+      "route": [],
+      "greeting": "За ржаной мукой приходи к закату. Мельник сегодня начал с пшеницы.",
+      "outside": false
+    },
+    {
+      "id": "astohan-mittlayd-shop-9-resident-1",
+      "name": "Носильщик",
+      "role": "носильщик",
+      "location_id": "astohan-mittlayd",
+      "building_id": "astohan-mittlayd-shop-9",
+      "building_name": "Мучная лавка",
+      "x": 1049.2418,
+      "z": 772.6894,
+      "route": [
+        {
+          "x": 1049.2418,
+          "z": 772.6894
+        },
+        {
+          "x": 1049.3882,
+          "z": 771.297
+        }
+      ],
+      "greeting": "Спина уже гудит. Хорошо, осталось всего два тюка.",
+      "outside": true,
+      "pause_ms": [
+        2000,
+        3000
+      ]
+    },
+    {
+      "id": "astohan-mittlayd-shop-9-resident-2",
+      "name": "Дозорная Грета",
+      "role": "дозорная",
+      "location_id": "astohan-mittlayd",
+      "building_id": "astohan-mittlayd-shop-9",
+      "building_name": "Мучная лавка",
+      "x": 1027,
+      "z": 768,
+      "route": [
+        {
+          "x": 1027,
+          "z": 768
+        },
+        {
+          "x": 1031,
+          "z": 766.5
+        }
+      ],
+      "greeting": "Здесь я встречаю обозы с запада. На помол веди к Герду, за мукой на вес загляни к Кларе.",
+      "outside": true,
+      "pause_ms": [
+        9000,
+        5000
+      ]
+    },
+    {
+      "id": "astohan-quiet-watch-camp-hall-0-resident-0",
+      "name": "Смотритель",
+      "role": "следопыт",
+      "location_id": "astohan-quiet-watch-camp",
+      "building_id": "astohan-quiet-watch-camp-hall-0",
+      "building_name": "Штаб Тихой Стражи",
+      "x": 1420.4,
+      "z": 869.55,
+      "route": [],
+      "greeting": "На рассвете солнце на миг освещает самую первую строчку в книге.",
+      "outside": false
+    },
+    {
+      "id": "astohan-quiet-watch-camp-hall-0-resident-1",
+      "name": "Посыльная",
+      "role": "посыльная",
+      "location_id": "astohan-quiet-watch-camp",
+      "building_id": "astohan-quiet-watch-camp-hall-0",
+      "building_name": "Штаб Тихой Стражи",
+      "x": 1418.1,
+      "z": 879.55,
+      "route": [
+        {
+          "x": 1418.1,
+          "z": 879.55
+        },
+        {
+          "x": 1419.5,
+          "z": 879.55
+        }
+      ],
+      "greeting": "Отдохну минутку, и снова в путь. С утра уже две пары подошв истёрла.",
+      "outside": true,
+      "pause_ms": [
+        2000,
+        3000
+      ]
+    },
+    {
+      "id": "astohan-quiet-watch-camp-tower-2-resident-0",
+      "name": "Дозорный",
+      "role": "дозорный",
+      "location_id": "astohan-quiet-watch-camp",
+      "building_id": "astohan-quiet-watch-camp-tower-2",
+      "building_name": "Южный дозор",
+      "x": 1407.9115,
+      "z": 894.9418,
+      "route": [
+        {
+          "x": 1407.9115,
+          "z": 894.9418
+        },
+        {
+          "x": 1406.8083,
+          "z": 894.0799
+        }
+      ],
+      "greeting": "За время смены успеваю выучить каждую выбоину на дороге.",
+      "outside": true,
+      "pause_ms": [
+        2000,
+        3000
+      ]
+    },
+    {
+      "id": "astohan-redstone-hall-0-resident-0",
+      "name": "Смотритель",
+      "role": "следопыт",
+      "location_id": "astohan-redstone",
+      "building_id": "astohan-redstone-hall-0",
+      "building_name": "Сельский сход",
+      "x": 347.6,
+      "z": 669.45,
+      "route": [],
+      "greeting": "На рассвете солнце на миг освещает самую первую строчку в книге.",
+      "outside": false
+    },
+    {
+      "id": "astohan-redstone-hall-0-resident-1",
+      "name": "Посыльная",
+      "role": "посыльная",
+      "location_id": "astohan-redstone",
+      "building_id": "astohan-redstone-hall-0",
+      "building_name": "Сельский сход",
+      "x": 349.9,
+      "z": 659.45,
+      "route": [
+        {
+          "x": 349.9,
+          "z": 659.45
+        },
+        {
+          "x": 348.5,
+          "z": 659.45
+        }
+      ],
+      "greeting": "Отдохну минутку, и снова в путь. С утра уже две пары подошв истёрла.",
+      "outside": true,
+      "pause_ms": [
+        2000,
+        3000
+      ]
+    },
+    {
+      "id": "astohan-redstone-forge-1-resident-0",
+      "name": "Хельга, кузнец",
+      "role": "деревенский кузнец",
+      "location_id": "astohan-redstone",
+      "building_id": "astohan-redstone-forge-1",
+      "building_name": "Кузня у полей",
+      "x": 332.6466,
+      "z": 638.1359,
+      "route": [],
+      "greeting": "Заходи, пока обед. Как косцы с поля вернутся, за звоном слова не расслышишь.",
+      "outside": false
+    },
+    {
+      "id": "astohan-redstone-forge-1-resident-1",
+      "name": "Водонос",
+      "role": "водонос",
+      "location_id": "astohan-redstone",
+      "building_id": "astohan-redstone-forge-1",
+      "building_name": "Кузня у полей",
+      "x": 338.2,
+      "z": 640.7424,
+      "route": [
+        {
+          "x": 338.2,
+          "z": 640.7424
+        },
+        {
+          "x": 338.6788,
+          "z": 639.4269
+        }
+      ],
+      "greeting": "Чуть помедлишь — и опять зовут. Кузнецу на день бочки воды мало.",
+      "outside": true,
+      "pause_ms": [
+        2000,
+        3000
+      ]
+    },
+    {
+      "id": "astohan-redstone-shop-2-resident-0",
+      "name": "Эльза, травница",
+      "role": "травница",
+      "location_id": "astohan-redstone",
+      "building_id": "astohan-redstone-shop-2",
+      "building_name": "Лавка травницы",
+      "x": 367.1341,
+      "z": 635.4232,
+      "route": [],
+      "greeting": "Синим воском запечатываю мяту. Понюхай, даже сквозь пробку пробивается.",
+      "outside": false
+    },
+    {
+      "id": "astohan-redstone-shop-2-resident-1",
+      "name": "Носильщик",
+      "role": "носильщик",
+      "location_id": "astohan-redstone",
+      "building_id": "astohan-redstone-shop-2",
+      "building_name": "Лавка травницы",
+      "x": 363.2011,
+      "z": 639.424,
+      "route": [
+        {
+          "x": 363.2011,
+          "z": 639.424
+        },
+        {
+          "x": 364.2082,
+          "z": 640.3965
+        }
+      ],
+      "greeting": "Спина уже гудит. Хорошо, осталось всего два тюка.",
+      "outside": true,
+      "pause_ms": [
+        2000,
+        3000
+      ]
+    },
+    {
+      "id": "astohan-smugglers-cave-shop-0-resident-0",
+      "name": "Каспар, скупщик",
+      "role": "торговец",
+      "location_id": "astohan-smugglers-cave",
+      "building_id": "astohan-smugglers-cave-shop-0",
+      "building_name": "Скупщик у старой шахты",
+      "x": 74.7226,
+      "z": 660.1783,
+      "route": [],
+      "greeting": "Давай условимся, друг. Я не спрашиваю, откуда товар. Ты не спрашиваешь, куда он уйдёт.",
+      "outside": false
+    },
+    {
+      "id": "astohan-smugglers-cave-shop-0-resident-1",
+      "name": "Носильщик",
+      "role": "носильщик",
+      "location_id": "astohan-smugglers-cave",
+      "building_id": "astohan-smugglers-cave-shop-0",
+      "building_name": "Скупщик у старой шахты",
+      "x": 80.7614,
+      "z": 661.2587,
+      "route": [
+        {
+          "x": 80.7614,
+          "z": 661.2587
+        },
+        {
+          "x": 80.8834,
+          "z": 659.864
+        }
+      ],
+      "greeting": "Спина уже гудит. Хорошо, осталось всего два тюка.",
+      "outside": true,
+      "pause_ms": [
+        2000,
+        3000
+      ]
+    },
+    {
+      "id": "astohan-lomar-tower-tower-0-resident-0",
+      "name": "Ломар",
+      "role": "чародей",
+      "location_id": "astohan-lomar-tower",
+      "building_id": "astohan-lomar-tower-tower-0",
+      "building_name": "Башня Ломара",
+      "x": 293.3026,
+      "z": 419.5771,
+      "route": [],
+      "greeting": "Семь ударов сердца. Сегодня попробую ещё раз, с другой чашей.",
+      "outside": false
+    },
+    {
+      "id": "astohan-eldrin-heart-temple-0-resident-0",
+      "name": "Смотритель",
+      "role": "следопыт",
+      "location_id": "astohan-eldrin-heart",
+      "building_id": "astohan-eldrin-heart-temple-0",
+      "building_name": "Обитель хранителей Древа",
+      "x": 730.4,
+      "z": 524.05,
+      "route": [],
+      "greeting": "На рассвете солнце на миг освещает самую первую строчку в книге.",
+      "outside": false
+    },
+    {
+      "id": "astohan-eldrin-heart-temple-0-resident-1",
+      "name": "Садовница",
+      "role": "садовница",
+      "location_id": "astohan-eldrin-heart",
+      "building_id": "astohan-eldrin-heart-temple-0",
+      "building_name": "Обитель хранителей Древа",
+      "x": 730.1,
+      "z": 531.05,
+      "route": [
+        {
+          "x": 730.1,
+          "z": 531.05
+        },
+        {
+          "x": 731.5,
+          "z": 531.05
+        }
+      ],
+      "greeting": "Колени болят от прополки, зато как пахнут травы у входа!",
+      "outside": true,
+      "pause_ms": [
+        2000,
+        3000
+      ]
+    },
+    {
+      "id": "astohan-obsidian-pass-tower-0-resident-0",
+      "name": "Дозорный",
+      "role": "дозорный",
+      "location_id": "astohan-obsidian-pass",
+      "building_id": "astohan-obsidian-pass-tower-0",
+      "building_name": "Дозор перевала",
+      "x": 453.9,
+      "z": 238.45,
+      "route": [
+        {
+          "x": 453.9,
+          "z": 238.45
+        },
+        {
+          "x": 452.5,
+          "z": 238.45
+        }
+      ],
+      "greeting": "За время смены успеваю выучить каждую выбоину на дороге.",
+      "outside": true,
+      "pause_ms": [
+        2000,
+        3000
+      ]
+    },
+    {
+      "id": "astohan-vulkanis-brazier-forge-0-resident-0",
+      "name": "Вальд, кузнец",
+      "role": "деревенский кузнец",
+      "location_id": "astohan-vulkanis-brazier",
+      "building_id": "astohan-vulkanis-brazier-forge-0",
+      "building_name": "Горная кузница",
+      "x": 335.5883,
+      "z": 160.5104,
+      "route": [],
+      "greeting": "Слышишь, как поёт? Горная руда. Эту ноту я и во сне узнаю.",
+      "outside": false
+    },
+    {
+      "id": "astohan-vulkanis-brazier-forge-0-resident-1",
+      "name": "Водонос",
+      "role": "водонос",
+      "location_id": "astohan-vulkanis-brazier",
+      "building_id": "astohan-vulkanis-brazier-forge-0",
+      "building_name": "Горная кузница",
+      "x": 329.6586,
+      "z": 162.0833,
+      "route": [
+        {
+          "x": 329.6586,
+          "z": 162.0833
+        },
+        {
+          "x": 330.1375,
+          "z": 163.3989
+        }
+      ],
+      "greeting": "Чуть помедлишь — и опять зовут. Кузнецу на день бочки воды мало.",
+      "outside": true,
+      "pause_ms": [
+        2000,
+        3000
+      ]
+    },
+    {
+      "id": "astohan-willow-ford-hall-0-resident-0",
+      "name": "Рената, приёмщица",
+      "role": "учётчица грузов",
+      "location_id": "astohan-willow-ford",
+      "building_id": "astohan-willow-ford-hall-0",
+      "building_name": "Хлебный амбар",
+      "x": 618,
+      "z": 984,
+      "route": [],
+      "greeting": "Груз из Митглайда? Приёмная книга здесь, на столе. Если понадобится сверить гирю, в Весовой хранят оттиск.",
+      "outside": true
+    },
+    {
+      "id": "astohan-willow-ford-hall-0-resident-1",
+      "name": "Эвальд, крупорушник",
+      "role": "мельничный мастер",
+      "location_id": "astohan-willow-ford",
+      "building_id": "astohan-willow-ford-hall-0",
+      "building_name": "Хлебный амбар",
+      "x": 613.05,
+      "z": 976.77,
+      "route": [],
+      "greeting": "Крупу просеиваю дважды. Мелочь берут на кисель, крупную оставляют для каши.",
+      "outside": false
+    },
+    {
+      "id": "astohan-willow-ford-shop-1-resident-0",
+      "name": "Эльмар, весовщик",
+      "role": "писарь",
+      "location_id": "astohan-willow-ford",
+      "building_id": "astohan-willow-ford-shop-1",
+      "building_name": "Весовая",
+      "x": 599.97,
+      "z": 982.76,
+      "route": [],
+      "greeting": "На гирях старые вмятины. Считай только ровные зарубки под самой дужкой. Оттиск найдёшь в книге.",
+      "outside": false
+    },
+    {
+      "id": "astohan-willow-ford-house-2-resident-0",
+      "name": "Нелла, плетельщица",
+      "role": "канатчица",
+      "location_id": "astohan-willow-ford",
+      "building_id": "astohan-willow-ford-house-2",
+      "building_name": "Дом лозоплёта",
+      "x": 600.09,
+      "z": 1002.63,
+      "route": [],
+      "greeting": "Для ржи плету часто, чтобы зерно не сыпалось. Видишь, как просветы сходятся к донышку?",
+      "outside": false
+    },
+    {
+      "id": "astohan-willow-ford-house-3-resident-0",
+      "name": "Торстен, кормчий",
+      "role": "рыбак",
+      "location_id": "astohan-willow-ford",
+      "building_id": "astohan-willow-ford-house-3",
+      "building_name": "Дом кормчего",
+      "x": 620.18,
+      "z": 1007.46,
+      "route": [],
+      "greeting": "До самого моста знаю каждый поворот. А в разлив и мне пришлось у соседа во дворе причалить.",
+      "outside": false
+    },
+    {
+      "id": "astohan-stormberg-harbor-resident-0",
+      "name": "Матрос Кай",
+      "role": "рыбак",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-harbor",
+      "building_name": "Причалы Штормберга",
+      "x": 1203.2,
+      "z": 200,
+      "route": [
+        {
+          "x": 1203.2,
+          "z": 200
+        },
+        {
+          "x": 1203.2,
+          "z": 204
+        }
+      ],
+      "greeting": "Вы с площади? Если встретите водоноса Нильса, скажите, что брат его вернулся. Я и есть брат.",
+      "outside": true,
+      "pause_ms": [
+        3800,
+        4950
+      ]
+    },
+    {
+      "id": "astohan-stormberg-harbor-resident-1",
+      "name": "Сигнальщица Эдда",
+      "role": "дозорная",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-harbor",
+      "building_name": "Причалы Штормберга",
+      "x": 1200.8,
+      "z": 200,
+      "route": [
+        {
+          "x": 1200.8,
+          "z": 200
+        },
+        {
+          "x": 1200.8,
+          "z": 204
+        }
+      ],
+      "greeting": "В городе ждут звонка. Пока лоцман на воде, белый флаг оставляю наверху.",
+      "outside": true,
+      "pause_ms": [
+        4950,
+        6100
+      ]
+    },
+    {
+      "id": "astohan-stormberg-harbor-resident-2",
+      "name": "Боцман Торв",
+      "role": "техник смены",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-harbor",
+      "building_name": "Причалы Штормберга",
+      "x": 1203.2,
+      "z": 169,
+      "route": [
+        {
+          "x": 1203.2,
+          "z": 169
+        },
+        {
+          "x": 1203.2,
+          "z": 173.4
+        }
+      ],
+      "greeting": "На бочках с водой мелом нарисована капля. Соль в таких же везут, а на вкус проверять мне надоело.",
+      "outside": true,
+      "pause_ms": [
+        4950,
+        6100
+      ]
+    },
+    {
+      "id": "astohan-stormberg-harbor-resident-3",
+      "name": "Морячка Вельда",
+      "role": "учётчица грузов",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-harbor",
+      "building_name": "Причалы Штормберга",
+      "x": 1200.8,
+      "z": 169,
+      "route": [
+        {
+          "x": 1200.8,
+          "z": 169
+        },
+        {
+          "x": 1200.8,
+          "z": 173.4
+        }
+      ],
+      "greeting": "В книге на одну бочку меньше, чем на пристани. А на пустой кто-то умудрился расписаться.",
+      "outside": true,
+      "pause_ms": [
+        6100,
+        7250
+      ]
+    },
+    {
+      "id": "astohan-stormberg-harbor-resident-4",
+      "name": "Матрос Бьяр",
+      "role": "носильщик",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-harbor",
+      "building_name": "Причалы Штормберга",
+      "x": 1210,
+      "z": 159.2,
+      "route": [
+        {
+          "x": 1210,
+          "z": 159.2
+        },
+        {
+          "x": 1214.8,
+          "z": 159.2
+        }
+      ],
+      "greeting": "Осторожнее с этим тюком. Там все рубахи команды, только из прачечной.",
+      "outside": true,
+      "pause_ms": [
+        6100,
+        7250
+      ]
+    },
+    {
+      "id": "astohan-stormberg-harbor-resident-5",
+      "name": "Парусница Тора",
+      "role": "проводница",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-harbor",
+      "building_name": "Причалы Штормберга",
+      "x": 1210,
+      "z": 156.8,
+      "route": [
+        {
+          "x": 1210,
+          "z": 156.8
+        },
+        {
+          "x": 1214.8,
+          "z": 156.8
+        }
+      ],
+      "greeting": "Я по шву сразу вижу, кто парус латал. У отца стежок мелкий, будто он письмо пишет.",
+      "outside": true,
+      "pause_ms": [
+        7250,
+        3800
+      ]
+    },
+    {
+      "id": "astohan-stormberg-harbor-resident-6",
+      "name": "Шкипер Хельга",
+      "role": "дозорная",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-harbor",
+      "building_name": "Причалы Штормберга",
+      "x": 1237,
+      "z": 159.2,
+      "route": [
+        {
+          "x": 1237,
+          "z": 159.2
+        },
+        {
+          "x": 1241,
+          "z": 159.2
+        }
+      ],
+      "greeting": "«Рассвет» узнаете по носу. С причала он смотрит прямо в открытое море.",
+      "outside": true,
+      "pause_ms": [
+        7250,
+        3800
+      ]
+    },
+    {
+      "id": "astohan-stormberg-harbor-resident-7",
+      "name": "Матрос Свен",
+      "role": "рыбак",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-harbor",
+      "building_name": "Причалы Штормберга",
+      "x": 1237,
+      "z": 156.8,
+      "route": [
+        {
+          "x": 1237,
+          "z": 156.8
+        },
+        {
+          "x": 1241,
+          "z": 156.8
+        }
+      ],
+      "greeting": "Корабельный кот опять сбежал. Если увидите одноухого у «Медного якоря», передайте юнге.",
+      "outside": true,
+      "pause_ms": [
+        3800,
+        4950
+      ]
+    },
+    {
+      "id": "astohan-stormberg-harbor-resident-8",
+      "name": "Вперёдсмотрящий Лейф",
+      "role": "следопыт",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-harbor",
+      "building_name": "Причалы Штормберга",
+      "x": 1260,
+      "z": 159.2,
+      "route": [
+        {
+          "x": 1260,
+          "z": 159.2
+        },
+        {
+          "x": 1264.4,
+          "z": 159.2
+        }
+      ],
+      "greeting": "За дальней отмелью вода темнее. В ясную погоду я оттуда и паруса вижу, и чаек.",
+      "outside": true,
+      "pause_ms": [
+        3800,
+        4950
+      ]
+    },
+    {
+      "id": "astohan-stormberg-harbor-resident-9",
+      "name": "Морячка Ранна",
+      "role": "озёрная рыбачка",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-harbor",
+      "building_name": "Причалы Штормберга",
+      "x": 1260,
+      "z": 156.8,
+      "route": [
+        {
+          "x": 1260,
+          "z": 156.8
+        },
+        {
+          "x": 1264.4,
+          "z": 156.8
+        }
+      ],
+      "greeting": "Видите, чайки складывают крылья и камнем в воду? Пора отвязывать лодку.",
+      "outside": true,
+      "pause_ms": [
+        4950,
+        6100
+      ]
+    },
+    {
+      "id": "astohan-stormberg-harbor-resident-10",
+      "name": "Плотник Освин",
+      "role": "мастер по ремонту",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-harbor",
+      "building_name": "Причалы Штормберга",
+      "x": 1209,
+      "z": 187.2,
+      "route": [
+        {
+          "x": 1209,
+          "z": 187.2
+        },
+        {
+          "x": 1213.8,
+          "z": 187.2
+        }
+      ],
+      "greeting": "Слышите, как отзывается настил? У этой доски голос ниже. К вечеру подгоню новую.",
+      "outside": true,
+      "pause_ms": [
+        4950,
+        6100
+      ]
+    },
+    {
+      "id": "astohan-stormberg-harbor-resident-11",
+      "name": "Матроска Энна",
+      "role": "посыльная",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-harbor",
+      "building_name": "Причалы Штормберга",
+      "x": 1209,
+      "z": 184.8,
+      "route": [
+        {
+          "x": 1209,
+          "z": 184.8
+        },
+        {
+          "x": 1213.8,
+          "z": 184.8
+        }
+      ],
+      "greeting": "С верфи прислали мерку для нового весла. Всю дорогу несла её над головой, чтобы в толпе не зацепить кого.",
+      "outside": true,
+      "pause_ms": [
+        6100,
+        7250
+      ]
+    },
+    {
+      "id": "astohan-stormberg-harbor-resident-12",
+      "name": "Рулевой Арно",
+      "role": "рыбак",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-harbor",
+      "building_name": "Причалы Штормберга",
+      "x": 1230,
+      "z": 187.2,
+      "route": [
+        {
+          "x": 1230,
+          "z": 187.2
+        },
+        {
+          "x": 1234,
+          "z": 187.2
+        }
+      ],
+      "greeting": "«Прилив» встал носом к городу. Отсюда хорошо видно, как у кормы вода заворачивает.",
+      "outside": true,
+      "pause_ms": [
+        6100,
+        7250
+      ]
+    },
+    {
+      "id": "astohan-stormberg-harbor-resident-13",
+      "name": "Кок Рика",
+      "role": "повариха",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-harbor",
+      "building_name": "Причалы Штормберга",
+      "x": 1230,
+      "z": 184.8,
+      "route": [
+        {
+          "x": 1230,
+          "z": 184.8
+        },
+        {
+          "x": 1234,
+          "z": 184.8
+        }
+      ],
+      "greeting": "Если на «Прилив», вытрите сапоги. Я только что вымыла камбуз, а тут опять полная палуба чешуи.",
+      "outside": true,
+      "pause_ms": [
+        7250,
+        3800
+      ]
+    },
+    {
+      "id": "astohan-stormberg-harbor-resident-14",
+      "name": "Матрос Даг",
+      "role": "водонос",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-harbor",
+      "building_name": "Причалы Штормберга",
+      "x": 1252,
+      "z": 187.2,
+      "route": [
+        {
+          "x": 1252,
+          "z": 187.2
+        },
+        {
+          "x": 1256.4,
+          "z": 187.2
+        }
+      ],
+      "greeting": "В детстве я думал, будто море кончается за маяком. Вот и нанялся на корабль проверить.",
+      "outside": true,
+      "pause_ms": [
+        7250,
+        3800
+      ]
+    },
+    {
+      "id": "astohan-stormberg-harbor-resident-15",
+      "name": "Штурман Аста",
+      "role": "проводница",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-harbor",
+      "building_name": "Причалы Штормберга",
+      "x": 1252,
+      "z": 184.8,
+      "route": [
+        {
+          "x": 1252,
+          "z": 184.8
+        },
+        {
+          "x": 1256.4,
+          "z": 184.8
+        }
+      ],
+      "greeting": "Можете идти спокойно, я здесь ненадолго. Сверяю огни дальних маяков с пометками на карте.",
+      "outside": true,
+      "pause_ms": [
+        3800,
+        4950
+      ]
+    },
+    {
+      "id": "astohan-stormberg-citadel-resident-0",
+      "name": "Караульный Берн",
+      "role": "караульный",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-citadel",
+      "building_name": "Крепостной двор",
+      "x": 1000,
+      "z": 124,
+      "route": [
+        {
+          "x": 1000,
+          "z": 124
+        }
+      ],
+      "greeting": "У вас письмо к коменданту? Передайте писарю у ворот. Он отнесёт всю связку к полудню.",
+      "outside": true
+    },
+    {
+      "id": "astohan-stormberg-citadel-resident-1",
+      "name": "Дозорная Инга",
+      "role": "дозорная",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-citadel",
+      "building_name": "Крепостной двор",
+      "x": 1008,
+      "z": 124,
+      "route": [
+        {
+          "x": 1008,
+          "z": 124
+        }
+      ],
+      "greeting": "Слышите колокол с пристани? Ветер переменился. С утра сюда доносился только стук из кузницы.",
+      "outside": true
+    },
+    {
+      "id": "astohan-stormberg-citadel-resident-2",
+      "name": "Старший стражник Кнут",
+      "role": "караульный",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-citadel",
+      "building_name": "Крепостной двор",
+      "x": 997,
+      "z": 132,
+      "route": [
+        {
+          "x": 997,
+          "z": 132
+        },
+        {
+          "x": 997,
+          "z": 125
+        }
+      ],
+      "greeting": "По утрам проверяю мостовую. Вчера у ворот качнулась плита, а сегодня уже сидит крепко.",
+      "outside": true,
+      "pause_ms": [
+        3000,
+        3500
+      ]
+    },
+    {
+      "id": "astohan-stormberg-citadel-resident-3",
+      "name": "Писарь Эрик",
+      "role": "писарь",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-citadel",
+      "building_name": "Крепостной двор",
+      "x": 1011,
+      "z": 132,
+      "route": [
+        {
+          "x": 1011,
+          "z": 132
+        },
+        {
+          "x": 1011,
+          "z": 125
+        }
+      ],
+      "greeting": "На письме поставьте имя и дату. Остальное я допишу, у меня чернила под рукой.",
+      "outside": true,
+      "pause_ms": [
+        3000,
+        3500
+      ]
+    },
+    {
+      "id": "astohan-stormberg-citadel-resident-4",
+      "name": "Возница Уна",
+      "role": "возница",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-citadel",
+      "building_name": "Крепостной двор",
+      "x": 989,
+      "z": 127,
+      "route": [
+        {
+          "x": 989,
+          "z": 127
+        },
+        {
+          "x": 995,
+          "z": 127
+        }
+      ],
+      "greeting": "С обозом привезла яблоки. Верхние кислые, на пироги. Сладкие лежат под соломой.",
+      "outside": true,
+      "pause_ms": [
+        3000,
+        4500
+      ]
+    },
+    {
+      "id": "astohan-stormberg-citadel-resident-5",
+      "name": "Вестовая Руна",
+      "role": "вестовая",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-citadel",
+      "building_name": "Крепостной двор",
+      "x": 1019,
+      "z": 127,
+      "route": [
+        {
+          "x": 1019,
+          "z": 127
+        },
+        {
+          "x": 1013,
+          "z": 127
+        }
+      ],
+      "greeting": "С площади до двора я насчитала сто сорок шагов. А по дороге вниз вечно сбиваюсь.",
+      "outside": true,
+      "pause_ms": [
+        5000,
+        1500
+      ]
+    },
+    {
+      "id": "astohan-stormberg-keep-resident-0",
+      "name": "Капитан порта Альрик",
+      "role": "капитан портовой стражи",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-keep",
+      "building_name": "Штаб портовой стражи",
+      "x": 1001.49,
+      "z": 109.46,
+      "route": [],
+      "greeting": "Сверяю ночную вахту. По ведомости на молу стояли двое, а жалованье пришло на троих. Вы случайно из гавани?",
+      "outside": false
+    },
+    {
+      "id": "astohan-stormberg-keep-resident-1",
+      "name": "Смотрительница реестра Мерет",
+      "role": "учётчица грузов",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-keep",
+      "building_name": "Штаб портовой стражи",
+      "x": 1008.44,
+      "z": 107.97,
+      "route": [],
+      "greeting": "Раскройте книгу у синей ленты. Слева я записываю, кто заступил на вахту. Справа шкипер ставит подпись, когда сдаёт судно дневной смене.",
+      "outside": false
+    },
+    {
+      "id": "astohan-stormberg-keep-resident-2",
+      "name": "Лоцман Бранд",
+      "role": "рыбак",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-keep",
+      "building_name": "Штаб портовой стражи",
+      "x": 1001.29,
+      "z": 114.18,
+      "route": [],
+      "greeting": "Видите эти кружки? При качке они съезжают прямо в море. Вот я и попросил у капитана старую карту для берега.",
+      "outside": false
+    },
+    {
+      "id": "astohan-stormberg-warehouse-0-resident-0",
+      "name": "Весовщица Хельга",
+      "role": "учётчица грузов",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-warehouse-0",
+      "building_name": "Склад заморских тканей",
+      "x": 1188.5,
+      "z": 151.4,
+      "route": [],
+      "greeting": "Этот синий шёлк я уже дважды перевесила. Вчера рулон был тяжелее на три фунта. За ночь кто-то снял с него мокрую парусину.",
+      "outside": false
+    },
+    {
+      "id": "astohan-stormberg-warehouse-1-resident-0",
+      "name": "Парусный мастер Лейф",
+      "role": "парусный мастер",
+      "location_id": "astohan-stormberg",
+      "building_id": "astohan-stormberg-warehouse-1",
+      "building_name": "Парусный ангар",
+      "x": 1194.4,
+      "z": 171.7,
+      "route": [],
+      "greeting": "Видите два шва на полотне? Один мой, другой сына. Завтра поднимем на «Приливе», и сразу станет видно, кто из нас лучше держит иглу.",
+      "outside": false
+    }
+  ]
+}
