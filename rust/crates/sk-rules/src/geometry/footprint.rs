@@ -91,13 +91,13 @@ pub fn combat_center(state: &Value, id: &str, anchor: Point) -> Point {
 }
 
 fn distance_feet(a: Point, b: Point, radii: f64) -> f64 {
-    crate::geometry::walk::combat::total(((a.x - b.x).hypot(a.y - b.y) - radii).max(0.0) * 5.0)
+    crate::geometry::walk::combat::total((super::walk::planar_length(a.x - b.x, a.y - b.y) - radii).max(0.0) * 5.0)
 }
 
 /// Футы от существа до произвольной точки в координатах карты.
 pub fn combat_distance_to_point(state: &Value, id: &str, from: Point, to: Point) -> f64 {
     let planar = distance_feet(combat_center(state, id, from), to, combat_radius(state, id));
-    planar.hypot(crate::resolve::spell::flight::height(state,id) as f64)
+    super::walk::planar_length(planar, crate::resolve::spell::flight::height(state,id) as f64)
 }
 
 /// Первое пересечение границы досягаемости. У метрического отрезка
@@ -141,7 +141,7 @@ pub(crate) fn reach_to_step(state: &Value, id: &str, from: Point, mover: &str, s
     let r = combat_radius(state, mover);
     let planar = distance_feet(combat_center(state, id, from), Point::new(at.x + r, at.y + r), combat_radius(state, id) + r);
     let height = crate::resolve::spell::flight::height;
-    planar.hypot((height(state,id) - height(state,mover)) as f64)
+    super::walk::planar_length(planar, (height(state,id) - height(state,mover)) as f64)
 }
 
 /// `distanceBetweenActorPositions(state, firstId, firstPosition, secondId, secondPosition)`:
@@ -154,7 +154,7 @@ pub fn distance_between_actor_positions(state: &Value, first_id: &str, first_pos
             let planar = distance_feet(from, to, combat_radius(state, first_id) + combat_radius(state, second_id));
             let height = crate::resolve::spell::flight::height;
             let delta = height(state, first_id) - height(state, second_id);
-            return Some(if delta == 0 { planar } else { planar.hypot(delta as f64) });
+            return Some(if delta == 0 { planar } else { super::walk::planar_length(planar, delta as f64) });
         }
     }
     let first = first_position.map(point_json);

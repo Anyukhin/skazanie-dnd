@@ -16,7 +16,7 @@ test('Бросок предмета в кампании разделяет ви�
   const code = 'THROW-ITEM'
   const state = await buildCombatLabState({
     mapId: 'open-courtyard',
-    party: [[1, 1], [3, 0], [2, 2]].map(([x, y]) => ({ source: 'class', classId: 'fighter', level: 3, x, y })),
+    party: [[1, 2], [3, 1], [2, 3]].map(([x, y]) => ({ source: 'class', classId: 'fighter', level: 3, x, y })),
     enemies: [{ monsterId: 'dnd_5e_2014:monster:goblin', x: 8, y: 5 }],
   })
   const [actor, target, blind] = state.players.map(p => p.id)
@@ -39,12 +39,12 @@ test('Бросок предмета в кампании разделяет ви�
   assert.ok((await view(source)).mechanics.combat.throw_item_options.some(o => o.item_id === 'my-food'))
   assert.equal((await view(ally)).mechanics.combat.throw_item_options, undefined)
   const command = { command_type: 'UseCombatAction', actor_id: actor, action_id: 'throw-item',
-    item_id: 'my-food', to: { x: 3, y: 1 }, combat_point: { x: 4.65, z: 1.4 } }
+    item_id: 'my-food', to: { x: 3, y: 2 }, combat_point: { x: 4.65, z: 2.924 } }
   expectStatus(await sendCommand(ally, code, 'forged', command), 403)
-  expectStatus(await sendCommand(source, code, 'invalid', { ...command, to: { x: 2, y: 1 } }), 400)
+  expectStatus(await sendCommand(source, code, 'invalid', { ...command, to: { x: 2, y: 2 } }), 400)
   const after = expectStatus(await sendCommand(source, code, 'throw', command)).authoritative_state
   expectStatus(await sendCommand(source, code, 'throw', command))
-  const changed = { ...command, combat_point: { x: 4.76, z: 1.4 } }
+  const changed = { ...command, combat_point: { x: 4.76, z: 2.924 } }
   assert.equal(expectStatus(await sendCommand(source, code, 'throw', changed), 409).code, 'IDEMPOTENCY_CONFLICT')
   const [far] = after.loot_containers.containers
   assert.equal(far.can_inspect, false)

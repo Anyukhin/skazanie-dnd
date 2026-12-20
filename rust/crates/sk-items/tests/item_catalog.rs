@@ -89,6 +89,21 @@ fn catalog_matches_js() {
 }
 
 #[test]
+fn dual_wielder_only_relaxes_light_requirement() {
+    let mut entry = json!({
+        "lifecycle": true, "type": "weapon",
+        "combat": {"kind": "melee"}, "weapon": {"properties": [["light"]]}
+    });
+    // В JS map(String) превращает массив из одной строки в саму строку.
+    assert!(m::off_hand_weapon_allowed(Some(&entry)));
+    entry["weapon"]["properties"] = json!(["versatile"]);
+    assert!(!m::off_hand_weapon_allowed(Some(&entry)));
+    assert!(m::paired_weapon_allowed(Some(&entry), true));
+    entry["combat"]["properties"] = json!(["two-handed"]);
+    assert!(!m::paired_weapon_allowed(Some(&entry), true));
+}
+
+#[test]
 fn inventories_match_js() {
     let count = check(include_str!("../fixtures/item-catalog-inventories.json"), run);
     assert!(count > 5_000, "{count}");

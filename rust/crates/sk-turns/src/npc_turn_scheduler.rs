@@ -1025,7 +1025,7 @@ fn precise_strike_approach(state: &Value, id: &str, target: &str, profile: &Valu
             let at = Point::new(x as f64, y as f64);
             let dx = ax - at.x;
             let dy = ay - at.y;
-            let length = dx.hypot(dy);
+            let length = sk_rules::geometry::walk::planar_length(dx, dy);
             if length < reach || length > reach + 0.5_f64.sqrt() {
                 continue;
             }

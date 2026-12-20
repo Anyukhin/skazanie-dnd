@@ -15,7 +15,7 @@ pub fn melee_point(state: &Value, id: &str, target: &str, cell: Point, reach_fee
     let reach = reach_feet / 5.0 + radius + combat_radius(state, target);
     let dx = center.x - cell.x - radius;
     let dy = center.y - cell.y - radius;
-    let distance = dx.hypot(dy);
+    let distance = crate::geometry::walk::planar_length(dx, dy);
     if distance <= reach || distance - reach >= 0.5 {
         return None;
     }

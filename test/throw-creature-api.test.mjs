@@ -93,7 +93,7 @@ test('Кампания сохраняет согласие после перез
   const code = 'THROW-CONSENT'
   const state = await buildCombatLabState({
     mapId: 'open-courtyard',
-    party: [1, 2].map(x => ({ source: 'class', classId: 'fighter', level: 3, x, y: 1 })),
+    party: [1, 2].map(x => ({ source: 'class', classId: 'fighter', level: 3, x, y: 2 })),
     enemies: [{ monsterId: 'dnd_5e_2014:monster:goblin', x: 8, y: 5 }],
   })
   const [actor, target] = state.players.map(p => p.id)
@@ -107,13 +107,13 @@ test('Кампания сохраняет согласие после перез
   }
   await createCampaign(admin, { code, state })
   const { client: source } = await addPlayer(server, admin, code, { heroIds: [actor] })
-  const point = { x: 4.65, z: 1.53 }
-  const offer = order({}, actor, 'throw-creature', { target_id: target, combat_point: point, to: { x: 3, y: 1 } }).command
+  const point = { x: 4.65, z: 3.054 }
+  const offer = order({}, actor, 'throw-creature', { target_id: target, combat_point: point, to: { x: 3, y: 2 } }).command
   assert.equal(expectStatus(await sendCommand(source, code, 'unowned', offer), 400).code, 'THROW_TARGET_INVALID')
   const { client: ally } = await addPlayer(server, admin, code, { heroIds: [target] })
   const wall = { ...offer, combat_point: { x: 5.86, z: 1.53 }, to: { x: 4, y: 1 } }
   assert.equal(expectStatus(await sendCommand(source, code, 'wall', wall), 400).code, 'INVALID_COMBAT_POINT')
-  const mismatch = { ...offer, to: { x: 2, y: 1 } }
+  const mismatch = { ...offer, to: { x: 2, y: 2 } }
   assert.equal(expectStatus(await sendCommand(source, code, 'mismatch', mismatch), 400).code, 'INVALID_COMBAT_POINT')
   const opened = expectStatus(await sendCommand(source, code, 'offer', offer))
   const window = opened.authoritative_state.mechanics.combat.reaction_window
@@ -170,8 +170,8 @@ test('Сопротивление врага проверяется один ра
   const code = 'THROW-ENEMY'
   const state = await buildCombatLabState({
     mapId: 'open-courtyard',
-    party: [{ source: 'class', classId: 'fighter', level: 3, x: 1, y: 1 }],
-    enemies: [{ monsterId: 'dnd_5e_2014:monster:goblin', x: 2, y: 1 }],
+    party: [{ source: 'class', classId: 'fighter', level: 3, x: 1, y: 2 }],
+    enemies: [{ monsterId: 'dnd_5e_2014:monster:goblin', x: 2, y: 2 }],
   })
   const actor = state.players[0].id
   const target = state.enemies[0].id
@@ -185,8 +185,8 @@ test('Сопротивление врага проверяется один ра
   }
   await createCampaign(admin, { code, state })
   const { client } = await addPlayer(server, admin, code, { heroIds: [actor] })
-  const point = { x: 4.65, z: 1.53 }
-  const offer = order({}, actor, 'throw-creature', { target_id: target, combat_point: point, to: { x: 3, y: 1 } }).command
+  const point = { x: 4.65, z: 3.054 }
+  const offer = order({}, actor, 'throw-creature', { target_id: target, combat_point: point, to: { x: 3, y: 2 } }).command
   const result = expectStatus(await sendCommand(client, code, 'throw', offer))
   const contest = result.mechanics.find(e => e.event_type === 'ContestedCheckResolved')
   assert.equal(contest.payload.success, true)

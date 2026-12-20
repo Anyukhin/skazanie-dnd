@@ -148,6 +148,25 @@ fn short(value: &Value) -> String {
 }
 
 #[test]
+fn flee_accounts_for_allied_space_on_the_smoothed_route() {
+    use sk_geometry::Point;
+    use sk_rules::geometry::walk::combat::planned_cost;
+    use sk_rules::tactical_geometry::{shortest_tactical_path, PathOptions};
+
+    // В обеих сценах сразу справа стоит союзник. Прямая через него
+    // исчерпывает 30 футов, диагональ до прежней цели JS стоит дороже.
+    for (index, id, row, old_row) in [(497, "brute", 1.0, 0.0), (520, "bandit", 2.0, 3.0)] {
+        let state = &states()[index];
+        let price = |y| {
+            let route = shortest_tactical_path(state, id, Point::new(7.0, y), PathOptions::default()).expect("маршрут");
+            planned_cost(state, id, &route).expect("цена")
+        };
+        assert_eq!(price(row), 30.0);
+        assert!(price(old_row) > 30.0);
+    }
+}
+
+#[test]
 fn functions_match_js() {
     let cases = FIXTURE["cases"].as_array().expect("cases");
     let mut checked = 0;

@@ -279,6 +279,7 @@ fn approach_reaches_far_side_of_large_target_and_resolves_the_attack() {
     assert_eq!(commands.len(), 2);
     assert_eq!(commands[0]["to"]["x"], 2);
     assert!(commands[0]["combat_point"].is_object());
+    assert_eq!(route["movement_feet"].as_f64(), Some(10.38567243665065));
     let mut dice = cycle(&json!([10]));
     let mut uuid = sequence_uuids("uuid");
     let context = Context::from_json(&json!({"allowedActorIds":["hero"]}));

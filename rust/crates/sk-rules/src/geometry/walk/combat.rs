@@ -276,7 +276,7 @@ pub(crate) fn shove(state: &Value, source: &str, target: &str) -> Option<(Vec<Po
     let a = combat_center(state, source, actor_point(state, source)?);
     let b = combat_center(state, target, from);
     let (dx, dy) = (b.x - a.x, b.y - a.y);
-    let distance = dx.hypot(dy);
+    let distance = super::planar_length(dx, dy);
     if distance <= 1e-9 {
         return None;
     }
@@ -362,7 +362,7 @@ pub(crate) fn jump(
 ) -> Result<(Vec<Point>, Lengths), Interrupt> {
     let start = origin(state, id, from);
     let end = local(input).ok_or_else(|| rule::<Interrupt>("Нужна точка приземления", "INVALID_COMBAT_POINT"))?;
-    if (start.x - end.x).hypot(start.y - end.y) <= 1e-8 {
+    if super::planar_length(start.x - end.x, start.y - end.y) <= 1e-8 {
         return Err(rule("Укажите другую точку", "INVALID_COMBAT_POINT"));
     }
     let mut lengths = Lengths::new(start);
@@ -377,7 +377,7 @@ pub(crate) fn run_up(mut run: Value, path: &Value) -> Value {
     for pair in path.as_array().into_iter().flatten().collect::<Vec<_>>().windows(2) {
         let (Some(a), Some(b)) = (local(pair[0]), local(pair[1])) else { return Value::Null };
         let (dx, dz) = (b.x-a.x, b.y-a.y);
-        let length = dx.hypot(dz);
+        let length = super::planar_length(dx, dz);
         if length < 1e-9 { continue; }
         let (x,z) = (dx/length,dz/length);
         let prior = if follows(&run, pair[0], x, z) { run["feet"].as_f64().unwrap_or_default() } else { 0. };
@@ -388,15 +388,15 @@ pub(crate) fn run_up(mut run: Value, path: &Value) -> Value {
 
 fn follows(run: &Value, start: &Value, x: f64, z: f64) -> bool {
     let (Some(a), Some(b)) = (local(&run["end"]),local(start)) else { return false };
-    (a.x-b.x).hypot(a.y-b.y) < 1e-8
-        && (run["x"].as_f64().unwrap_or_default()-x).hypot(run["z"].as_f64().unwrap_or_default()-z) < 1e-7
+    super::planar_length(a.x - b.x, a.y - b.y) < 1e-8
+        && super::planar_length(run["x"].as_f64().unwrap_or_default() - x, run["z"].as_f64().unwrap_or_default() - z) < 1e-7
 }
 
 pub(crate) fn running(run: &Value, parts: &Lengths) -> bool {
     let start = parts.vertices[0].1;
     let end = parts.vertices[1].1;
     let (dx,dz) = (end.x-start.x,end.y-start.y);
-    let length = dx.hypot(dz);
+    let length = super::planar_length(dx, dz);
     run["feet"].as_f64().unwrap_or_default() >= 10. && follows(run, &metres(start), dx/length, dz/length)
 }
 
@@ -413,7 +413,7 @@ pub(crate) fn trace(
     let start = origin(state, id, from);
     let end = local(input)
         .ok_or_else(|| rule::<Interrupt>("Нужна точка назначения", "INVALID_COMBAT_POINT"))?;
-    if (start.x - end.x).hypot(start.y - end.y) <= 1e-8 {
+    if super::planar_length(start.x - end.x, start.y - end.y) <= 1e-8 {
         return Err(rule("Укажите другую точку", "INVALID_COMBAT_POINT"));
     }
     let check = |a: Point, b: Point, via: Vec<Point>| {

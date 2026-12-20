@@ -383,6 +383,18 @@ pub fn plan_hero_turn(state: &Value, actor_id: &str) -> Result<TacticPlan, Halt>
 
     let from = actor_point(state, actor_id);
     let (standing, standing_cost) = stand_up_plan(state, actor_id);
+    // Подъём уже учтён в бюджете. Последующие шаги считаем ходьбой,
+    // сохраняя остальные состояния героя и исходный снимок партии.
+    let mut upright;
+    let state = if standing.is_empty() {
+        state
+    } else {
+        upright = state.clone();
+        if let Some(conditions) = upright["mechanics"]["conditions"][actor_id].as_array_mut() {
+            conditions.retain(|entry| game::condition_id(entry) != "prone");
+        }
+        &upright
+    };
     let with_standing = |commands: Vec<Value>, end: &Value| {
         let mut all = standing.clone();
         all.extend(commands);

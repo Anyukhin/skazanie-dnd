@@ -1345,7 +1345,7 @@ pub fn paired_weapon_allowed(entry_or_item: Option<&Value>, dual_wielder: bool) 
     let combat_properties = field(combat, "properties").filter(|value| !value.is_null());
     let properties = spread_items(weapon_properties);
     let combat_properties = spread_items(combat_properties);
-    let has = |id| properties.iter().chain(combat_properties.iter()).any(|property| property.as_str() == Some(id));
+    let has = |id| properties.iter().chain(combat_properties.iter()).any(|property| js::string(Some(property)) == id);
     !has("two-handed") && (dual_wielder || has("light"))
 }
 

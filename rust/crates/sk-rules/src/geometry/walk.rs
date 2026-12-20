@@ -16,6 +16,12 @@ const MAX_DISTANCE: f64 = 6.0;
 const MAX_BENDS: usize = 24;
 const MAX_CROSSINGS: usize = 12;
 
+/// Длина отрезка в пределах тактической карты. Порядок операций фиксирован:
+/// системный hypot на разных платформах даёт разные последние биты цены пути.
+pub fn planar_length(dx: f64, dy: f64) -> f64 {
+    (dx * dx + dy * dy).sqrt()
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Position {
@@ -280,7 +286,8 @@ fn trace_path(
     for b in via.chain(std::iter::once(end)) {
         let dx = b.x - a.x;
         let dy = b.y - a.y;
-        length += dx.hypot(dy);
+        let segment = planar_length(dx, dy);
+        length += segment;
         if length > max_distance + 1e-9 {
             return Err(rule("Слишком длинный отрезок ходьбы", "WALK_TOO_LONG"));
         }
@@ -303,7 +310,7 @@ fn trace_path(
                 let tip = Point::new(a.x + dx * t, a.y + dy * t);
                 let at = |t| Point::new(a.x + dx * t, a.y + dy * t);
                 let transit = combat::crossing(at(pair[0]), at(pair[1]), size, &obstacles);
-                lengths.add(if cell(tip) == cell(mid) { tip } else { mid }, dx.hypot(dy) * (pair[1] - pair[0]), transit);
+                lengths.add(if cell(tip) == cell(mid) { tip } else { mid }, segment * (pair[1] - pair[0]), transit);
             }
         }
         check(b)?;
