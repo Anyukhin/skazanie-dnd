@@ -451,6 +451,21 @@ pub fn plan_hero_turn(state: &Value, actor_id: &str) -> Result<TacticPlan, Halt>
         command.insert("server_authoritative".into(), Value::Bool(true));
         Value::Object(command)
     };
+    // После сближения может остаться движение, но не действие. Проверку
+    // дополнительных атак и ускорения оставляем общему правилу хода.
+    let finish_attack = |mut moves: Vec<Value>, target: &str, rule: &str| {
+        let attack = attack_command(target);
+        let context = Context::from_json(&json!({ "serverAuthoritativeCombat": true, "metricCombat": true, "allowedActorIds": [actor_id] }));
+        let spent = sk_rules::combat::turn::assert_turn(&attack, state, &context)
+            .is_err_and(|error| error.code() == Some("ACTION_SPENT"));
+        let outcome = if spent {
+            if moves.is_empty() { "end-turn" } else { "advance" }
+        } else {
+            moves.push(attack);
+            rule
+        };
+        plan(outcome, with_standing(moves, &end))
+    };
     let by_hp = |left: &&Value, right: &&Value| {
         let wounds = if game::uses_2014(state) { f64::from(wound_band(right)) - f64::from(wound_band(left)) } else { hp_of(left) - hp_of(right) };
         or_else(wounds, || compare_text(&id_of(left), &id_of(right)))
@@ -459,7 +474,7 @@ pub fn plan_hero_turn(state: &Value, actor_id: &str) -> Result<TacticPlan, Halt>
     // 2. Противник вплотную бьётся здесь и сейчас.
     let adjacent = sorted(living.iter().copied().filter(|enemy| actor_distance_feet(state, actor_id, &id_of(enemy), from, actor_point(state, &id_of(enemy))) <= HEALING_RANGE_FEET).collect(), by_hp);
     if let Some(adjacent) = adjacent.first() {
-        return Ok(plan("attack-adjacent", with_standing(vec![attack_command(&id_of(adjacent))], &end)));
+        return Ok(finish_attack(Vec::new(), &id_of(adjacent), "attack-adjacent"));
     }
 
     // 3. Иначе — сосредоточение огня на самом раненом противнике.
@@ -472,7 +487,7 @@ pub fn plan_hero_turn(state: &Value, actor_id: &str) -> Result<TacticPlan, Halt>
             let occupied = occupied_positions(state, Some(actor_id), true);
             let budget = movement_remaining(state, actor_id) - standing_cost;
             if let Some(step) = approach_between_cells(state, actor_id, &target_id, weapon_id.as_deref(), budget, &occupied)? {
-                return Ok(plan("close-and-attack", with_standing(vec![step, attack_command(&target_id)], &end)));
+                return Ok(finish_attack(vec![step], &target_id, "close-and-attack"));
             }
         }
         let (moves, at) = approach_commands(state, actor_id, &target_id, attack_range, standing_cost);
@@ -480,9 +495,8 @@ pub fn plan_hero_turn(state: &Value, actor_id: &str) -> Result<TacticPlan, Halt>
         position = at;
     }
     if actor_distance_feet(state, actor_id, &target_id, position, actor_point(state, &target_id)) <= attack_range {
-        commands.push(attack_command(&target_id));
-        let rule = if commands.len() > 1 { "close-and-attack" } else { "attack-focus" };
-        return Ok(plan(rule, with_standing(commands, &end)));
+        let rule = if commands.is_empty() { "attack-focus" } else { "close-and-attack" };
+        return Ok(finish_attack(commands, &target_id, rule));
     }
     Ok(plan("advance", with_standing(commands, &end)))
 }
