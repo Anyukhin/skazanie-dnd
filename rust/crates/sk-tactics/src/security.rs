@@ -296,7 +296,7 @@ pub fn is_visible_to(record: Option<&Value>, viewer: Option<&Value>) -> bool {
     is_visible_in(record, &viewer_context(viewer))
 }
 
-const ALWAYS_HIDDEN_KEYS: [&str; 2] = ["hidden_information", "hiddenInformation"];
+const ALWAYS_HIDDEN_KEYS: [&str; 4] = ["hidden_information", "hiddenInformation", "world_assault_request", "initiatorHeroIds"];
 const NARRATOR_PRIVATE_KEYS: [&str; 15] = [
     "hidden_information",
     "hiddenInformation",

@@ -1,0 +1,41 @@
+.voice-settings {
+  display: grid;
+  min-width: 0;
+  gap: 12px;
+  padding: 14px 0 18px;
+  border-bottom: 1px solid var(--rt-line-soft, var(--line));
+  color: var(--text2);
+}
+.voice-settings p, .voice-settings small { margin: 0; color: var(--muted); font: inherit; line-height: 1.4 }
+.voice-settings small { font-size: var(--fs-sm) }
+.voice-settings .voice-choice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 8px;
+}
+.voice-settings label { display: grid; min-width: 0; gap: 6px; font: 600 var(--fs-md) var(--f-serif) }
+.voice-settings .voice-volume { grid-template-columns: 1fr auto; align-items: center; }
+.voice-volume output { font-variant-numeric: tabular-nums; color: var(--acc2); }
+.voice-settings .voice-volume input { width: 100%; margin: 0; grid-column: 1 / -1; height: 24px; cursor: pointer; accent-color: var(--acc); }
+.voice-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 6px; }
+.voice-buttons small { font: var(--fs-sm)/1.4 var(--f-ui); color: var(--text2); }
+.voice-settings select, .voice-settings input[type=search] {
+  width: 100%; min-width: 0; height: 38px; padding: 0 10px;
+  background: var(--well); color: var(--text);
+  border: 1px solid var(--line); border-radius: 5px;
+  font: var(--fs-md) var(--f-serif); text-overflow: ellipsis;
+}
+.voice-settings button { min-height: 38px }
+.voice-settings :focus-visible { outline: 2px solid var(--acc); outline-offset: 2px }
+.voice-choice small { grid-column: 1 / -1; color: var(--acc2) }
+.voice-results { margin: 0; padding: 0; max-height: 160px; overflow: auto; overscroll-behavior: contain }
+.voice-results li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 0 }
+.voice-results li + li { border-top: 1px solid var(--line) }
+.voice-results span { flex: 1 1 130px; overflow-wrap: anywhere }
+.voice-results button[aria-pressed=true] { border-color: var(--acc); color: var(--acc2) }
+@media (max-width: 490px) {
+  .voice-results span { flex-basis: 100% }
+  .voice-settings .voice-choice { grid-template-columns: minmax(0, 1fr) }
+  .voice-settings button { justify-self: end }
+}

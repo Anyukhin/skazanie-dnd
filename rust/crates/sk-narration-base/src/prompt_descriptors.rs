@@ -34,8 +34,9 @@ const fn descriptor(role: &'static str, prompt_id: &'static str, module: &'stati
 /// дескриптора.
 pub const PROMPT_DESCRIPTORS: &[PromptDescriptor] = &[
     descriptor("npc_morale", "npc_controller/v1", "npc-controller.mjs"),
-    descriptor("npc_social", "npc_controller/social_v8", "npc-social-controller.mjs"),
-    descriptor("narrator", "narrator/v15", "narrator.rs"),
+    descriptor("world_dialogue", "npc_controller/world_v1", "world_dialogue.rs"),
+    descriptor("npc_social", "npc_controller/social_v14", "npc_social_controller/dialogue.rs"),
+    descriptor("narrator", "narrator/v16", "narrator.rs"),
     descriptor("director_story", "director/v4_story", "director-agent.mjs"),
     descriptor("director_chaos", "director/v4_chaos", "director-agent.mjs"),
     descriptor("action_adjudicator", "action_adjudicator/v10", "action-adjudicator.mjs"),
@@ -52,17 +53,21 @@ pub fn repository_root() -> PathBuf {
     sk_core::data_root::build_root()
 }
 
-/// Загрузчики и их промпты. После перехода Рассказчика на свой контракт
-/// Rust его архивная версия больше не участвует в сверке активных ролей.
+/// Для ролей с собственным контрактом Rust сверяем встроенный промпт,
+/// сохраняя архивные версии для чтения старых трасс.
 pub fn loaded_prompt_ids() -> io::Result<IndexMap<String, Vec<String>>> {
     let root = repository_root();
     let mut found = loaded_prompt_ids_in_dirs(&[root.join("server"), root.join("archive/js-server/server")], ".mjs")?;
-    found.shift_remove("narrator.mjs");
-    let source = std::fs::read_to_string(root.join("rust/crates/sk-agents/src/narrator.rs"))?;
-    let ids = included_prompt_ids(&source);
-    if !ids.is_empty() {
-        found.insert("narrator.rs".into(), ids);
+    for (archived, current) in [("narrator.mjs", "narrator.rs"), ("npc-social-controller.mjs", "npc_social_controller/dialogue.rs")] {
+        found.shift_remove(archived);
+        let source = std::fs::read_to_string(root.join("rust/crates/sk-agents/src").join(current))?;
+        let ids = included_prompt_ids(&source);
+        if !ids.is_empty() {
+            found.insert(current.into(), ids);
+        }
     }
+    let source = std::fs::read_to_string(root.join("rust/crates/sk-agents/src/world_dialogue.rs"))?;
+    found.insert("world_dialogue.rs".into(), included_prompt_ids(&source));
     Ok(found)
 }
 
@@ -159,10 +164,10 @@ mod tests {
     fn narrator_uses_the_embedded_contract_instead_of_the_archived_loader() {
         let source = r#"
             /// Раньше использовался ../prompts/narrator/v14.txt.
-            const PROMPT: &str = include_str!("../../../../prompts/narrator/v15.txt");
+            const PROMPT: &str = include_str!("../../../../prompts/narrator/v16.txt");
             const EXAMPLES: &str = include_str!("../../../../prompts/narrator/few-shot-v2.json");
         "#;
-        assert_eq!(included_prompt_ids(source), ["narrator/v15"]);
+        assert_eq!(included_prompt_ids(source), ["narrator/v16"]);
         assert!(descriptor_for_prompt_id("narrator/v14").is_none());
     }
 

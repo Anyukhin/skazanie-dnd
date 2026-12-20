@@ -1,0 +1,87 @@
+.game-area .status-bar .scene-header > .open-world-entry.game-action {
+  display: inline-flex;
+  grid-column: 1 / -1;
+  order: 2;
+  justify-self: center;
+  flex: none;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+dialog.open-world-party {
+  margin: 0;
+  width: 100%;
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  background: var(--well);
+  color: var(--text);
+}
+dialog.open-world-party[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.open-world-party > header {
+  display: flex;
+  align-items: center;
+  gap: clamp(8px, 2vw, 24px);
+  padding: 5px 12px;
+  border-bottom: 1px solid var(--acc);
+  font: 600 var(--fs-sm) var(--f-ui);
+  white-space: nowrap;
+}
+.open-world-party > header strong {
+  margin-right: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: 700 var(--fs-md) var(--f-display);
+}
+.open-world-party > header span:last-child { color: var(--acc2); }
+.open-world-party .city-trade { position: absolute; inset: 0; z-index: 20; background: var(--well); }
+.open-world-party iframe { width: 100%; height: 100%; border: 0; }
+.open-world-party > header b { color:var(--acc2); font:700 clamp(17px,2vw,24px)/1.15 var(--f-display); }
+.open-world-party .city-justice {
+  position:absolute; z-index:12; top:50%; right:clamp(12px,2vw,40px); transform:translateY(-46%);
+  width:min(440px,42vw); max-height:calc(100dvh - 128px); overflow:auto;
+  padding:clamp(16px,1.55vw,26px); overscroll-behavior:contain; scrollbar-width:thin;
+  background:linear-gradient(#2c1e13ef,#130e0af7),url('/assets/styles/stylized/materials/wood/color.jpg') center / 600px;
+  border:1px solid #bc9258; box-shadow:inset 0 0 0 3px #20150d,inset 0 0 0 4px #a77a4659,0 12px 40px #120b0799;
+}
+.open-world-party dialog.travel-vote:modal {
+  margin:0; left:auto; bottom:auto; color:inherit;
+}
+@media (max-width:760px) {
+  .open-world-party dialog.travel-vote:modal { bottom:max(8px,env(safe-area-inset-bottom)); }
+}
+.travel-vote { display:grid; gap:12px; }
+.travel-vote > strong { color:var(--acc2); font:700 24px/1.15 var(--f-display); }
+.travel-vote > p { margin:0; }
+.city-justice .guard-inquiry > header span { display:grid; gap:4px; }
+.city-justice .guard-inquiry > header strong { font:700 25px/1.12 var(--f-display); }
+.city-justice .guard-actions { gap:8px; }
+.city-justice .game-action { height:auto; min-height:38px; white-space:normal; }
+.city-justice .dice-check { position:static; display:flex; flex-direction:column; width:100%; align-items:stretch; }
+@media (max-width:760px) {
+  .open-world-party[data-locked=true] > header { flex-wrap:wrap; gap:5px 10px; }
+  .open-world-party[data-locked=true] > header b { flex:1; white-space:normal; }
+  .open-world-party[data-locked=true] > header strong { max-width:32%; }
+  .open-world-party .city-justice {
+    transform:none; right:8px; top:auto; bottom:max(8px,env(safe-area-inset-bottom));
+    width:calc(100% - 16px); max-height:54dvh;
+  }
+}
+.royal-departure { display:flex; gap:12px; align-items:center; justify-content:space-between; padding:10px 0; border-bottom:1px solid var(--line); }
+.royal-departure strong, .departure-hint { color:var(--acc); }
+.royal-departure p { margin:2px 0; line-height:1.26; }
+.royal-departure button { flex:none; }
+.departure-hint { grid-column:1 / -1; font-size:var(--fs-sm); text-align:center; }
+@media(max-width:640px){.royal-departure{flex-wrap:wrap}}
+.open-world-party > header:has(.world-more){z-index:10}
+.open-world-party > header > .world-more,
+.open-world-party[data-roaming=true] > header > .world-more {
+  display:grid;position:absolute;top:calc(100% + 4px);left:0;gap:4px;
+  pointer-events:auto;padding:5px;border:1px solid var(--acc);
+  background:var(--well);box-shadow:0 6px 20px #140b06a8;
+}
+.world-more .game-action{justify-content:flex-start;min-height:36px}

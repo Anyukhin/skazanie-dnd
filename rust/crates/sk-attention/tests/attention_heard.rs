@@ -54,6 +54,18 @@ fn noticed(payload: &Value, index: usize) -> Value {
 }
 
 #[test]
+fn only_witnesses_in_earshot_can_report_spell_thunder() {
+    let mut state = state_at("astohan-redstone", &normalize_scenario_attention_state(None));
+    state["players"] = json!([{"id":HERO}]);
+    let boom = |ids: Value| json!({"event_type":"SpellThunderHeard","actor_id":HERO,"visibility":"gm_only",
+        "payload":{"schema_version":1,"spell_id":"thunderclap","witness_ids":ids}});
+    assert!(scenario_loud_deeds(&state, &[boom(json!(["astohan-lars"]))]).is_empty());
+    let found = scenario_loud_deeds(&state, &[boom(json!(["astohan-lars","redstone-villager"]))]);
+    assert_eq!(found.len(),1);
+    assert_eq!(found[0]["witness_ids"],json!(["redstone-villager"]));
+}
+
+#[test]
 fn a_loud_deed_needs_a_watched_place_people_around_and_a_loud_kind() {
     let empty = normalize_scenario_attention_state(None);
     let redstone = state_at("astohan-redstone", &empty);

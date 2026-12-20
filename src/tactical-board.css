@@ -130,8 +130,9 @@
 .map-level-stack {
   position: absolute;
   z-index: 8;
-  left: 22px;
+  left: calc(86px * var(--ui-readable-scale, 1));
   top: 64px;
+  max-width: min(230px, calc(100% - 115px));
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -144,6 +145,8 @@
 }
 
 .map-level-stack span {
+  overflow: hidden;
+  text-overflow: ellipsis;
   padding: 4px 10px;
   border: 1px solid transparent;
   border-radius: 4px;
@@ -431,6 +434,11 @@
   background: rgba(155, 55, 42, .08);
   cursor: not-allowed;
 }
+.tactical-scroll .board-hotspot-cell .door-hotspot[data-door-spell] {
+  border-color: #f1ce8e;
+  background: rgba(238, 187, 112, .16);
+  box-shadow: 0 0 8px rgba(238, 187, 112, .6);
+}
 .tactical-scroll .board-hotspot-cell .door-hotspot--out-of-reach:hover,
 .tactical-scroll .board-hotspot-cell .door-hotspot--out-of-reach:focus-visible {
   border-color: rgba(214, 117, 94, .9);
@@ -498,7 +506,7 @@
 
 /* Контекст объекта живёт у его hotspot, как меню NPC у фишки. Обратный scale
    сохраняет читаемый размер при любом приближении карты. */
-.tactical-scroll .scene-object-menu {
+:is(.tactical-scroll, .board3d) .scene-object-menu {
   position: absolute;
   z-index: 16;
   left: 50%;
@@ -531,7 +539,7 @@
 .scene-object-menu-lead { color: #9c8a6c; font: 600 var(--fs-xs)/1.35 var(--f-ui); }
 .scene-object-menu-empty { padding: 5px 2px; color: #756c63; font: var(--fs-xs)/1.4 var(--f-ui); }
 
-.location-overview-button { position: absolute; z-index: 8; top: 20px; left: 180px; padding: 7px 12px; border: 1px solid #625546; border-radius: 6px; background: #191612; color: #e7dac8; font: inherit; font-size: 12px; }
+.location-overview-button { position: absolute; z-index: 8; top: 16px; left: 58px; padding: 7px 12px; border: 1px solid #625546; border-radius: 6px; background: #191612; color: #e7dac8; font: inherit; font-size: 12px; }
 .location-overview-dialog { width: min(1100px, 94vw); max-height: 94vh; padding: 16px; border: 1px solid #625546; border-radius: 8px; background: #191612; color: #e7dac8; }
 .location-overview-dialog::backdrop { background: rgb(0 0 0 / 70%); }
 .location-overview-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 12px; }

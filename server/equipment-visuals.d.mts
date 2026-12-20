@@ -7,6 +7,7 @@ export type EquipmentVisualSlot =
   | 'brooch'
   | 'ring-protection'
   | 'ring-fire-resistance'
+  | 'ring-platinum'
 
 export type EquipmentVisualVariant = 'default' | 'enchanted' | 'adamantine' | 'flaming'
 
@@ -27,6 +28,7 @@ export const EQUIPMENT_ITEM_VISUALS: Readonly<Record<string, {
   variant?: EquipmentVisualVariant
 }>>
 
+export function effectiveEquipmentModels(manifest: Record<string, unknown> & { models: unknown[] }): unknown[]
 export function normalizeEquipmentVisualSlot(value: unknown): EquipmentVisualSlot | null
 export function normalizeEquipmentVisualVariant(value: unknown, fallback?: EquipmentVisualVariant): EquipmentVisualVariant | null
 export function normalizeEquipmentModelKey(value: unknown): string | null

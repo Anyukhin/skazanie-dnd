@@ -712,6 +712,9 @@ fn safe_social_check(value: Option<&Value>) -> Option<Value> {
     }))
 }
 
+/// Источник помечает сервер. У записей до появления этой метки его нет.
+const REPLY_SOURCES: [&str; 4] = ["model", "offline", "fallback", "authored"];
+
 fn safe_conversation(value: &Value, options: &Value) -> Value {
     let source = Some(value);
     let id_limit = if legacy_retention(options) { 20 } else { usize::MAX };
@@ -731,14 +734,30 @@ fn safe_conversation(value: &Value, options: &Value) -> Value {
     if let Some(check) = safe_social_check(get(source, "check")) {
         conversation.insert("check".into(), check);
     }
+    // Снимок создаёт движок, в разрешённые поля команды игрока он не входит.
+    if let Some(detail) = get(source, "check_breakdown").filter(|d| d["schema_version"] == 1) {
+        conversation.insert("check_breakdown".into(), detail.clone());
+    }
     // Поступок без броска (Р24): поле есть только у новых разговоров с ним.
     if let Some(deed) = one_of(get(source, "deed"), &crate::social_words::conversation_deed::ALL) {
         conversation.insert("deed".into(), string_value(deed));
+    }
+    if let Some(origin) = one_of(get(source, "reply_source"), &REPLY_SOURCES) {
+        conversation.insert("reply_source".into(), string_value(origin));
+    }
+    if let Some(minutes) = value.get("recorded_at_minutes").filter(|v| v.as_f64().is_some_and(|n| n >= 0.0)) {
+        conversation.insert("recorded_at_minutes".into(), minutes.clone());
+    }
+    if value["subjective_recollection"] == true {
+        conversation.insert("subjective_recollection".into(), Value::Bool(true));
     }
     Value::Object(conversation)
 }
 
 fn dossier_entry_from_conversation(conversation: &Value, event: &Value, options: &Value) -> Option<Value> {
+    // Слова о внушённом эпизоде остаются в стенограмме. Не делаем из них
+    // независимое постоянное свидетельство, способное пережить снятие чар.
+    if conversation["subjective_recollection"] == true { return None; }
     let source = Some(conversation);
     let hero_line = clean(get(source, "player_message"), 240);
     let npc_line = clean(get(source, "npc_reply"), 320);
@@ -995,10 +1014,57 @@ pub fn npc_profile_at_world_time(profile: &Value, state_or_elapsed_minutes: &Val
             }
         }
     }
-    if js::is_false(get(vital, "alive")) || js::number(get(vital, "hp")) <= 0.0 || combat_npc_ids.contains(id) {
+    if js::is_false(get(vital, "alive")) || js::number(get(vital, "hp")) <= 0.0 || combat_npc_ids.contains(id)
+        || !profile_on_level(state_or_elapsed_minutes, &normalized)
+        || outside_active_level(state_or_elapsed_minutes, id)
+        || sk_scenario::campaign_scenario::sargat_dialogue_closed(state_or_elapsed_minutes, id) {
         current.insert("available".into(), Value::Bool(false));
     }
     Value::Object(current)
+}
+
+/// Именному жителю площадки можно назначить первый пост только на его карте.
+/// Для разговора дополнительно нужен уже поставленный пост.
+pub fn profile_on_level(state: &Value, profile: &Value) -> bool {
+    if !local_resident(profile) {
+        return !outside_active_level(state, str_field(profile, "id"));
+    }
+    let map = &state["scene"]["map"];
+    match array(profile.get("tags")).iter().filter_map(Value::as_str).find_map(|tag| tag.strip_prefix("landing:")) {
+        Some(seed) => map["generator"]["id"] == "astohan-landing" && map["seed"] == seed,
+        None => !outside_active_level(state, str_field(profile, "id")),
+    }
+}
+
+/// У площадок Асстохана общий адрес на карте мира. Персонажи другого
+/// этажа не участвуют ни в разговоре, ни в бою, ни в расстановке постов.
+pub fn outside_active_level(state: &Value, id: &str) -> bool {
+    state["scene"]["map"]["generator"]["id"] == "astohan-landing"
+        && !array(state["npc_world"].get("placements")).iter().any(|post| {
+            post["npc_id"] == id && post["location_id"] == state["scene"]["location_id"]
+        })
+}
+
+/// У местных жителей нет сюжетной роли даже при случайном совпадении имён.
+fn local_resident(npc: &Value) -> bool {
+    str_field(npc, "id").starts_with("resident-") && array(npc.get("tags")).iter().any(|tag| tag == "resident")
+}
+
+/// Для автоматического выбора очевидца используем только открытые метки.
+/// Скрытые знания жителя не должны выдавать его выбором Режиссёра.
+pub fn background_resident(npc: &Value) -> bool {
+    local_resident(npc) && !array(npc.get("tags")).iter().any(|tag| matches!(tag.as_str(), Some("scenario-npc" | "scenario-keeper" | "scenario-boss")))
+}
+
+/// Соседи по месту не становятся знакомыми у входа на карту. Нужен пост
+/// этого жителя именно здесь, на уже открытой клетке.
+fn resident_in_sight(npc: &Value, state: &Value, location_id: &str) -> bool {
+    let post = array(state["npc_world"].get("placements")).iter().find(|post| {
+        post["npc_id"] == npc["id"] && post["location_id"] == location_id
+    });
+    post.is_some_and(|post| array(state["scene"].get("cells")).iter().any(|cell| {
+        cell["revealed"] == true && cell["x"] == post["x"] && cell["y"] == post["y"]
+    }))
 }
 
 /// Белый список профиля NPC для игрока — **одна** функция на все каналы
@@ -1032,7 +1098,10 @@ fn profile_for_viewer_at(profile: &Value, viewer: &Value, state: Option<&Value>)
     // «неподкупного» следствием, а не описью; у ведущего закрытого нет.
     let tags: Vec<Value> = array(current.get("tags"))
         .iter()
-        .filter(|tag| is_admin || !UNDERWORLD_PRIVATE_TAGS.contains(&tpl(Some(tag)).as_str()))
+        .filter(|tag| is_admin || (!UNDERWORLD_PRIVATE_TAGS.contains(&tpl(Some(tag)).as_str())
+            && !(local_resident(&current) && tag.as_str().is_some_and(|tag| {
+                tag.starts_with("anchor:") || tag.starts_with("station:") || tag.starts_with("landing:")
+            }))))
         .cloned()
         .collect();
     let inventory: Vec<Value> = array(current.get("inventory"))
@@ -1465,7 +1534,8 @@ pub fn implicit_secret_holder_ids(state: &Value, social: Option<&Value>) -> Inde
                 let npc_source = Some(*npc);
                 let location_id = get(npc_source, "location_id");
                 let location = get(npc_source, "location");
-                !is_str(get(npc_source, "visibility"), "gm_only")
+                !local_resident(npc)
+                    && !is_str(get(npc_source, "visibility"), "gm_only")
                     && !js::is_false(get(npc_source, "available"))
                     && ((js::truthy(location_id) && is_str(location_id, &subject_id)) || (js::truthy(location) && place_key(location) == place))
             })
@@ -1537,7 +1607,7 @@ pub fn npc_known_fact_ids(state: &Value, profile: &Value) -> IndexSet<String> {
             {
                 known.insert(fact_id);
             }
-        } else if is_str(get(source, "predicate"), "gm_secret") {
+        } else if is_str(get(source, "predicate"), "gm_secret") && !local_resident(&persisted) {
             let holder = npc_secret_meta(&fact).holder;
             if (!holder.is_empty() && !name_key.is_empty() && place_key(Some(&string_value(&holder))) == name_key)
                 || (!npc_id.is_empty() && implicit.get(&fact_id).is_some_and(|holder_id| *holder_id == npc_id))
@@ -1547,6 +1617,29 @@ pub fn npc_known_fact_ids(state: &Value, profile: &Value) -> IndexSet<String> {
         }
     }
     known
+}
+
+/// Слух остаётся слухом даже после подтверждения. Опровержение исключает его
+/// из следующих разговоров, сохраняя первоначальную запись в истории.
+pub fn npc_claim_is_current(claim: &Value, npc_id: &str) -> bool {
+    !npc_id.is_empty()
+        && is_str(claim.get("holder_entity_id"), npc_id)
+        && matches!(claim.get("truth_status").and_then(Value::as_str), None | Some("unknown" | "confirmed"))
+}
+
+/// Старую реплику или выжимку досье можно напомнить целиком, только если все
+/// её источники ещё действуют. Статус в досье отражает момент разговора.
+pub fn dialogue_sources_current(state: &Value, npc_id: &str, conversation: &Value) -> bool {
+    let memory = state.get("worldMemory");
+    let facts = array(get(memory, "facts"));
+    let claims = array(get(memory, "epistemic_claims"));
+    let current_claim = |id: &Value| {
+        id.as_str().is_some_and(|id| claims.iter().any(|claim| is_str(claim.get("id"), id) && npc_claim_is_current(claim, npc_id)))
+    };
+    array(conversation.get("disclosed_fact_ids")).iter().all(|id| {
+        id.as_str().is_some_and(|id| facts.iter().any(|fact| is_str(fact.get("id"), id) && is_str(fact.get("status"), "active")))
+    }) && array(conversation.get("disclosed_claim_ids")).iter().all(current_claim)
+        && array(conversation.get("disclosed_claims")).iter().all(|claim| claim.get("id").is_some_and(current_claim))
 }
 
 /// Публичные и увиденные NPC факты отряда (`npcWitnessedFactIds`) — то, что
@@ -1737,15 +1830,8 @@ fn normalize_conversation_input(input: Option<&Value>, state: &Value, command: &
     }
 
     let stance = one_of(value.get("stance"), &STANCES).unwrap_or("neutral");
-    // Раскрыть можно то, что NPC знает, и, как прежде, любой факт, уже
-    // известный отряду: его повтор ничего скрытого не открывает.
-    let mut known = npc_known_fact_ids(state, &npc);
-    let facts = world_facts(state);
-    for fact in &facts {
-        if one_of(get(Some(fact), "visibility"), &["public", "party"]).is_some() {
-            known.insert(tpl(get(Some(fact), "id")));
-        }
-    }
+    // Знание отряда само по себе не делает собеседника очевидцем.
+    let known = npc_known_fact_ids(state, &npc);
     let disclosed = strict_id_list_input(value.get("disclosed_fact_ids"), 20, "conversation.disclosed_fact_ids")?;
     let active_facts: HashSet<String> = array(get(get(state_source, "worldMemory"), "facts"))
         .iter()
@@ -1758,11 +1844,11 @@ fn normalize_conversation_input(input: Option<&Value>, state: &Value, command: &
     let disclosed_claims = strict_id_list_input(value.get("disclosed_claim_ids"), 20, "conversation.disclosed_claim_ids")?;
     let speakable_claims: HashSet<String> = array(get(get(state_source, "worldMemory"), "epistemic_claims"))
         .iter()
-        .filter(|claim| tpl(get(Some(claim), "holder_entity_id")) == npc_id)
+        .filter(|claim| npc_claim_is_current(claim, &npc_id))
         .map(|claim| tpl(get(Some(claim), "id")))
         .collect();
     if disclosed_claims.iter().any(|claim_id| !speakable_claims.contains(claim_id)) {
-        return fail("NPC попытался раскрыть чужое убеждение или слух", "NPC_SOCIAL_CLAIM_FORBIDDEN");
+        return fail("NPC попытался раскрыть чужое или опровергнутое убеждение или слух", "NPC_SOCIAL_CLAIM_FORBIDDEN");
     }
     let conversation_id = identifier(value.get("id"), "conversation.id")?;
     let mut draft = Map::new();
@@ -1777,12 +1863,20 @@ fn normalize_conversation_input(input: Option<&Value>, state: &Value, command: &
     draft.insert("visibility".into(), element(value.get("visibility")));
     if let Some(check) = &canonical {
         draft.insert("check".into(), check.clone());
+        if let Some(detail) = context.get("socialCheckBreakdown") {
+            draft.insert("check_breakdown".into(), detail.clone());
+        }
     }
     // Поступок без броска (решение владельца Р24, `social_words::conversation_deed`)
     // пишет только серверный контроллер разговора и только без проверки хода.
     if canonical.is_none() && js::is_true(get(Some(context), "isSocialController")) {
         if let Some(deed) = one_of(value.get("deed"), &crate::social_words::conversation_deed::ALL) {
             draft.insert("deed".into(), string_value(deed));
+        }
+    }
+    if js::is_true(context.get("isSocialController")) {
+        if let Some(origin) = one_of(context.get("npcReplySource"), &REPLY_SOURCES) {
+            draft.insert("reply_source".into(), string_value(origin));
         }
     }
     let conversation = safe_conversation(&Value::Object(draft), &NULL);
@@ -2293,6 +2387,9 @@ fn social_for_viewer(input: &Value, viewer: &Value, state: Option<&Value>) -> Va
     let npcs: Vec<Value> = social_part(&social, "npcs")
         .iter()
         .filter(|npc| {
+            if local_resident(npc) && !resident_in_sight(npc, viewer_state, &scene_location_id) {
+                return false;
+            }
             if viewer_may_see(npc.get("visibility"), viewer) {
                 return true;
             }
@@ -2308,7 +2405,15 @@ fn social_for_viewer(input: &Value, viewer: &Value, state: Option<&Value>) -> Va
         .collect();
     let visible_npc_ids: IndexSet<String> = npcs.iter().map(|npc| str_field(npc, "id").to_string()).collect();
     let visible_entry = |entry: &&Value| visible_npc_ids.contains(str_field(entry, "npc_id")) && (is_str(entry.get("visibility"), "party") || str_field(entry, "hero_id") == player_id);
-    let conversations: Vec<Value> = social_part(&social, "conversations").iter().filter(visible_entry).map(clone_js).collect();
+    let conversations: Vec<Value> = social_part(&social, "conversations").iter().filter(visible_entry).map(|entry| {
+        let mut visible = clone_js(entry);
+        if str_field(entry, "hero_id") != player_id {
+            if let Some(map) = visible.as_object_mut() {
+                map.shift_remove("check_breakdown");
+            }
+        }
+        visible
+    }).collect();
     let promises: Vec<Value> = social_part(&social, "promises").iter().filter(visible_entry).map(clone_js).collect();
     let player = string_value(&player_id);
     let mut relationships = Map::new();
@@ -2511,7 +2616,13 @@ pub fn npc_conversation_narration(events: &[Value], state: &Value) -> Option<Val
         narration.insert("journal_author".into(), Value::String(npc_name));
     }
     narration.insert("provider".into(), string_value("NpcSocialController"));
-    narration.insert("prompt_version".into(), string_value("npc_controller/social-v8"));
+    let contract = match get(conversation, "reply_source").and_then(Value::as_str) {
+        Some("model" | "fallback") => "npc_controller/social-v9",
+        Some("authored") => "campaign-dialogues/v1",
+        Some("offline") => "npc_voices/v1",
+        _ => "npc_controller/social-v8",
+    };
+    narration.insert("prompt_version".into(), string_value(contract));
     narration.insert("verification".into(), json!({ "valid": true, "violations": [] }));
     Some(Value::Object(narration))
 }

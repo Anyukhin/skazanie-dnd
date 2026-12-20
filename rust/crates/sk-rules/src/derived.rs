@@ -75,32 +75,82 @@ pub fn strip_derived_fields(state: &mut Value) {
     }
 }
 
+pub(crate) fn drop_prone_card() -> Value {
+    json!({
+        "id":"drop-prone", "name":"Лечь", "category":"common", "target":"self", "actionType":"free",
+        "range":0, "exploration":"combat-only", "mechanicsSupport":"verified",
+        "description":"Лечь без затрат перемещения. Чтобы встать, потребуется половина скорости.",
+        "sourceUrl":"https://5e14.dnd.su/articles/mechanics/158-movement-and-position/",
+        "effect":{"kind":"drop_prone"}
+    })
+}
+
 // --- входы и память ------------------------------------------------------------
 
 /// Входы вычисления помимо самого героя.
 #[derive(Debug, Clone, PartialEq)]
 struct Inputs {
+    /// У миров одной редакции могут различаться источники вариантов героя.
+    core_catalog: bool,
     /// `ruleset_id` опций `combatSpellsFor` (`{ rulesetId: state.ruleset_id }`).
     ruleset_id: String,
     /// `classResourceOptionsFor(state).classResources2024` — опция листа.
     class_resources_2024: bool,
     /// `enervationContinuationActionFor(state, actor.id)` — хвост боевых действий.
     continuation: Option<Value>,
+    vitality: bool,
+    break_ice: bool,
+    clean_acid: [bool; 2],
+    evade_tentacles: bool,
+    warding_bond: bool,
+    dismiss_defenses: Vec<Value>,
+    transfer_mark: Option<Value>,
+    strike_actions: Vec<Value>,
+    flame_actions: Vec<Value>,
+    drop_prone: bool,
+    compulsion: bool,
 }
 
 impl Inputs {
     fn of(state: Option<&Value>, actor: &Value) -> Self {
         let options = state.and_then(|state| state.get("ruleset_id")).map(|ruleset| json!({ "rulesetId": ruleset }));
         Inputs {
+            core_catalog: state.is_some_and(sk_ruleset::catalog_policy::active),
             ruleset_id: sk_combat_content::combat_spells::ruleset_id_of(options.as_ref()),
             class_resources_2024: sk_combat_content::combat_actions::class_resource_options_for(state).class_resources_2024,
-            continuation: state.and_then(|state| crate::enervation_link::enervation_continuation_action_for(state, actor.get("id"), None)),
+            flame_actions: state.map(|s| crate::resolve::spell::continued::flame::cards(s, actor.get("id"))).unwrap_or_default(),
+            strike_actions: state.map(|s| crate::spells::strikes::extra_actions(s, actor.get("id"))).unwrap_or_default(),
+            transfer_mark: state.and_then(|s| crate::spells::strikes::transfer_card(s, actor.get("id"))),
+            dismiss_defenses: state.map(|s| crate::spells::defense::cards(s, actor.get("id"))).unwrap_or_default(),
+            warding_bond: state.is_some_and(|state| crate::spells::warding_bond::active(state, actor.get("id"))),
+            evade_tentacles: state.is_some_and(|s| crate::areas::overlap::tentacles(s, &sk_core::game::actor_id(actor)).is_some()),
+            clean_acid: state.map(|s| crate::spells::caustic_brew::available(s, actor)).unwrap_or_default(),
+            break_ice: state.is_some_and(|state| crate::spells::binding_ice::available(state, actor)),
+            vitality: state.is_some_and(|state| crate::spells::vitality::active(state, actor.get("id"))),
+            continuation: state.and_then(|state| {
+                crate::enervation_link::enervation_continuation_action_for(state, actor.get("id"), None)
+                    .or_else(|| crate::spells::heat_metal::action_for(state, actor.get("id"), Some(crate::spells::heat_metal::ACTION)))
+            }),
+            drop_prone: state.is_some_and(|s| sk_core::game::uses_2014(s) && sk_core::game::combat_active(s)),
+            compulsion: state.is_some_and(|state| crate::spells::compulsion::active(state, actor.get("id"))),
         }
     }
 
     fn hash_into(&self, hasher: &mut impl Hasher) {
+        self.core_catalog.hash(hasher);
         self.ruleset_id.hash(hasher);
         self.class_resources_2024.hash(hasher);
+        self.evade_tentacles.hash(hasher);
+        self.break_ice.hash(hasher);
+        self.clean_acid.hash(hasher);
+        self.vitality.hash(hasher);
+        self.warding_bond.hash(hasher);
+        for card in &self.flame_actions { hash_value(card, hasher); }
+        for card in &self.strike_actions { hash_value(card, hasher); }
+        if let Some(card) = &self.transfer_mark { hash_value(card, hasher); }
+        for card in &self.dismiss_defenses { hash_value(card, hasher); }
+        self.drop_prone.hash(hasher);
+        self.compulsion.hash(hasher);
         match &self.continuation {
             Some(action) => {
                 1u8.hash(hasher);
@@ -128,7 +178,11 @@ impl Entry {
         self.spells
             .get_or_init(|| {
                 let options = Value::String(self.inputs.ruleset_id.clone());
-                Arc::new(Value::Array(sk_combat_content::combat_spells::combat_spells_for(Some(&self.actor), Some(&options))))
+                let mut spells = sk_combat_content::combat_spells::combat_spells_for(Some(&self.actor), Some(&options));
+                if self.inputs.core_catalog {
+                    spells.retain(|spell| spell["id"].as_str().is_some_and(|id| sk_combat_content::combat_spells::core_policy::spell_allowed(&self.actor, id)));
+                }
+                Arc::new(Value::Array(spells))
             })
             .clone()
     }
@@ -137,8 +191,46 @@ impl Entry {
         self.actions
             .get_or_init(|| {
                 let mut actions = sk_combat_content::combat_actions::combat_actions_for(Some(&self.actor));
+                if sk_core::game::has_feat_for_ruleset(&self.inputs.ruleset_id, Some(&self.actor), "dual-wielder") {
+                    let paired = sk_items::item_catalog::paired_off_hand(Some(&self.actor), true).is_some();
+                    actions.retain(|action| action["id"] != "offhand-attack" || paired);
+                    if let Some(card) = actions.iter_mut().find(|action| action["id"] == "offhand-attack") {
+                        card["description"] = json!("После действия Атака ударьте одноручным оружием второй руки за бонусное действие. Положительный модификатор урона даёт только стиль «Сражение двумя оружиями».");
+                    }
+                }
+                if self.inputs.core_catalog {
+                    actions.retain(|action| action["category"] == "common" || action["id"].as_str().is_some_and(sk_ruleset::catalog_policy::class_action));
+                }
+                actions.extend(crate::combat::polearm::card(&self.inputs.ruleset_id, Some(&self.actor)));
                 if let Some(continuation) = &self.inputs.continuation {
                     actions.push(continuation.clone());
+                }
+                actions.extend(self.inputs.dismiss_defenses.iter().cloned());
+                actions.extend(self.inputs.transfer_mark.iter().cloned());
+                actions.extend(self.inputs.strike_actions.iter().cloned());
+                actions.extend(self.inputs.flame_actions.iter().cloned());
+                if self.inputs.warding_bond {
+                    actions.push(crate::spells::warding_bond::card());
+                }
+                if self.inputs.evade_tentacles {
+                    actions.push(crate::areas::overlap::escape_card());
+                }
+                for (id, available) in crate::spells::caustic_brew::ACTIONS.into_iter().zip(self.inputs.clean_acid) {
+                    if available {
+                        actions.push(crate::spells::caustic_brew::card(id));
+                    }
+                }
+                if self.inputs.break_ice {
+                    actions.push(crate::spells::binding_ice::card());
+                }
+                if self.inputs.vitality {
+                    actions.extend(crate::spells::vitality::cards());
+                }
+                if self.inputs.drop_prone {
+                    actions.push(drop_prone_card());
+                }
+                if self.inputs.compulsion {
+                    actions.extend(crate::spells::compulsion::cards());
                 }
                 Arc::new(Value::Array(actions))
             })
@@ -149,7 +241,31 @@ impl Entry {
         self.sheet
             .get_or_init(|| {
                 let options = sk_combat_content::combat_actions::ClassResourceOptions { class_resources_2024: self.inputs.class_resources_2024 }.to_value();
-                Arc::new(sk_character::character_lifecycle::derive_character_sheet(Some(&self.actor), Some(&options)).unwrap_or(Value::Null))
+                let mut sheet = sk_character::character_lifecycle::derive_character_sheet(Some(&self.actor), Some(&options)).unwrap_or(Value::Null);
+                if self.inputs.core_catalog {
+                    use sk_combat_content::combat_spells::core_policy::resource_allowed;
+                    if let Some(resources) = sheet.get_mut("class_resources") {
+                        for key in ["maximums", "recovery"] {
+                            if let Some(map) = resources.get_mut(key).and_then(Value::as_object_mut) {
+                                map.retain(|id, _| resource_allowed(id));
+                            }
+                        }
+                        for rest in ["short", "long"] {
+                            if let Some(entries) = resources.get_mut("by_rest").and_then(|by_rest| by_rest.get_mut(rest)).and_then(Value::as_array_mut) {
+                                entries.retain(|item| item.as_str().is_some_and(resource_allowed));
+                            }
+                        }
+                    }
+                }
+                if sk_core::game::has_feat_for_ruleset(&self.inputs.ruleset_id, Some(&self.actor), "dual-wielder")
+                    && sk_items::item_catalog::paired_off_hand(Some(&self.actor), true).is_some()
+                {
+                    if let Some(value) = sheet["armor_class"]["value"].as_i64() {
+                        sheet["armor_class"]["value"] = json!(value + 1);
+                        sheet["armor_class"]["dual_wielder_bonus"] = json!(1);
+                    }
+                }
+                Arc::new(sheet)
             })
             .clone()
     }

@@ -345,6 +345,33 @@ fn strict_v1_importer_returns_safe_fields() {
 }
 
 #[test]
+fn halfling_appearance_changes_only_the_figure_in_import_and_replay() {
+    let mut document = import_document(json!({ "species": "Полурослик", "baseSpeed": 25 }));
+    document["character"]["abilityGeneration"]["speciesOptionId"] = json!("halfling");
+    let old = parse(&document).unwrap();
+    let slot = create_character_slot(Some(&json!("slot")), None).unwrap();
+    let seed = json!({ "players": [slot], "mechanics": { "combat": { "active": false } } });
+    let replay = |parsed: &ParsedImport| {
+        let command = json!({ "command_type": "ImportCharacter", "actor_id": "slot", "patch": parsed.patch });
+        apply_character_lifecycle_event(&seed, &character_import_event(Some(&command)).unwrap()).unwrap()
+    };
+    let original = replay(&old);
+    assert!(original["players"][0].get("appearanceV1").is_none());
+    document["character"]["appearanceV1"] = json!({
+        "version": 1, "heightCm": 175, "face": "broad", "build": "sturdy", "hair": "swept",
+        "beard": "none", "skinTone": "honey", "eyeColor": "green", "hairColor": "copper"
+    });
+    assert_eq!(parse(&document).unwrap_err().code.as_deref(), Some("IMPORT_APPEARANCE_INVALID"));
+    document["character"]["appearanceV1"]["heightCm"] = json!(95);
+    let customized = parse(&document).unwrap();
+    assert_eq!(customized.sheet, old.sheet);
+    let mut restored = replay(&customized);
+    let removed = restored["players"][0].as_object_mut().unwrap().shift_remove("appearanceV1");
+    assert_eq!(removed.as_ref(), document["character"].get("appearanceV1"));
+    assert_eq!(restored, original);
+}
+
+#[test]
 fn import_fills_role_of_empty_slot_only() {
     let parsed = parse(&import_document(json!({}))).unwrap();
     let event = character_import_event(Some(&json!({ "command_type": "ImportCharacter", "actor_id": "slot", "patch": parsed.patch }))).unwrap();
@@ -671,4 +698,45 @@ fn recorded_wizard_simple_weapon_event_still_replays() {
 fn missing_event_actor_names_the_event_type() {
     let error = apply_character_lifecycle_event(&json!({ "players": [] }), &json!({ "event_type": "CharacterImported", "target_ids": ["nobody"] })).unwrap_err();
     assert_eq!((error.code(), error.message.as_str()), (Some("ACTOR_NOT_FOUND"), "Событие CharacterImported ссылается на отсутствующего героя"));
+}
+
+#[test]
+fn modern_subclasses_are_versioned_on_import_without_changing_recorded_events() {
+    let state = slot_state(json!({}));
+    let validated = import_into(&state, fighter_document(json!({})), player()).unwrap();
+    let mut event = character_import_event(Some(&validated)).unwrap();
+    let after = apply_character_lifecycle_event(&state, &event).unwrap();
+    assert_eq!(after["players"][0]["subclassCatalogVersion"], "phb-2024-v1");
+    assert_eq!(after, apply_character_lifecycle_event(&state, &event).unwrap());
+    event["payload"].as_object_mut().unwrap().shift_remove("subclass_catalog_version");
+    let old = apply_character_lifecycle_event(&state, &event).unwrap();
+    assert!(old["players"][0].get("subclassCatalogVersion").is_none());
+
+    let modern = character_creation_catalog("srd_5_2_1").unwrap();
+    let classic = character_creation_catalog("dnd_5e_2014").unwrap();
+    let count = |catalog: &Value| catalog["classes"].as_array().unwrap().iter().map(|class| class["subclasses"].as_array().unwrap().len()).sum::<usize>();
+    assert_eq!(count(&modern), 70);
+    assert_eq!(count(&classic), 114);
+    for class in modern["classes"].as_array().unwrap() {
+        assert_eq!(class["subclass_level"], 3);
+        assert!(class["subclasses"].as_array().unwrap().iter().all(|option| option["mechanicsSupport"] == "ruling-only"));
+    }
+}
+
+#[test]
+fn phb_equipment_revision_keeps_the_recorded_explorers_pack() {
+    let mut document = phb_wizard_document("sage", json!([]), json!(["giant", "gnomish"]), "quarterstaff", wizard_spells(&WIZARD_SPELLS));
+    document["character"]["starterEquipmentChoices"]["pack"] = json!(["explorers-pack"]);
+    let state = slot_state(json!({ "ruleset_id": "dnd_5e_2014" }));
+    let command = import_into(&state, document, player()).expect("новый герой");
+    let mut event = character_import_event(Some(&command)).expect("событие");
+    assert_eq!(event["payload"]["phb_equipment_revision"], 2);
+    for (weight, rope) in [(59, 10), (55, 5)] {
+        let after = apply_character_lifecycle_event(&state, &event).expect("повтор");
+        let items = after["players"][0]["inventory"].as_array().expect("инвентарь");
+        let pack = items.iter().find(|item| item["catalog_id"] == "srd_5_2_1:explorers-pack").expect("набор");
+        assert_eq!(pack["weight"], weight);
+        assert!(pack["contents"].as_array().unwrap().iter().any(|item| item["name"] == "Пеньковая верёвка, 50 футов" && item["weight"] == rope));
+        event["payload"].as_object_mut().unwrap().shift_remove("phb_equipment_revision");
+    }
 }

@@ -32,7 +32,9 @@ function expectStatus(result, status = 200) {
 function clericDocument(name) {
   const baseScores = { str: 10, dex: 12, con: 13, int: 8, wis: 15, cha: 14 }
   return { schema: 'skazanie.character', schema_version: 1, character: {
-    character: name, characterClass: 'cleric', subclass: 'Домен жизни', species: 'Человек', background: 'Прислужник', backgroundId: 'acolyte', phbCreation: { schema_version: 1, classChoices: { subclass: 'Домен жизни' } },
+    // Домен без дополнительного лечения. У жреца Жизни с 6-го уровня
+    // «Благословенный целитель» даёт отдельное событие HealingApplied.
+    character: name, characterClass: 'cleric', subclass: 'Домен обмана', species: 'Человек', background: 'Прислужник', backgroundId: 'acolyte', phbCreation: { schema_version: 1, classChoices: { subclass: 'Домен обмана' } },
     level: 1, experience: 0,
     abilities: Object.fromEntries(Object.entries(baseScores).map(([id, value]) => [id, value + 1])),
     abilityGeneration: { policyId: 'skazanie.character-abilities.dnd-5e-2014', policyVersion: 2,
@@ -84,7 +86,7 @@ async function acquireCleric(api, t) {
     expectStatus(await api.command(cookie, `${prefix}-import`, { command_type: 'ImportCharacter', actor_id: actorId, document: clericDocument(name) }))
     let state = expectStatus(await api.request(`/api/rooms/${CAMPAIGN}`, { cookie })).state
     state = expectStatus(await api.command(cookie, `${prefix}-choices-1`, { command_type: 'SetCharacterChoices', actor_id: actorId,
-      subclass: cleric.subclasses[0]?.name ?? '', class_skill_proficiencies: ['insight', 'religion'], selected_feature_ids: [] })).authoritative_state
+      subclass: state.players.find((entry) => entry.id === actorId)?.subclass, class_skill_proficiencies: ['insight', 'religion'], selected_feature_ids: [] })).authoritative_state
     state = expectStatus(await api.command(cookie, `${prefix}-spells-0`, { command_type: 'SetSpellSelections', actor_id: actorId,
       known_spell_ids: cantripsForLevel(1), prepared_spell_ids: ['healing-word'] })).authoritative_state
     for (let expectedLevel = 1; expectedLevel <= 10; expectedLevel += 1) {

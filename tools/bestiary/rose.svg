@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400">
+<defs>
+<radialGradient id="warm"><stop stop-color="#fff5ce"/><stop offset=".81" stop-color="#f8dfa2" stop-opacity=".47"/><stop offset="1" stop-color="#b88c48" stop-opacity=".2"/></radialGradient>
+<g id="tip" stroke="#99642d" stroke-width=".8"><path d="M200 1l4 15 15 4-15 4-4 26-4-26-15-4 15-4Z" fill="#eddbb6"/><path fill="#99642d" d="M200 1v49l-4-26 4-4-4-4zM181 20h38l-15-4-4 4-4-4z"/><circle cx="186" cy="15" r="1.4"/><circle cx="214" cy="15" r="1.4"/></g>
+<g id="half"><use href="#tip"/><use href="#tip" transform="rotate(90 200 200)"/><path fill="#99642d" d="M200 7l4 11-4 14-4-14z" transform="rotate(45 200 200)"/><path fill="#99642d" d="M200 7l4 11-4 14-4-14z" transform="rotate(135 200 200)"/></g>
+</defs>
+<circle fill="url(#warm)" cx="200" cy="200" r="181"/>
+<g opacity=".45">
+<g fill="none" stroke="#99642d"><circle cx="200" cy="200" r="181" stroke-width=".88"/><circle cx="200" cy="200" r="177" stroke-width=".6"/><circle cx="200" cy="200" r="172" stroke-dasharray=".9 8.106" stroke-width="5"/><circle cx="200" cy="200" r="154" stroke-width=".38"/></g>
+<use href="#half"/><use href="#half" transform="rotate(180 200 200)"/>
+</g></svg>

@@ -208,12 +208,25 @@ test('все 12 body armor GLB проходят реальный loader и мо�
       off_hand: { model_key: 'shield' },
       'ring-protection': { model_key: 'ring', variant: 'enchanted' },
       'ring-fire-resistance': { model_key: 'ring', variant: 'enchanted' },
+      'ring-platinum': { model_key: 'ring' },
       cloak: { model_key: 'cloak', variant: 'enchanted' },
       brooch: { model_key: 'brooch', variant: 'enchanted' },
     })
     assert.equal(controller.status, 'ready')
     assert.ok(actor.getObjectByName('equipment-main_hand-longsword-flaming'))
     assert.ok(actor.getObjectByName('equipment-off_hand-shield-default'))
+    const platinum = actor.getObjectByName('equipment-ring-platinum-ring-default')
+    assert.ok(platinum)
+    assert.equal(platinum.userData.visualVariantApplied, 'default')
+    let materials = 0
+    platinum.traverse(node => {
+      if (!node.isMesh) return
+      for (const material of [node.material].flat()) {
+        assert.equal(material.emissive.getHex(), 0)
+        materials++
+      }
+    })
+    assert.ok(materials > 0)
     assert.ok(actor.getObjectByName('equipment-ring-protection-ring-enchanted'))
     assert.ok(actor.getObjectByName('equipment-ring-fire-resistance-ring-enchanted'))
     // Плащ — полотно от плеч до колен на кости груди, а не коробки на спине.

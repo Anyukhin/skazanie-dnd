@@ -17,6 +17,7 @@
 
 import type { BoardContext2D, BoardScene } from './board-render'
 import type { BoardPoint, SpellAnimationCue } from './combat-animation'
+import { glint, glowSpot, paintPath, type LightBrush } from './spell-light-2d'
 import { revealedAt } from './tactical-map-client'
 import { actorFootprintCells } from './tactical-ui'
 import {
@@ -187,11 +188,6 @@ type Glowing = BoardContext2D & { shadowBlur: number; shadowColor: string }
 /** Тень холста — настоящее размытое свечение; поддельный контекст тестов её не имеет. */
 const canBlur = (context: BoardContext2D): context is Glowing => typeof context.shadowBlur === 'number'
 
-function rgba(hex: string, alpha: number) {
-  const value = Number.parseInt(hex.slice(1), 16)
-  return `rgba(${(value >> 16) & 255},${(value >> 8) & 255},${value & 255},${clamp01(alpha)})`
-}
-
 /** Свечение ломаной: широкий ореол, голубое тело и белое ядро одним путём. */
 function glowStroke(context: BoardContext2D, points: readonly Point[], cell: number, intensity: number, scale: number, detail: SpellEffectDetail, upTo?: number) {
   if (intensity < .02 || points.length < 2) return
@@ -223,28 +219,63 @@ function glowStroke(context: BoardContext2D, points: readonly Point[], cell: num
   }
 }
 
-/** Мягкое пятно света: радиальный спад, без градиента — слои убывающего радиуса. */
-function glowSpot(context: BoardContext2D, at: Point, radius: number, color: string, alpha: number) {
-  if (alpha < .02 || radius < .5) return
-  if (context.createRadialGradient) {
-    const gradient = context.createRadialGradient(at.x, at.y, 0, at.x, at.y, radius)
-    gradient.addColorStop(0, rgba(color, 1))
-    gradient.addColorStop(.35, rgba(color, .45))
-    gradient.addColorStop(1, rgba(color, 0))
-    context.fillStyle = gradient
-    context.globalAlpha = clamp01(alpha)
-    context.beginPath()
-    context.arc(at.x, at.y, radius, 0, TAU)
-    context.fill()
-    return
+/** В отличие от области, дуга между двумя целями закреплена с обеих сторон. */
+export function drawLightningArc(
+  brush: LightBrush, start: Point, end: Point, t: number, hold: number, index: number, connected: boolean, chain: boolean,
+) {
+  const { context, cell, detail } = brush
+  const length = Math.hypot(end.x - start.x, end.y - start.y)
+  const direction = { x: (end.x - start.x) / (length || 1), y: (end.y - start.y) / (length || 1) }
+  const axis = { start, end, length, direction, normal: { x: -direction.y, y: direction.x } }
+  const seed = index * 7109 + (chain ? 731 : 515)
+  const phase = t * 11
+  const pulse = .76 + .24 * Math.sin(phase * Math.PI) ** 2
+  const shape = (frame: number) => lightningBoltPath(axis, cell, seed + frame * 1753)
+  const a = shape(Math.floor(phase)), b = shape(Math.floor(phase) + 1)
+  const blend = smoothstep(.5, 1, phase % 1)
+  const trunk = a.map((p, i) => i === a.length - 1 ? end : ({
+    x: p.x + (b[i].x - p.x) * blend,
+    y: p.y + (b[i].y - p.y) * blend,
+  }))
+  const intensity = pulse * hold
+  if (length > cell * .08 && intensity > .01) {
+    if (detail === 'full') {
+      floorGlow(context, axis, cell, .62 * intensity, detail)
+      b[b.length - 1] = end
+      strokePath(context, b)
+      paintPath(context, '#923dff', intensity * .6, cell * .059)
+      paintPath(context, '#bca2ff', intensity * .82, cell * .017)
+    }
+    const count = detail === 'minimal' ? 1 : Math.min(chain ? 6 : 3, Math.ceil(length / cell))
+    for (const branch of lightningBranches(axis, trunk, cell, seed, count)) {
+      // Ветви гаснут к кончикам. Они не указывают на дополнительные цели.
+      strokePath(context, branch)
+      paintPath(context, '#604cff', intensity * .43, cell * .07)
+      paintPath(context, BODY, intensity * .64, cell * .018)
+      strokePath(context, branch, 3)
+      paintPath(context, '#7edcff', intensity * .65, cell * .028)
+    }
+    strokePath(context, trunk)
+    paintPath(context, '#303aff', intensity * .33, cell * .25)
+    paintPath(context, '#0f8bff', intensity * .66, cell * .113)
+    paintPath(context, BODY, intensity * .9, cell * .061)
+    paintPath(context, CORE, intensity, cell * .026)
+    glowSpot(context, start, cell * .68, HALO, intensity * .46)
   }
-  context.fillStyle = color
-  for (const [scale, weight] of [[1, .14], [.6, .28], [.3, .6]] as const) {
-    context.globalAlpha = clamp01(alpha * weight)
-    context.beginPath()
-    context.arc(at.x, at.y, radius * scale, 0, TAU)
-    context.fill()
+  if (!connected) return
+  const fade = 1 - smoothstep(.73, 1, t)
+  glowSpot(context, end, cell * (1.1 + .21 * pulse), HALO, .64 * fade)
+  glowSpot(context, end, cell * .32, BODY, .46 * pulse * fade)
+  const next = random(seed)
+  context.beginPath()
+  for (let i = 0; i < (detail === 'full' ? 18 : 8); i++) {
+    const age = (t * 2.4 + next()) % 1
+    const angle = next() * TAU
+    const radius = cell * (.25 + age * (.31 + next() * .69))
+    const p = { x: end.x + radius * Math.cos(angle), y: end.y + radius * Math.sin(angle) }
+    glint(context, p, cell * .18 * Math.sin(age * Math.PI), angle, .19)
   }
+  paintPath(context, '#b4eaff', fade * .93)
 }
 
 /** Голубое свечение пола вдоль полосы — мягкая лента поперёк оси, а не плитки клеток. */

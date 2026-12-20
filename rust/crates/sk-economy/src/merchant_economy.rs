@@ -14,6 +14,11 @@
 //! (`bargains[actorId]`, `vitals[npcId]`, реестр оценок) на ключах прототипа
 //! ведут себя как отсутствующие, как и в JS.
 
+pub mod stormberg;
+
+mod customer;
+pub use customer::{customer_for, quote_merchant_buy_unit_for, quote_merchant_sell_unit_for, quote_merchant_service_for, CUSTOMER_TRADE_VERSION};
+
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{json, Map, Value};
@@ -122,6 +127,11 @@ const MERCHANT_NOT_PRESENT: &str = "Торговец находится в др�
 /// единственная проверка, может ли торговец сейчас принимать сделки — лавка,
 /// человек на карте (расписание, жизнь, плен) и розыск отряда.
 pub fn merchant_trade_availability_for(state: &Value, merchant_or_id: Option<&Value>, allow_remote: bool) -> TradeAvailability {
+    merchant_trade_availability_for_actor(state, merchant_or_id, allow_remote, "")
+}
+
+/// Участники одного отряда могут иметь разную историю с законом.
+pub fn merchant_trade_availability_for_actor(state: &Value, merchant_or_id: Option<&Value>, allow_remote: bool, actor: &str) -> TradeAvailability {
     let merchant = if is_object_like(merchant_or_id) { merchant_or_id } else { find_merchant(state, merchant_or_id) };
     let Some(merchant) = merchant else {
         return TradeAvailability::closed("MERCHANT_NOT_FOUND", "Торговец не найден");
@@ -160,7 +170,10 @@ pub fn merchant_trade_availability_for(state: &Value, merchant_or_id: Option<&Va
         return TradeAvailability::closed("MERCHANT_UNAVAILABLE", MERCHANT_UNAVAILABLE);
     }
 
-    let standing = reputation_standing_for(state, &Value::String(merchant_id));
+    let merchant = Value::String(merchant_id);
+    let standing = if actor.is_empty() { reputation_standing_for(state, &merchant) } else {
+        sk_society::reputation_policy::reputation_standing_for_actor(state, &merchant, actor)
+    };
     if js::is_false(standing.get("trade_available")) {
         let reason = if js::truthy(standing.get("trade_refusal_reason")) { js::s(standing.get("trade_refusal_reason")) } else { "Торговец отказывается иметь дело с отрядом".to_string() };
         return TradeAvailability::closed("TRADE_REFUSED_BY_WANTED_LEVEL", reason);
@@ -300,6 +313,11 @@ pub fn inventory_stack_key(input: Option<&Value>) -> String {
     let mut descriptor = Map::new();
     descriptor.insert("catalog_id".into(), if catalog_id.is_empty() { Value::Null } else { json!(catalog_id) });
     descriptor.insert("base_price_cp".into(), json!(base_price_cp));
+    if catalog_id == sk_items::item_catalog::PORTRAIT_STATUETTE {
+        if let Some(owner) = source.get("portrait_actor_id").and_then(Value::as_str) {
+            descriptor.insert("portrait_actor_id".into(), json!(owner));
+        }
+    }
     descriptor.insert("name".into(), json!(clean_text(source.get("name"), 120, "Предмет")));
     descriptor.insert("type".into(), json!(normalize_inventory_item_type(source.get("type"))));
     descriptor.insert("weight".into(), num(weight_of(source.get("weight"))));
@@ -307,6 +325,10 @@ pub fn inventory_stack_key(input: Option<&Value>) -> String {
     descriptor.insert("description".into(), json!(clean_text(source.get("description"), 1_000, "")));
     descriptor.insert("properties".into(), json!(clean_text(source.get("properties"), 500, "")));
     descriptor.insert("combat".into(), object_or_null("combat"));
+    // При передаче не смешиваем вещи с разными сроками действия.
+    if source.get("conjured_item_version") == Some(&json!(1)) {
+        descriptor.insert("conjured".into(), json!([source.get("source_spell_id"), source.get("expires_at_seconds")]));
+    }
     if !passive_effects.is_empty() {
         descriptor.insert("passive_effects".into(), Value::Array(passive_effects));
     }
@@ -314,6 +336,13 @@ pub fn inventory_stack_key(input: Option<&Value>) -> String {
         descriptor.insert("recharge".into(), recharge);
     }
     descriptor.insert("charges".into(), object_or_null("charges"));
+    // Наполненный бурдюк остаётся отдельной вещью. При покупке или
+    // частичной передаче стопки запас не переходит в пустую тару.
+    if source.get("water_filled").and_then(Value::as_u64).is_some_and(|n| n > 0)
+        || source.get("contents").and_then(Value::as_array).is_some_and(|parts| parts.iter().any(|p| p["water_filled"].as_u64().is_some_and(|n| n > 0)))
+    {
+        descriptor.insert("filled_container".into(), source.get("id").cloned().unwrap_or(Value::Null));
+    }
     descriptor.insert("requires_attunement".into(), if js::is_true(source.get("requires_attunement")) { json!(true) } else { Value::Null });
     descriptor.insert("attuned_to".into(), if js::present(source.get("attuned_to")) { json!(clean_id(source.get("attuned_to"), "")) } else { Value::Null });
     descriptor.insert("sellable".into(), if js::is_false(source.get("sellable")) { json!(false) } else { Value::Null });
@@ -366,6 +395,11 @@ pub fn normalize_inventory_item(input: Option<&Value>, options: InventoryItemOpt
     item.insert("id".into(), json!(clean_id(coalesce(source.get("item_id"), source.get("id")), options.id_fallback)));
     if !catalog_id.is_empty() {
         item.insert("catalog_id".into(), json!(catalog_id));
+        if catalog_id == sk_items::item_catalog::PORTRAIT_STATUETTE {
+            if let Some(owner) = source.get("portrait_actor_id").and_then(Value::as_str) {
+                item.insert("portrait_actor_id".into(), json!(owner));
+            }
+        }
     }
     if js::present(source.get("catalog_schema_version")) {
         item.insert("catalog_schema_version".into(), json!(clean_text(source.get("catalog_schema_version"), 120, ITEM_CATALOG_SCHEMA_VERSION)));
@@ -436,6 +470,10 @@ pub fn normalize_inventory_item(input: Option<&Value>, options: InventoryItemOpt
         item.insert("base_price_cp".into(), json!(resolved_price));
     }
     item.insert("origin".into(), json!(normalize_item_origin_kind(source.get("origin"), DEFAULT_ITEM_ORIGIN_KIND)));
+
+    if let Some(paid) = source.get("purchase_unit_cp").and_then(Value::as_i64).filter(|n| *n > 0) {
+        item.insert("purchase_unit_cp".into(), json!(paid));
+    }
 
     // Метаданные компонентов принадлежат каталогу, а не полю импорта.
     if !field("spellcasting_focus").is_some_and(Value::is_array) {
@@ -542,6 +580,19 @@ pub fn resolve_catalog_base_price_cp(input: Option<&Value>) -> i64 {
     resolve_catalog_price(input).and_then(|price| price.get("base_price_cp").and_then(Value::as_i64)).unwrap_or(0)
 }
 
+/// Снаряжение из городского каталога продаётся только на городских прилавках.
+pub fn trade_catalog_price(merchant: Option<&Value>, item: Option<&Value>) -> Option<Value> {
+    resolve_catalog_price(item).or_else(|| {
+        let mut price = stormberg::city_item(merchant?.get("id")?.as_str()?, item?.get("catalog_id")?.as_str()?)?.clone();
+        price["provenance"] = json!("catalog");
+        Some(price)
+    })
+}
+
+fn trade_base(merchant: Option<&Value>, item: Option<&Value>) -> i64 {
+    trade_catalog_price(merchant, item).and_then(|price| price["base_price_cp"].as_i64()).unwrap_or_default()
+}
+
 fn is_fingerprint(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
@@ -586,8 +637,8 @@ pub fn trusted_stock_appraisal_for(stock: Option<&Value>) -> Option<Value> {
     trusted_appraisal_record(get(stock, "appraisal"), stock, None)
 }
 
-fn trusted_base_price_cp(item: Option<&Value>, appraisal: Option<&Value>) -> i64 {
-    let catalog = resolve_catalog_base_price_cp(item);
+fn trusted_base_price_cp(merchant: Option<&Value>, item: Option<&Value>, appraisal: Option<&Value>) -> i64 {
+    let catalog = trade_base(merchant, item);
     if catalog != 0 {
         return catalog;
     }
@@ -798,7 +849,7 @@ pub fn normalize_merchant(input: Option<&Value>, index: usize) -> Value {
         candidate.insert("catalog_id".into(), json!(catalog_id));
         let candidate = Value::Object(candidate);
         let stock_appraisal = trusted_stock_appraisal_for(Some(&candidate));
-        let mut base_price = resolve_catalog_base_price_cp(Some(&candidate));
+        let mut base_price = trade_base(input, Some(&candidate));
         if base_price == 0 {
             base_price = stock_appraisal.as_ref().map_or(0, |appraisal| int_of(appraisal, "base_price_cp"));
         }
@@ -914,6 +965,7 @@ pub fn create_starter_merchant(options: Option<&Value>) -> Value {
 pub fn find_merchant<'a>(state: &'a Value, merchant_id: Option<&Value>) -> Option<&'a Value> {
     let expected = clean_id(merchant_id, "");
     array(get(Some(state), "merchants")).iter().find(|merchant| js::string(get(Some(merchant), "id")) == expected)
+        .or_else(|| stormberg::initial_shop(state, &expected))
 }
 
 /// `bargainFor(merchant, actorId)`: итог торга этого героя или `None`.
@@ -999,10 +1051,10 @@ pub fn merchant_service_proposal(state: &Value, merchant_id: Option<&Value>, act
     if !js::truthy(service.get("available")) {
         return None;
     }
-    if !merchant_trade_availability_for(state, Some(merchant), js::is_false(service.get("requires_presence"))).can_trade {
+    if !merchant_trade_availability_for_actor(state, Some(merchant), js::is_false(service.get("requires_presence")), &js::s(actor_id)).can_trade {
         return None;
     }
-    let quote = quote_merchant_service(Some(merchant), actor.get("id"), Some(service), None)?;
+    let quote = quote_merchant_service_for(state, Some(merchant), actor.get("id"), Some(service), None)?;
     let balance_cp = currency_to_copper(actor.get("currency"));
     let price_cp = quote["price_cp"].as_f64().unwrap_or(0.0);
     let mut proposal = Map::new();
@@ -1158,8 +1210,8 @@ pub fn apply_merchant_restock_plan(merchant: Option<&Value>, plan: Option<&Value
 // Котировки
 // ---------------------------------------------------------------------------
 
-fn stock_base_price(stock_entry: Option<&Value>) -> i64 {
-    let catalog = resolve_catalog_base_price_cp(stock_entry);
+fn stock_base_price(merchant: Option<&Value>, stock_entry: Option<&Value>) -> i64 {
+    let catalog = trade_base(merchant, stock_entry);
     if catalog != 0 {
         return catalog;
     }
@@ -1169,7 +1221,7 @@ fn stock_base_price(stock_entry: Option<&Value>) -> i64 {
 /// `quoteMerchantBuyUnit(merchant, actorId, stockEntry, reputationBps)`:
 /// цена покупки одной единицы (вверх, не меньше 1 мм).
 pub fn quote_merchant_buy_unit(merchant: Option<&Value>, actor_id: Option<&Value>, stock_entry: Option<&Value>, reputation_bps: Option<&Value>) -> Option<Value> {
-    let base = stock_base_price(stock_entry);
+    let base = stock_base_price(merchant, stock_entry);
     if base == 0 {
         return None;
     }
@@ -1188,7 +1240,7 @@ pub fn quote_merchant_buy_unit(merchant: Option<&Value>, actor_id: Option<&Value
 /// stolenDiscountBps)`: выкуп одной единицы (вниз, не меньше 1 мм). Скидка
 /// скупщика за краденое — отдельное слагаемое, а не добавка к репутации.
 pub fn quote_merchant_sell_unit(merchant: Option<&Value>, actor_id: Option<&Value>, item: Option<&Value>, appraisal: Option<&Value>, reputation_bps: Option<&Value>, stolen_discount_bps: Option<&Value>) -> Option<Value> {
-    let base = trusted_base_price_cp(item, appraisal);
+    let base = trusted_base_price_cp(merchant, item, appraisal);
     if base == 0 {
         return None;
     }
@@ -1256,6 +1308,10 @@ fn story_locked(item: Option<&Value>) -> bool {
 
 /// `sellability(item, appraisal)`: можно ли продать вещь и почему нет.
 pub fn sellability(item: Option<&Value>, appraisal: Option<&Value>) -> Sellability {
+    sellability_for(None, item, appraisal)
+}
+
+pub fn sellability_for(merchant: Option<&Value>, item: Option<&Value>, appraisal: Option<&Value>) -> Sellability {
     let refuse = |reason| Sellability { can_sell: false, reason: Some(reason) };
     if !js::truthy(item) || !is_object_like(item) {
         return refuse("Предмет не найден");
@@ -1269,14 +1325,14 @@ pub fn sellability(item: Option<&Value>, appraisal: Option<&Value>) -> Sellabili
     if story_locked(item) {
         return refuse("Сюжетный предмет нельзя продать");
     }
-    if trusted_base_price_cp(item, appraisal) == 0 {
+    if trusted_base_price_cp(merchant, item, appraisal) == 0 {
         return refuse("Предмет нужно сначала оценить у торговца");
     }
     Sellability { can_sell: true, reason: None }
 }
 
-fn stock_price_provenance(stock: &Value) -> Value {
-    match resolve_catalog_price(Some(stock)).and_then(|price| price.get("provenance").filter(|value| !value.is_null()).cloned()) {
+fn stock_price_provenance(merchant: &Value, stock: &Value) -> Value {
+    match trade_catalog_price(Some(merchant), Some(stock)).and_then(|price| price.get("provenance").filter(|value| !value.is_null()).cloned()) {
         Some(provenance) => provenance,
         None if trusted_stock_appraisal_for(Some(stock)).is_some() => json!("server_appraisal_policy"),
         None => Value::Null,
@@ -1301,8 +1357,8 @@ pub fn public_merchant_for(merchant: &Value) -> Value {
             for key in ["stock_id", "catalog_id", "name", "type", "quantity"] {
                 copy_field(&mut entry, key, stock.get(key));
             }
-            entry.insert("base_price_cp".into(), json!(stock_base_price(Some(stock))));
-            entry.insert("price_provenance".into(), stock_price_provenance(stock));
+            entry.insert("base_price_cp".into(), json!(stock_base_price(Some(merchant), Some(stock))));
+            entry.insert("price_provenance".into(), stock_price_provenance(merchant, stock));
             for key in ["weight", "rarity", "description", "properties", "image", "imagePosition"] {
                 copy_field(&mut entry, key, stock.get(key));
             }
@@ -1356,7 +1412,7 @@ pub fn merchant_view_for(state: &Value, merchant_id: Option<&Value>, actor_id: O
     let balance_cp = currency_to_copper(actor.get("currency"));
     let merchant_purse_cp = normalize_merchant_purse_cp(merchant.get("purse_cp"), None);
     let bargain = bargain_for(Some(merchant), actor_id_value);
-    let standing = reputation_standing_for(state, &json!(js::s(merchant.get("id"))));
+    let standing = sk_society::reputation_policy::reputation_standing_for_actor(state, &json!(js::s(merchant.get("id"))), &expected_actor);
     let reputation = standing.get("price_adjustment_bps");
     let trade_refused = js::is_false(standing.get("trade_available"));
     let version = state_version(state);
@@ -1367,7 +1423,7 @@ pub fn merchant_view_for(state: &Value, merchant_id: Option<&Value>, actor_id: O
         .iter()
         .filter(|stock| js::number(stock.get("quantity")) > 0.0)
         .filter_map(|stock| {
-            let quote = quote_merchant_buy_unit(Some(merchant), actor_id_value, Some(stock), reputation)?;
+            let quote = quote_merchant_buy_unit_for(state, Some(merchant), actor_id_value, Some(stock), reputation)?;
             let unit = quote["unit_price_cp"].as_f64().unwrap_or(1.0);
             let max_quantity = js::min_of([js::number(stock.get("quantity")), floor_div(balance_cp as f64, unit), MAX_TRANSACTION_QUANTITY as f64]);
             let mut entry = Map::new();
@@ -1389,11 +1445,12 @@ pub fn merchant_view_for(state: &Value, merchant_id: Option<&Value>, actor_id: O
                 copy_field(&mut entry, "unavailable_reason", standing.get("trade_refusal_reason"));
             }
             entry.insert("max_quantity".into(), if trade_refused { json!(0) } else { num(max_quantity) });
-            entry.insert("price_provenance".into(), stock_price_provenance(stock));
+            entry.insert("price_provenance".into(), stock_price_provenance(merchant, stock));
             entry.insert(
                 "breakdown".into(),
                 json!({
                     "catalog_base_unit_cp": quote["base_unit_price_cp"],
+                    "customer_adjustment_percent": percent(quote["customer_adjustment_bps"].as_f64().unwrap_or(0.0)),
                     "merchant_adjustment_percent": percent(quote["merchant_adjustment_bps"].as_f64().unwrap_or(0.0)),
                     "bargain_adjustment_percent": percent(quote["bargain_adjustment_bps"].as_f64().unwrap_or(0.0)),
                     "reputation_adjustment_percent": percent(quote["reputation_adjustment_bps"].as_f64().unwrap_or(0.0)),
@@ -1419,9 +1476,9 @@ pub fn merchant_view_for(state: &Value, merchant_id: Option<&Value>, actor_id: O
             let stolen = js::s(get(Some(item), "origin")) == "stolen";
             let refuses_stolen = stolen && !merchant_is_fence;
             let discount = if stolen && merchant_is_fence { &stolen_discount } else { &zero };
-            let quote = quote_merchant_sell_unit(Some(merchant), actor_id_value, Some(item), appraisal.as_ref(), reputation, Some(discount));
-            let allowed = if refuses_stolen { Sellability { can_sell: false, reason: Some("Этот торговец не берёт чужие вещи") } } else { sellability(Some(item), appraisal.as_ref()) };
-            let catalog_price = resolve_catalog_price(Some(item));
+            let quote = quote_merchant_sell_unit_for(state, Some(merchant), actor_id_value, Some(item), appraisal.as_ref(), reputation, Some(discount));
+            let allowed = if refuses_stolen { Sellability { can_sell: false, reason: Some("Этот торговец не берёт чужие вещи") } } else { sellability_for(Some(merchant), Some(item), appraisal.as_ref()) };
+            let catalog_price = trade_catalog_price(Some(merchant), Some(item));
             let appraisal_required = catalog_price.is_none() && appraisal.is_none() && !story_locked(Some(item));
             if quote.is_none() && !js::truthy(get(Some(item), "id")) {
                 return None;
@@ -1477,6 +1534,8 @@ pub fn merchant_view_for(state: &Value, merchant_id: Option<&Value>, actor_id: O
                 if let Some(stolen) = quote.get("stolen_adjustment_bps").and_then(Value::as_f64).filter(|stolen| *stolen != 0.0) {
                     breakdown.insert("stolen_adjustment_percent".into(), percent(stolen));
                 }
+                breakdown.insert("customer_adjustment_percent".into(), percent(quote["customer_adjustment_bps"].as_f64().unwrap_or(0.0)));
+                copy_field(&mut breakdown, "resale_limit_cp", quote.get("resale_limit_cp"));
                 breakdown.insert("final_unit_price_cp".into(), quote["unit_price_cp"].clone());
                 entry.insert("breakdown".into(), Value::Object(breakdown));
             }
@@ -1488,7 +1547,7 @@ pub fn merchant_view_for(state: &Value, merchant_id: Option<&Value>, actor_id: O
     let service_quotes: Vec<Value> = array(merchant.get("services"))
         .iter()
         .filter_map(|service| {
-            let quote = quote_merchant_service(Some(merchant), actor_id_value, Some(service), reputation)?;
+            let quote = quote_merchant_service_for(state, Some(merchant), actor_id_value, Some(service), reputation)?;
             let price = quote["price_cp"].as_f64().unwrap_or(0.0);
             let mut entry = Map::new();
             entry.insert("quote_id".into(), json!(format!("service:{merchant_label}:{actor_label}:{}", js::string(quote.get("service_id")))));
@@ -1523,6 +1582,7 @@ pub fn merchant_view_for(state: &Value, merchant_id: Option<&Value>, actor_id: O
                 "breakdown".into(),
                 json!({
                     "base_price_cp": quote["base_price_cp"],
+                    "customer_adjustment_percent": percent(quote["customer_adjustment_bps"].as_f64().unwrap_or(0.0)),
                     "merchant_adjustment_percent": percent(quote["merchant_adjustment_bps"].as_f64().unwrap_or(0.0)),
                     "bargain_adjustment_percent": percent(quote["bargain_adjustment_bps"].as_f64().unwrap_or(0.0)),
                     "reputation_adjustment_percent": percent(quote["reputation_adjustment_bps"].as_f64().unwrap_or(0.0)),
@@ -1556,6 +1616,7 @@ pub fn merchant_view_for(state: &Value, merchant_id: Option<&Value>, actor_id: O
     view.insert("state_version".into(), json!(version));
     view.insert("expected_state_version".into(), json!(version));
     view.insert("merchant".into(), public_merchant_for(merchant));
+    view.insert("customer".into(), customer_for(state, Some(merchant), actor_id_value));
     view.insert("actor_id".into(), json!(actor_label));
     view.insert("balance".into(), balance);
     view.insert("balance_cp".into(), json!(balance_cp));

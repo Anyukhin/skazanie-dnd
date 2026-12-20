@@ -26,6 +26,13 @@ pub const OPENING_STRIKE_COMMAND_TYPES: [&str; 4] = ["MakeAttack", "MakeAreaAtta
 /// `HARMFUL_SPELL_KINDS`: виды заклинаний, которые открывают бой.
 pub const HARMFUL_SPELL_KINDS: [&str; 6] = ["attack", "damage", "area-damage", "save", "area-save", "debuff"];
 
+/// Сгенерированный вид у неподдержанного долгого заклинания не даёт
+/// основания начинать бой. Обычная проверка назовёт причину отказа карточки.
+pub(crate) fn blocked_long_cast(state: &Value, spell: &Value) -> bool {
+    sk_core::game::uses_2014(state) && spell["actionType"] == "long_cast"
+        && !sk_core::MechanicsSupport::executable(spell.get("mechanicsSupport"))
+}
+
 fn at<'a>(value: Option<&'a Value>, key: &str) -> Option<&'a Value> {
     value.and_then(|value| value.as_object()).and_then(|map| map.get(key))
 }
@@ -51,7 +58,7 @@ pub fn opening_strike_for(input: &Value, state: crate::normalized::StateIn<'_>, 
         return Ok(None);
     }
     let command_type = js::s(either(input, "command_type", "type"));
-    if !OPENING_STRIKE_COMMAND_TYPES.contains(&command_type.as_str()) {
+    if (command_type == "CastSpell" && input.get("world_to").is_some()) || !OPENING_STRIKE_COMMAND_TYPES.contains(&command_type.as_str()) {
         return Ok(None);
     }
     if js::is_true(at(at(raw_state.get("mechanics"), "combat"), "active")) {
@@ -79,10 +86,24 @@ pub fn opening_strike_for(input: &Value, state: crate::normalized::StateIn<'_>, 
     } else {
         None
     };
+    if spell.as_ref().is_some_and(|spell| blocked_long_cast(&state, spell)) {
+        return Ok(None);
+    }
+    if sk_core::game::uses_2014(state) && spell.as_ref().is_some_and(|card| card["id"] == "produce-flame")
+        && either(input,"spell_option","spellOption").is_some_and(|option| option == "flame-hold") {
+        return Ok(None);
+    }
+    // Чары на мирном собеседнике не превращают его в участника боя.
+    if sk_core::game::uses_2014(state) && spell.as_ref().is_some_and(|card| matches!(card["id"].as_str(), Some("modify-memory" | "polymorph")) || crate::spells::charm::applies(&js::s(card.get("id"))))
+        && !target_ids.iter().any(|id| sk_core::game::is_enemy_actor(state, id)) {
+        return Ok(None);
+    }
     let harmful = spell.as_ref().is_some_and(|spell| HARMFUL_SPELL_KINDS.contains(&js::string(spell.get("kind")).as_str()));
     let hostile_action = command_type == "UseCombatAction" && {
         let action = sk_combat_content::combat_actions::combat_action_for(Some(hero), either(input, "action_id", "actionId"));
         sk_combat_content::combat_actions::exploration_use_for(action.as_ref()) == "opens-combat"
+            || (either(input,"action_id","actionId").is_some_and(|id| id == super::spell::continued::flame::THROW)
+                && super::spell::continued::flame::held(state, &hero_id).is_some())
     };
     if let Some(npc_id) = npc_id {
         let hostile = command_type == "MakeAttack" || harmful || hostile_action;
@@ -168,6 +189,12 @@ pub fn resolve_opening_strike(input: &Value, state: &crate::normalized::Normaliz
     }
     let start_context = context.with("serverAuthoritativeCombat", Value::Bool(true)).with("openingAction", Value::Object(opening_action));
     let start = resolve_internal(&Value::Object(entry), state, dice, &start_context, &mut *uuid)?;
+    // Заявка на конфликт не даёт удара до решения отряда. После согласия
+    // действует обычная инициатива, в свой ход герой сам выберет действие.
+    if start.events.iter().any(|event| event["event_type"] == "PartyDecisionOpened" && event["payload"]["interaction"]["scenarioHostility"].is_object()) {
+        let command = crate::command::normalize::normalize_command(&strike, &state, &mut *uuid)?;
+        return Ok(Resolved { command, ..start });
+    }
     let mut chain = crate::normalized::EventChain::new(state.clone());
     for event in &start.events {
         chain.apply(event)?;

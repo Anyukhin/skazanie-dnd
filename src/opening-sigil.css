@@ -1,0 +1,50 @@
+.opening-sigil {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: #110804;
+  overflow: hidden;
+}
+.opening-sigil::backdrop { background: #110804 }
+.opening-sigil video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  /* Заголовок в левой части кадра и печать справа должны остаться видны вместе. */
+  object-fit: contain;
+}
+.opening-sigil-actions {
+  --edge: clamp(14px, 3vmin, 36px);
+  position: absolute;
+  bottom: max(var(--edge), env(safe-area-inset-bottom));
+  left: max(var(--edge), env(safe-area-inset-left));
+  right: max(var(--edge), env(safe-area-inset-right));
+  display: flex;
+  flex-direction: row-reverse;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+@media (orientation: portrait) {
+  .opening-sigil {
+    background: radial-gradient(ellipse 96% 50% at 68% 50%, #633824 0%, #30150e 54%, #110804 100%);
+  }
+  .opening-sigil video {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    height: min(80%, 112vw);
+    object-fit: cover;
+    object-position: 54% center;
+    mask-image: linear-gradient(transparent, black 13%, black 87%, transparent);
+    transition: height 2.8s ease-in-out;
+  }
+  /* Печать сначала крупным планом. К появлению названия возвращаем весь кадр. */
+  .opening-sigil video.show-title { height: 56.25vw }
+}

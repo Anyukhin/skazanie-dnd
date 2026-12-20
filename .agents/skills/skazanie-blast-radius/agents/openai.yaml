@@ -1,0 +1,6 @@
+interface:
+  display_name: "Последствия изменения"
+  short_description: "Проверь последствия изменения для игроков и сохранений."
+  default_prompt: "$skazanie-blast-radius Проверь последствия изменения и найди самый короткий способ воспроизвести возможный сбой."
+policy:
+  allow_implicit_invocation: false

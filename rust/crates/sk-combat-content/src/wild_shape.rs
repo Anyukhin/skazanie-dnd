@@ -96,13 +96,28 @@ pub static WILD_SHAPE_FORMS: LazyLock<Vec<WildShapeForm>> = LazyLock::new(|| {
         .collect()
 });
 
+/// Та же запись бестиария для замены всех шести характеристик при «Превращении».
+pub fn beast_for_polymorph(id: &str) -> Option<Value> {
+    let form = WILD_SHAPE_FORMS.iter().find(|form| form.id == id)?;
+    let suffix = format!(":{}", form.id);
+    let record = array(RECORDS.get("monsters")).iter().find(|entry| jsv::string(entry.get("id")).ends_with(&suffix))?;
+    Some(enemy_from_2014(record, Some(&json!({"x":0,"y":0})), 0.0))
+}
+
 /// Друид Круга луны.
 pub fn is_moon_druid(actor: Option<&Value>) -> bool {
+    if let Some(hero) = actor.filter(|a| a["classLevels"].is_object()) {
+        return is_moon_druid(Some(&sk_ruleset::character_progression::class_view(hero, "druid")));
+    }
+    if crate::subclasses_2024::active(actor) { return false; }
     text::test(re!(r"луны|moon", "iu"), &js::s(nullish(prop(actor, "subclass"), prop(actor, "subClass"))))
 }
 
 /// Предельный показатель опасности зверя для друида; `-1` — облика ещё нет.
 pub fn wild_shape_challenge_limit(actor: Option<&Value>) -> f64 {
+    if let Some(hero) = actor.filter(|a| a["classLevels"].is_object()) {
+        return wild_shape_challenge_limit(Some(&sk_ruleset::character_progression::class_view(hero, "druid")));
+    }
     let level = jsv::max2(1.0, jsv::number_or(prop(actor, "level"), 1.0).trunc());
     if level < 2.0 {
         return -1.0;

@@ -102,6 +102,20 @@ pub fn normalize_loot_lines(input: Option<&Value>) -> Value {
     Value::Array(result)
 }
 
+/// До удаления повторов HTTP и правила одинаково проверяют список существ.
+/// Распределение лучей и дротиков хранится в отдельных полях команды.
+pub fn rejects_duplicate_spell_targets(state: &Value, spell_id: &str) -> bool {
+    if matches!(spell_id, "longstrider" | "mass-cure-wounds" | "destructive-wave" | "chain-lightning") {
+        return true;
+    }
+    let options = match state.get("ruleset_id") {
+        Some(ruleset) => serde_json::json!({ "rulesetId": ruleset }),
+        None => serde_json::json!({}),
+    };
+    sk_combat_content::combat_spells::canonical_combat_spell_for(Some(&Value::from(spell_id)), Some(&options))
+        .is_some_and(|spell| js::is_true(spell.get("rejectDuplicateTargetIds")))
+}
+
 /// `{ ...(input ?? {}) }`.
 fn copy_input(input: &Value) -> Obj {
     match input {
@@ -129,13 +143,22 @@ pub fn normalize_command(input: &Value, state: &Value, uuid: Uuid<'_>) -> Result
     set(&mut command, "actor_id", actor_id);
     let target_id = optional_string(&command, &["target_id", "targetId"], usize::MAX);
     set(&mut command, "target_id", target_id);
+    if command_type == "UseCombatAction" && sk_core::game::uses_2014(state) {
+        let id = command.get("action_id").and_then(Value::as_str);
+        if let Some((_, trigger, _)) = crate::constants::READY_WEAPON_ACTIONS_2014.iter().find(|(key, _, _)| id == Some(*key)) {
+            if js::present(command.get("readied_spell_id")) || command.get("readied_trigger").is_some_and(|value| value.as_str() != Some(*trigger)) {
+                return Err(rule("Выберите одно действие и одно условие готовности", "READIED_ACTION_AMBIGUOUS"));
+            }
+            set_text(&mut command, "action_id", "ready-action".into());
+            set_text(&mut command, "readied_trigger", (*trigger).into());
+        }
+    }
     if command_type == "CastSpell" {
         let spell_id = js::string(first(&command, &["spell_id", "spellId"]));
-        let options = match state.get("ruleset_id") {
-            Some(ruleset) => serde_json::json!({ "rulesetId": ruleset }),
-            None => serde_json::json!({}),
-        };
-        let spell = sk_combat_content::combat_spells::canonical_combat_spell_for(Some(&Value::String(spell_id.clone())), Some(&options));
+        if let Some(targets) = first(&command, &["beam_target_ids", "beamTargetIds"]).cloned() {
+            set(&mut command, "beam_target_ids", targets);
+            delete(&mut command, "beamTargetIds");
+        }
         if let Some(missile_targets) = first(&command, &["missile_target_ids", "missileTargetIds"]) {
             if spell_id != "magic-missile" {
                 return Err(rule("Распределение дротиков допустимо только для «Волшебной стрелы»", "INVALID_MISSILE_TARGETS"));
@@ -149,9 +172,7 @@ pub fn normalize_command(input: &Value, state: &Value, uuid: Uuid<'_>) -> Result
             set(&mut command, "missile_target_ids", missile_targets);
             delete(&mut command, "missileTargetIds");
         }
-        let rejects = matches!(spell_id.as_str(), "longstrider" | "mass-cure-wounds" | "destructive-wave")
-            || spell.as_ref().and_then(|spell| spell.get("rejectDuplicateTargetIds")) == Some(&Value::Bool(true));
-        if rejects {
+        if js::is_true(command.get("twinned")) || rejects_duplicate_spell_targets(state, &spell_id) {
             if let Some(Value::Array(targets)) = first(&command, &["target_ids", "targetIds"]) {
                 if targets.len() != unique_strings(Some(&Value::Array(targets.clone()))).len() {
                     return Err(rule("Выберите каждую цель только один раз", "INVALID_SPELL_TARGETS"));
@@ -205,7 +226,7 @@ pub fn normalize_command(input: &Value, state: &Value, uuid: Uuid<'_>) -> Result
     };
     set(&mut command, "request_fingerprint", fingerprint);
     let merchant_lifecycle = MERCHANT_LIFECYCLE_COMMAND_TYPES.contains(&command_type.as_str());
-    if matches!(command_type.as_str(), "BargainWithMerchant" | "AppraiseItem" | "BuyItem" | "SellItem" | "PurchaseMerchantService") || merchant_lifecycle {
+    if matches!(command_type.as_str(), "BargainWithMerchant" | "AppraiseItem" | "BuyItem" | "SellItem" | "BarterItems" | "PurchaseMerchantService") || merchant_lifecycle {
         default_house_rule(&mut command, ECONOMY_POLICY_ID);
     }
     if merchant_lifecycle {
@@ -347,7 +368,9 @@ pub fn normalize_command(input: &Value, state: &Value, uuid: Uuid<'_>) -> Result
             let resolution = slice_utf16(&string_or(&command, &["resolution"], ""), 30);
             set_text(&mut command, "resolution", resolution);
             let skill = js::string(command.get("skill"));
-            let skill = if GUARD_ESCAPE_SKILLS.contains(&skill.as_str()) { skill } else { "stealth".to_string() };
+            let skill = if command.get("resolution").and_then(Value::as_str) == Some("escape") {
+                "athletics".to_owned()
+            } else if GUARD_ESCAPE_SKILLS.contains(&skill.as_str()) { skill } else { "stealth".to_string() };
             set_text(&mut command, "skill", skill);
         }
         if command_type == "ClearWantedLevel" {

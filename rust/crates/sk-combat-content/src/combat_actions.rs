@@ -155,6 +155,12 @@ static COMMON_ACTIONS: LazyLock<Vec<Value>> = LazyLock::new(|| {
     ]
 });
 
+/// Общий с кнопкой каста список проверенных обработчиков. Число целей
+/// для выбранного круга проверяется отдельно по карточке заклинания.
+pub static TWINNED_SPELLS: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("twinned_spells.json")).expect("Некорректный список удвоения заклинаний")
+});
+
 fn class_actions(class_key: &str) -> &'static [Value] {
     static CLASS_ACTIONS: LazyLock<HashMap<&'static str, Vec<Value>>> = LazyLock::new(|| {
         HashMap::from([
@@ -220,7 +226,7 @@ fn class_actions(class_key: &str) -> &'static [Value] {
                 action("extended-spell", "Продлённое заклинание", json!({"actionType":"free","minimumLevel":3,"resource":"sorcery_points","description":"Удвоить длительность следующего заклинания.","effect":{"kind":"condition","condition":"metamagic-extended","duration":"until-used"}})),
                 action("quickened-spell", "Ускоренное заклинание", json!({"actionType":"free","minimumLevel":3,"resource":"sorcery_points","cost":2,"description":"Следующее заклинание с действием накладывается бонусным действием.","effect":{"kind":"condition","condition":"metamagic-quickened","duration":"until-used"}})),
                 action("heightened-spell", "Усиленное заклинание", json!({"actionType":"free","minimumLevel":3,"resource":"sorcery_points","cost":3,"description":"Первая цель следующего заклинания спасается с помехой.","effect":{"kind":"condition","condition":"metamagic-heightened","duration":"until-used"}})),
-                action("twinned-spell", "Удвоенное заклинание", json!({"actionType":"free","minimumLevel":3,"resource":"sorcery_points","mechanicsSupport":"ruling-only","supportNote":"Вторую цель одноцелевого заклинания сервер пока не принимает, поэтому вариант закрыт: чародейские очки на него не тратятся.","description":"Следующее одноцелевое заклинание может выбрать вторую цель.","effect":{"kind":"condition","condition":"metamagic-twinned","duration":"until-used"}})),
+                action("twinned-spell", "Удвоенное заклинание", json!({"actionType":"free","minimumLevel":3,"resource":"sorcery_points","cost":1,"mechanicsSupport":"partial","supportNote":"Только поддержанные одноцелевые заклинания 2014 года. Выберите двух разных видимых существ.","description":"Удвойте заклинание при выборе целей. Стоимость в очках чародейства равна кругу ячейки, для заговора — 1.","effect":{"kind":"twinned_spell","spell_ids":TWINNED_SPELLS.as_slice()}})),
                 action("subtle-spell", "Неуловимое заклинание", json!({"actionType":"free","minimumLevel":3,"resource":"sorcery_points","description":"Следующее заклинание не требует вербального и соматического компонентов.","effect":{"kind":"condition","condition":"metamagic-subtle","duration":"until-used"}})),
                 action("seeking-spell", "Ищущее заклинание", json!({"actionType":"free","minimumLevel":3,"resource":"sorcery_points","cost":2,"description":"Перебросить промах атакой заклинанием.","effect":{"kind":"condition","condition":"metamagic-seeking","duration":"until-used"}})),
                 action("transmuted-spell", "Преобразованное заклинание", json!({"actionType":"free","minimumLevel":3,"resource":"sorcery_points","description":"Изменить стихийный тип урона следующего заклинания.","effect":{"kind":"condition","condition":"metamagic-transmuted","duration":"until-used"}})),
@@ -324,6 +330,9 @@ static SUBCLASS_ACTIONS: LazyLock<Vec<(String, Vec<Value>)>> = LazyLock::new(|| 
             action("wild-shape", "Дикая форма", json!({"actionType":"bonus_action","minimumLevel":2,"resource":"wild_shape","description":"Боевой дикий облик: бонусным действием принять облик зверя (ПО 1 со 2-го уровня, с 6-го — уровень / 3): его хиты, КД, скорость и атака. Повторно — вернуться в свой облик. В облике нельзя колдовать.","effect":{"kind":"wild_shape"}})),
             action("druid-krug-luny-boevoy-dikiy-oblik", "Целебный облик", json!({"actionType":"bonus_action","minimumLevel":2,"description":"В диком облике бонусным действием потратить ячейку заклинаний и восстановить 1к8 хитов за каждый её круг.","effect":{"kind":"wild_shape_heal"}})),
         ]),
+        (normalized_text("Коллегия доблести"), vec![
+            action("extra-attack", "Дополнительная атака", json!({"target":"enemy","range":600,"minimumLevel":6,"requiresWeapon":true,"description":"Дважды атаковать оружием действием Атака.","effect":{"kind":"weapon_attack","attacks":2}})),
+        ]),
         (normalized_text("Коллегия знаний"), vec![
             action("bard-kollegiya-znaniy-ostroe-slovtso", "Острое словцо", json!({"actionType":"reaction","target":"self","minimumLevel":3,"resource":"bardic_inspiration","description":"Реакцией, когда враг в 60 футах попадает броском атаки по герою, вычесть из броска кость Вдохновения барда — удар может сорваться. Тратит одно Вдохновение.","effect":{"kind":"ally_attack_reaction","reaction":"cutting-words"}})),
         ]),
@@ -338,7 +347,7 @@ fn subclass_actions(subclass: Option<&str>) -> &'static [Value] {
     SUBCLASS_ACTIONS.iter().find(|(name, _)| *name == key).map(|(_, actions)| actions.as_slice()).unwrap_or(&[])
 }
 
-/// Боевой стиль «Оборона» (PHB 2014): реакцией, со щитом, помеха на атаку
+/// Боевой стиль «Защита» (PHB 2014): реакцией, со щитом, помеха на атаку
 /// врага по союзнику в 5 футах; каталожная «Защита» dnd.su — то же id.
 static PROTECTION_STYLE_ACTIONS: LazyLock<Vec<Value>> = LazyLock::new(|| {
     ["fighter", "paladin"]
@@ -346,7 +355,7 @@ static PROTECTION_STYLE_ACTIONS: LazyLock<Vec<Value>> = LazyLock::new(|| {
         .map(|class_key| {
             action(
                 &format!("{class_key}-zaschita"),
-                "Оборона",
+                "Защита",
                 json!({
                     "actionType": "reaction",
                     "target": "self",
@@ -381,6 +390,10 @@ fn role_text(actor: Option<&Value>) -> String {
 
 /// Класс героя по роли, полю класса и `characterClass` (`actorClass`).
 fn actor_class(actor: Option<&Value>) -> Option<&'static str> {
+    if crate::subclasses_2024::active(actor) {
+        let class = sk_ruleset::character_progression::character_class_key(actor)?;
+        return GENERATED_CLASSES.get_key_value(&class).map(|(key, _)| key.as_str());
+    }
     let role = role_text(actor);
     let patterns: [(&str, &sk_core::fancy_regex::Regex); 12] = [
         ("barbarian", re!(r"варвар|barbarian", "u")),
@@ -401,6 +414,7 @@ fn actor_class(actor: Option<&Value>) -> Option<&'static str> {
 
 /// Подкласс героя по выбору или по словам роли (`actorSubclass`).
 fn actor_subclass(actor: Option<&Value>, class_key: Option<&str>) -> Option<String> {
+    if crate::subclasses_2024::active(actor) { return None; }
     let selected = normalized_name(nullish(nullish(prop(actor, "subclass"), prop(actor, "subClass")), prop(actor, "archetype")));
     let catalog = generated_class(class_key)?;
     let subclasses = array(catalog.get("subclasses"));
@@ -426,7 +440,7 @@ fn generated_action_support(entry: &Value) -> MechanicsSupport {
 }
 
 /// Сводка встроенного каталога действий по статусам: общие действия, умения
-/// классов, манёвры, умения подклассов, боевой стиль «Оборона» и каталожные
+/// классов, манёвры, умения подклассов, боевой стиль «Защита» и каталожные
 /// действия dnd.su всех классов. Явные статусы ручных карточек разобраны при
 /// загрузке ([`action`]); оружие дыхания вида собирается под героя и сюда не
 /// входит.
@@ -476,10 +490,44 @@ fn generated_actions_for(class_key: Option<&str>, subclass: Option<&str>) -> Vec
 
 /// Подклассы класса героя из каталога.
 pub fn combat_subclass_options_for(actor: Option<&Value>) -> Vec<Value> {
+    if crate::subclasses_2024::active(actor) {
+        return crate::subclasses_2024::for_class(actor_class(actor).unwrap_or_default()).cloned().collect();
+    }
     generated_class(actor_class(actor)).map(|catalog| array(catalog.get("subclasses")).to_vec()).unwrap_or_default()
 }
 
-/// Подкласс героя, если уровень уже его открыл; иначе `None`.
+/// Включает и пассивные записи справочника. Исполнимые приёмы героя
+/// отбираются отдельно с учётом изученных умений и уровня.
+pub(crate) fn core_action_ids() -> Vec<String> {
+    let mut ids = Vec::new();
+    for class in GENERATED_CLASSES.values() {
+        for action in array(class.get("actions")) {
+            if let Some(id) = action.get("id").and_then(Value::as_str).filter(|id| sk_ruleset::catalog_policy::class_action(id)) {
+                ids.push(id.to_owned());
+            }
+        }
+    }
+    ids.extend(["fighter-indomitable".to_owned(), "paladin-aura-of-protection".to_owned()]);
+    ids.sort();
+    ids.dedup();
+    ids
+}
+
+/// Выбор в листе включает справочные специализации своей редакции.
+pub fn normalized_character_subclass_for(actor: Option<&Value>) -> Option<String> {
+    if !crate::subclasses_2024::active(actor) {
+        return normalized_combat_subclass_for(actor);
+    }
+    if bounded_level(actor) < crate::subclasses_2024::LEVEL as f64 {
+        return None;
+    }
+    let selected = prop(actor, "subclass")?.as_str()?;
+    crate::subclasses_2024::for_class(actor_class(actor)?)
+        .find(|entry| entry["name"] == selected)
+        .map(|_| selected.to_owned())
+}
+
+/// Подкласс героя, если уровень уже его открыл и доступна механика.
 pub fn normalized_combat_subclass_for(actor: Option<&Value>) -> Option<String> {
     let class_key = actor_class(actor);
     let catalog = generated_class(class_key)?;
@@ -498,7 +546,14 @@ fn feature_selected(actor: Option<&Value>, id: Option<&Value>) -> bool {
 fn curated_actions_for(actor: Option<&Value>, class_key: Option<&str>, subclass: Option<&str>) -> Vec<&'static Value> {
     // Умение подкласса с тем же id заменяет умение класса (Боевой дикий облик
     // Круга луны — та же «Дикая форма», только бонусным действием).
-    let subclass_list = subclass_actions(subclass);
+    let subclass_list = if class_key == Some("bard") && subclass == Some("Коллегия доблести")
+        && prop(actor, "subclassProgressionVersion").and_then(Value::as_i64) != Some(1)
+    {
+        // Старые события расходуют атаки по прежнему лимиту.
+        &[][..]
+    } else {
+        subclass_actions(subclass)
+    };
     let subclass_ids: Vec<&Value> = subclass_list.iter().filter_map(|entry| entry.get("id")).collect();
     let Some(class_key) = class_key else {
         return Vec::new();
@@ -565,6 +620,9 @@ pub fn combat_class_catalog_info() -> Value {
 
 /// Уровень 1–12; дробный уровень JS сохраняет.
 fn bounded_level(actor: Option<&Value>) -> f64 {
+    if let Some(hero) = actor.filter(|a| a["classLevels"].is_object()) {
+        return sk_ruleset::character_progression::class_level(hero, actor_class(actor).unwrap_or_default()) as f64;
+    }
     jsv::max2(1.0, jsv::min2(12.0, jsv::number_or(prop(actor, "level"), 1.0)))
 }
 
@@ -611,6 +669,20 @@ fn breath_weapon_action(actor: Option<&Value>) -> Option<Value> {
 
 /// Боевые действия героя: общие, класса и подкласса, вида.
 pub fn combat_actions_for(actor: Option<&Value>) -> Vec<Value> {
+    if let Some(hero) = actor.filter(|a| a["classLevels"].is_object()) {
+        let mut seen = IndexSet::new();
+        return hero["classLevels"].as_object().unwrap().keys()
+            .flat_map(|key| {
+                let view = sk_ruleset::character_progression::class_view(hero, key);
+                combat_actions_for(Some(&view)).into_iter().map(move |mut action| {
+                    if !COMMON_ACTIONS.iter().any(|base| base["id"] == action["id"]) {
+                        action["classKey"] = json!(key);
+                    }
+                    action
+                })
+            })
+            .filter(|card| seen.insert(card["id"].clone())).collect();
+    }
     let level = bounded_level(actor);
     let class_key = actor_class(actor);
     let subclass = actor_subclass(actor, class_key);
@@ -707,6 +779,18 @@ pub fn combat_action_for(actor: Option<&Value>, action_id: Option<&Value>) -> Op
 /// Сколько атак оружием стоит одно действие «Атака»: «Дополнительная атака» —
 /// свойство действия, число берётся из той же карточки.
 pub fn weapon_attacks_per_action_for(actor: Option<&Value>) -> f64 {
+    if let Some(hero) = actor.filter(|a| a["classLevels"].is_object()) {
+        return hero["classLevels"].as_object().unwrap().keys()
+            .map(|key| weapon_attacks_per_action_for(Some(&sk_ruleset::character_progression::class_view(hero, key))))
+            .fold(1.0, f64::max);
+    }
+    // Только дух из версионированного события призыва 2014. Число атак
+    // зависит от ячейки, без заимствования классовых особенностей героя.
+    if let Some(spirit) = actor.filter(|a| crate::combat_spells::is_party_summon(Some(a)) && a["spirit_form"].is_string()) {
+        if let Some(slot @ 2..=9) = spirit["spirit_slot"].as_u64() {
+            return (slot / 2) as f64;
+        }
+    }
     let level = bounded_level(actor);
     let Some(extra) = combat_action_for(actor, Some(&Value::from("extra-attack"))) else {
         return 1.0;
@@ -766,13 +850,28 @@ fn innate_spell_entries(actor: Option<&Value>) -> Vec<Value> {
 
 /// Максимумы запасов класса, умений каталога, врождённых заклинаний и оружия
 /// дыхания: `{ ресурс: максимум }`.
+fn combined_resources(actor: Option<&Value>, options: ClassResourceOptions, compute: fn(Option<&Value>, ClassResourceOptions) -> Value) -> Option<Value> {
+    let hero = actor?;
+    let mut combined = Map::new();
+    for key in hero.get("classLevels")?.as_object()?.keys() {
+        let view = sk_ruleset::character_progression::class_view(hero, key);
+        for (resource, value) in compute(Some(&view), options).as_object()? {
+            if combined.get(resource).is_none_or(|old| js::number(Some(old)) < js::number(Some(value))) {
+                combined.insert(resource.clone(), value.clone());
+            }
+        }
+    }
+    Some(Value::Object(combined))
+}
+
 pub fn combat_resource_maximums_for(actor: Option<&Value>, options: ClassResourceOptions) -> Value {
+    if let Some(all) = combined_resources(actor, options, combat_resource_maximums_for) { return all; }
     let modern = options.class_resources_2024;
     let level = bounded_level(actor);
     let class_key = actor_class(actor);
     let subclass = actor_subclass(actor, class_key);
     let curated_names = curated_action_names_for(&curated_actions_for(actor, class_key, subclass.as_deref()));
-    let proficiency = 2.0 + ((level - 1.0) / 4.0).floor();
+    let proficiency = 2.0 + ((jsv::number_or(prop(actor, "characterLevel"), level) - 1.0) / 4.0).floor();
     let mut resources = Map::new();
     let mut set = |key: &str, value: f64| {
         resources.insert(key.into(), num(value));
@@ -874,6 +973,7 @@ pub fn combat_resource_maximums_for(actor: Option<&Value>, options: ClassResourc
 /// Серверное расписание восстановления запасов: максимумы и сроки живут
 /// вместе, чтобы отдых не вернул пул только потому, что клиент его назвал.
 pub fn combat_resource_recovery_for(actor: Option<&Value>, options: ClassResourceOptions) -> Value {
+    if let Some(all) = combined_resources(actor, options, combat_resource_recovery_for) { return all; }
     let modern = options.class_resources_2024;
     let level = bounded_level(actor);
     let class_key = actor_class(actor);

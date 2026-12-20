@@ -22,9 +22,8 @@
 //! - `slice(0, n)` считает единицы UTF-16, как JS; суррогатная пара, которую JS
 //!   разрезал бы пополам, отбрасывается целиком (строка Rust не держит
 //!   одиночный суррогат);
-//! - ключи раскрытых клеток для подсветки областей в событиях собираются прямо
-//!   из `scene.cells` (тот же набор, что `publicSceneFor(...).cells`), без
-//!   проекции карты, которая в этот набор не входит.
+//! - подсветка областей в событиях использует исследованные клетки из
+//!   `scene.cells`, даже если вне боя видна вся освещённая галерея Штормберга.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -32,8 +31,22 @@ use std::fmt;
 use serde_json::{json, Map, Value};
 use sk_core::indexmap::IndexSet;
 use sk_core::{hash, js, re, text};
+use sk_rules::combat::observations::{concealed, observed_immunities, OBSERVED_IMMUNITIES};
 use sk_rules::tactical_geometry::Scene;
 use sk_tactical::tactical_map::{self as tmap, PropMount, TacticalMap, TacticalMapError, TacticalProp};
+
+mod audience;
+mod guard_inquiry;
+mod guard_case;
+mod street;
+pub use street::unavailable as street_resident_unavailable;
+mod impressions;
+mod item_refs;
+pub use guard_inquiry::guard_escape_to;
+mod table;
+mod enemy_sight;
+use enemy_sight::EnemySight;
+mod metric_path;
 
 // --- ошибки ------------------------------------------------------------------------
 
@@ -258,6 +271,11 @@ fn viewer_for(state: Option<&Value>, user: Option<&Value>, actor: &Value) -> Val
         "partyIds": party,
         "isPartyMember": true,
     })
+}
+
+/// Та же видимость для явных целей команды, что и для карточек комнаты.
+pub fn hidden_enemy_ids_for_player(state: &Value, actor: &Value) -> HashSet<String> {
+    EnemySight::new(state, &viewer_for(Some(state), None, actor)).hidden
 }
 
 // --- приключение и карта мира --------------------------------------------------------
@@ -523,6 +541,23 @@ fn materialize_prop_metadata(projected: &mut Value, props: &[TacticalProp], scen
         if prop.interactive {
             target.insert("interactive".into(), Value::Bool(true));
         }
+        if let Some(kind) = sk_rules::scene::breakables::kind(prop, props).filter(|_| {
+            !target.get("interaction").is_some_and(|i| i["pointOfInterest"] == true)
+        }) {
+            let mut interaction = prop.interaction.as_ref().map(|i| json!({"kind":i.kind,"verbs":i.verbs,"pointOfInterest":false}))
+                .unwrap_or_else(||json!({"kind":kind,"verbs":[],"pointOfInterest":false}));
+            interaction["verbs"].as_array_mut().unwrap().push(json!("strike"));
+            target.insert("interactive".into(), Value::Bool(true));
+            target.insert("interaction".into(), interaction);
+            if let Some(label) = match kind {
+                "cargo" => Some("Подвесной груз"),
+                "bridge" => Some("Настил моста"),
+                _ => None,
+            } {
+                target.insert("label".into(), json!(label));
+            }
+            continue;
+        }
         let Some(interaction) = &prop.interaction else { continue };
         target.insert("interactive".into(), Value::Bool(true));
         target.insert(
@@ -535,6 +570,7 @@ fn materialize_prop_metadata(projected: &mut Value, props: &[TacticalProp], scen
 /// `computePublicTacticalMap(value)`.
 fn compute_public_tactical_map(value: &Value, scenario_id: &str) -> R<Option<ProjectedMap>> {
     let Ok(mut map) = tmap::deserialize_tactical_map(value) else { return Ok(None) };
+    sk_rules::scene::astohan::entrance(&mut map)?;
     let width = map.width;
     let height = map.height;
     let revealed = map.layers.revealed.clone();
@@ -732,7 +768,8 @@ pub fn public_tactical_map_for(value: Option<&Value>) -> ProjectionResult<Option
 /// `adminTacticalMapFor(value)`: `None` — та же карта (JS вернул бы `value`).
 fn admin_tactical_map_for(value: Option<&Value>, scenario_id: &str) -> Option<Value> {
     let value @ Value::Object(_) = value? else { return None };
-    let map = tmap::deserialize_tactical_map(value).ok()?;
+    let mut map = tmap::deserialize_tactical_map(value).ok()?;
+    sk_rules::scene::astohan::entrance(&mut map).ok()?;
     let mut projected = tmap::serialize_tactical_map(&map).ok()?;
     materialize_prop_metadata(&mut projected, &map.props, scenario_id);
     Some(projected)
@@ -844,9 +881,9 @@ fn public_scene_for_with_scenario(scene: Option<&Value>, known_levels: Option<&V
 fn enemy_knowledge_for<'a>(state: Option<&'a Value>, enemy_id: &str, actor: &Value) -> Option<&'a Value> {
     let registry = get(get(state, "mechanics"), "enemy_knowledge");
     let entry = coalesce(get(get(registry, "party"), enemy_id), get(registry, enemy_id)).filter(|entry| js::present(Some(entry)))?;
-    if let Some(Value::Array(known_by)) = get(Some(entry), "known_by") {
-        let known: Vec<String> = known_by.iter().map(|id| js::string(Some(id))).collect();
-        if js::truthy(Some(actor)) && !known.contains(&js::string(Some(actor))) {
+    if let Some(known_by) = get(Some(entry), "known_by") {
+        let reader = actor.as_str().filter(|id| !id.is_empty())?;
+        if !known_by.as_array()?.iter().any(|id| id == reader) {
             return None;
         }
     }
@@ -999,6 +1036,10 @@ fn public_legendary_for(enemy: &Value, state: Option<&Value>, id: &str) -> R<Opt
     Ok(Some(json!({ "uses": uses, "used": spent.clamp(0, uses) })))
 }
 
+mod threat;
+mod creature_throw;
+pub use threat::combat_lab_state_for_player;
+
 /// `publicEnemyFor(enemy, state, actorId)`: качественная карточка врага;
 /// точные ОЗ, КД, скорость и стат-блок — только по знанию отряда.
 pub fn public_enemy_for(enemy: Option<&Value>, state: Option<&Value>, actor_id: Option<&Value>) -> ProjectionResult<Value> {
@@ -1019,6 +1060,9 @@ pub fn public_enemy_for(enemy: Option<&Value>, state: Option<&Value>, actor_id: 
     out.insert("id".into(), Value::String(id.clone()));
     out.insert("name".into(), if masked { json!("Неизвестное существо") } else { text_value(get(source, "name"), 120) });
     if !masked {
+        if enemy["world_resident"] == true {
+            out.insert("world_resident".into(), Value::Bool(true));
+        }
         if let Some(legendary) = public_legendary_for(enemy, state, &id)? {
             out.insert("boss".into(), Value::Bool(true));
             out.insert("legendary".into(), legendary);
@@ -1053,32 +1097,13 @@ pub fn public_enemy_for(enemy: Option<&Value>, state: Option<&Value>, actor_id: 
     if exact_enemy_fact(knowledge, "speed") {
         out.insert("speed".into(), Value::from(sk_rules::speed::effective_speed_feet(state.unwrap_or(&Value::Null), enemy, &id)));
     }
+    if alive && !masked && exact_enemy_fact(knowledge, "stat_block") {
+        threat::known_ranges(enemy, &mut out);
+    }
     if !masked && exact_enemy_fact(knowledge, "stat_block") && js::present(get(source, "stat_block_id")) {
         out.insert("stat_block_id".into(), text_value(get(source, "stat_block_id"), 120));
     }
     Ok(Value::Object(out))
-}
-
-/// `publicInitiativeFor(initiative, state, actorId)`.
-fn public_initiative_for(initiative: Option<&Value>, state: Option<&Value>) -> R<Value> {
-    let enemies = enemy_ids(state)?;
-    Ok(Value::Array(
-        arr(initiative)
-            .iter()
-            .map(|entry| {
-                let entry_id = text_of(get(Some(entry), "actor_id"), 120);
-                if !enemies.contains(&entry_id) {
-                    return entry.clone();
-                }
-                let mut out = Map::new();
-                out.insert("actor_id".into(), Value::String(entry_id));
-                if js::present(get(Some(entry), "shared_with")) {
-                    out.insert("shared_with".into(), text_value(get(Some(entry), "shared_with"), 120));
-                }
-                Value::Object(out)
-            })
-            .collect(),
-    ))
 }
 
 // --- журнал боя ---------------------------------------------------------------------
@@ -1132,23 +1157,96 @@ fn has_own(value: &Value, key: &str) -> bool {
 
 /// Видимость журнала: кто и какие клетки уже в проекции зрителя.
 struct Visibility<'a> {
+    sight: &'a EnemySight,
     actor_ids: &'a IndexSet<String>,
     cell_keys: &'a IndexSet<String>,
     enemy_ids: &'a IndexSet<String>,
     social_npc_ids: &'a IndexSet<String>,
 }
 
+/// В журнал и ответ команды попадают одни и те же видимые координаты.
+/// Для пострадавших отдельно проверяем видимость каждой точки.
+fn world_cast_points(state: &Value, actor: &Value, from: &Value, to: &Value) -> Option<(Value, Value)> {
+    if !sk_rules::geometry::stormberg::magic::sees_world_cast(state, actor.as_str()?, from, to) {
+        return None;
+    }
+    let public = |p: &Value| json!({"x":p["x"], "z":p["z"], "floor":p["floor"].as_u64().unwrap_or(0)});
+    Some((public(from), public(to)))
+}
+
+/// В журнал и поток попадает только видимый полёт, без полей списания из сумки.
+fn public_item_flight(state: &Value, actor: &Value, ids: &IndexSet<String>, thrown: &Value, container: &Value) -> Option<Value> {
+    let observer = actor.as_str()?;
+    let owner = thrown["owner_id"].as_str()?;
+    if container["world"].is_object() && !sk_core::game::combat_active(state) {
+        return None;
+    }
+    sk_rules::validate::visible_drop_distance(state, observer, container)?;
+    let from = sk_geometry::Point::from_value(thrown.get("origin"));
+    if owner != observer && (!ids.contains(owner) || !sk_rules::geometry::sees_tactical_ping(state, observer, from)) {
+        return None;
+    }
+    Some(json!({
+        "owner_id":owner, "catalog_id":container["items"][0]["catalog_id"], "container_id":container["id"],
+        "origin":thrown["origin"], "origin_point":thrown["origin_point"],
+        "position":thrown["position"], "combat_point":thrown["combat_point"],
+    }))
+}
+
+/// Учитываем и старые записи журнала без траектории, если сохранилась сама точка.
+pub fn hidden_drop(state: &Value, actor: &Value, id: &Value) -> bool {
+    arr(state["loot_containers"].get("containers")).iter()
+        .find(|c| &c["id"] == id && c["kind"] == "dropped" && c["combat_point"].is_object())
+        .is_some_and(|c| sk_rules::validate::visible_drop_distance(state, actor.as_str().unwrap_or_default(), c).is_none())
+}
+
 /// `publicBattleEventFor(entry, state, actorId, visibility)`: `None` — `null`.
 fn public_battle_event_for(entry: &Value, state: Option<&Value>, actor: &Value, visibility: &Visibility<'_>) -> Option<Value> {
     let Value::Object(source) = entry else { return Some(entry.clone()) };
     let ids = visibility.actor_ids;
+    if (entry["type"] == "spell" && entry["worldCast"] == true) || entry["worldWeapon"] == true {
+        if !ids.contains(entry["actorId"].as_str()?) {
+            return None;
+        }
+        let (from, to) = world_cast_points(state?, actor, &entry["worldFrom"], &entry["worldTo"])?;
+        let mut public = source.clone();
+        public.retain(|key, _| matches!(key.as_str(), "id" | "sceneTurn" | "round" | "type" | "actorId" | "actorKind" | "spellId" | "spellName" | "worldCast" | "radiusFeet"));
+        if entry["worldWeapon"] == true {
+            let target = entry["targetId"].as_str()?;
+            if visibility.sight.conceals_position(target) || visibility.sight.heard.contains(target) {
+                return None;
+            }
+            if let Some(roll) = entry.get("roll") {
+                public.insert("roll".into(), json!({"die":roll["die"],"total":roll["total"],"hit":roll["hit"]}));
+            }
+            for key in ["targetId", "worldWeapon", "itemId", "itemName", "attackKind", "attackVisual", "damage"] {
+                if let Some(value) = entry.get(key) {
+                    public.insert(key.into(), value.clone());
+                }
+            }
+        }
+        street::hits(&mut public, entry, state?, actor, visibility.sight);
+        public.insert("worldFrom".into(), from);
+        public.insert("worldTo".into(), to);
+        return Some(Value::Object(public));
+    }
     let cells = visibility.cell_keys;
     let mut result = source.clone();
+    result.shift_remove("worldHits");
+    if let Some(thrown) = result.shift_remove("thrownItem") {
+        let state = state?;
+        let container = arr(state["loot_containers"].get("containers")).iter()
+            .find(|c| c["id"] == entry["containerId"])?;
+        result.insert("thrownItem".into(), public_item_flight(state, actor, ids, &thrown, container)?);
+    } else if matches!(entry["type"].as_str(), Some("loot-container" | "loot-taken")) && hidden_drop(state?, actor, &entry["containerId"]) {
+        return None;
+    }
+    visibility.sight.filter_ids(&mut result, "participantIds");
     if let Some(Value::Array(target_ids)) = source.get("targetIds") {
         result.insert("targetIds".into(), Value::Array(target_ids.iter().filter(|id| ids.contains(&js::string(Some(id)))).cloned().collect()));
     }
     let spell_id = source.get("spellId");
-    if is_str(spell_id, "longstrider") || is_str(spell_id, "mass-cure-wounds") {
+    if is_str(spell_id, "longstrider") || is_str(spell_id, "mass-cure-wounds") || is_str(spell_id, "mass-healing-word") || is_str(spell_id, "prayer-of-healing") {
         let targets: Vec<Value> = if matches!(source.get("targetIds"), Some(Value::Array(_))) {
             arr(result.get("targetIds")).to_vec()
         } else {
@@ -1206,6 +1304,9 @@ fn public_battle_event_for(entry: &Value, state: Option<&Value>, actor: &Value, 
     }
     let target_id = text_of(coalesce(source.get("targetId"), source.get("target_id")), 120);
     let acting_id = text_of(coalesce(source.get("actorId"), source.get("actor_id")), 120);
+    if visibility.sight.hidden(&acting_id) || visibility.sight.hidden(&target_id) {
+        return None;
+    }
     if is_str(entry_type, "healing") {
         if !ids.contains(&target_id) {
             return None;
@@ -1274,6 +1375,10 @@ fn public_battle_event_for(entry: &Value, state: Option<&Value>, actor: &Value, 
             }
         }
     }
+    if is_str(entry_type, "spell") && entry["worldHits"].is_array() && ids.contains(&acting_id)
+        && result.contains_key("area") && result.contains_key("to") {
+        street::hits(&mut result, entry, state?, actor, visibility.sight);
+    }
     if is_str(entry_type, "area-attack") && has_own(entry, "from") {
         let from = public_point(source.get("from"));
         let area = public_point(source.get("area"));
@@ -1320,6 +1425,13 @@ fn public_battle_event_for(entry: &Value, state: Option<&Value>, actor: &Value, 
             result.insert("path".into(), Value::Array(path.into_iter().flatten().map(PublicPoint::to_value).collect()));
         } else {
             result.shift_remove("path");
+        }
+    }
+    if let Some(raw) = result.shift_remove("combatPath") {
+        if is_str(entry_type, "move") && !visibility.sight.conceals_position(&acting_id) {
+            if let Some(path) = metric_path::visible_path(&raw, &result, cells) {
+                result.insert("combatPath".into(), path);
+            }
         }
     }
     if visibility.social_npc_ids.contains(&target_id) {
@@ -1395,7 +1507,54 @@ fn public_conditions_for(value: Option<&Value>, enemies: &IndexSet<String>, visi
         };
         let mut conditions = Vec::new();
         for condition in stored_list {
+            if condition["id"] == "spell-effect:scene-image" { continue; }
+            if condition["scout"]["version"] == 1 { continue; }
+            if condition["exhaustion_sources_version"] == 1 {
+                if visible.contains(owner) {
+                    let mut copy = spread_any(Some(condition));
+                    remove_keys(&mut copy, &["effect_id", "exhaustion_sources_version", "exhaustion_sources"]);
+                    if !visible.contains(&js::s(copy.get("source_actor"))) {
+                        copy.shift_remove("source_actor");
+                    }
+                    conditions.push(Value::Object(copy));
+                }
+                continue;
+            }
+            if condition.get("charm_version").and_then(Value::as_u64) == Some(1) {
+                if visible.contains(owner) {
+                    let mut copy = spread_any(Some(condition));
+                    remove_keys(&mut copy, &["effect_id", "save_dc", "charm_version"]);
+                    if !visible.contains(&js::s(copy.get("source_actor"))) {
+                        copy.shift_remove("source_actor");
+                    }
+                    conditions.push(Value::Object(copy));
+                }
+                continue;
+            }
+            if sk_rules::combat::monster_grapple::is_linked_effect(condition.get("effect_id")) {
+                if visible.contains(owner) {
+                    let mut copy = spread_any(Some(condition));
+                    remove_keys(&mut copy, &["effect_id", "save_dc", "escape_dc"]);
+                    if !visible.contains(&js::s(copy.get("source_actor"))) {
+                        copy.shift_remove("source_actor");
+                    }
+                    conditions.push(Value::Object(copy));
+                }
+                continue;
+            }
             let scoped = matches!(get(Some(condition), "true_strike_version"), Some(Value::Number(number)) if number.as_f64() == Some(1.0));
+            if is_str(get(Some(condition), "spell_id"), "heat-metal") {
+                if visible.contains(owner) {
+                    let mut copy = spread_any(Some(condition));
+                    copy.shift_remove("source_item_id");
+                    copy.shift_remove("recurring_skip_turn_key");
+                    if !visible.contains(&js::string(copy.get("source_actor"))) {
+                        copy.shift_remove("source_actor");
+                    }
+                    conditions.push(Value::Object(copy));
+                }
+                continue;
+            }
             if !scoped
                 && !is_str(get(Some(condition), "id"), "longstrider")
                 && !is_str(get(Some(condition), "spell_id"), "longstrider")
@@ -1456,8 +1615,13 @@ fn public_actor_keyed_map_for(value: Option<&Value>, enemies: &IndexSet<String>,
     Value::Object(js::entries(map).into_iter().filter(|(owner, _)| !enemies.contains(*owner) || known(owner)).map(|(key, value)| (key.clone(), value.clone())).collect())
 }
 
-/// `publicResourcesFor(state, value)`.
-fn public_resources_for(state: &Value, value: Option<&Value>) -> R<Value> {
+fn spell_slot(resource: &str) -> bool {
+    resource.starts_with("spell_slots_") || matches!(resource, "pact_slots" | "mystic_arcanum_6")
+}
+
+/// Факт траты ячейки виден в событии, но запас противника закрыт, как и
+/// остальная часть его блока заклинаний.
+fn public_resources_for(state: &Value, value: Option<&Value>, enemies: &IndexSet<String>) -> R<Value> {
     let Some(map) = plain(value) else { return Ok(Value::Object(Map::new())) };
     let mut out = Map::new();
     for (owner, pools) in js::entries(map) {
@@ -1465,6 +1629,11 @@ fn public_resources_for(state: &Value, value: Option<&Value>) -> R<Value> {
             out.insert(owner.clone(), pools.clone());
             continue;
         };
+        if enemies.contains(owner) {
+            let kept = js::entries(pool_map).into_iter().filter(|(resource, _)| !spell_slot(resource)).map(|(key, value)| (key.clone(), value.clone())).collect();
+            out.insert(owner.clone(), Value::Object(kept));
+            continue;
+        }
         let players = list_or_empty(get(Some(state), "players"), "state.players")?;
         let Some(actor) = players.iter().find(|candidate| js::s(get(Some(candidate), "id")) == *owner) else {
             out.insert(owner.clone(), pools.clone());
@@ -1491,7 +1660,7 @@ fn public_active_effect_for(scene: &Scene<'_>, effect: &Value, cells: &IndexSet<
     let center = public_point(get(source, "center"));
     let center_visible = center.is_some_and(|center| cells.contains(&center.key()));
     let grid_origin = public_point(get(source, "grid_origin"));
-    let covered: Vec<Value> = cells
+    let mut covered: Vec<Value> = cells
         .iter()
         .filter_map(|key| {
             let mut parts = key.split(',').map(js::parse_number);
@@ -1502,6 +1671,27 @@ fn public_active_effect_for(scene: &Scene<'_>, effect: &Value, cells: &IndexSet<
         .collect();
     let source_actor = text_of(get(source, "source_actor"), 120);
     let source_visible = !source_actor.is_empty() && visible.contains(&source_actor);
+    let wall = effect.get("barrier").filter(|barrier| barrier["version"] == 1);
+    let mut dome_sides = Vec::new();
+    if let Some(sides) = wall.filter(|b| b["kind"] == "force").and_then(|b| b["sides"].as_array()) {
+        // У одной клетки купола может быть несколько открытых зрителю рёбер.
+        // Восстанавливаем порядок пар после проверки видимости обеих клеток.
+        let mut edge_cells = Vec::new();
+        for (cell, side) in arr(get(source, "cells")).iter().zip(sides) {
+            let Some(point) = public_point(Some(cell)).filter(|p| covered.contains(&p.to_value())) else { continue };
+            let Some(other) = sk_rules::spells::barriers::neighbour(sk_geometry::Point::new(point.x as f64, point.y as f64), side.as_str().unwrap_or_default()) else { continue };
+            if cells.contains(&format!("{},{}", other.x as i64, other.y as i64)) {
+                edge_cells.push(point.to_value());
+                dome_sides.push(side.clone());
+            }
+        }
+        covered = edge_cells;
+    } else if let Some(side) = wall.and_then(|barrier| barrier["side"].as_str()) {
+        covered.retain(|point| {
+            sk_rules::spells::barriers::neighbour(sk_geometry::Point::from_value(Some(point)), side)
+                .is_some_and(|other| cells.contains(&format!("{},{}", other.x as i64, other.y as i64)))
+        });
+    }
     if !center_visible && covered.is_empty() && !(js::is_true(get(source, "follows_source")) && source_visible) {
         return None;
     }
@@ -1515,6 +1705,18 @@ fn public_active_effect_for(scene: &Scene<'_>, effect: &Value, cells: &IndexSet<
     }
     if let Some(center) = center.filter(|_| center_visible) {
         out.insert("center".into(), center.to_value());
+        if let Some(aim) = public_spell_aim(effect.get("combat_point"), center) {
+            out.insert("combat_point".into(), aim);
+        }
+    }
+    if center_visible && is_str(get(source, "spell_id"), "guardian-of-faith") {
+        let body: Vec<_> = arr(get(source, "guardian_cells")).iter()
+            .filter_map(|cell| public_point(Some(cell)))
+            .filter(|cell| cells.contains(&cell.key()))
+            .map(PublicPoint::to_value).collect();
+        if !body.is_empty() {
+            out.insert("guardian_cells".into(), Value::Array(body));
+        }
     }
     if center_visible && is_str(get(source, "geometry_version"), "circle-grid-v2") {
         if let Some(grid) = grid_origin.filter(|grid| cells.contains(&grid.key())) {
@@ -1522,11 +1724,35 @@ fn public_active_effect_for(scene: &Scene<'_>, effect: &Value, cells: &IndexSet<
             out.insert("grid_origin".into(), grid.to_value());
         }
     }
-    if !covered.is_empty() {
+    if let Some(barrier) = wall.filter(|_| !covered.is_empty() && (center_visible || source_visible)) {
+        if !dome_sides.is_empty() {
+            out.insert("barrier".into(), json!({"version":1,"kind":"force","sides":dome_sides}));
+        } else if barrier["kind"] == "ring" && center_visible && matches!(barrier["radiusFeet"].as_i64(), Some(10 | 30)) {
+            out.insert("barrier".into(), json!({"version":1,"kind":"ring","radiusFeet":barrier["radiusFeet"]}));
+        } else if matches!(barrier["kind"].as_str(), Some("force" | "stone" | "passage")) && matches!(barrier["side"].as_str(), Some("west" | "east" | "north" | "south")) {
+            out.insert("barrier".into(), json!({"version": 1, "kind": barrier["kind"], "side": barrier["side"]}));
+            if matches!(barrier["kind"].as_str(), Some("stone" | "passage")) {
+                if let Some(expires) = effect["expires_at_seconds"].as_f64() {
+                    let remaining = (expires - sk_rules::world_clock::world_time_seconds(scene.state)).ceil().max(0.);
+                    out.insert("remaining_seconds".into(), js::num(remaining));
+                }
+            }
+        }
+    }
+    if !covered.is_empty() || wall.is_some() {
         out.insert("cells".into(), Value::Array(covered));
     }
     if js::is_true(get(source, "difficult_terrain")) {
         out.insert("difficult_terrain".into(), Value::Bool(true));
+        let multiplier = integer(get(source, "movement_cost_multiplier"), 2).clamp(2, 4);
+        if multiplier > 2 {
+            out.insert("movement_cost_multiplier".into(), Value::from(multiplier));
+        }
+    }
+    // У неизвестной завесы видны только открытые клетки и сам факт
+    // перекрытого обзора. Источник, тип магии и центр остаются скрыты.
+    if let Some(kind @ ("heavy" | "magical-darkness")) = get(source, "obscurement").and_then(Value::as_str) {
+        out.insert("obscurement".into(), Value::from(if center_visible || source_visible { kind } else { "heavy" }));
     }
     if js::is_true(get(source, "concentration")) {
         out.insert("concentration".into(), Value::Bool(true));
@@ -1535,6 +1761,11 @@ fn public_active_effect_for(scene: &Scene<'_>, effect: &Value, cells: &IndexSet<
         out.insert("radius_feet".into(), Value::from(integer(get(source, "radius_feet"), 0).max(0)));
     }
     let shape = js::string(get(source, "area_shape"));
+    if center_visible && shape == "cylinder" {
+        if let Some(height) = effect["area_height_feet"].as_i64().filter(|h| *h > 0) {
+            out.insert("area_height_feet".into(), Value::from(height));
+        }
+    }
     if center_visible && ["sphere", "cylinder", "cone", "cube", "line"].contains(&shape.as_str()) {
         out.insert("area_shape".into(), Value::String(shape));
     }
@@ -1578,6 +1809,15 @@ fn public_concentration_for(value: Option<&Value>, enemies: &IndexSet<String>, v
     )
 }
 
+// Точные координаты разрешены только внутри уже открытой позиции.
+fn public_spell_aim(value: Option<&Value>, anchor: PublicPoint) -> Option<Value> {
+    let point = value?;
+    let x = point["x"].as_f64()?;
+    let z = point["z"].as_f64()?;
+    ((x / 1.524 + 0.5).floor() == anchor.x as f64 && (z / 1.524 + 0.5).floor() == anchor.y as f64)
+        .then(|| json!({"x":point["x"], "z":point["z"]}))
+}
+
 /// `redactSpellVisualPayload(payload, state)`.
 fn redact_spell_visual_payload(payload: &mut Map<String, Value>, cells: &IndexSet<String>) {
     for key in ["from", "to", "origin", "center", "area_grid_origin"] {
@@ -1589,13 +1829,18 @@ fn redact_spell_visual_payload(payload: &mut Map<String, Value>, cells: &IndexSe
             payload.shift_remove(key);
         }
     }
+    if let Some(aim) = payload.shift_remove("combat_point") {
+        if let Some(point) = public_point(payload.get("to")).and_then(|to| public_spell_aim(Some(&aim), to)) {
+            payload.insert("combat_point".into(), point);
+        }
+    }
     if !js::truthy(payload.get("area_grid_origin")) {
         payload.shift_remove("area_geometry_version");
     }
 }
 
 /// `publicCombatMessageFor(message)`: строки системы боя без КД и ОЗ.
-fn public_combat_message_for(message: &Value) -> Value {
+fn public_combat_message_for(message: &Value, sight: &EnemySight) -> Value {
     let Value::Object(object) = message else { return message.clone() };
     let is_combat = js::s(object.get("id")).starts_with("combat-") || text::lower(&js::s(object.get("author"))).contains("система боя");
     let Some(Value::String(body)) = object.get("text") else { return message.clone() };
@@ -1606,6 +1851,7 @@ fn public_combat_message_for(message: &Value) -> Value {
     body = text::replace_all(re!(r";\s*ОЗ\s+\d+\s*→\s*\d+", "u"), &body, "");
     body = text::replace_all(re!(r",\s*но Охрана от смерти срабатывает и оставляет 1 ОЗ", "u"), &body, ", но Охрана от смерти удерживает цель на ногах");
     body = text::replace_all(re!(r"Максимум ОЗ ([^.]+?) снижается:\s*\d+\s*→\s*\d+", "u"), &body, "Максимум ОЗ ${1} снижается");
+    sight.redact_combat_text(&message["id"], &message["speaker"], &message["author"], &mut body);
     let mut out = object.clone();
     out.insert("text".into(), Value::String(body));
     Value::Object(out)
@@ -1697,7 +1943,7 @@ fn public_reaction_damage_for(damage: &Map<String, Value>) -> Map<String, Value>
 }
 
 /// `publicReactionWindowFor(window, state, actorId)`: `Null` — не объект.
-fn public_reaction_window_for(window: Option<&Value>, state: Option<&Value>, actor: &Value) -> R<Value> {
+fn public_reaction_window_for(window: Option<&Value>, state: Option<&Value>, actor: &Value, sight: &EnemySight) -> R<Value> {
     let Some(source) = plain(window) else { return Ok(Value::Null) };
     let window = Some(window.unwrap_or(&Value::Null));
     let enemies = enemy_ids(state)?;
@@ -1751,13 +1997,30 @@ fn public_reaction_window_for(window: Option<&Value>, state: Option<&Value>, act
     let mut out = Map::new();
     out.insert("id".into(), text_value(source.get("id"), 160));
     out.insert("trigger".into(), text_value(source.get("trigger"), 80));
+    if is_str(source.get("trigger"), "throw-consent")
+        && (source.get("actor_id") == Some(actor) || source.get("source_actor_id") == Some(actor))
+    {
+        let cells = scene_revealed_keys(get(state, "scene"))?;
+        if let Some(to) = public_point(source.get("to")).filter(|p| cells.contains(&p.key())) {
+            if let Some(point) = public_spell_aim(source.get("combat_point"), to) {
+                out.insert("to".into(), json!({"x":to.x,"y":to.y}));
+                out.insert("combat_point".into(), point);
+            }
+        }
+    }
+    if is_str(source.get("trigger"), "spell-consent") {
+        if let Some(ms) = source.get("pending_execution").and_then(|pending| pending["resident_time_ms"].as_u64()) {
+            out.insert("opened_at".into(), json!(ms));
+        }
+    }
     let phase = source.get("resistance_phase");
     if is_str(phase, "before-roll") || is_str(phase, "after-roll") {
         out.insert("resistance_phase".into(), phase.cloned().unwrap_or(Value::Null));
     }
-    out.insert("actor_id".into(), text_value(source.get("actor_id"), 120));
-    out.insert("source_actor_id".into(), text_value(source.get("source_actor_id"), 120));
-    out.insert("target_id".into(), text_value(source.get("target_id"), 120));
+    for key in ["actor_id", "source_actor_id", "target_id"] {
+        let id = text_value(source.get(key), 120);
+        out.insert(key.into(), if sight.hides(&id) { json!("") } else { id });
+    }
     let action_ids: Vec<Value> = arr(source.get("action_ids")).iter().map(|id| text_of(Some(id), 120)).filter(|id| !id.is_empty()).take(20).map(Value::String).collect();
     out.insert("action_ids".into(), Value::Array(action_ids));
     let options: Vec<Value> = arr(source.get("action_options"))
@@ -1923,11 +2186,63 @@ fn player_items_with_capabilities(players: Option<&Value>, viewer: &str, ruleset
         }
         let own = viewer.is_empty() || js::s(get(Some(player), "id")) == viewer;
         let Value::Object(mut public) = public_actor_with_footprint(player, false) else { continue };
+        if let (Some(state), Some(id)) = (state, player["id"].as_str()) {
+            if let Some(seat) = state["mechanics"]["council_seats"][id].as_str() {
+                public.insert("seat_id".into(), json!(seat));
+            }
+        }
+        if public.get("appearanceV1").is_some_and(|look| sk_chargen::hero_appearance::validate(look, player.get("abilityGeneration")).is_err()) {
+            public.shift_remove("appearanceV1");
+        }
+        if ruleset_id == "dnd_5e_2014" {
+            if let Some(Value::Array(actions)) = public.get_mut("combatActions") {
+                // Клиент передаёт id выбранной карточки и оружия.
+                // Обе карточки нормализуются в одну команду «Готовность».
+                if let Some(template) = actions.iter().find(|card| card["id"] == "ready-action").cloned() {
+                    for (old, (id, trigger, name)) in ["ready", "ready-action"].into_iter().zip(sk_rules::constants::READY_WEAPON_ACTIONS_2014) {
+                        if let Some(entry) = actions.iter_mut().find(|card| card["id"] == old) {
+                            *entry = template.clone();
+                            entry["id"] = json!(id);
+                            entry["name"] = json!(name);
+                            entry["requiresWeapon"] = json!(true);
+                            entry["effect"]["triggers"] = json!([trigger]);
+                            let condition = if trigger == "enemy-approaches" { "подойдёт вплотную" } else { "начнёт творить заклинание" };
+                            entry["description"] = json!(format!("Потратить действие сейчас. Если до начала вашего следующего хода видимый враг {condition}, вы сможете атаковать его выбранным оружием за реакцию или отказаться."));
+                            entry["supportNote"] = json!("Для заклинания напишите, например, «Готовлю Волшебную стрелу, когда враг начнёт колдовать». Ячейка тратится сразу, нужна концентрация. Выбор точки пока недоступен.");
+                        }
+                    }
+                }
+                for entry in actions {
+                    match entry["id"].as_str() {
+                        Some("divine-sense") => {
+                            entry["description"] = json!("До конца следующего хода чувствуете тип и положение нежити, небожителей и исчадий в 60 футах без полного укрытия. Результат видите только вы.");
+                            entry["mechanicsSupport"] = json!("partial");
+                            entry["supportNote"] = json!("Освящённые и осквернённые места и предметы пока не отмечены на картах.");
+                        }
+                        Some("lay-on-hands") => {
+                            entry["description"] = json!("Коснитесь союзника или напишите «Лечу себя наложением рук». Без указания суммы тратится столько очков, сколько не хватает цели, в пределах запаса.");
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
         if !own {
+            if public.get("classLevels").is_some_and(Value::is_object) {
+                for key in ["classSpells", "knownSpellIds", "preparedSpellIds", "combatSpells", "bardSecrets", "scribedSpellIds"] {
+                    public.shift_remove(key);
+                }
+            }
             if let Some(Value::Array(actions)) = public.get("combatActions") {
-                let filtered: Vec<Value> = actions.iter().filter(|action| js::s(get(Some(action), "id")) != "enervation-repeat").cloned().collect();
+                let filtered: Vec<Value> = actions.iter().filter(|action| {
+                    let id = js::s(get(Some(action), "id"));
+                    !matches!(id.as_str(), "far-step-repeat" | "enervation-repeat" | "heat-metal-repeat" | "aura-of-vitality-self" | "aura-of-vitality-heal" | "witch-bolt-repeat" | "flame-blade-strike" | "vampiric-touch-repeat" | "grasping-vine-pull" | "swift-quiver-volley") && !id.starts_with("compulsion-")
+                }).cloned().collect();
                 public.insert("combatActions".into(), Value::Array(filtered));
             }
+        }
+        if public.get("characterSheet").is_some_and(|sheet| sheet["armor_class"]["dual_wielder_bonus"] == 1) {
+            public.insert("armor".into(), public["characterSheet"]["armor_class"]["value"].clone());
         }
         let spellcasting = if own && js::truthy(public.get("characterSheet")) { sk_combat_content::combat_spells::hero_spellcasting_summary_for(Some(player)) } else { None };
         let state_truthy = state.filter(|state| js::truthy(Some(state)));
@@ -1959,7 +2274,24 @@ fn player_items_with_capabilities(players: Option<&Value>, viewer: &str, ruleset
             .map(|item| {
                 let capabilities = sk_items::item_catalog::item_viewer_capabilities(Some(item), ruleset_id);
                 let with = match capabilities {
-                    Some(capabilities) => {
+                    Some(mut capabilities) => {
+                        if sk_core::game::has_feat_for_ruleset(ruleset_id, Some(player), "dual-wielder")
+                            && sk_items::item_catalog::paired_weapon_allowed(Some(item), true)
+                        {
+                            capabilities["off_hand"] = json!(true);
+                        }
+                        if capabilities["use"]["kind"] == "spell_scroll" {
+                            let spell = js::s(capabilities["use"].get("spell_id"));
+                            if sk_combat_content::combat_spells::scroll_caster(player, &spell).is_none() {
+                                capabilities["usable"] = json!(false);
+                                capabilities["limitation"] = json!("Заклинания свитка нет в списке вашего класса.");
+                            }
+                        }
+                        // Набор воды у городской чаши доступен только в приключении Асстохана.
+                        if item["catalog_id"] == "srd_5_2_1:waterskin" && state_truthy.is_some_and(sk_scenario::protected_npcs::astohan_adventure) {
+                            capabilities["mechanics_status"] = json!("partial");
+                            capabilities["limitation"] = json!("У фонтана Штормберга можно наполнить бурдюк питьевой водой. Вес 5 фунтов уже учитывает воду. Расход воды и обезвоживание пока не моделируются.");
+                        }
                         let mut copy = spread_any(Some(item));
                         copy.insert("capabilities".into(), capabilities);
                         Value::Object(copy)
@@ -1994,7 +2326,13 @@ pub fn actor_appearances_for_viewer(visible: Option<&Value>) -> Value {
             if id.is_empty() {
                 continue;
             }
-            appearances.insert(id, sk_scene_base::actor_appearance::actor_appearance_for(Some(&kind), Some(actor)));
+            let mut appearance = sk_scene_base::actor_appearance::actor_appearance_for(Some(&kind), Some(actor));
+            if key == "players" {
+                if let Some(look) = actor.get("appearanceV1").filter(|look| sk_chargen::hero_appearance::validate(look, actor.get("abilityGeneration")).is_ok()) {
+                    appearance["customization"] = look.clone();
+                }
+            }
+            appearances.insert(id, appearance);
         }
     }
     Value::Object(appearances)
@@ -2051,6 +2389,13 @@ fn admin_room(state: &Value, actor: &Value) -> R<Value> {
     if js::truthy(get(source, "world_offices")) {
         room.insert("world_offices".into(), Value::Array(sk_world_life::world_offices::offices_for_viewer(source, &json!({ "isAdmin": true }))));
     }
+    for field in ["worldConversations", "memoryInProgress", "modifiedMemories"] {
+        room.shift_remove(field);
+    }
+    let choices = sk_rules::spells::modify_memory::choices(state, &actor_s);
+    if !choices.is_empty() {
+        room.insert("memoryChoices".into(), Value::Array(choices));
+    }
     let scene_npcs = sk_npc_world::npc_positioning::scene_npcs_for_viewer(state);
     let mut appearance_input = Map::new();
     for key in ["players", "enemies", "actors"] {
@@ -2070,7 +2415,10 @@ fn admin_room(state: &Value, actor: &Value) -> R<Value> {
         })
         .collect();
     room.insert("merchants".into(), Value::Array(merchants));
-    room.insert("scene".into(), admin_scene_for(get(source, "scene"), &scenario_id));
+    let audience = audience::scene_for(state, &actor_s, true);
+    let mut scene = admin_scene_for(audience.as_ref().or_else(|| get(source, "scene")), &scenario_id);
+    project_astohan_result(state, &mut scene);
+    room.insert("scene".into(), scene);
     room.insert("scene_npcs".into(), Value::Array(protected_npcs_peaceful(state, scene_npcs)));
     // Герои — с производными полями (урок 2: в состоянии — пустые слоты).
     let players = sk_rules::derived::materialized_players(state);
@@ -2085,13 +2433,14 @@ fn admin_room(state: &Value, actor: &Value) -> R<Value> {
     }
     room.insert("courier_letters".into(), sk_world_life::courier_letters::courier_letters_for_viewer(state, &json!({ "isAdmin": true })));
     room.insert("law".into(), sk_society::law_and_order::law_for_viewer(state, &json!({ "isAdmin": true })));
-    room.insert("loot_containers".into(), sk_director::loot_containers::loot_containers_for_viewer(state, Some(&Value::String(actor_s.clone())), Some(&Value::Bool(true)))?);
+    room.insert("loot_containers".into(), sk_director::loot_containers::loot_with_drop_visibility(state, Some(&Value::String(actor_s.clone())), Some(&Value::Bool(true)), sk_rules::validate::visible_drop_distance)?);
     room.insert("beasts".into(), sk_npc_world::beast_taming::beasts_for_viewer(state, &json!({ "isAdmin": true })));
     insert_viewer_cards(&mut room, state, &actor_s)?;
     room.insert("weather".into(), sk_world_time::weather::weather_for_viewer(state, Some(actor)));
     room.insert("weather_by_actor".into(), weather_by_actor_for(state, true, &actor_s));
     let mut mechanics = spread_any(coalesce(get(source, "mechanics"), None));
     project_authored_epilogue(state, &mut mechanics);
+    project_court(state, &mut mechanics);
     let mut movement = Map::new();
     for actor in actor_list(source, &["players", "actors", "enemies"])? {
         let id = actor_key(actor)?;
@@ -2116,21 +2465,39 @@ fn admin_room(state: &Value, actor: &Value) -> R<Value> {
 /// Карточки под героя-зрителя: таверна, благословения, взлом, двор сценария,
 /// разговоры сцены — одинаковые у ведущего и у игрока.
 fn insert_viewer_cards(room: &mut Map<String, Value>, state: &Value, actor_s: &str) -> R<()> {
+    let scouts = sk_rules::resolve::spell::scout::view(state,actor_s);
+    if !scouts.is_empty() { room.insert("scouts".into(), Value::Array(scouts)); }
     let player = json!({ "playerId": actor_s });
     let actor_value = Value::String(actor_s.to_string());
     room.insert("tavern".into(), sk_npc_world::tavern_life::tavern_for_viewer(state, &player).unwrap_or(Value::Null));
     room.insert("blessings".into(), sk_npc_world::blessings::blessings_for_viewer(state, &player));
     room.insert("lockpicking".into(), sk_ruleset::lockpicking::lockpicking_for_viewer(Some(state), Some(&actor_value)));
-    let court = match sk_attention::scenario_attention::scenario_court_for_viewer(state, actor_s) {
+    let court = match sk_attention::scenario_attention::scenario_court_for_viewer(state, actor_s)
+        .filter(|_| sk_social::court::audience_refusal(state, actor_s).is_none())
+    {
         Some(court) => serde_json::to_value(court).map_err(|error| ProjectionError::type_error(error.to_string()))?,
         None => Value::Null,
     };
     room.insert("scenario_court".into(), court);
+    // У каждого героя свой допуск. Не передаём ни причину, ни скрытое
+    // назначение нового представителя, только доступность уже видимого действия.
+    if let Some(report) = room.get_mut("worldMemory").and_then(|memory| memory.get_mut("quests"))
+        .and_then(Value::as_array_mut).and_then(|quests| quests.iter_mut().find(|quest| {
+            quest["id"] == sk_social::court::CROWN_REPORT && quest["status"] == "offered"
+        }))
+    {
+        if sk_social::court::report_refusal(state, actor_s).is_some() {
+            report["can_accept"] = Value::Bool(false);
+        }
+    }
     // Только когда действие доступно: прочие комнаты и эталоны без ключа.
     if let Some(choices) = sk_rules::validate::scenario_lines::scenario_choices_for_viewer(state, actor_s) {
         room.insert("scenario_choices".into(), choices);
     }
-    room.insert("scene_dialogues".into(), sk_story::campaign_dialogues::scene_dialogues_for_viewer(state, Some(&actor_value)));
+    if let Some(evidence) = sk_story::campaign_dialogues::dialogue_evidence_for_viewer(state, actor_s) {
+        room.insert("dialogue_evidence".into(), evidence);
+    }
+    room.insert("scene_dialogues".into(), sk_rules::preview_checks::dialogue::for_viewer(state, &actor_value));
     Ok(())
 }
 
@@ -2196,18 +2563,136 @@ mod viewer_memo {
     }
 }
 
+/// Результат меняется вместе с положением героев. Он не попадает в общий
+/// журнал, данные карты или подсказки другим участникам.
+fn show_detection(room: &mut Value, state: &Value, actor: &Value) {
+    let id = js::s(Some(actor));
+    let Some(report) = sk_rules::spells::senses::detection_for(state, &id) else { return };
+    let spell = report["spell_id"].as_str().unwrap_or_default();
+    let (author, empty) = match spell {
+        "detect-evil-and-good" => ("Обнаружение зла и добра", "В пределах 30 футов присутствие искомых существ не ощущается."),
+        "detect-poison-and-disease" => ("Обнаружение болезней и яда", "В пределах 30 футов признаков яда и болезни не обнаружено."),
+        "detect-magic" => ("Обнаружение магии", "В пределах 30 футов признаков магии нет."),
+        _ => return,
+    };
+    let results: Vec<String> = arr(report.get("signals")).iter().filter_map(|signal| {
+        let label = match signal.get("kind")?.as_str()? {
+            "magic" => return Some("В пределах 30 футов чувствуется магия.".to_string()),
+            "undead" => "Нежить",
+            "fiend" => "Исчадие",
+            "celestial" => "Небожитель",
+            "aberration" => "Аберрация",
+            "fey" => "Фея",
+            "elemental" => "Элементаль",
+            "poisoned" => "Признаки отравления",
+            "diseased" => "Признаки болезни",
+            "basic-poison" => "Простой яд",
+            "venomous" => "Ядовитый зверь",
+            _ => return None,
+        };
+        Some(format!("{label} в клетке ({}, {}).", signal["x"].as_i64()?, signal["y"].as_i64()?))
+    }).collect();
+    let text = if results.is_empty() { empty.to_string() } else { results.join(" ") };
+    if let Some(messages) = room.get_mut("messages").and_then(Value::as_array_mut) {
+        messages.push(json!({"id":format!("divination:{spell}:{id}"), "speaker":"system", "author":author, "text":text, "timestamp":"Сейчас"}));
+    }
+    room["divination"] = report;
+}
+
 /// Комната зрителя: ведущему — [`admin_room`], игроку — [`player_room`]; в
 /// обоих героях своя картинка (этап В5, `sk_rules::custom_images`)
 /// подставлена в портрет и вещи — её видит тот, кто видит героя.
 fn room_for_viewer(state: &Value, user: Option<&Value>, actor: &Value) -> R<Value> {
+    let scoped = if state["table_mode"] == true && is_admin(user) {
+        let mut player = user.cloned().unwrap_or_default();
+        player["role"] = json!("player");
+        Some(player)
+    } else { None };
+    let user = scoped.as_ref().or(user);
     let mut room = if is_admin(user) { admin_room(state, actor)? } else { player_room(state, user, actor)? };
+    // Состав сундуков зависит от текущей позиции именно этого героя.
+    let chests = sk_rules::world_chests::for_viewer(state, actor.as_str().unwrap_or_default());
+    if let Some(fields) = room.as_object_mut() {
+        fields.shift_remove("world_chests");
+        if !chests.is_empty() {
+            fields.insert("world_chests".into(), Value::Array(chests));
+        }
+    }
+    if state["ares_departure_required"] == true {
+        let own = if is_admin(user) {
+            arr(state.get("partyMemberIds"))
+        } else {
+            arr(table::member(state, user).and_then(|member| member.get("heroIds")))
+        };
+        let waiting: Vec<_> = own.iter().filter_map(Value::as_str)
+            .filter(|id| sk_story::campaign_dialogues::awaits_departure(state, id)).collect();
+        if !waiting.is_empty() {
+            room["awaiting_departure"] = json!(waiting);
+        }
+    }
+    let owned = table::member(state, user).or_else(|| user.filter(|u| u.get("campaignMemberships").is_none()));
+    creature_throw::options(state, &mut room, actor, owned);
+    sk_rules::resolve::city_jobs::project(&mut room, state, arr(owned.and_then(|m| m.get("heroIds"))));
+    if let Some(fields) = room.as_object_mut() { fields.shift_remove(sk_rules::resolve::spell::minds::KEY); }
+    sk_rules::resolve::errands::project(&mut room, state, arr(owned.and_then(|m| m.get("heroIds"))), actor);
+    sk_rules::resolve::road_events::project(&mut room, state, arr(owned.and_then(|m| m.get("heroIds"))), actor);
+    impressions::project(&mut room, state, actor)?;
+    guard_inquiry::project(&mut room, state, actor);
+    guard_case::project(&mut room, state, actor);
+    street::project(&mut room, state, actor, user);
+    if sk_ruleset::catalog_policy::active(state) {
+        room["catalog_policy_id"] = json!(sk_ruleset::catalog_policy::PHB_2014_CORE);
+        if let Some(resources) = room.pointer_mut("/mechanics/resources").and_then(Value::as_object_mut) {
+            for hero in arr(state.get("players")) {
+                if let Some(pool) = resources.get_mut(&sk_core::game::actor_id(hero)).and_then(Value::as_object_mut) {
+                    pool.retain(|key, _| sk_combat_content::combat_spells::core_policy::resource_allowed(key));
+                }
+            }
+        }
+    } else if let Some(fields) = room.as_object_mut() {
+        fields.shift_remove("catalog_policy_id");
+    }
     // Реестр включает и вещи, которых больше нет в видимом инвентаре.
     if let Some(mechanics) = room.get_mut("mechanics").and_then(Value::as_object_mut) {
         mechanics.shift_remove(sk_rules::custom_images::STATE_KEY);
+        mechanics.shift_remove(sk_rules::bestiary::STATE_KEY);
+        mechanics.shift_remove("witness_magic");
+        if let Some(panel) = sk_rules::witnesses::panel(state, &js::s(Some(actor))) {
+            mechanics.insert("witness_panel".into(), panel);
+        }
     }
+    show_detection(&mut room, state, actor);
     if let Some(Value::Array(players)) = room.get_mut("players") {
         sk_rules::custom_images::overlay_players(state, players);
     }
+    if !is_admin(user) {
+        item_refs::room(&mut room, state, &js::s(Some(actor)));
+    }
+    if let Some(found) = sk_rules::combat::divine_sense::perception_for(state, &js::s(Some(actor))) {
+        // Личная сводка живёт только в проекции. В общей летописи и во
+        // входе рассказчика не остаётся ни одной тайной клетки.
+        let locations: Vec<String> = found.iter().map(|entry| {
+            let name = match entry["type"].as_str() {
+                Some("celestial") => "небожитель",
+                Some("fiend") => "исчадие",
+                _ => "нежить",
+            };
+            format!("{} в клетке ({}, {})", name, entry["x"], entry["y"])
+        }).collect();
+        let text = if locations.is_empty() {
+            "В пределах 60 футов вы не ощущаете ни нежити, ни исчадий, ни небожителей.".to_string()
+        } else {
+            format!("В пределах 60 футов — {}.", locations.join(", "))
+        };
+        if let Some(messages) = room.get_mut("messages").and_then(Value::as_array_mut) {
+            messages.push(json!({ "id": format!("divine-sense:{}", js::s(Some(actor))), "speaker": "system", "author": "Божественное чувство", "text": text, "timestamp": "Сейчас" }));
+        }
+        room["divineSense"] = Value::Array(found);
+    }
+    if state["table_mode"] == true {
+        table::project(&mut room, state, user);
+    }
+    sk_rules::geometry::stormberg::project_ferry_bank(state, &mut room);
     Ok(room)
 }
 
@@ -2281,20 +2766,90 @@ mod viewer_memo_tests {
     }
 }
 
+/// Смена поста видна даже при скрытой середине пути, но тогда след целиком
+/// остаётся на сервере. Подсветка аудиенции не заменяет разведку.
+fn project_recent_walks(state: &Value, npcs: &mut [Value]) {
+    let scene = Scene::new(state);
+    for post in arr(state["npc_world"].get("placements")) {
+        let Some(path) = sk_npc_world::npc_positioning::recent_walk(post) else { continue };
+        let Some(npc) = npcs.iter_mut().find(|npc| {
+            npc["id"] == post["npc_id"] && npc["location_id"] == post["location_id"]
+                && npc["x"] == post["x"] && npc["y"] == post["y"] && npc["alive"] == true
+                && matches!(npc["stance"].as_str(), Some("neutral" | "guarded"))
+        }) else { continue };
+        if path.iter().all(|&(x, y)| {
+            match scene.cell(sk_geometry::Point::new(x as f64, y as f64)) {
+                Some(cell) => cell["revealed"] == true,
+                None => scene.map().and_then(|map| tmap::cell_at(map, x, y)).is_some_and(|cell| cell.revealed),
+            }
+        }) {
+            npc["recent_path"] = Value::Array(path.into_iter().map(|(x, y)| json!({"x": x, "y": y})).collect());
+        }
+    }
+}
+
+#[test]
+fn npc_path_never_bridges_hidden_cells() {
+    let npc = json!({"id":"n","location_id":"inn","x":2,"y":0,"alive":true,"stance":"neutral"});
+    let mut state = json!({
+        "scene":{"cells":[{"x":0,"y":0,"revealed":true},{"x":1,"y":0,"revealed":false},{"x":2,"y":0,"revealed":true}]},
+        "npc_world":{"placements":[{"npc_id":"n","location_id":"inn","x":2,"y":0,"schema_version":2,
+          "recent_path":[{"x":0,"y":0},{"x":1,"y":0,"private":true},{"x":2,"y":0}]}]}
+    });
+    let mut visible = [npc.clone()];
+    project_recent_walks(&state, &mut visible);
+    assert_eq!(visible[0], npc);
+    state["scene"]["cells"][1]["revealed"] = json!(true);
+    project_recent_walks(&state, &mut visible);
+    assert_eq!(visible[0]["recent_path"], json!([{"x":0,"y":0},{"x":1,"y":0},{"x":2,"y":0}]));
+}
+
 /// Мирное сюжетное лицо сценария (решение владельца Р11) боем не начинается:
 /// флаг `can_start_combat` у его фишки — `false`, и клиент не предлагает по
 /// нему удар-открытие. Отказ в правилах — `sk-rules` (`SCENARIO_NPC_PROTECTED`).
 fn protected_npcs_peaceful(state: &Value, mut scene_npcs: Vec<Value>) -> Vec<Value> {
+    use sk_scenario::protected_npcs::{ares_unavailable, scenario_npc_protected, ARES_ID};
+    let peaceful = state["scene"]["map"].is_object() && state["mechanics"]["combat"]["active"] != true;
+    if peaceful {
+        sk_npc_world::npc_positioning::project_activities(state, &mut scene_npcs);
+        project_recent_walks(state, &mut scene_npcs);
+    }
     for npc in &mut scene_npcs {
-        if npc.get("can_start_combat") == Some(&Value::Bool(true)) && sk_scenario::protected_npcs::scenario_npc_protected(state, &js::s(npc.get("id"))) {
+        let id = js::s(npc.get("id"));
+        // Сдавшийся Арес может оставаться на карте с положительными ОЗ.
+        // Его судьбу решают через действия с пленным, новый бой недоступен.
+        if npc.get("can_start_combat") == Some(&Value::Bool(true)) && (scenario_npc_protected(state, &id) || (id == ARES_ID && ares_unavailable(state))) {
             npc["can_start_combat"] = Value::Bool(false);
+        }
+        if peaceful && npc["alive"] == true && npc["stance"] == "neutral" {
+            if let Some(seat) = state["mechanics"]["council_seats"][&id].as_str() {
+                npc["seat_id"] = json!(seat);
+            }
         }
     }
     scene_npcs
 }
 
+/// После эпилога строка цели показывает уже объявленную развязку. Ход,
+/// записавший награды, может оставить в самой сцене прежнюю цель задания.
+/// Исход не угадываем по скрытым фактам или состоянию ещё идущего боя.
+fn project_astohan_result(state: &Value, scene: &mut Value) -> bool {
+    let lifecycle = &state["mechanics"]["campaign_lifecycle"];
+    if !matches!(lifecycle["status"].as_str(), Some("completed" | "archived" | "failed"))
+        || !sk_scenario::protected_npcs::astohan_adventure(state)
+    {
+        return false;
+    }
+    if let Some(scene) = scene.as_object_mut() {
+        let fallback = if lifecycle["status"] == "failed" { "Приключение завершилось поражением" } else { "Приключение завершено" };
+        let title = lifecycle["ending"]["title"].as_str().filter(|title| !title.trim().is_empty()).unwrap_or(fallback);
+        scene.insert("objective".into(), json!(title));
+    }
+    true
+}
+
 /// Следующий шаг выводится из уже открытой зрителю памяти.
-fn apply_astohan_journal_guidance(state: &Value, scene: &mut Value, memory: &mut Value) {
+fn apply_astohan_journal_guidance(state: &Value, scene: &mut Value, memory: &mut Value, hero: &str) {
     let concept = state.get("campaignConcept");
     let arc = get(concept, "arc");
     if !is_str(get(arc, "scenario_id"), "astohan-dragon-hunt") || !is_str(get(arc, "version"), "skazanie:scenario-arc-v1")
@@ -2306,18 +2861,55 @@ fn apply_astohan_journal_guidance(state: &Value, scene: &mut Value, memory: &mut
         arr(memory.get("facts")).iter().any(|fact| is_str(fact.get("predicate"), "discovery") && is_str(fact.get("supersedes_fact_id"), &id))
             || arr(memory.get("knowledge_revealed")).iter().any(|entry| is_str(entry.get("fact_id"), &id))
     };
-    if !knows("camp-gedrik") {
-        return;
-    }
-    let both = knows("stormberg-journal-page");
+    let testimony = knows("camp-gedrik");
+    let both = testimony && knows("stormberg-journal-page");
     let signed = plain(state.get("dialogues")).is_some_and(|dialogues| dialogues.values().any(|entry| {
         arr(entry.get("flags")).iter().any(|flag| is_str(Some(flag), "ares-signed-confession"))
     }));
+    let independent = sk_scenario::protected_npcs::crown_independent(state);
+    let estranged = sk_social::court::personal_conflict(state, hero);
+    let personal = estranged || sk_social::court::refused_service(state, hero);
+    if independent || personal || sk_social::court::audience_refusal(state, hero).is_some() {
+        // Сохранённая прежней версией цель аудиенции могла остаться у уже
+        // ушедшего от короны героя. Общее решение и квесты других не трогаем.
+        let stale = |value: &Value| value.as_str().is_some_and(|text| {
+            text.starts_with("Получить поручение Ареса") || text.starts_with("Получить кошель короля")
+        });
+        let next = if signed { "Предъявить подписанное признание Саргату в Жаровне Вулканиса." }
+            else if both && sk_social::court::public_hearing(state) { "Двор выслушал показания. Обсудить с Саргатом условия мира." }
+            else if both { "Предъявить двору собранные показания или обсудить их с Саргатом." }
+            else if testimony { "Сверить показания Гедрика с походным журналом в архиве Штормберга." }
+            else { "Изучить донесения о налёте и выбрать, с чего начать расследование." };
+        if is_str(scene.get("location_id"), "astohan-stormberg") && stale(&scene["objective"]) {
+            scene["objective"] = json!(next);
+        }
+        for quest in memory["quests"].as_array_mut().into_iter().flatten() {
+            if quest["status"] != "active" {
+                continue;
+            }
+            if quest["id"] == "quest:chapter:1" && stale(&quest["title"]) {
+                quest["title"] = json!(next);
+            }
+            // Та же начальная цель есть в списке задач расследования.
+            // Остальные пункты и ответственного за общее задание сохраняем.
+            for entry in quest.get_mut("objectives").and_then(Value::as_array_mut).into_iter().flatten() {
+                if stale(entry) {
+                    *entry = json!(next);
+                }
+            }
+        }
+        if independent || estranged {
+            return;
+        }
+    }
+    if !testimony {
+        return;
+    }
     let wants_signature = both && !signed;
     let current_id = format!("quest:chapter:{}", js::s(get(state.get("adventure"), "chapter")));
     let at_camp = is_str(scene.get("location_id"), "astohan-quiet-watch-camp")
         && is_str(scene.get("objective"), "Выяснить, почему дракон ищет коменданта Гедрика Сола");
-    let objective = if wants_signature { "Вернуться в Штормберг за подписанным признанием Ареса" }
+    let objective = if wants_signature { "Запросить через канцелярию Штормберга подписанное признание Ареса" }
         else if both { "Предъявить подписанное признание Саргату в Жаровне Вулканиса" }
         else { "Найти страницу журнала похода у Орена Фаля в Архиве Сломанного Клыка" };
     if at_camp {
@@ -2356,7 +2948,10 @@ fn player_room(raw_state: &Value, user: Option<&Value>, actor: &Value) -> R<Valu
     // `{ locationMaps, scene, worldMemory, social, ...projectable }`: копируются
     // только оставшиеся поля — карты и сцена (большая часть состояния) не
     // копируются ради того, чтобы тут же их выбросить (Ск2).
-    const SET_ASIDE: [&str; 4] = ["locationMaps", "scene", "worldMemory", "social"];
+    const SET_ASIDE: [&str; 11] = [
+        "locationMaps", "scene", "worldMemory", "social", "modifiedMemories", "memoryInProgress", "worldConversations",
+        "world_assault_request", "world_assault", "road_fight", "bandit_camp_return",
+    ];
     // Герои — с производными полями (урок 2: в состоянии на их месте пустые
     // слоты): проекция видимости обходит их так же, как в JS.
     let projectable: Map<String, Value> = match source {
@@ -2400,19 +2995,30 @@ fn player_room(raw_state: &Value, user: Option<&Value>, actor: &Value) -> R<Valu
     // Белый список: ключ состояния без решения в `PROJECTED_STATE_KEYS`
     // (например `locationLevels` — этажи всех локаций) игроку не уходит.
     public_state.retain(|key, _| PROJECTED_STATE_KEYS.contains(&key.as_str()));
+    if let Some(log) = public_state.get_mut("economyLog").and_then(Value::as_array_mut) {
+        log.retain(|entry| !matches!(entry["type"].as_str(), Some("pickpocket" | "stolen_receipt"))
+            || (!actor_s.is_empty() && entry["actorId"] == actor_s));
+    }
     let raw_scene = get(source, "scene");
     let current_location = js::s(coalesce(coalesce(get(raw_scene, "location_id"), get(raw_scene, "locationId")), get(get(source, "worldMap"), "currentLocationId")));
     let scenario_id = scenario_id_for(source);
-    let scene = public_scene_for_with_scenario(raw_scene, get(get(source, "locationLevels"), &current_location), &scenario_id)?;
+    let audience = audience::scene_for(state, &actor_s, false);
+    let scene = public_scene_for_with_scenario(audience.as_ref().or(raw_scene), get(get(source, "locationLevels"), &current_location), &scenario_id)?;
     let merchants: Vec<Value> = arr(get(visible_ref, "merchants"))
         .iter()
-        .filter(|merchant| sk_economy::merchant_economy::merchant_trade_availability_for(state, Some(merchant), false).can_trade)
+        .filter(|merchant| sk_rules::merchants::at_counter(state, &actor_s, &js::s(merchant.get("id"))))
+        .filter(|merchant| sk_economy::merchant_economy::merchant_trade_availability_for_actor(state, Some(merchant), false, &actor_s).can_trade)
         .map(sk_economy::merchant_economy::public_merchant_for)
         .collect();
-    let mut enemies = Vec::new();
-    for enemy in arr(get(visible_ref, "enemies")) {
-        enemies.push(public_enemy_for(Some(enemy), source, Some(actor))?);
+    let sight = EnemySight::new(state, &viewer);
+    sight.filter_ids(&mut public_state, "turn_phase_actor_ids");
+    if let Some(Value::Object(clock)) = public_state.get_mut("turn_clock") {
+        sight.filter_ids(clock, "actor_ids");
+        if let Some(index) = sight.projected_index(clock, arr(state["mechanics"]["combat"].get("initiative"))) {
+            clock.insert("active_index".into(), index);
+        }
     }
+    let enemies = sight.cards(arr(get(visible_ref, "enemies")), state, actor)?;
     let mut actors = Vec::new();
     for entry in arr(get(visible_ref, "actors")) {
         if entry.is_null() {
@@ -2420,7 +3026,25 @@ fn player_room(raw_state: &Value, user: Option<&Value>, actor: &Value) -> R<Valu
         }
         actors.push(public_actor_with_footprint(entry, false));
     }
-    let scene_npcs = sk_npc_world::npc_positioning::scene_npcs_for_viewer(state);
+    let mut scene_npcs = sk_npc_world::npc_positioning::scene_npcs_for_viewer(state);
+    // Дополнительный свет относится только к плану зала. Посты персонажей,
+    // эффекты и журнал проверяем по исследованным клеткам исходной сцены.
+    let cell_keys = if audience.is_some() {
+        scene_revealed_keys(raw_scene)?
+    } else {
+        revealed_keys_from_cells(scene.get("cells"))
+    };
+    if audience.is_some() || raw_scene.is_some_and(|raw| raw["map"].is_object()) {
+        // В сокращённой сцене отдельных клеток может не быть. Только тогда
+        // читаем слой исследования исходной карты. Явный туман остаётся в силе,
+        // дополнительный свет аудиенции не даёт сведений о собеседниках.
+        let original = Scene::new(state);
+        scene_npcs.retain(|npc| public_point(Some(npc)).is_some_and(|point| {
+            cell_keys.contains(&point.key())
+                || (original.cell(sk_geometry::Point::new(point.x as f64, point.y as f64)).is_none()
+                    && original.map().and_then(|map| tmap::cell_at(map, point.x, point.y)).is_some_and(|cell| cell.revealed))
+        }));
+    }
     let public_players = public_state.get("players").cloned();
     let visible_ids: IndexSet<String> = arr(public_players.as_ref())
         .iter()
@@ -2430,7 +3054,6 @@ fn player_room(raw_state: &Value, user: Option<&Value>, actor: &Value) -> R<Valu
         .map(|entry| text_of(get(Some(entry), "id"), 120))
         .filter(|id| !id.is_empty())
         .collect();
-    let cell_keys = revealed_keys_from_cells(scene.get("cells"));
     let enemy_set = enemy_ids(source)?;
     let mut social_ids: IndexSet<String> = IndexSet::new();
     for npc in list_or_empty(get(get(source, "social"), "npcs"), "state.social.npcs")? {
@@ -2438,7 +3061,7 @@ fn player_room(raw_state: &Value, user: Option<&Value>, actor: &Value) -> R<Valu
     }
     let raw_mechanics = get(visible_ref, "mechanics");
     let mechanics = if objectish(raw_mechanics) {
-        Some(player_mechanics(state, raw_mechanics, actor, &public_players, &actors, &enemy_set, &visible_ids, &cell_keys, &social_ids)?)
+        Some(player_mechanics(state, raw_mechanics, actor, &public_players, &actors, &enemy_set, &visible_ids, &cell_keys, &social_ids, &sight)?)
     } else {
         raw_mechanics.cloned()
     };
@@ -2451,7 +3074,9 @@ fn player_room(raw_state: &Value, user: Option<&Value>, actor: &Value) -> R<Valu
     let viewer_card = json!({ "playerId": actor_s, "isAdmin": false, "isPartyMember": true });
     let mut memory = sk_memory::world_memory::world_memory_for_viewer(get(source, "worldMemory").unwrap_or(&Value::Null), &viewer_card);
     if let Some(scene) = room.get_mut("scene") {
-        apply_astohan_journal_guidance(state, scene, &mut memory);
+        if !project_astohan_result(state, scene) {
+            apply_astohan_journal_guidance(state, scene, &mut memory, &actor_s);
+        }
     }
     room.insert("worldMemory".into(), compact_public_memory(memory, user));
     // Карточка зрителя со `state` — без копии состояния в неё (Ск4).
@@ -2462,10 +3087,14 @@ fn player_room(raw_state: &Value, user: Option<&Value>, actor: &Value) -> R<Valu
         room.insert("world_offices".into(), Value::Array(offices));
     }
     room.insert("captives".into(), sk_world_life::captives::captives_for_viewer(state, &json!({ "isAdmin": false })));
-    room.insert("loot_containers".into(), sk_director::loot_containers::loot_containers_for_viewer(state, Some(&Value::String(actor_s.clone())), Some(&Value::Bool(false)))?);
+    room.insert("loot_containers".into(), sk_director::loot_containers::loot_with_drop_visibility(state, Some(&Value::String(actor_s.clone())), Some(&Value::Bool(false)), sk_rules::validate::visible_drop_distance)?);
     room.insert("beasts".into(), sk_npc_world::beast_taming::beasts_for_viewer(state, &json!({ "isAdmin": false })));
-    room.insert("law".into(), sk_society::law_and_order::law_for_viewer(state, &json!({ "isAdmin": false })));
+    room.insert("law".into(), sk_society::law_and_order::law_for_viewer(state, &json!({ "isAdmin": false, "actor_id": actor_s })));
     insert_viewer_cards(&mut room, state, &actor_s)?;
+    let choices = sk_rules::spells::modify_memory::choices(state, &actor_s);
+    if !choices.is_empty() {
+        room.insert("memoryChoices".into(), Value::Array(choices));
+    }
     let steps = sk_world_story::offscreen_world::offscreen_world_feed(state, Some(&json!(20)));
     room.insert("offscreen_world".into(), json!({ "schema_version": sk_world_story::offscreen_world::OFFSCREEN_WORLD_SCHEMA_VERSION, "steps": steps }));
     room.insert("courier_letters".into(), sk_world_life::courier_letters::courier_letters_for_viewer(state, &json!({ "isAdmin": false })));
@@ -2481,11 +3110,15 @@ fn player_room(raw_state: &Value, user: Option<&Value>, actor: &Value) -> R<Valu
             room.shift_remove("mechanics");
         }
     }
-    let visibility = Visibility { actor_ids: &visible_ids, cell_keys: &cell_keys, enemy_ids: &enemy_set, social_npc_ids: &visible_social_ids(source, &visible_ids)? };
+    let visibility = Visibility { sight: &sight, actor_ids: &visible_ids, cell_keys: &cell_keys, enemy_ids: &enemy_set, social_npc_ids: &visible_social_ids(source, &visible_ids)? };
     let battle_log: Vec<Value> =
         arr(get(visible_ref, "battleLog")).iter().filter_map(|entry| public_battle_event_for(entry, source, actor, &visibility)).filter(|entry| js::truthy(Some(entry))).collect();
     room.insert("battleLog".into(), Value::Array(battle_log));
-    room.insert("messages".into(), Value::Array(arr(get(visible_ref, "messages")).iter().map(public_combat_message_for).collect()));
+    let mut messages: Vec<_> = arr(get(visible_ref, "messages")).iter().map(|message| public_combat_message_for(message, &sight)).collect();
+    if sk_rules::spells::visibility::hears_whispers(state, actor.as_str().unwrap_or_default()) {
+        messages.push(json!({"id":"area-whispers","speaker":"system","author":"Слух","text":"Рядом слышны тихие шепотки и хлюпанье.","timestamp":"Сейчас"}));
+    }
+    room.insert("messages".into(), Value::Array(messages));
     if let Some(autonomy) = public_autonomy_for(get(source, "autonomy")) {
         room.insert("autonomy".into(), autonomy);
     }
@@ -2504,6 +3137,11 @@ fn player_room(raw_state: &Value, user: Option<&Value>, actor: &Value) -> R<Valu
             appearance.insert("stature".into(), json!(stature));
         }
     }
+    if let Some(cards) = appearances.as_object_mut() {
+        for id in &sight.heard {
+            cards.shift_remove(id);
+        }
+    }
     let hints = suggested(&room_value, actor)?;
     let Value::Object(mut room) = room_value else { return Ok(room_value) };
     room.insert("actor_appearances".into(), appearances);
@@ -2518,6 +3156,15 @@ fn visible_social_ids(state: Option<&Value>, visible: &IndexSet<String>) -> R<In
         .map(|npc| text_of(get(Some(npc), "id"), 120))
         .filter(|id| !id.is_empty() && visible.contains(id))
         .collect())
+}
+
+fn project_court(state: &Value, mechanics: &mut Map<String, Value>) {
+    if let Some(offer) = sk_rules::resolve::crown_trial::legacy_offer(state) {
+        mechanics.insert("crown_trial".into(), offer);
+    } else if state["mechanics"]["crown_trial"]["encounter_id"] != state["mechanics"]["encounter"]["id"]
+        || state["scene"]["location_id"] != "astohan-stormberg" {
+        mechanics.shift_remove("crown_trial");
+    }
 }
 
 fn project_authored_epilogue(state: &Value, mechanics: &mut Map<String, Value>) {
@@ -2539,12 +3186,22 @@ fn player_mechanics(
     visible: &IndexSet<String>,
     cells: &IndexSet<String>,
     social_ids: &IndexSet<String>,
+    sight: &EnemySight,
 ) -> R<Value> {
     let source = Some(state);
     let mut out = spread_any(mechanics);
     project_authored_epilogue(state, &mut out);
+    project_court(state, &mut out);
+    out.shift_remove("council_seats");
+    out.shift_remove("city_justice");
     for key in ["enemy_knowledge", "active_effects", "concentration", "reaction_preferences"] {
         out.shift_remove(key);
+    }
+    if let Some(id) = actor.as_str() {
+        let modes = sk_rules::weapon_dip::available(state, id, |x, y| cells.contains(&format!("{x},{y}")));
+        if !modes.is_empty() {
+            out.insert("weapon_dip".into(), json!({"actor_id": id, "modes": modes}));
+        }
     }
     let preferences = get(get(mechanics, "reaction_preferences"), &js::string(Some(actor)));
     if js::truthy(Some(actor)) && js::truthy(preferences) {
@@ -2553,7 +3210,7 @@ fn player_mechanics(
         out.insert("reaction_preferences".into(), Value::Object(own));
     }
     if out.contains_key("resources") {
-        let resources = public_resources_for(state, out.get("resources"))?;
+        let resources = public_resources_for(state, out.get("resources"), enemies)?;
         out.insert("resources".into(), resources);
     }
     let mut movement = Map::new();
@@ -2605,14 +3262,74 @@ fn player_mechanics(
     }
     out.insert("hit_point_dice".into(), Value::Object(dice));
     out.insert("encounter".into(), public_encounter_for(get(mechanics, "encounter")).unwrap_or(Value::Null));
+    if let Some(Value::Object(encounter)) = out.get_mut("encounter") {
+        sight.filter_ids(encounter, "enemy_ids");
+    }
+    sight.positions(&mut out);
+    for key in ["resources", "conditions", "temporary_hp", "defenses", "shapes"] {
+        sight.filter_owners(&mut out, key);
+        if let Some(owners) = out.get_mut(key).and_then(Value::as_object_mut) {
+            owners.retain(|id, _| !sight.heard.contains(id));
+        }
+        if key == "shapes" {
+            for shape in out.get_mut(key).and_then(Value::as_object_mut).into_iter().flat_map(|map| map.values_mut()) {
+                if shape["form"]["polymorph_version"] == 1 {
+                    if let Some(record) = shape.as_object_mut() { record.shift_remove("original"); }
+                }
+            }
+        }
+    }
     let combat = get(mechanics, "combat");
     if objectish(combat) {
         let mut public_combat = spread_any(combat);
         public_combat.shift_remove("combat_instance_id");
+        if public_combat.contains_key("alarm") && !sk_rules::resolve::alarm::visible_rope(state) {
+            public_combat.shift_remove("alarm");
+        }
+        if let Some(alarm) = public_combat.get_mut("alarm") {
+            if let Some(id) = alarm["watchman_id"].as_str() {
+                if sight.conceals_position(id) || !visible.contains(id) || sk_rules::combat::observations::concealed(state, id) {
+                    if let Some(fields) = alarm.as_object_mut() { fields.shift_remove("watchman_id"); }
+                } else if alarm["status"] == "armed" && !sk_core::game::find_actor(state, id).is_some_and(sk_core::game::is_living_actor) {
+                    alarm["status"] = json!("stopped");
+                }
+            }
+        }
+        sight.filter_ids(&mut public_combat, "turn_completed");
+        sight.filter_owners(&mut public_combat, "readied");
+        let defenses = sk_rules::combat::observations::OBSERVED_DEFENSES;
+        if let Some(records) = public_combat.shift_remove(defenses) {
+            if let Some(observer) = actor.as_str().filter(|id| sk_core::game::player_actor(state, id).is_some()) {
+                let own: Vec<Value> = records.as_array().into_iter().flatten().filter_map(|entry| {
+                    let target = entry["target_id"].as_str()?;
+                    if entry["actor_id"] != observer || !visible.contains(target) || !enemies.contains(target) || sight.heard.contains(target)
+                        || concealed(state, target) || !sk_rules::geometry::footprint::actor_footprint_visible(state, target, sk_rules::tactical_geometry::actor_point(state, target)) { return None; }
+                    Some(json!({"actor_id":observer,"target_id":target,"damage_type":entry["damage_type"].as_str()?,"response":entry["response"].as_str()?}))
+                }).collect();
+                if !own.is_empty() { public_combat.insert(defenses.into(), Value::Array(own)); }
+            }
+        }
+        if public_combat.shift_remove(OBSERVED_IMMUNITIES).is_some() {
+            if let Some(observer) = actor.as_str().filter(|id| sk_core::game::player_actor(state, id).is_some()) {
+                let own: Vec<Value> = observed_immunities(state, observer)
+                    .filter(|(target, _)| {
+                        visible.contains(*target) && enemies.contains(*target) && !concealed(state, target)
+                            && sk_rules::geometry::footprint::actor_footprint_visible(state, target, sk_rules::tactical_geometry::actor_point(state, target))
+                    })
+                    .map(|(target, kind)| json!({ "actor_id": observer, "target_id": target, "damage_type": kind }))
+                    .collect();
+                if !own.is_empty() {
+                    public_combat.insert(OBSERVED_IMMUNITIES.into(), Value::Array(own));
+                }
+            }
+        }
         let empty = Value::Object(Map::new());
         let economy_source = coalesce(get(combat, "action_economy"), Some(&empty));
         let mut economy_out = Map::new();
         for (id, economy) in entries_any(economy_source) {
+            if sight.hidden(&id) {
+                continue;
+            }
             let mut public_economy = spread_any(Some(&economy));
             for key in ["loading_weapon_item_ids", "loadingWeaponItemIds", "attack_action_id", "attack_action_stack"] {
                 public_economy.shift_remove(key);
@@ -2633,8 +3350,8 @@ fn player_mechanics(
             economy_out.insert(id, Value::Object(public_economy));
         }
         public_combat.insert("action_economy".into(), Value::Object(economy_out));
-        public_combat.insert("initiative".into(), public_initiative_for(get(combat, "initiative"), source)?);
-        public_combat.insert("reaction_window".into(), public_reaction_window_for(get(combat, "reaction_window"), source, actor)?);
+        sight.initiative(&mut public_combat, enemies);
+        public_combat.insert("reaction_window".into(), public_reaction_window_for(get(combat, "reaction_window"), source, actor, sight)?);
         out.insert("combat".into(), Value::Object(public_combat));
     }
     Ok(Value::Object(out))
@@ -2643,7 +3360,7 @@ fn player_mechanics(
 // --- события --------------------------------------------------------------------------
 
 /// Видимые зрителю существа сцены (`projectVisibleState([...players, ...actors, ...enemies])` и фишки NPC).
-fn visible_actor_ids(state: &Value, viewer: &Value) -> R<IndexSet<String>> {
+fn visible_actor_ids(state: &Value, viewer: &Value, sight: &EnemySight) -> R<IndexSet<String>> {
     let all: Vec<Value> = actor_list(Some(state), &["players", "actors", "enemies"])?.into_iter().cloned().collect();
     let projected = match project(&Value::Array(all), viewer) {
         Some(Value::Array(items)) => items,
@@ -2652,7 +3369,10 @@ fn visible_actor_ids(state: &Value, viewer: &Value) -> R<IndexSet<String>> {
     let npcs = sk_npc_world::npc_positioning::scene_npcs_for_viewer(state);
     let mut ids = IndexSet::new();
     for entry in projected.iter().chain(npcs.iter()) {
-        ids.insert(actor_key(entry)?);
+        let id = actor_key(entry)?;
+        if !sight.hidden(&id) {
+            ids.insert(id);
+        }
     }
     Ok(ids)
 }
@@ -2670,8 +3390,42 @@ fn remove_keys(map: &mut Map<String, Value>, keys: &[&str]) {
     }
 }
 
+// В истории и повторах нельзя показывать снимок содержимого, даже если
+// в момент открытия герой находился рядом. Актуальные предметы есть в комнате.
+fn redact_private_payload(event: &mut Value) {
+    if let Some(payload) = event.get_mut("payload").and_then(Value::as_object_mut) {
+        payload.shift_remove("world_assault_request");
+        for key in ["pending_command", "pending_spell_command", "pending_execution"] {
+            if let Some(pending) = payload.get_mut(key) {
+                street::redact_pending(pending);
+            }
+        }
+        if payload.get("interaction").is_some_and(|vote| vote["scenarioHostility"]["npcId"] == "world-assault") {
+            payload.shift_remove("request_fingerprint");
+        }
+    }
+    let payload = &event["payload"];
+    let id = match event["event_type"].as_str() {
+        Some("LootContainerCreated") => &payload["container"]["id"],
+        Some("LootContainerTaken") => &payload["container_id"],
+        _ => return,
+    };
+    if id.as_str().is_some_and(|id| id.starts_with("world-chest-")) {
+        event["payload"] = json!({ "container_id": id });
+    }
+}
+
 /// `eventForViewer(event, user, actorId, state)`: `None` — событие зрителю не видно.
-fn event_for_viewer(event: &Value, user: Option<&Value>, actor: &Value, state: &Value) -> R<Option<Value>> {
+fn event_for_viewer(event: &Value, user: Option<&Value>, actor: &Value, state: &Value, sight: &EnemySight) -> R<Option<Value>> {
+    if matches!(event["event_type"].as_str(), Some("WorldAssaultStarted" | "WorldAssaultFinished")) {
+        return Ok(None);
+    }
+    if &event["actor_id"] != actor && event["payload"]["spell_class"].is_string() { return Ok(None); }
+    if impressions::private_event(event, actor) { return Ok(None); }
+    if matches!(event["event_type"].as_str(), Some("WitnessAnswered" | "WitnessConversationStarted")) && &event["actor_id"] != actor { return Ok(None); }
+    if sk_rules::spells::modify_memory::private_event(event) || event["event_type"] == sk_rules::resolve::spell::minds::EVENT || sk_rules::bestiary::is_private(event) || sk_rules::resolve::errands::private_event(event) || sk_rules::resolve::city_jobs::private_event(event) || sk_rules::resolve::road_events::private_event(event) {
+        return Ok(None);
+    }
     // Картинку игрок видит на герое или вещи в текущей проекции. В хвосте
     // событий есть прежние адреса, ключ запроса и уже скрытые цели.
     if event.get("event_type").and_then(Value::as_str) == Some(sk_rules::custom_images::EVENT_TYPE) {
@@ -2694,7 +3448,43 @@ fn event_for_viewer(event: &Value, user: Option<&Value>, actor: &Value, state: &
     let Some(projected) = project(event, &viewer).filter(|value| js::truthy(Some(value))) else { return Ok(None) };
     let mut visible = spread_any(Some(&projected));
     let mut payload = plain(visible.get("payload")).cloned().unwrap_or_default();
-    remove_keys(&mut payload, &["knowledge_gate", "previous_view", "proof_fact_ids", "proof_source_event_ids"]);
+    if &event["actor_id"] != actor {
+        if let Some(data) = payload.get_mut("multiclass").and_then(Value::as_object_mut) {
+            data.shift_remove("patch");
+        }
+    }
+    if projected["event_type"] == "NpcConversationRecorded" && &projected["payload"]["conversation"]["hero_id"] != actor {
+        if let Some(talk) = payload.get_mut("conversation").and_then(Value::as_object_mut) {
+            talk.shift_remove("check_breakdown");
+        }
+    }
+    let hidden_source = sight.hides(&projected["actor_id"]);
+    // Редьюсер меняет ресурс первой цели. После фильтрации скрытого
+    // владельца нельзя принять его запас ячеек за запас инициатора.
+    if matches!(projected["event_type"].as_str(), Some("ResourceSpent" | "ResourceRestored"))
+        && arr(projected.get("target_ids")).first().is_some_and(|id| sight.hides(id))
+    {
+        return Ok(None);
+    }
+    sight.filter_ids(&mut visible, "target_ids");
+    // Урон и спасбросок героя остаются видны даже при скрытом источнике.
+    // Удаляем его идентификатор только после обработки закрытых полей врага.
+    if hidden_source && !(matches!(projected["event_type"].as_str(), Some("DamageApplied" | "SavingThrowResolved" | "SpellSavingThrowResolved" | "ReactionWindowOpened"))
+        && !arr(visible.get("target_ids")).is_empty()) {
+        return Ok(None);
+    }
+    if sight.hides(&projected["payload"]["target_id"]) && projected["event_type"] != "ReactionWindowOpened" {
+        return Ok(None);
+    }
+    for key in ["source_actor", "source_actor_id", "actor_id", "target_actor_id"] {
+        if payload.get(key).is_some_and(|id| sight.hides(id)) {
+            payload.shift_remove(key);
+        }
+    }
+    for key in ["target_ids", "enemy_ids", "surprised"] {
+        sight.filter_ids(&mut payload, key);
+    }
+    remove_keys(&mut payload, &["knowledge_gate", "previous_view", "proof_fact_ids", "proof_source_event_ids", "law_actor_id"]);
     if let Some(Value::Object(quest)) = payload.get("quest") {
         let mut quest = quest.clone();
         remove_keys(&mut quest, &["progress_fact_ids", "progress_source_event_ids"]);
@@ -2719,9 +3509,56 @@ fn event_for_viewer(event: &Value, user: Option<&Value>, actor: &Value, state: &
     );
     let event_type = visible.get("event_type").cloned();
     let is_type = |name: &str| is_str(event_type.as_ref(), name);
+    if is_type("CombatStarted") {
+        if street::hidden_start(event, state, actor) {
+            return Ok(None);
+        }
+        // Видимость дозорного меняется. Рынду отдаёт текущая проекция боя.
+        payload.shift_remove("alarm");
+        street::origin(&mut payload, state, actor);
+    }
+    if is_type("ContestedCheckResolved") && payload.get("defender").is_some_and(|roll| roll["purpose"] == "throw-creature:defense") {
+        payload.shift_remove("defender");
+    }
+    if is_type("CreatureThrown") || (is_type("ActorMoved") && is_str(payload.get("action_id"), "throw-creature")) {
+        let ids = visible_actor_ids(state, &viewer, sight)?;
+        let Some(id) = payload.get("target_id").and_then(Value::as_str) else { return Ok(None) };
+        if sight.conceals_position(id) || sight.heard.contains(id) || !ids.contains(id) {
+            return Ok(None);
+        }
+        let cells = scene_revealed_keys(get(source, "scene"))?;
+        metric_path::filter_event(&mut payload, &cells);
+        if !payload.contains_key("combat_path") {
+            remove_keys(&mut payload, &["from", "to", "combat_point", "path", "world_position"]);
+        }
+    } else if is_type("ActorMoved") && (payload.contains_key("combat_path") || payload.contains_key("combat_point")) {
+        let id = projected["actor_id"].as_str().unwrap_or_default();
+        let cells = scene_revealed_keys(get(source, "scene"))?;
+        if sight.conceals_position(id) || !visible_actor_ids(state, &viewer, sight)?.contains(id) {
+            remove_keys(&mut payload, &["combat_path", "combat_point", "from", "to", "path"]);
+        } else {
+            metric_path::filter_event(&mut payload, &cells);
+        }
+    }
     let type_string = js::string(event_type.as_ref());
+    if payload.get("exhaustion_sources_version").and_then(Value::as_u64) == Some(1) {
+        remove_keys(&mut payload, &["exhaustion_sources_version", "exhaustion_sources", "effect_id", "source_actor"]);
+    }
+    payload.shift_remove("scout");
+    payload.shift_remove("field_observation_version");
+    if matches!(type_string.as_str(), "ConditionAdded" | "ConditionRemoved")
+        && matches!(payload.get("spell_id").and_then(Value::as_str), Some("charm-monster" | "charm-person" | "animal-friendship")) {
+        remove_keys(&mut payload, &["effect_id", "charm_version", "save_dc"]);
+    }
+    if sk_rules::combat::monster_grapple::is_linked_effect(payload.get("effect_id")) {
+        remove_keys(&mut payload, &["effect_id", "save_dc", "escape_dc", "source_actor"]);
+    }
+    if is_type("SavingThrowResolved") && is_str(payload.get("action_id"), "tentacles")
+        || is_type("AbilityCheckResolved") && matches!(payload.get("purpose").and_then(Value::as_str), Some("break_free:athletics" | "break_free:acrobatics")) {
+        payload.shift_remove("difficulty");
+    }
     if is_type("SpellAreaCreated") && objectish(payload.get("effect")) {
-        let ids = visible_actor_ids(state, &viewer)?;
+        let ids = visible_actor_ids(state, &viewer, sight)?;
         let cells = scene_revealed_keys(get(source, "scene"))?;
         let scene = Scene::new(state);
         let effect = payload.get("effect").cloned().unwrap_or(Value::Null);
@@ -2734,7 +3571,7 @@ fn event_for_viewer(event: &Value, user: Option<&Value>, actor: &Value, state: &
         filter_target_ids(&mut visible, &ids);
     }
     if (is_type("LegendaryActionUsed") || is_type("CombatActionUsed")) && objectish(payload.get("area")) {
-        let ids = visible_actor_ids(state, &viewer)?;
+        let ids = visible_actor_ids(state, &viewer, sight)?;
         let cells = scene_revealed_keys(get(source, "scene"))?;
         let area = payload.get("area").cloned();
         let area = area.as_ref();
@@ -2761,8 +3598,19 @@ fn event_for_viewer(event: &Value, user: Option<&Value>, actor: &Value, state: &
             }
         }
     }
+    if is_type("SpellAreaMoved") {
+        let ids = visible_actor_ids(state, &viewer, sight)?;
+        let cells = scene_revealed_keys(get(source, "scene"))?;
+        let Some(center) = public_point(payload.get("center")) else { return Ok(None) };
+        if !ids.contains(&js::string(visible.get("actor_id"))) || !cells.contains(&center.key()) { return Ok(None); }
+        let public_id = public_area_id(payload.get("effect_id"));
+        payload.clear();
+        payload.insert("effect_id".into(), Value::String(public_id));
+        payload.insert("center".into(), center.to_value());
+        filter_target_ids(&mut visible, &ids);
+    }
     if is_type("SpellAreaRemoved") {
-        let ids = visible_actor_ids(state, &viewer)?;
+        let ids = visible_actor_ids(state, &viewer, sight)?;
         let original = text_of(payload.get("effect_id"), 180);
         payload.clear();
         if !original.is_empty() {
@@ -2774,8 +3622,8 @@ fn event_for_viewer(event: &Value, user: Option<&Value>, actor: &Value, state: &
         filter_target_ids(&mut visible, &ids);
     }
     let spell_id = payload.get("spell_id");
-    if is_str(spell_id, "longstrider") || is_str(spell_id, "mass-cure-wounds") || is_str(spell_id, "true-strike") || is_str(payload.get("condition"), "longstrider") {
-        let ids = visible_actor_ids(state, &viewer)?;
+    if is_str(spell_id, "longstrider") || is_str(spell_id, "mass-cure-wounds") || is_str(spell_id, "mass-healing-word") || is_str(spell_id, "prayer-of-healing") || is_str(spell_id, "true-strike") || is_str(payload.get("condition"), "longstrider") {
+        let ids = visible_actor_ids(state, &viewer, sight)?;
         let candidates: Vec<Value> = match visible.get("target_ids") {
             Some(Value::Array(targets)) => targets.clone(),
             _ => vec![payload.get("target_id").cloned().unwrap_or(Value::Null)],
@@ -2825,8 +3673,64 @@ fn event_for_viewer(event: &Value, user: Option<&Value>, actor: &Value, state: &
             }
         }
     }
+    if is_type("NpcPickpocketNoticed") && projected["payload"]["schema_version"] == 3 {
+        remove_keys(&mut payload, &["witness_ids"]);
+    }
+    if is_type("NpcAssaulted") && projected["payload"]["schema_version"] == 2
+        && matches!(projected["payload"]["cause"].as_str(), Some("world_spell" | "world_weapon")) {
+        if actor != &projected["actor_id"] || sight.hides(&projected["payload"]["npc_id"]) {
+            return Ok(None);
+        }
+        remove_keys(&mut payload, &["witness_ids", "identified"]);
+    }
+    if is_type("ResidentDamaged") {
+        let data = &projected["payload"];
+        let Some(position) = street::position(state, actor, &data["world"]) else { return Ok(None) };
+        if !data["target_id"].as_str().is_some_and(|id| !sight.conceals_position(id) && !sight.heard.contains(id)) {
+            return Ok(None);
+        }
+        payload.retain(|key, _| matches!(key.as_str(), "target_id" | "amount" | "hp_after" | "max_hp" | "dead" | "damage_type" | "spell_id"));
+        payload.insert("world".into(), position);
+        visible.insert("payload".into(), Value::Object(payload));
+        return Ok(Some(Value::Object(visible)));
+    }
+    if is_type("AttackResolved") && projected["payload"]["world_weapon"] == true {
+        let data = &projected["payload"];
+        let Some((from, to)) = world_cast_points(state, actor, &data["world_from"], &data["world_to"]) else {
+            return Ok(None);
+        };
+        if !arr(visible.get("target_ids")).first().and_then(Value::as_str).is_some_and(|id| !sight.conceals_position(id) && !sight.heard.contains(id))
+            || !visible_actor_ids(state, &viewer, sight)?.contains(&js::string(visible.get("actor_id"))) {
+            return Ok(None);
+        }
+        payload.retain(|key, _| matches!(key.as_str(), "world_weapon" | "weapon_item_id" | "weapon_name" | "attack_kind" | "attack_roll_id" | "attack_total" | "hit" | "critical"));
+        payload.insert("world_from".into(), from);
+        payload.insert("world_to".into(), to);
+        visible.insert("payload".into(), Value::Object(payload));
+        return Ok(Some(Value::Object(visible)));
+    }
+    if is_type("SpellCast") && projected["payload"]["world_cast"] == true {
+        let ids = visible_actor_ids(state, &viewer, sight)?;
+        if !ids.contains(&js::string(visible.get("actor_id"))) {
+            return Ok(None);
+        }
+        let data = &projected["payload"];
+        let Some((from, to)) = world_cast_points(state, actor, &data["world_from"], &data["world_to"]) else {
+            return Ok(None);
+        };
+        visible.shift_remove("target_ids");
+        let mut cast = json!({
+            "spell_id":data["spell_id"], "world_cast":true, "world_from":from, "world_to":to, "radius_feet":data["radius_feet"]
+        });
+        if let Some(name) = data["name"].as_str() {
+            cast["name"] = json!(name);
+        }
+        visible.insert("payload".into(), cast);
+        return Ok(Some(Value::Object(visible)));
+    }
     if is_type("SpellCast") {
         let cells = scene_revealed_keys(get(source, "scene"))?;
+        remove_keys(&mut payload, &["world_scorch_point", "world_scorch_version"]);
         redact_spell_visual_payload(&mut payload, &cells);
     }
     if is_type("CampaignStoryCompleted") {
@@ -2903,6 +3807,8 @@ fn event_for_viewer(event: &Value, user: Option<&Value>, actor: &Value, state: &
     if is_type("DoorBarricaded") {
         payload.shift_remove("material_item_id");
     }
+    payload.shift_remove("merchant_opening");
+    payload.shift_remove("city_transfer");
     if is_type("MerchantCreated") && js::truthy(payload.get("merchant")) {
         let merchant = sk_economy::merchant_economy::public_merchant_for(payload.get("merchant").unwrap_or(&Value::Null));
         payload.insert("merchant".into(), merchant);
@@ -2910,10 +3816,8 @@ fn event_for_viewer(event: &Value, user: Option<&Value>, actor: &Value, state: &
     if is_type("EncounterCreated") && js::truthy(payload.get("encounter")) {
         let encounter = payload.get("encounter").cloned();
         let mut public = spread_any(public_encounter_for(encounter.as_ref()).as_ref());
-        let mut enemies = Vec::new();
-        for enemy in arr(get(encounter.as_ref(), "enemies")) {
-            enemies.push(public_enemy_for(Some(enemy), source, Some(actor))?);
-        }
+        let enemies = sight.cards(arr(get(encounter.as_ref(), "enemies")), state, actor)?;
+        sight.filter_ids(&mut public, "enemy_ids");
         public.insert("enemies".into(), Value::Array(enemies));
         payload.insert("encounter".into(), Value::Object(public));
     }
@@ -2923,6 +3827,23 @@ fn event_for_viewer(event: &Value, user: Option<&Value>, actor: &Value, state: &
     }
     if is_type("GuardEncounterResolved") {
         payload.shift_remove("level");
+    }
+    if is_type("GuardInquiryResolved") {
+        payload.retain(|key, _| matches!(key.as_str(), "schema_version" | "resolution" | "case_key" | "kind" | "verdict" | "policy_id"));
+    }
+    if is_type("PersonalJusticeResolved") {
+        if !guard_case::owns_event(&projected, actor) {
+            return Ok(None);
+        }
+        guard_case::filter_result(&mut payload);
+    }
+    if matches!(type_string.as_str(), "ItemGranted" | "NpcPocketPicked") {
+        if payload.get("theft_receipt_version") == Some(&json!(1))
+            && !matches!(arr(visible.get("target_ids")), [target] if target == actor)
+        {
+            return Ok(None);
+        }
+        payload.shift_remove("theft_receipt_version");
     }
     if is_type("WantedCleared") {
         remove_keys(&mut payload, &["level_before", "crime_ids"]);
@@ -3017,6 +3938,13 @@ fn event_for_viewer(event: &Value, user: Option<&Value>, actor: &Value, state: &
         }
     }
     if is_type("LootContainerCreated") && js::truthy(payload.get("container")) {
+        if let Some(thrown) = payload.shift_remove("thrown_item") {
+            let ids = visible_actor_ids(state, &viewer, sight)?;
+            let Some(flight) = public_item_flight(state, actor, &ids, &thrown, &event["payload"]["container"]) else {
+                return Ok(None);
+            };
+            payload.insert("thrown_item".into(), flight);
+        }
         let options = sk_director::loot_containers::ContainerViewOptions { with_contents: Some(&Value::Bool(false)), ..Default::default() };
         match sk_director::loot_containers::loot_container_for_viewer(payload.get("container").unwrap_or(&Value::Null), options) {
             Some(container) => {
@@ -3028,6 +3956,9 @@ fn event_for_viewer(event: &Value, user: Option<&Value>, actor: &Value, state: &
         }
     }
     if is_type("LootContainerTaken") {
+        if hidden_drop(state, actor, &event["payload"]["container_id"]) {
+            return Ok(None);
+        }
         payload.shift_remove("remaining_items");
         let items: Vec<Value> = arr(payload.get("items"))
             .iter()
@@ -3065,6 +3996,15 @@ fn event_for_viewer(event: &Value, user: Option<&Value>, actor: &Value, state: &
         None => String::new(),
     };
     let enemy_actor = enemies.contains(&js::s(visible.get("actor_id")));
+    if matches!(type_string.as_str(), "ResourceSpent" | "ResourceRestored")
+        && target_ids.first().map_or(enemy_actor, |owner| enemies.contains(owner))
+        && payload.get("resource").and_then(Value::as_str).is_some_and(spell_slot)
+    {
+        remove_keys(&mut payload, &["before", "after", "max"]);
+    }
+    if type_string == "DamageApplied" {
+        payload.shift_remove("damage_observation_version");
+    }
     if !enemy_target_id.is_empty() && !exact_enemy_health_known(source, &enemy_target_id, actor) {
         remove_keys(
             &mut payload,
@@ -3090,15 +4030,16 @@ fn event_for_viewer(event: &Value, user: Option<&Value>, actor: &Value, state: &
             visible.insert("source_rule_ids".into(), Value::Array(kept));
         }
         if type_string == "HealingApplied" {
-            remove_keys(&mut payload, &["requested_amount", "applied_amount"]);
+            remove_keys(&mut payload, &["requested_amount", "applied_amount", "amount"]);
         }
     }
     if !enemy_target_id.is_empty() {
         remove_keys(&mut payload, &["item_resistance_sources", "item_immunity_sources", "critical_protection_sources"]);
     }
     if is_type("CombatStarted") {
-        let initiative = public_initiative_for(payload.get("initiative"), source)?;
-        payload.insert("initiative".into(), initiative);
+        sight.initiative(&mut payload, &enemies);
+    } else if let Some(index) = sight.projected_index(&payload, arr(state["mechanics"]["combat"].get("initiative"))) {
+        payload.insert("active_index".into(), index);
     }
     if enemy_actor {
         remove_keys(
@@ -3134,11 +4075,15 @@ fn event_for_viewer(event: &Value, user: Option<&Value>, actor: &Value, state: &
         });
         payload.insert("social_check".into(), social);
     }
+    if hidden_source {
+        visible.shift_remove("actor_id");
+    }
     if is_type("ReactionWindowOpened") {
-        let window = public_reaction_window_for(Some(&Value::Object(payload)), source, actor)?;
+        let window = public_reaction_window_for(Some(&Value::Object(payload)), source, actor, sight)?;
         visible.insert("payload".into(), window);
         return Ok(Some(Value::Object(visible)));
     }
+    item_refs::event(&mut payload, state, &visible, &actor_string);
     visible.insert("payload".into(), Value::Object(payload));
     Ok(Some(Value::Object(visible)))
 }
@@ -3148,24 +4093,42 @@ fn event_for_viewer(event: &Value, user: Option<&Value>, actor: &Value, state: &
 pub fn mechanics_for_viewer(events: Option<&Value>, user: Option<&Value>, actor_id: Option<&Value>, state: Option<&Value>) -> ProjectionResult<Option<Value>> {
     let Some(Value::Array(list)) = events else { return Ok(events.cloned()) };
     if is_admin(user) {
-        return Ok(events.cloned());
+        let mut events = sk_rules::bestiary::public_history(list.clone());
+        events.iter_mut().for_each(redact_private_payload);
+        return Ok(Some(Value::Array(events)));
     }
     let actor = actor_arg(actor_id);
     let empty = Value::Object(Map::new());
     let state = state.unwrap_or(&empty);
     let mut out = Vec::new();
+    let sight = EnemySight::new(state, &viewer_for(Some(state), user, &actor));
     for event in list {
-        if let Some(projected) = event_for_viewer(event, user, &actor, state)? {
+        if let Some(mut projected) = event_for_viewer(event, user, &actor, state, &sight)? {
+            redact_private_payload(&mut projected);
             out.push(projected);
         }
     }
     Ok(Some(Value::Array(out)))
 }
 
+/// Бросок героя виден, но СЛ принадлежит закрытому профилю чудовища.
+fn player_roll(roll: &Value) -> Value {
+    let mut public = roll.clone();
+    if matches!(roll["purpose"].as_str(), Some("break_free:athletics" | "break_free:acrobatics" | "monster_action_save:tentacles:con" | "monster_repeat_save:tentacles:con")) {
+        if let Some(fields) = public.as_object_mut() {
+            fields.shift_remove("difficulty");
+        }
+    }
+    public
+}
+
 /// `rollVisibleFor(roll, user)`.
 fn roll_visible_for(roll: &Value, user: Option<&Value>) -> bool {
     if is_admin(user) {
         return true;
+    }
+    if roll["purpose"] == "throw-creature:defense" {
+        return false;
     }
     if text::test(re!(r"^npc_(?:spell|area)_save:", "u"), &js::s(get(Some(roll), "purpose"))) {
         return false;
@@ -3182,17 +4145,28 @@ fn roll_visible_for(roll: &Value, user: Option<&Value>) -> bool {
 pub fn turn_explanation_for_viewer(explanation: Option<&Value>, user: Option<&Value>, actor_id: Option<&Value>, state: Option<&Value>) -> ProjectionResult<Option<Value>> {
     let Some(source) = explanation.filter(|value| objectish(Some(value))) else { return Ok(explanation.cloned()) };
     if is_admin(user) {
-        return Ok(Some(source.clone()));
+        let mut explanation = source.clone();
+        if let Some(events) = explanation.get_mut("events").and_then(Value::as_array_mut) {
+            events.iter_mut().for_each(redact_private_payload);
+        }
+        return Ok(Some(explanation));
     }
     let empty = Value::Object(Map::new());
     let state_value = state.unwrap_or(&empty);
     let enemies = enemy_ids(Some(state_value))?;
+    let sight = EnemySight::new(state_value, &viewer_for(Some(state_value), user, &actor_arg(actor_id)));
     let mut out = spread_any(Some(source));
     let commands: Vec<Value> = arr(get(Some(source), "commands"))
         .iter()
+        .filter(|command| !sight.hides(&command["actor_id"]) && !sight.hides(&command["target_id"]))
+        .filter(|command| (!command["multiclass"].is_object() && !command["multiclass_magic"].is_object()
+            && !command["spell_class"].is_string()) || actor_id == command.get("actor_id"))
+        .filter(|command| command["action_id"] != "throw-creature" || actor_id == command.get("actor_id"))
+        .filter(|command| (!command["resident_id"].is_string() && !command["world_to"].is_object())
+            || actor_id == command.get("actor_id"))
         .map(|raw| {
             let scene_args = get(Some(raw), "scene_args");
-            let command = match scene_args {
+            let mut command = match scene_args {
                 Some(Value::Object(args)) if args.contains_key("secrets") => {
                     let mut copy = spread_any(Some(raw));
                     let filtered: Map<String, Value> = js::entries(args).into_iter().filter(|(key, _)| key.as_str() != "secrets").map(|(key, value)| (key.clone(), value.clone())).collect();
@@ -3201,6 +4175,18 @@ pub fn turn_explanation_for_viewer(explanation: Option<&Value>, user: Option<&Va
                 }
                 _ => raw.clone(),
             };
+            // В объяснении есть вторая копия разговора — проверенная команда.
+            if let Some(talk) = command.get_mut("conversation").and_then(Value::as_object_mut) {
+                if talk.get("hero_id") != actor_id {
+                    talk.shift_remove("check_breakdown");
+                }
+            }
+            if command["social_check"].is_object() {
+                if let Some(fields) = command.as_object_mut() {
+                    fields.shift_remove("difficulty");
+                    fields.shift_remove("social_check");
+                }
+            }
             let command_ref = Some(&command);
             if !enemies.contains(&js::s(get(command_ref, "actor_id"))) {
                 return command;
@@ -3215,13 +4201,27 @@ pub fn turn_explanation_for_viewer(explanation: Option<&Value>, user: Option<&Va
         })
         .collect();
     out.insert("commands".into(), Value::Array(commands));
+    let actor = actor_arg(actor_id);
+    let hide_initiative = arr(source.get("events")).iter().any(|e| street::hidden_start(e, state_value, &actor));
+    let social_rolls: IndexSet<&str> = arr(source.get("events")).iter()
+        .filter(|event| event["event_type"] == "AbilityCheckResolved" && event["payload"]["social_check"].is_object())
+        .filter_map(|event| event["payload"]["roll_id"].as_str())
+        .collect();
     let rolls: Vec<Value> = arr(get(Some(source), "rolls"))
         .iter()
-        .filter(|roll| roll_visible_for(roll, user))
+        .filter(|roll| !hide_initiative || roll["purpose"] != "initiative")
+        .filter(|roll| roll_visible_for(roll, user) && !sight.hides_roll(roll))
         .map(|roll| {
             let roll_ref = Some(roll);
             if !enemies.contains(&js::s(coalesce(get(roll_ref, "actor_id"), get(roll_ref, "actorId")))) {
-                return roll.clone();
+                let mut public = player_roll(roll);
+                if roll["social_check"].is_object() || roll["roll_id"].as_str().is_some_and(|id| social_rolls.contains(id)) {
+                    if let Some(fields) = public.as_object_mut() {
+                        fields.shift_remove("difficulty");
+                        fields.shift_remove("social_check");
+                    }
+                }
+                return public;
             }
             json!({
                 "roll_id": text_of(coalesce(get(roll_ref, "roll_id"), get(roll_ref, "id")), 160),
@@ -3280,6 +4280,12 @@ pub fn turn_result_for_viewer(result: Option<&Value>, user: Option<&Value>, acto
             Value::Object(map) if replaced => map.iter().map(|(key, value)| (key.clone(), if key == "authoritative_state" { Value::Null } else { value.clone() })).collect(),
             _ => spread_any(source_ref),
         };
+        for key in ["mechanics", "visible_state_changes"] {
+            if let Some(Value::Array(events)) = out.get_mut(key) {
+                events.iter_mut().for_each(redact_private_payload);
+                events.retain(|event| event["event_type"] != sk_rules::resolve::spell::minds::EVENT && !sk_rules::bestiary::is_private(event) && !sk_rules::spells::modify_memory::private_event(event));
+            }
+        }
         if js::truthy(authoritative) {
             if let Some(state) = campaign_state_for_viewer(authoritative, user, actor_id)? {
                 out.insert("authoritative_state".into(), state);
@@ -3319,9 +4325,13 @@ pub fn turn_result_for_viewer(result: Option<&Value>, user: Option<&Value>, acto
         }
     }
     let enemies = enemy_ids(authoritative)?;
+    let sight = EnemySight::new(authoritative.unwrap_or(&Value::Null), &viewer);
+    if let Some(Value::String(body)) = public_result.get_mut("narration") {
+        sight.redact_combat_text(&visible["narration_message_id"], &visible["narration_speaker"], &visible["narration_author"], body);
+    }
     if let Some(Value::Object(map)) = effects.as_mut() {
         if let Some(roll) = map.get("roll").filter(|roll| js::truthy(Some(roll))).cloned() {
-            if !roll_visible_for(&roll, user) {
+            if !roll_visible_for(&roll, user) || sight.hides_roll(&roll) {
                 map.shift_remove("roll");
             } else if enemies.contains(&js::s(get(Some(&roll), "actor_id"))) {
                 let roll_ref = Some(&roll);
@@ -3334,6 +4344,8 @@ pub fn turn_result_for_viewer(result: Option<&Value>, user: Option<&Value>, acto
                     public.insert("success".into(), Value::Bool(*success));
                 }
                 map.insert("roll".into(), Value::Object(public));
+            } else {
+                map.insert("roll".into(), player_roll(&roll));
             }
         }
     }
@@ -3363,7 +4375,10 @@ pub fn turn_result_for_viewer(result: Option<&Value>, user: Option<&Value>, acto
     // Броски — из уже спроецированного результата: закрытые корзины внутри
     // броска вырезает общая проекция.
     if let Some(Value::Array(rolls)) = get(Some(&visible), "rolls") {
-        out.insert("rolls".into(), Value::Array(rolls.iter().filter(|roll| roll_visible_for(roll, user)).cloned().collect()));
+        let hide_initiative = arr(source.get("mechanics")).iter().any(|e| street::hidden_start(e, authoritative.unwrap_or(&Value::Null), &actor));
+        out.insert("rolls".into(), Value::Array(rolls.iter()
+            .filter(|roll| !hide_initiative || roll["purpose"] != "initiative")
+            .filter(|roll| roll_visible_for(roll, user) && !sight.hides_roll(roll)).map(player_roll).collect()));
     }
     if let Some(changes @ Value::Array(_)) = get(Some(&visible), "visible_state_changes") {
         if let Some(projected) = mechanics_for_viewer(Some(changes), user, Some(&actor), authoritative)? {

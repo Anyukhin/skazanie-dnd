@@ -1,0 +1,26 @@
+.dialogue-preview, .npc-transcript details.dialogue-breakdown, .npc-conversation-history details.dialogue-breakdown {
+  color: var(--speech-gold, #edc37c);
+  font: 500 .89em/1.35 var(--speech-ui, var(--f-ui));
+  margin-bottom: .48em;
+  overflow-wrap: anywhere;
+}
+.dialogue-preview { padding-left: 3em; }
+:is(.dialogue-preview, .dialogue-breakdown) > summary {
+  padding: .42em .15em;
+  cursor: pointer;
+}
+:is(.dialogue-preview, .dialogue-breakdown) > summary:hover { color: #ffe7ab; }
+:is(.dialogue-preview, .dialogue-breakdown) > summary:focus-visible { outline: 2px solid currentColor; outline-offset: -2px; }
+:is(.dialogue-preview, .dialogue-breakdown) > div {
+  display: grid;
+  gap: .28em;
+  padding: .55em .75em;
+  border-left: 2px solid var(--speech-gold, #edc37c);
+  background: #59361742;
+  color: var(--speech-bone, #f8e6c6);
+}
+:is(.dialogue-preview, .dialogue-breakdown) > div > strong { color: var(--speech-gold, #edc37c); }
+@media (max-width: 700px) {
+  .dialogue-preview { padding-left: 1em; }
+  :is(.dialogue-preview, .dialogue-breakdown) > summary { padding-block: .68em; }
+}

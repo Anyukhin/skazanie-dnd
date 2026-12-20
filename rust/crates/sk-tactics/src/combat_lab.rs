@@ -334,6 +334,11 @@ impl CombatLabRuns {
         })
     }
 
+    /// Снимок арены без запуска фонового прогона.
+    pub fn arena(&self, config: &Value) -> Result<Value, CombatLabSetupError> {
+        self.with_sources(|sources| build_combat_lab_state(Some(config), sources))
+    }
+
     /// `create({ scenario = 'duel', seed, config })`: `None` — поле не задано.
     pub fn create(&self, scenario: Option<&Value>, seed: Option<&Value>, config: Option<&Value>) -> Result<Value, CreateError> {
         let default_scenario = Value::String("duel".into());
@@ -361,7 +366,7 @@ impl CombatLabRuns {
     fn create_locked(&self, scenario: &Value, seed: &Value, config: Option<&Value>) -> Result<Value, CreateError> {
         let initial_state = match config {
             None => None,
-            Some(config) => Some(self.with_sources(|sources| build_combat_lab_state(Some(config), sources)).map_err(CreateError::Setup)?),
+            Some(config) => Some(self.arena(config).map_err(CreateError::Setup)?),
         };
         let mut registry = lock(&self.shared);
         Self::prune(&mut registry, self.max_runs);

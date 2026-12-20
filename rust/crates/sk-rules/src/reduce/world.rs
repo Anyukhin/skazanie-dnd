@@ -239,6 +239,9 @@ pub(super) fn party_decision_opened(state: &mut Value, event: &Event) -> Reduced
     let policy = state.get("partyDecisionPolicy").cloned();
     let interaction = event.payload.get("interaction").cloned().unwrap_or(Value::Null);
     let decision = sk_memory::party_decision::normalize_party_decision(&interaction, policy.as_ref())?;
+    if let Some(request) = event.payload.get("world_assault_request").filter(|request| request["interaction_id"] == decision["id"]) {
+        state["world_assault_request"] = request.clone();
+    }
     state["agentInteraction"] = decision;
     Ok(())
 }
@@ -378,6 +381,11 @@ pub(super) fn party_decision_consumed(state: &mut Value, event: &Event) -> Reduc
                 && current.get("status").and_then(Value::as_str) == Some("resolved"))
     });
     if consumed {
+        if state["world_assault_request"]["interaction_id"] == event.payload["interaction_id"] {
+            if let Some(fields) = state.as_object_mut() {
+                fields.shift_remove("world_assault_request");
+            }
+        }
         state["agentInteraction"] = Value::Null;
     }
     Ok(())

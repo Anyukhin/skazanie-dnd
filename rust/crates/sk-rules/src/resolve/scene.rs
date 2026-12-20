@@ -18,6 +18,7 @@ use crate::core::{command_with, event_from, npc_world_events_from, slice_utf16};
 use crate::normalize::scene::canonical_scene_metadata;
 use crate::normalize::summons::{party_summons_for_expiry, summon_expiry_events, summon_ids_expired_at};
 use crate::pause::{rule, Fault, Interrupt, Flow};
+use crate::scene::astohan;
 use crate::scene::levels::{declared_scene_levels, level_arrival_positions, level_transition_back_to, plan_import_relocations, remembered_level_map, restore_scene_level_transitions, scene_level_label, LOCATION_MAP_IMPORT_SCHEMA_VERSION};
 use crate::scene::placement::{map_error, scene_advance_party_ids, scene_advance_party_positions};
 use crate::scene_maps::{scene_level_index, scene_location_id};
@@ -37,7 +38,7 @@ fn map_halt(error: TacticalMapError) -> Interrupt {
 }
 
 /// Ошибка `adventure-director` / `scene-memory`: класс JS как есть.
-fn director_halt(error: sk_director::adventure_director::DirectorError) -> Interrupt {
+pub(super) fn director_halt(error: sk_director::adventure_director::DirectorError) -> Interrupt {
     let fault = Fault::new(error.name, error.message);
     match error.code {
         Some(code) => fault.with_code(code).into(),
@@ -45,7 +46,7 @@ fn director_halt(error: sk_director::adventure_director::DirectorError) -> Inter
     }
 }
 
-fn serialize(map: &TacticalMap) -> Result<Value, Interrupt> {
+pub(super) fn serialize(map: &TacticalMap) -> Result<Value, Interrupt> {
     serialize_tactical_map(map).map_err(map_halt)
 }
 
@@ -61,7 +62,7 @@ fn placement_events(command: &Value, state: &Value) -> Vec<Value> {
 }
 
 /// `{ entrance, scene: { cells, map } }` — вход новой карты для расстановки отряда.
-fn entrance_transition(ground: &TacticalMap, serialized: &Value) -> Value {
+pub(super) fn entrance_transition(ground: &TacticalMap, serialized: &Value) -> Value {
     let mut transition = Map::new();
     if let Some(entrance) = ground.spawn_points.iter().find(|point| point.role == "party") {
         transition.insert("entrance".into(), entrance.to_json());
@@ -80,11 +81,78 @@ fn expired_summon_events(r: &mut Resolve<'_>) -> IndexSet<String> {
     expired
 }
 
+/// Решение связано с конкретным входом. Повторно проверяем позицию,
+/// живого героя, бой и препятствия уже после получения последнего голоса.
+pub(super) fn resolve_level_decision(r: &mut Resolve<'_>) -> Flow {
+    let decision = &r.state["agentInteraction"];
+    let marker = &decision["levelTransition"];
+    let mut consumed = json!({ "interaction_id": decision["id"], "resolved_option_id": decision["resolvedOptionId"] });
+    let mut result = None;
+    if sk_memory::party_decision::unanimously_approved(decision, "accept") {
+        let input = json!({
+            "command_type": "UseLevelTransition", "campaign_id": r.command["campaign_id"],
+            "actor_id": marker["actorId"], "prop_id": marker["propId"],
+            "command_id": format!("{}:passage", js::s(r.command.get("command_id"))),
+        });
+        let context = crate::context::Context::default().with("levelTransitionResolution", marker.clone())
+            .with("__resolve_depth", json!(r.context.resolve_depth()));
+        match super::resolve_command_internal(&input, &r.state, &mut r.dice, &context, &mut *r.uuid) {
+            Ok(resolved) => result = Some(resolved),
+            Err(Interrupt::Rule(error)) => consumed["unavailable"] = json!(error.message),
+            Err(other) => return Err(other),
+        }
+    }
+    let source = command_with(&r.command, "visibility", json!("party"));
+    r.events.push(event_from(&source, "PartyDecisionConsumed", Some(consumed), decision.get("eligibleActorIds")));
+    if let Some(result) = result {
+        r.absorb(&result);
+        r.nested_consequences_resolved = true;
+    }
+    Ok(())
+}
+
+fn ask_party(r: &mut Resolve<'_>, marker: &Value, label: &str) -> Result<bool, Interrupt> {
+    use sk_memory::party_decision::{party_decision_opened_event, unanimous_decision_policy};
+    if let Some(approval) = r.context.get("levelTransitionResolution") {
+        if approval != marker {
+            return Err(rule("Обстоятельства перехода изменились", "TRANSITION_NOT_FOUND"));
+        }
+        return Ok(false);
+    }
+    if js::truthy(r.state.get("agentInteraction")) {
+        return Err(rule("Сначала завершите текущее решение отряда", "PARTY_DECISION_CONFLICT"));
+    }
+    let mut roster = r.context.get("levelTransitionVoters").filter(|v| v.is_object()).cloned()
+        .unwrap_or_else(|| json!({ "eligibleHeroIds": scene_advance_party_ids(&r.state) }));
+    if !roster["eligibleHeroIds"].as_array().is_some_and(|ids| ids.contains(&marker["actorId"])) {
+        return Err(rule("Инициатор не входит в отряд", "ACTOR_FORBIDDEN"));
+    }
+    if roster.get("eligibleVoterIds").unwrap_or(&roster["eligibleHeroIds"]).as_array().is_some_and(|ids| ids.len() == 1) {
+        return Ok(false);
+    }
+    roster["policy"] = unanimous_decision_policy(r.state.get("partyDecisionPolicy"));
+    let digest = sk_core::hash::sha256_hex(js::s(r.command.get("command_id")).as_bytes());
+    let card = json!({
+        "id": format!("level-transition-{}", &digest[..24]), "type": "vote",
+        "createdAt": r.context.get("levelTransitionNow"), "title": "Перейти всем отрядом?",
+        "description": format!("Место назначения — {label}. Все герои перейдут вместе после согласия каждого игрока."),
+        "options": [{ "id": "decline", "label": "Остаться" }, { "id": "accept", "label": "Перейти" }],
+        "levelTransition": marker,
+    });
+    let mut event = party_decision_opened_event(&card, r.command.get("actor_id"), &roster)
+        .map_err(|error| Interrupt::Rule(error.into()))?;
+    event["payload"]["request_command_type"] = r.command["command_type"].clone();
+    event["payload"]["request_fingerprint"] = r.command["request_fingerprint"].clone();
+    r.events.push(event);
+    Ok(true)
+}
+
 /// `UseLevelTransition` (19731–19804).
 pub fn use_level_transition(r: &mut Resolve<'_>) -> Flow {
     let Some(mut map) = crate::scene_map_sync::ensure_scene_tactical_map(&mut r.state).map_err(map_halt)? else {
         return Err(rule("Для перехода между этажами нужна тактическая карта", "TACTICAL_MAP_REQUIRED"));
     };
+    astohan::entrance(&mut map).map_err(map_halt)?;
     let prop_id = r.command.get("prop_id").cloned().unwrap_or(Value::Null);
     let find = |map: &TacticalMap| map.props.iter().position(|candidate| prop_id.as_str() == Some(candidate.id.as_str()));
     let mut index = find(&map);
@@ -114,8 +182,41 @@ pub fn use_level_transition(r: &mut Resolve<'_>) -> Flow {
     let from_level = map.level_index;
     let to_level = transition.to_level;
     let label = scene_level_label(&r.state, to_level, &transition.label);
+    let authored = astohan::is_passage(&map, &prop.id);
+    if authored {
+        if !prop.footprint.iter().all(|p| sk_tactical::tactical_map::cell_at(&map, p.x, p.y).is_some_and(|cell| cell.revealed)) {
+            return Err(rule("Переход ещё не открыт", "TRANSITION_NOT_FOUND"));
+        }
+        if sk_society::law_and_order::guard_encounter_is_here(&r.state, None) {
+            return Err(rule("Сначала ответьте страже", "GUARD_ENCOUNTER_BLOCKS_SCENE"));
+        }
+        let marker = json!({
+            "schemaVersion": 1, "actorId": actor_id, "propId": prop.id,
+            "locationId": location_id, "fromLevel": from_level, "toLevel": to_level,
+        });
+        r.command["house_rule_id"] = json!(astohan::RULE);
+        if ask_party(r, &marker, &label)? {
+            return Ok(());
+        }
+    } else if r.context.get("levelTransitionResolution").is_some() {
+        return Err(rule("Переход изменился", "TRANSITION_NOT_FOUND"));
+    }
     let mut target = remembered_level_map(&r.state, &location_id, to_level).map_err(map_halt)?;
     let mut generated = false;
+    if authored {
+        if let Some(remembered) = target.as_mut() {
+            astohan::entrance(remembered).map_err(map_halt)?;
+            if to_level != 0 && remembered.generator.id != "astohan-landing" {
+                return Err(rule("У этого этажа уже есть другой план", "LEVEL_ARRIVAL_MISSING"));
+            }
+        } else {
+            target = astohan::build(&location_id, to_level).map_err(map_halt)?;
+            if target.is_none() {
+                return Err(rule("План обратного пути не найден", "LEVEL_ARRIVAL_MISSING"));
+            }
+            generated = true;
+        }
+    }
     if target.is_none() {
         let declared = declared_scene_levels(&r.state).into_iter().find(|entry| js::number(entry.get("offset")) == to_level as f64);
         let declared_hint = js::s(declared.as_ref().and_then(|entry| entry.get("hint")));
@@ -170,8 +271,37 @@ pub fn use_level_transition(r: &mut Resolve<'_>) -> Flow {
         payload.insert("map".into(), serialize(&target)?);
     }
     let targets = position_actors(&positions);
+    r.events.extend(crate::areas::lifecycle::expiry_events(&r.state, &r.command, None));
     r.events.push(event_from(&r.command, "MapLevelChanged", Some(Value::Object(payload)), Some(&targets)));
+    if authored {
+        // При первом входе редьюсер открывает только клетки под ногами.
+        // Видимость считаем после смены карты и снятия эффектов старого этажа.
+        let arrived = r.project_events()?;
+        reveal_arrival(r, &arrived, &positions, &target, false);
+        let visible = r.project_events()?;
+        r.events.extend(resident_arrivals(&r.command, &visible)?);
+    }
     Ok(())
+}
+
+// Разведка остаётся отдельным событием. Повтор старого перехода не открывает
+// новых клеток. На маршруте между локациями дополняем только дневной обзор.
+fn reveal_arrival(r: &mut Resolve<'_>, arrived: &Value, positions: &[Value], map: &TacticalMap, outdoors_only: bool) {
+    let mut visible = IndexSet::new();
+    for position in positions {
+        let Some(actor) = position["actor_id"].as_str() else { continue };
+        let Some(origin) = crate::tactical_geometry::actor_point(arrived, actor) else { continue };
+        if outdoors_only && !crate::spells::field::outdoor_scout(arrived, actor, map, origin) {
+            continue;
+        }
+        for cell in crate::spells::field::scouted_cells(arrived, actor, origin, map.clone()) {
+            visible.insert((cell["x"].as_i64().unwrap_or_default(), cell["y"].as_i64().unwrap_or_default()));
+        }
+    }
+    let cells: Vec<Value> = visible.into_iter().map(|(x, y)| json!({ "x": x, "y": y })).collect();
+    if !cells.is_empty() {
+        r.events.push(event_from(&r.command, "AreaRevealed", Some(json!({ "cells": cells })), Some(&position_actors(positions))));
+    }
 }
 
 /// `importTaleSpireSlab` через зарегистрированный импортёр.
@@ -403,8 +533,86 @@ fn draft_event(command: &Value, draft: &Value) -> Value {
     event_from(&source, &js::s(draft.get("event_type")), draft.get("payload").cloned(), draft.get("target_ids"))
 }
 
+fn upsert_arrivals(command: &Value, transitioned: &mut Value, events: &mut Vec<Value>, arrivals: Vec<Value>) -> Flow {
+    for npc in arrivals {
+        let known = transitioned.get("social").and_then(|social| social.get("npcs")).and_then(Value::as_array).is_some_and(|npcs| npcs.iter().any(|existing| existing.get("id") == npc.get("id")));
+        if known {
+            continue;
+        }
+        let system = command_with(command, "actor_id", Value::Null);
+        let mut request = command_with(&system, "command_type", json!("UpsertNpcSocialProfile"));
+        let mut profile = crate::core::spread_value(Some(&npc));
+        // `{ ...npc, location: transitionedState.scene?.location }`: `undefined` стирает своё поле.
+        match transitioned.get("scene").and_then(|scene| scene.get("location")) {
+            Some(location) => profile.insert("location".into(), location.clone()),
+            None => profile.shift_remove("location"),
+        };
+        request["npc"] = Value::Object(profile);
+        let upsert = sk_social::npc_social::validate_npc_social_command(&request, transitioned, &json!({ "isDirector": true }))
+            .map_err(|error| Interrupt::Fault(Fault::new("NpcSocialValidationError", error.message.clone()).with_code(error.code.clone())))?;
+        for social in sk_social::npc_social::npc_social_events(&upsert, transitioned) {
+            let event = draft_event(&system, &social);
+            *transitioned = crate::replay::apply_game_event(transitioned, &event)?;
+            events.push(event);
+        }
+    }
+    Ok(())
+}
+
+/// На старой карте знакомство происходит только после успешной команды.
+/// Планируем лишь новые посты, сохраняя места уже присутствующих персонажей.
+pub(super) fn resident_arrivals(command: &Value, state: &Value) -> Result<Vec<Value>, Interrupt> {
+    let locals = sk_npc_world::residents::new_scene_residents(state);
+    if locals.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut transitioned = state.clone();
+    let mut events = Vec::new();
+    upsert_arrivals(command, &mut transitioned, &mut events, locals.clone())?;
+    let drafts = sk_npc_world::npc_positioning::plan_new_resident_posts(&transitioned, &locals);
+    events.extend(npc_world_events_from(command, &Value::Array(drafts)));
+    Ok(events)
+}
+
+// У перехода отряда нет личного инициатора. Только для одиночной
+// партии можно однозначно выбрать личное дело в крае прибытия.
+fn road_guard_encounter(state: &Value, command: &Value) -> Option<Value> {
+    let mut options = json!({ "commandId": field(command, "command_id") });
+    if let [hero] = scene_advance_party_ids(state).as_slice() {
+        if sk_society::law_and_order::personal_case(state, hero).is_some() {
+            options["actor_id"] = json!(hero);
+        }
+    }
+    sk_society::law_and_order::guard_encounter_trigger_for(state, &options)
+}
+
+#[test]
+fn road_guard_selects_only_a_solo_hero_or_a_legacy_party_debt() {
+    let command = json!({"command_id":"arrival"});
+    let mut state = json!({
+        "players":[{"id":"hero"},{"id":"ally"}], "partyMemberIds":["hero"],
+        "worldMap":{"currentLocationId":"town","locations":[{"id":"town","kind":"town","regionId":"north"}]},
+        "law":{"crimes":[{"id":"crime:one","kind":"theft","points":2,"region_id":"north",
+            "actor_id":"hero","case_key":"0123456789abcdef01234567"}]}
+    });
+    assert_eq!(road_guard_encounter(&state,&command).unwrap()["actor_id"], "hero");
+    state["partyMemberIds"] = json!(["ally"]);
+    assert!(road_guard_encounter(&state,&command).is_none());
+    state["partyMemberIds"] = json!(["hero","ally"]);
+    assert!(road_guard_encounter(&state,&command).is_none());
+    state["law"]["crimes"][0]["actor_id"] = Value::Null;
+    state["law"]["crimes"][0]["case_key"] = Value::Null;
+    let legacy = road_guard_encounter(&state,&command).unwrap();
+    assert!(legacy.get("actor_id").is_none());
+    state["partyMemberIds"] = json!(["hero"]);
+    assert_eq!(road_guard_encounter(&state,&command), Some(legacy));
+}
+
 /// `AdvanceScene` (22485–22620).
 pub fn advance_scene(r: &mut Resolve<'_>) -> Flow {
+    if r.state["agentInteraction"]["scenarioHostility"].is_object() {
+        return Err(rule("Сначала завершите решение о судьбе Ареса", "PARTY_DECISION_CONFLICT"));
+    }
     if r.state.get("agentInteraction").and_then(|card| card.get("scenarioTreaty")).is_some() {
         return Err(rule("Сначала завершите решение о договоре", "PARTY_DECISION_CONFLICT"));
     }
@@ -462,7 +670,24 @@ pub fn advance_scene(r: &mut Resolve<'_>) -> Flow {
     }
     let mut scene_event = event_from(&r.command, "SceneAdvanced", Some(Value::Object(payload)), Some(&position_actors(&positions)));
     scene_event["event_id"] = json!(scene_event_id);
+    r.events.extend(crate::areas::lifecycle::expiry_events(&r.state, &r.command, None));
     r.events.push(scene_event.clone());
+    // Точка прибытия проверена геометрией шага при открытии голосования.
+    // Команда перехода не может заменить её координатами из запроса.
+    let vote = &r.state["agentInteraction"];
+    if vote["worldTravel"]["schemaVersion"] == 1 {
+        let point = &vote["worldTravel"]["point"];
+        if !sk_memory::party_decision::unanimously_approved(vote, "accept")
+            || r.command["party_decision"]["interaction_id"] != vote["id"]
+            || canonical["scene"]["location_id"] != point["location_id"]
+        {
+            return Err(rule("Отряд не подтвердил этот переход", "PARTY_DECISION_REQUIRED"));
+        }
+        for hero in scene_advance_party_ids(&r.state) {
+            let payload = json!({"world_walk_version":1,"policy_id":"skazanie:astohan-walk-v1","world":point});
+            r.events.push(event_from(&r.command, "ActorWalkAdjusted", Some(payload), Some(&json!([hero]))));
+        }
+    }
     let mut transitioned = crate::replay::apply_game_event(&r.state, &scene_event)?;
     if let Some(sky) = sk_world_time::weather::region_weather_event_draft(&r.state, &transitioned) {
         let source = command_with(&r.command, "visibility", field(&sky, "visibility"));
@@ -479,31 +704,11 @@ pub fn advance_scene(r: &mut Resolve<'_>) -> Flow {
         r.events.push(follow);
     }
     let location_after_id = js::s(transitioned.get("scene").and_then(|scene| scene.get("location_id")));
-    for npc in sk_scenario::campaign_scenario::scenario_location_npcs(&transitioned, &location_after_id) {
-        let known = transitioned.get("social").and_then(|social| social.get("npcs")).and_then(Value::as_array).is_some_and(|npcs| npcs.iter().any(|existing| existing.get("id") == npc.get("id")));
-        if known {
-            continue;
-        }
-        let system = command_with(&r.command, "actor_id", Value::Null);
-        let mut request = command_with(&system, "command_type", json!("UpsertNpcSocialProfile"));
-        let mut profile = crate::core::spread_value(Some(&npc));
-        // `{ ...npc, location: transitionedState.scene?.location }`: `undefined` стирает своё поле.
-        match transitioned.get("scene").and_then(|scene| scene.get("location")) {
-            Some(location) => profile.insert("location".into(), location.clone()),
-            None => profile.shift_remove("location"),
-        };
-        request["npc"] = Value::Object(profile);
-        let upsert = sk_social::npc_social::validate_npc_social_command(&request, &transitioned, &json!({ "isDirector": true }))
-            .map_err(|error| Interrupt::Fault(Fault::new("NpcSocialValidationError", error.message.clone()).with_code(error.code.clone())))?;
-        for social in sk_social::npc_social::npc_social_events(&upsert, &transitioned) {
-            let event = draft_event(&system, &social);
-            transitioned = crate::replay::apply_game_event(&transitioned, &event)?;
-            r.events.push(event);
-        }
-    }
+    let mut arrivals = sk_scenario::campaign_scenario::scenario_location_npcs(&transitioned, &location_after_id);
+    arrivals.extend(sk_npc_world::residents::new_scene_residents(&transitioned));
+    upsert_arrivals(&r.command, &mut transitioned, &mut r.events, arrivals)?;
     r.events.extend(placement_events(&r.command, &transitioned));
-    let options = json!({ "commandId": field(&r.command, "command_id") });
-    if let Some(encounter) = sk_society::law_and_order::guard_encounter_trigger_for(&transitioned, &options) {
+    if let Some(encounter) = road_guard_encounter(&transitioned, &r.command) {
         let source = command_with(&r.command, "visibility", json!("party"));
         let payload = json!({
             "encounter": encounter,
@@ -550,6 +755,12 @@ pub fn advance_scene(r: &mut Resolve<'_>) -> Flow {
     summary.insert("recorded_at_minutes".into(), json!(recorded_at));
     let source = command_with(&r.command, "visibility", json!("party"));
     r.events.push(event_from(&source, "NarrativeSummaryRecorded", Some(json!({ "summary": Value::Object(summary) })), Some(&json!([]))));
+    if crate::spells::field::outdoor_daylight(&transitioned) {
+        let arrived = r.project_events()?;
+        if let Some(map) = crate::tactical_geometry::scene_tactical_map(&arrived) {
+            reveal_arrival(r, &arrived, &positions, &map, true);
+        }
+    }
     let command = r.command.clone();
     r.append_scenario_knight_presence(&command)
 }

@@ -33,6 +33,7 @@ fn mime(path: &Path) -> &'static str {
         "svg" => "image/svg+xml",
         "ogg" => "audio/ogg",
         "mp3" => "audio/mpeg",
+        "mp4" => "video/mp4",
         _ => "application/octet-stream",
     }
 }
@@ -264,6 +265,12 @@ pub fn serve(dist: &Path, raw_path: &str, headers: &HeaderMap) -> Response<Body>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn static_video_mime_depends_on_final_extension() {
+        assert_eq!(mime(Path::new("assets/opening-sigil.mp4")), "video/mp4");
+        assert_eq!(mime(Path::new("assets/opening-sigil.mp4.bin")), "application/octet-stream");
+    }
 
     #[test]
     fn http_dates_round_trip() {

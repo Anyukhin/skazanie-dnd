@@ -76,46 +76,67 @@ const alna = {
   purchases: [{ id: 'longsword', quantity: 1 }],
 }
 
+test('одноимённые аккаунты не делят черновики, запись прежнего формата остаётся нетронутой', () => {
+  const storage = memoryStorage()
+  const player = { campaignCode: 'ESC0410', accountName: 'Ира', playerId: 'hero-slot-1', rulesetId: 'dnd_5e_2014' }
+  const previous = 'skazanie-hero-draft-v1:ESC0410:%D0%98%D1%80%D0%B0:hero-slot-1:dnd_5e_2014'
+  writeCreationDraft(storage, previous, { draft: alna })
+  for (const profile of [{}, { catalogPolicyId: 'phb-2014-core-v1' }, { rulesetId: 'srd_5_2_1' }]) {
+    const parts = { ...player, ...profile }
+    const mine = creationDraftKey({ ...parts, accountId: 'one' })
+    const other = creationDraftKey({ ...parts, accountId: 'two' })
+    assert.ok(mine && other)
+    assert.equal(readCreationDraft(storage, mine), null)
+    writeCreationDraft(storage, mine, { draft: { character: 'Ирена' } })
+    assert.equal(readCreationDraft(storage, other), null)
+    assert.equal(creationDraftKey({ ...parts, accountId: 'one', accountName: 'Ирина' }), mine)
+    assert.equal(creationDraftKey(parts), null)
+  }
+  assert.deepEqual(readCreationDraft(storage, previous).draft, alna)
+})
+
 test('черновик переживает закрытие мастера и возвращается тому же месту той же кампании', () => {
   const storage = memoryStorage()
-  const key = creationDraftKey({ campaignCode: 'ESC0410', accountName: 'playtest-agent02', playerId: 'hero-slot-1', rulesetId: 'dnd_5e_2014' })
+  const key = creationDraftKey({ campaignCode: 'ESC0410', accountId: 'playtest-agent02', playerId: 'hero-slot-1', rulesetId: 'dnd_5e_2014' })
   assert.ok(key)
   assert.equal(writeCreationDraft(storage, key, { draft: alna, step: 'abilities', furthestStep: 'abilities' }), true)
 
   // Мастер размонтирован и открыт снова: ключ собирается из тех же частей.
-  const reopenedKey = creationDraftKey({ campaignCode: 'ESC0410', accountName: 'playtest-agent02', playerId: 'hero-slot-1', rulesetId: 'dnd_5e_2014' })
+  const reopenedKey = creationDraftKey({ campaignCode: 'ESC0410', accountId: 'playtest-agent02', playerId: 'hero-slot-1', rulesetId: 'dnd_5e_2014' })
   assert.deepEqual(readCreationDraft(storage, reopenedKey), { draft: alna, step: 'abilities', furthestStep: 'abilities' })
 })
 
-test('черновик не переходит к другому месту, кампании, аккаунту или редакции', () => {
+test('черновик не переходит к другому месту, кампании, аккаунту, редакции или набору книг', () => {
   const storage = memoryStorage()
-  const parts = { campaignCode: 'ESC0410', accountName: 'playtest-agent02', playerId: 'hero-slot-1', rulesetId: 'dnd_5e_2014' }
+  const parts = { campaignCode: 'ESC0410', accountId: 'playtest-agent02', playerId: 'hero-slot-1', rulesetId: 'dnd_5e_2014' }
   writeCreationDraft(storage, creationDraftKey(parts), { draft: alna, step: 'abilities' })
 
   for (const other of [
     { ...parts, playerId: 'hero-slot-2' },
     { ...parts, campaignCode: 'ONB0410' },
-    { ...parts, accountName: 'playtest-agent01' },
+    { ...parts, accountId: 'playtest-agent01' },
     { ...parts, rulesetId: 'srd_5_2_1' },
+    { ...parts, catalogPolicyId: 'phb-2014-core-v1' },
   ]) {
     const key = creationDraftKey(other)
     assert.notEqual(key, creationDraftKey(parts))
     assert.equal(readCreationDraft(storage, key), null, JSON.stringify(other))
   }
-  // Без кампании или места ключа нет — и черновика тоже.
+  // Без кампании, аккаунта или места ключа нет — и черновика тоже.
   assert.equal(creationDraftKey({ ...parts, campaignCode: '' }), null)
+  assert.equal(creationDraftKey({ ...parts, accountId: '   ' }), null)
   assert.equal(creationDraftKey({ ...parts, playerId: undefined }), null)
   assert.equal(writeCreationDraft(storage, null, { draft: alna }), false)
-  // Разделитель в имени аккаунта не склеивает части ключа.
+  // Разделитель в id аккаунта не склеивает части ключа.
   assert.notEqual(
-    creationDraftKey({ ...parts, accountName: 'a:b', playerId: 'c' }),
-    creationDraftKey({ ...parts, accountName: 'a', playerId: 'b:c' }),
+    creationDraftKey({ ...parts, accountId: 'a:b', playerId: 'c' }),
+    creationDraftKey({ ...parts, accountId: 'a', playerId: 'b:c' }),
   )
 })
 
 test('после создания героя черновик стирается', () => {
   const storage = memoryStorage()
-  const key = creationDraftKey({ campaignCode: 'ESC0410', accountName: 'a', playerId: 'hero-slot-1' })
+  const key = creationDraftKey({ campaignCode: 'ESC0410', accountId: 'a', playerId: 'hero-slot-1' })
   writeCreationDraft(storage, key, { draft: alna, step: 'identity' })
   clearCreationDraft(storage, key)
   assert.equal(readCreationDraft(storage, key), null)
@@ -124,7 +145,7 @@ test('после создания героя черновик стирается
 
 test('битая, чужая и недоступная запись не роняет мастер, а просто не читается', () => {
   const storage = memoryStorage()
-  const key = creationDraftKey({ campaignCode: 'ESC0410', accountName: 'a', playerId: 'hero-slot-1' })
+  const key = creationDraftKey({ campaignCode: 'ESC0410', accountId: 'a', playerId: 'hero-slot-1' })
   for (const raw of ['{не json', 'null', '[]', JSON.stringify({ version: CREATION_DRAFT_VERSION + 1, draft: alna }), JSON.stringify({ version: CREATION_DRAFT_VERSION, draft: [] })]) {
     storage.setItem(key, raw)
     assert.equal(readCreationDraft(storage, key), null, raw)
@@ -192,7 +213,7 @@ test('корзина дороже бюджета называет точное �
 })
 
 test('мастер хранит черновик под ключом кампании и места и стирает его после создания', () => {
-  assert.match(wizard, /creationDraftKey\(\{ campaignCode, accountName, playerId: player\.id, rulesetId: rulesetId \?\? catalog\.ruleset_id \}\)/u)
+  assert.match(wizard, /creationDraftKey\(\{ campaignCode, accountId: draftAccountId, playerId: player\.id, rulesetId: rulesetId \?\? catalog\.ruleset_id, catalogPolicyId: catalog\.catalog_policy\?\.id \}\)/u)
   assert.match(wizard, /readCreationDraft\(draftStorage, draftKey\)/u)
   assert.match(wizard, /writeCreationDraft\(draftStorage, draftKey, \{ draft, step, furthestStep \}\)/u)
   // Стирание — после успешного импорта и до закрытия; при отказе сервера черновик остаётся.
@@ -200,9 +221,9 @@ test('мастер хранит черновик под ключом кампа�
   // Шаг тоже восстанавливается: игрок возвращается туда, где закрыл мастер.
   assert.match(wizard, /useState<CreationStepId>\(restored\?\.step \?\? 'class'\)/u)
   assert.match(app, /<CharacterCreationWizard[\s\S]{0,600}campaignCode=\{state\.sessionCode\}/u)
-  // Обещание «вернуться позже» звучит, только когда черновику есть где лежать.
-  assert.match(wizard, /draftPersists\s*\n?\s*\? 'Пока герой не создан, ходить он не может\. Мастер можно закрыть и вернуться позже: выбор сохранится в этой вкладке до создания героя\.'/u)
-  assert.doesNotMatch(wizard, /'Пока герой не создан, ходить он не может\. Мастер можно закрыть и вернуться позже\.'/u)
+  assert.match(app, /<CharacterCreationWizard[\s\S]{0,600}draftAccountId=\{account\.id\}/u)
+  // Если хранилища нет, обязательный шаг должен предупреждать о потере черновика.
+  assert.match(wizard, /draftPersists\s*\? 'Черновик сохраняется в этой вкладке\.'\s*: required \? 'Если закрыть мастер, черновик не сохранится\.'/u)
   // Escape закрывает мастер одним обработчиком, но в поле ввода только снимает
   // фокус: прежде Escape посреди предыстории закрывал весь мастер.
   assert.match(wizard, /if \(event\.key !== 'Escape' \|\| busy\) return/u)
@@ -271,10 +292,13 @@ test('мелочи мастера: имя первым, мастерство п�
   const choices = wizard.slice(wizard.indexOf("currentStep === 'proficiencies' && <div"))
   assert.ok(choices.indexOf('Классовые навыки') < choices.indexOf('<PhbCharacterOptions'), 'классовые выборы PHB — после навыков')
   assert.match(wizard, /wis: 'Мдр'/u)
-  // Строка навыка: кнопка «Взять/Убрать» — настоящая кнопка с aria-pressed,
-  // навык от расы или предыстории — «Есть» и недоступен (§4.3).
-  assert.match(wizard, /<button type="button" aria-pressed=\{draft\.classSkillIds\.includes\(skill\.id\)\} className="hw-skill-action"/u)
-  assert.match(wizard, /elsewhere && !chosen\s*\? <button type="button" className="hw-skill-action" disabled[^>]*>Есть<\/button>/u)
+  // Карточка нажимается целиком. Полученные навыки нельзя снять, а выбранные
+  // пользователем можно снять даже при полном лимите.
+  assert.match(wizard, /const blocked = !canChoose \|\| \(!chosen && skillsFull\)/u)
+  assert.match(wizard, /<button key=\{skill\.id\} type="button" className="hw-card hw-skill-card"\s+aria-pressed=\{chosen \|\| granted\} disabled=\{blocked\}/u)
+  assert.match(wizard, /automaticSkills\.map\(renderSkill\)/u)
+  assert.match(wizard, /<ClassPicker options=\{catalog\.classes\.map\(entry => \(\{\s+id: entry\.id, name: entry\.label, description: CLASS_COPY/u)
+  assert.doesNotMatch(wizard, /roleFilter|copy\.difficulty/u)
   assert.match(wizard, /role="tab"/u)
   assert.match(wizard, /recommendedStandardArray\(current\.classId, catalog\.ability_policy\.standard_array\)/u)
 })
@@ -354,8 +378,9 @@ test('мастер подключает −/+, бюджет, предпросм�
 
 test('§4.5: на итоге «Создать героя» недоступна, пока выбор не завершён, главная кнопка ведёт к шагу', () => {
   assert.match(wizard, /const blockingStep = currentStep === 'identity' \? steps\[firstIncompleteIndex\] : undefined/u)
-  assert.match(wizard, /\{blockingOtherStep && <button type="button" className="hw-btn primary" onClick=\{\(\) => \{ setError\(''\); setStep\(blockingOtherStep\.id\) \}\}>К шагу «\{blockingOtherStep\.title\}»<\/button>\}/u)
-  assert.match(wizard, /className=\{`hw-btn\$\{blockingOtherStep \? '' : ' primary'\}`\} disabled=\{busy \|\| Boolean\(blockingStep\)\} onClick=\{\(\) => \{ void submit\(\) \}\}/u)
+  const footer = wizard.slice(wizard.indexOf('<footer className="hw-footer hf-footer">'))
+  assert.match(footer, /\{blockingOtherStep && <button[^>]*\bis-primary\b[^>]*onClick=\{\(\) => \{ setError\(''\); setStep\(blockingOtherStep\.id\) \}\}>\{destination\[blockingOtherStep\.id\]\}/u)
+  assert.match(footer, /blockingOtherStep \? '' : ' is-primary'[\s\S]*?disabled=\{busy \|\| Boolean\(blockingStep\)\} onClick=\{\(\) => \{ void submit\(\) \}\}/u)
   // Навыки итога — из того же предпросмотра, что сверен с листом.
   assert.match(wizard, /\.filter\(\(skill\) => skillPreview\.skills\[skill\.id\]\?\.proficient\)/u)
   // Заклинания итога — и подготовленные (жрец 1 круг только готовит),
@@ -377,11 +402,17 @@ test('черновик, закрытый на «Подрасе», открыва
   // Мастер: подрасы выбираются на шаге расы, отдельного шага нет, черновик
   // восстанавливается через ту же функцию.
   const stepIds = wizard.match(/const CREATION_STEP_IDS[^\n]*/)?.[0] ?? ''
-  assert.match(stepIds, /'race', 'background'/)
+  assert.match(stepIds, /'race', 'appearance', 'background'/)
   assert.doesNotMatch(stepIds, /subrace/)
   assert.doesNotMatch(wizard, /currentStep === 'subrace'/)
   assert.match(wizard, /restoredStepId\(stored\.step, CREATION_STEP_IDS\)/)
   assert.match(wizard, /className="hw-subraces"[\s\S]{0,400}role="radiogroup" aria-label="Выбор подрасы"/)
+})
+
+test('повторный выбор расы или её подрасы сохраняет настроенные прибавки, размер и навыки', () => {
+  const handler = wizard.slice(wizard.indexOf('const selectSpecies'), wizard.indexOf('const selectBackground'))
+  assert.match(handler, /selectSpecies\(selectedSubrace \?\? choice\.option\)/)
+  assert.match(handler.slice(0, handler.indexOf('setDraft(')), /if \(option\.id === draft\.speciesOptionId\) return/)
 })
 
 test('раса не выбрана заранее: шаг расы просит выбор, случайный герой и сборки ставят её сами', () => {
@@ -440,10 +471,15 @@ test('шаг магии есть только у класса, которому 
   // Выбор заклинания ищет и в расширенном списке покровителя; неисполнимое
   // в бою помечено и в пуле, и на карточке.
   assert.match(wizard, /const spell = \[\.\.\.cantrips, \.\.\.leveledSpells\]\.find\(\(entry\) => entry\.id === id\)/)
-  assert.match(wizard, /\{spell\.name\}\{blocked \? ' · не в бою' : ''\}/)
+  const grid = readFileSync(new URL('../src/hero-forge/SpellGrid.tsx', import.meta.url), 'utf8')
+  assert.match(wizard, /<SpellGrid mode=\{spellRules\.mode\}/u)
+  assert.match(grid, /blocked \? ' · не в бою' : ''/u)
+  assert.match(grid, /support\.blocked \? ' · не в бою' : ''/u)
+  assert.equal(grid.match(/aria-label=\{label\} title=\{label\}/gu)?.length, 2)
+  assert.match(grid, /support\.blocked && ' · не в бою'/u)
   assert.match(wizard, /\['combat', 'Исполняются в бою'\]/)
   // Панель заговора: «Выбран: да/нет», а не «Заговор — нет» (ревью UI-5).
-  assert.match(wizard, /<dt>\{spell\.level === 0 \? 'Выбран' : spellRules\?\.mode === 'spellbook' \? 'В книге'/u)
+  assert.match(grid, /<dt>\{spell\.level === 0 \? 'Выбран' : book \? 'В книге'/u)
 })
 
 test('длинный боевой комплект раскладывается в два шага без потери вариантов каталога', () => {
@@ -462,8 +498,10 @@ test('длинный боевой комплект раскладывается 
   // Мастер: оба шага выбора сводятся к id варианта каталога; число вариантов
   // нигде не зашито — разбор включается по длине группы, иначе карточки или список.
   assert.match(wizard, /const split = group\.options\.length > 6 && group\.count === 1 \? splitLoadoutOptions\(group\.options\) : null/)
-  assert.match(wizard, /\{split\.shield\.map\(\(entry\) => <option key=\{entry\.optionId\} value=\{entry\.optionId\}>/)
-  assert.match(wizard, /\{partners\.map\(\(entry\) => <option key=\{entry\.optionId\} value=\{entry\.optionId\}>/)
+  for (const pool of ['split.shield', 'partners']) {
+    assert.ok(wizard.includes('options={' + pool + '.map(({ optionId, weapon }) => ({ id: optionId, label: weapon.name, artId: weapon.id }))}'),
+      'выбор передаёт серверный id комплекта отдельно от рисунка ' + pool)
+  }
   // Группа из одного варианта — «всегда в наборе», а не выбор.
   assert.match(wizard, /group\.options\.length === 1 \? 'всегда в наборе'/)
 })
@@ -610,4 +648,31 @@ test('инструмент в наборе предыстории по умол�
   const pair = [{ id: 'kit', count: 2, options: [{ id: 'bagpipes' }, { id: 'lute' }] }]
   assert.deepEqual(alignBackgroundEquipmentWithTools(pair, { kit: ['bagpipes', 'lute'] }, [], ['lute']), { kit: ['bagpipes', 'lute'] })
   assert.deepEqual(alignBackgroundEquipmentWithTools(undefined, {}, [], ['lute']), {})
+})
+
+test('скорость при создании учитывает только надетую броню, порог Силы и особенности героя', async () => {
+  const { creationSpeed } = await import('../src/character-creation-draft.mjs')
+  const armor = { equipped: true, strength_requirement: 13 }
+  const input = { base: 30, strength: 12, items: [armor] }
+  assert.equal(creationSpeed(input), 20)
+  assert.equal(creationSpeed({ ...input, strength: 13 }), 30)
+  assert.equal(creationSpeed({ ...input, base: 25, ignorePenalty: true }), 25)
+  assert.equal(creationSpeed({ ...input, bonus: 10 }), 30)
+  assert.equal(creationSpeed({ ...input, items: [{ ...armor, equipped: false }] }), 30)
+})
+
+test('кобольд получает навык только от Хитрости, расовый заговор сохраняет выбранную характеристику', async () => {
+  const { chosenSpeciesSkills } = await import('../src/character-creation-draft.mjs')
+  const { characterCreationPolicyFor, speciesBenefitsFor } = await import('../server/character-creation-catalog.mjs')
+  const rules = 'dnd_5e_2014'
+  const species = characterCreationPolicyFor(rules).species_options.find((option) => option.id === 'kobold')
+  const groups = species.choice_groups
+  const choices = { language: ['orc'], 'kobold-legacy': ['medicine'] }
+  assert.deepEqual(chosenSpeciesSkills(groups, choices), ['medicine'])
+  assert.deepEqual(speciesBenefitsFor('kobold', rules, choices).skill_proficiencies, ['medicine'])
+  choices['kobold-legacy'] = ['fire-bolt-wis']
+  assert.deepEqual(chosenSpeciesSkills(groups, choices), [])
+  assert.equal(speciesBenefitsFor('kobold', rules, choices).innate_spells[0].ability, 'wis')
+  choices['kobold-legacy'] = ['fire-bolt-str']
+  assert.equal(speciesBenefitsFor('kobold', rules, choices), null)
 })

@@ -1,0 +1,101 @@
+.board-minimap.tactical-compass {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  align-items: center;
+  background: none;
+  padding: 0;
+  box-shadow: none;
+  --diameter: clamp(146px, min(21.6vh, 15vw), 216px);
+  --control: clamp(26px, 3.5vh, 34px);
+  position: absolute;
+  z-index: 29;
+  top: clamp(10px,1.85vh,24px);
+  right: calc(var(--control) + 10px);
+  width: var(--diameter);
+  font: 600 16px/1 var(--f-display, Georgia), serif;
+  color: #ffe6ac;
+  user-select: none;
+  pointer-events: none;
+}
+.compass-face {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  box-shadow: 0 3px 15px #000d;
+  background: #1b120b;
+  touch-action: none;
+  pointer-events: auto;
+  cursor: grab;
+}
+.compass-face:active {cursor: grabbing}
+.board-minimap.tactical-compass .compass-bezel {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.board-minimap.tactical-compass canvas {width: 100%; height: 100%; border-radius: 50%; display: block; cursor: inherit}
+.board-minimap.tactical-compass .compass-bezel {overflow: visible; filter: drop-shadow(0 1px 1px #0e0804)}
+.compass-scale {
+  position: absolute;
+  top: 12%;
+  left: 50%;
+  transform: translateX(-50%);
+  font: 700 clamp(12px,1.55vh,15px)/1.2 'Alegreya Sans', sans-serif;
+  text-shadow: 0 1px 2px #000;
+  background: #170f08c9;
+  padding: 0 6px;
+  pointer-events: none;
+}
+.board-minimap.tactical-compass button {
+  display: grid;
+  place-items: center;
+  pointer-events: auto;
+  cursor: pointer;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  border-radius: 50%;
+  width: var(--control);
+  height: var(--control);
+  border: 2px solid transparent;
+  background: radial-gradient(ellipse at 50% 12%,#513723,#1b110d 78%) padding-box,
+    linear-gradient(155deg,#ffefb0,#a57032 43%,#65401b 67%,#f4cb82) border-box;
+  box-shadow: 0 0 0 1px #211306, inset 0 0 0 1px #1c110b, inset 0 0 0 2px #ad814550, 0 3px 6px #000b;
+}
+.board-minimap.tactical-compass button svg {width: 62%; height: 62%; stroke-width: 2}
+.board-minimap.tactical-compass button:disabled {filter: brightness(.63); cursor: default}
+.board-minimap.tactical-compass button:hover:not(:disabled),.board-minimap.tactical-compass button:focus-visible {filter: brightness(1.38)}
+.board-minimap.tactical-compass button:focus-visible {outline: 2px solid #fff4bc; outline-offset: 2px}
+.compass-plus,.compass-minus,.compass-reset {
+  position: absolute;
+  transform: translate(50%,-50%);
+  right: -2%;
+}
+.compass-plus {top: 30%}
+.compass-reset {top: 50%;right: -7.5%}
+.compass-minus {top: 70%}
+.board-minimap.tactical-compass .compass-rest {
+  display: flex;
+  gap: 6px;
+  width: auto;
+  height: calc(var(--control) + 2px);
+  padding: 0 14px 0 10px;
+  border-radius: 5px 16px;
+}
+.board-minimap.tactical-compass .compass-rest svg {width: 22px; height: 22px}
+@media (max-width: 850px), (max-height: 610px) {
+  .board-minimap.tactical-compass {--diameter: 124px; --control: 25px; right: 30px; top: 7px; font-size: 14px}
+}
+
+.tactical-compass .board-minimap-caption {
+  max-width: 115%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 15px;
+  line-height: 1.3;
+}

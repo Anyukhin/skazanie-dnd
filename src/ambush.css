@@ -1,0 +1,15 @@
+.game-area .turn-rail .action-tile.hide-action .combat-icon {
+  color: #ebc78b;
+  filter: drop-shadow(0 1px 2px #100a05);
+}
+.game-area .turn-rail .hotbar-section .action-tile.hide-action[data-hidden=true] {
+  opacity: 1;
+  filter: none;
+  border-color: #9cc8bc;
+  box-shadow: inset 0 0 10px #548c7aab;
+  background: #19322f;
+}
+.game-area .turn-rail .hotbar-section .action-tile.hide-action[data-hidden=true] .combat-icon {
+  color: #c5f5e1;
+  filter: drop-shadow(0 1px 3px #79b99d80);
+}

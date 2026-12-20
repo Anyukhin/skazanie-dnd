@@ -75,6 +75,39 @@ fn placed_npc_post_is_an_occupied_cell() {
 }
 
 #[test]
+fn combatants_leave_their_social_posts_until_combat_ends() {
+    let mut state = json!({
+        "scene":{"location_id":"hall"},
+        "social":{"npcs":[
+            {"id":"guard","name":"Страж","location_id":"hall"},
+            {"id":"witness","name":"Свидетель","location_id":"hall"},
+            {"id":"other","name":"Дозорный","location_id":"road"}
+        ]},
+        "npc_world":{"placements":[
+            {"npc_id":"guard","location_id":"hall","x":1,"y":1},
+            {"npc_id":"witness","location_id":"hall","x":2,"y":1},
+            {"npc_id":"other","location_id":"road","x":3,"y":1}
+        ]},
+        "mechanics":{"combat":{"active":true}},
+        "enemies":[{"id":"fighter","origin":{"npc_id":"guard"},"hp":8,"alive":true,"x":4,"y":1}]
+    });
+    for alive in [true, false] {
+        state["enemies"][0]["alive"] = json!(alive);
+        state["enemies"][0]["hp"] = json!(if alive { 8 } else { 0 });
+        for cells in [scene_npc_occupied_cells(&state), scene_npc_transit_cells(&state)] {
+            assert_eq!(cells.into_iter().collect::<Vec<_>>(), ["2,1"]);
+        }
+    }
+    state["mechanics"]["combat"]["active"] = json!(false);
+    state["npc_world"]["vitals"] = json!({"guard":{"hp":0,"alive":false}});
+    assert!(!scene_npc_occupied_cells(&state).contains("1,1"));
+    state["npc_world"]["vitals"]["guard"] = json!({"hp":8,"alive":true});
+    assert!(scene_npc_occupied_cells(&state).contains("1,1"));
+    state["scene"]["location_id"] = json!("road");
+    assert_eq!(scene_npc_occupied_cells(&state).into_iter().collect::<Vec<_>>(), ["3,1"]);
+}
+
+#[test]
 fn peaceful_npc_allows_transit_but_hostile_blocks() {
     let fixture = fixture();
     let corridor = fixture.labelled("corridor");

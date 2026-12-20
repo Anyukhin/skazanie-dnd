@@ -29,6 +29,10 @@ use sk_ruleset::character_progression::normalized_selected_feature_ids;
 
 use crate::jsv::{self, array, defined, is_num, is_str, nullish, num, prop, table_index};
 
+pub(crate) mod bard;
+mod multiclass;
+pub use multiclass::{advance_class_magic, class_spell_actor};
+
 const DEFAULT_PARTIAL_NOTE: &str = "Сервер исполняет формализованную часть карточки; полный набор исключений и взаимодействий ещё не подтверждён.";
 const DEFAULT_RULING_NOTE: &str = "Карточка известна каталогу, но для её эффекта ещё нет исполняемого серверного решения.";
 const DND_2014_RULESET_ID: &str = "dnd_5e_2014";
@@ -49,6 +53,8 @@ static OVERRIDE_PAYLOAD: LazyLock<Value> = LazyLock::new(|| jsv::embedded_json(i
 /// разбирается при загрузке: опечатка в правке — отказ с именем карточки, а не
 /// тихий `RULING_REQUIRED` в бою.
 static SPELLS: LazyLock<Vec<Value>> = LazyLock::new(|| load_spell_cards(&PAYLOAD, &OVERRIDE_PAYLOAD).unwrap_or_else(|error| panic!("Каталог заклинаний не загружается: {error}")));
+
+pub mod core_policy;
 
 /// Карточки каталога `payload` с правками `overrides` (`{ spells: { id: … } }`).
 /// Статус механики карточки и её варианта D&D 2014 разбирается строго.
@@ -80,9 +86,12 @@ static TEMPLATES_2014: LazyLock<Vec<Value>> = LazyLock::new(|| SPELLS.iter().map
 fn merge_override(spell: &Value, overrides: Option<&Value>) -> Value {
     let id = js::s(spell.get("id"));
     let mechanics_override = prop(overrides, &id).filter(|value| js::truthy(Some(value)));
+    // Вариант только для PHB 2014 не должен открывать сгенерированный профиль
+    // в остальных редакциях, даже если у правки забыли указать внешний статус.
+    let common_override = mechanics_override.is_some_and(|card| card.get("mechanics2014").is_none() || card.get("kind").is_some());
     let mechanics_support = match defined(prop(mechanics_override, "mechanicsSupport")) {
         Some(value) => value.clone(),
-        None => Value::from(if mechanics_override.is_some() { MechanicsSupport::Partial } else { MechanicsSupport::Heuristic }),
+        None => Value::from(if common_override { MechanicsSupport::Partial } else { MechanicsSupport::Heuristic }),
     };
     let mut card = spell.as_object().cloned().unwrap_or_default();
     jsv::spread_into(&mut card, mechanics_override);
@@ -96,7 +105,7 @@ fn merge_override(spell: &Value, overrides: Option<&Value>) -> Value {
     }
     let accuracy = match defined(prop(mechanics_override, "mechanicsAccuracy")) {
         Some(value) => value.clone(),
-        None => Value::from(if mechanics_override.is_some() { "verified-dndsu" } else { "heuristic" }),
+        None => Value::from(if common_override { "verified-dndsu" } else { "heuristic" }),
     };
     card.insert("mechanicsAccuracy".into(), accuracy);
     card.insert("mechanicsSupport".into(), mechanics_support.clone());
@@ -143,6 +152,14 @@ fn spell_for_ruleset(spell: &Value, ruleset_id: &str) -> Value {
     }
     let id = js::s(card.get("id"));
     match id.as_str() {
+        "polymorph" => {
+            let forms: Vec<Value> = crate::wild_shape::WILD_SHAPE_FORMS.iter().map(|form| json!({
+                "id":form.id, "name":form.name, "challenge_rating":form.challenge_rating,
+                "hp":form.hp, "armor":form.armor, "speed":form.speed
+            })).collect();
+            card.insert("polymorphForms".into(), Value::Array(forms));
+            timed_condition_for_dnd2014(Value::Object(card))
+        }
         "true-strike" => {
             jsv::spread_into(
                 &mut card,
@@ -166,16 +183,6 @@ fn spell_for_ruleset(spell: &Value, ruleset_id: &str) -> Value {
                 })),
             );
             Value::Object(card)
-        }
-        "hex" => {
-            jsv::spread_into(
-                &mut card,
-                Some(&json!({
-                    "spellOptions": ["str", "dex", "con", "int", "wis", "cha"],
-                    "supportNote": "D&D 2014: выбранная характеристика получает помеху только на проверки; спасброски не меняются. Попадания заклинателя добавляют 1к6 некротического урона. Перенос после падения цели до 0 хитов и взаимодействие со «Снятием проклятия» ещё не исполняются.",
-                })),
-            );
-            timed_condition_for_dnd2014(Value::Object(card))
         }
         "resistance" => {
             jsv::spread_into(
@@ -284,6 +291,7 @@ fn spell_index(id: &str) -> Option<usize> {
 enum Progression {
     Full,
     Half,
+    Third,
     Pact,
 }
 
@@ -307,6 +315,12 @@ const WARLOCK: CasterProfile = profile("warlock", "cha", Progression::Pact);
 const WIZARD: CasterProfile = profile("wizard", "int", Progression::Full);
 const RANGER: CasterProfile = profile("ranger", "wis", Progression::Half);
 const PALADIN: CasterProfile = profile("paladin", "cha", Progression::Half);
+const ELDRITCH_KNIGHT: CasterProfile = profile("fighter", "int", Progression::Third);
+const ARCANE_TRICKSTER: CasterProfile = profile("rogue", "int", Progression::Third);
+
+/// Мистический рыцарь и Мистический ловкач. Индекс — уровень класса,
+/// а не суммарный уровень заклинателя при мультиклассировании.
+const THIRD_CASTER_SLOTS: [&[i64]; 13] = [&[], &[], &[], &[2], &[3], &[3], &[3], &[4, 2], &[4, 2], &[4, 2], &[4, 3], &[4, 3], &[4, 3]];
 
 const FULL_CASTER_SLOTS: [&[i64]; 13] = [
     &[],
@@ -359,6 +373,8 @@ const WARLOCK_PACT: [Option<(i64, i64)>; 13] = [
 
 fn cantrips_table(key: &str) -> Option<[i64; 13]> {
     Some(match key {
+        "fighter" => [0, 0, 0, 2, 2, 2, 2, 2, 2, 2, 3, 3, 3],
+        "rogue" => [0, 0, 0, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4],
         "bard" | "druid" | "warlock" => [0, 2, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4],
         "cleric" | "wizard" => [0, 3, 3, 3, 4, 4, 4, 4, 4, 4, 5, 5, 5],
         "sorcerer" => [0, 4, 4, 4, 5, 5, 5, 5, 5, 5, 6, 6, 6],
@@ -368,6 +384,7 @@ fn cantrips_table(key: &str) -> Option<[i64; 13]> {
 
 fn spells_known_table(key: &str) -> Option<[i64; 13]> {
     Some(match key {
+        "fighter" | "rogue" => [0, 0, 0, 3, 4, 4, 4, 5, 6, 6, 7, 8, 8],
         "bard" => [0, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 15],
         "ranger" => [0, 0, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7],
         "sorcerer" => [0, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 12],
@@ -389,6 +406,15 @@ fn role_text(actor: Option<&Value>) -> String {
 /// `casterProfile(actor)`.
 fn caster_profile(actor: Option<&Value>) -> Option<CasterProfile> {
     let explicit = text::lower(&js::s(nullish(prop(actor, "characterClass"), prop(actor, "class"))));
+    // Маркер приходит только при выборе подкласса по правилам 2014.
+    // Без него старый журнал и герои SRD не получают новых ячеек.
+    if prop(actor, "subclassProgressionVersion").and_then(Value::as_i64) == Some(1) && bounded_level(actor) >= 3.0 {
+        match (explicit.as_str(), prop(actor, "subclass").and_then(Value::as_str)) {
+            ("fighter", Some("Мистический рыцарь")) => return Some(ELDRITCH_KNIGHT),
+            ("rogue", Some("Мистический ловкач")) => return Some(ARCANE_TRICKSTER),
+            _ => {}
+        }
+    }
     match explicit.as_str() {
         "cleric" => return Some(CLERIC),
         "druid" => return Some(DRUID),
@@ -424,6 +450,7 @@ fn maximum_spell_level(profile: CasterProfile, level: f64) -> i64 {
     match profile.progression {
         Progression::Full => table_at(&FULL_CASTER_SLOTS, level).map_or(0, |slots| slots.len() as i64),
         Progression::Half => table_at(&HALF_CASTER_SLOTS, level).map_or(0, |slots| slots.len() as i64),
+        Progression::Third => table_at(&THIRD_CASTER_SLOTS, level).map_or(0, |slots| slots.len() as i64),
         Progression::Pact => {
             if level >= 11.0 {
                 6
@@ -475,6 +502,9 @@ fn fixed_slot_level(actor: Option<&Value>, spell: &SlotFields, profile: Option<O
         return Some(Value::from(6));
     }
     if resource == "pact_slots" {
+        if let Some(level) = actor.and_then(|a| a.pointer("/classLevels/warlock")).and_then(Value::as_u64) {
+            return WARLOCK_PACT.get(level as usize).copied().flatten().map(|(_, circle)| Value::from(circle));
+        }
         if profile.unwrap_or_else(|| caster_profile(actor)).is_some_and(|profile| profile.progression == Progression::Pact) {
             return match table_at(&WARLOCK_PACT, bounded_level(actor)).flatten() {
                 Some((_, slot)) => Some(Value::from(slot)),
@@ -534,6 +564,9 @@ impl SpellSelectionRules {
 
 /// Правила выбора заклинаний героя по классу и уровню; `None` — не заклинатель.
 pub fn spell_selection_rules_for(actor: Option<&Value>) -> Option<SpellSelectionRules> {
+    if let Some(view) = actor.and_then(multiclass::primary) {
+        return spell_selection_rules_for(Some(&view));
+    }
     let profile = caster_profile(actor)?;
     let level = bounded_level(actor);
     let score = jsv::number_or(prop(prop(actor, "abilities"), profile.ability), 10.0);
@@ -556,13 +589,16 @@ pub fn spell_selection_rules_for(actor: Option<&Value>) -> Option<SpellSelection
     } else {
         0.0
     };
+    let cantrips = cantrips_table(profile.key).and_then(|table| table_at(&table, level)).unwrap_or(0) as f64;
+    let known = spells_known_table(profile.key).and_then(|table| table_at(&table, level)).unwrap_or(0) as f64;
+    let (cantrips, spells_known) = if profile.key == "bard" { bard::limits(actor, cantrips, known) } else { (cantrips, known) };
     Some(SpellSelectionRules {
         class_key: profile.key,
         mode,
-        cantrips: cantrips_table(profile.key).and_then(|table| table_at(&table, level)).unwrap_or(0) as f64,
-        spells_known: spells_known_table(profile.key).and_then(|table| table_at(&table, level)).unwrap_or(0) as f64,
+        cantrips,
+        spells_known,
         prepared_limit,
-        spellbook_minimum: if profile.key == "wizard" { 6.0 + (level - 1.0) * 2.0 } else { 0.0 },
+        spellbook_minimum: if profile.key == "wizard" { 6.0 + (level - 1.0) * 2.0 + array(actor.and_then(|hero| hero.get("scribedSpellIds"))).len() as f64 } else { 0.0 },
         maximum_spell_level: maximum_spell_level(profile, level),
     })
 }
@@ -585,15 +621,74 @@ struct Selection {
     prepared: Option<IndexSet<String>>,
 }
 
+/// Для чтения свитка важен список класса, независимо от подготовки и ячеек.
+pub fn scroll_caster(actor: &Value, id: &str) -> Option<(&'static str, i64)> {
+    if let Some(levels) = actor["classLevels"].as_object() {
+        return levels.keys().filter_map(|key| class_spell_actor(actor, key))
+            .filter_map(|view| scroll_caster(&view, id)).max_by_key(|(_, circle)| *circle);
+    }
+    let profile = caster_profile(Some(actor))?;
+    let spell = &SPELLS[spell_index(id)?];
+    class_spell_available(spell, profile, Some(actor))
+        .then(|| (profile.ability, maximum_spell_level(profile, bounded_level(Some(actor)))))
+}
+
+fn class_spell_available(spell: &Value, profile: CasterProfile, actor: Option<&Value>) -> bool {
+    if profile.progression != Progression::Third {
+        let ordinary = is_class_spell_available(Some(spell), profile.key, actor);
+        return if profile.key == "bard" { bard::available(actor, spell, ordinary) } else { ordinary };
+    }
+    // Поздние дополнения расширяют списки классов даже для заклинаний PHB.
+    array(spell.get("sourceBooks")).iter().filter_map(Value::as_str).any(|book| book.eq_ignore_ascii_case("Player's Handbook"))
+        && array(spell.get("sourceClasses")).iter().any(|class| class == "волшебник")
+}
+
+/// Сначала общая проверка каталога и лимитов, затем условия специализации.
+/// Заговоры не требуют школы. Свободное место даётся на 3-м и 8-м уровнях.
+pub(crate) fn third_caster_choice_error(actor: &Value, known: &[String]) -> Option<&'static str> {
+    let profile = caster_profile(Some(actor))?;
+    if profile.progression != Progression::Third {
+        return None;
+    }
+    let rules = spell_selection_rules_for(Some(actor))?;
+    if known.len() != (rules.cantrips + rules.spells_known) as usize {
+        return Some("Выберите все заговоры и известные заклинания подкласса");
+    }
+    if profile.key == "rogue" && !known.iter().any(|id| id == "mage-hand") {
+        return Some("Мистический ловкач должен знать заговор «Волшебная рука»");
+    }
+    let level = bounded_level(Some(actor));
+    let schools = if profile.key == "fighter" { ["Ограждение", "Воплощение"] } else { ["Иллюзия", "Очарование"] };
+    let outside = known.iter().filter_map(|id| spell_index(id).map(|index| &SPELLS[index]))
+        .filter(|spell| js::number(spell.get("level")) > 0.0 && !schools.contains(&spell["school"].as_str().unwrap_or_default())).count();
+    if outside > if level >= 8.0 { 2 } else { 1 } {
+        return Some(if profile.key == "fighter" {
+            "Рыцарь выбирает Ограждение и Воплощение. Заклинаний других школ до 8-го уровня можно знать одно, затем два"
+        } else {
+            "Ловкач выбирает Иллюзию и Очарование. Заклинаний других школ до 8-го уровня можно знать одно, затем два"
+        });
+    }
+    let previous = array(actor.get("knownSpellIds"));
+    let removed: Vec<&str> = previous.iter().filter_map(Value::as_str).filter(|id| !known.iter().any(|new| new.as_str() == *id)).collect();
+    if removed.iter().any(|id| spell_index(id).is_some_and(|index| SPELLS[index]["level"] == 0)) {
+        return Some("При повышении уровня нельзя заменять изученные заговоры");
+    }
+    if removed.len() > 1 || (!removed.is_empty() && (level <= 3.0 || js::number(actor.get("subclassSpellSwapLevel")) == level)) {
+        return Some("За уровень можно заменить одно изученное заклинание подкласса");
+    }
+    None
+}
+
 fn bounded_selection(actor: Option<&Value>, profile: CasterProfile, rules: &SpellSelectionRules) -> Selection {
     let mut by_id: HashMap<String, &Value> = HashMap::new();
     for spell in SPELLS.iter() {
         let level = spell.get("level");
-        if is_class_spell_available(Some(spell), profile.key, actor) && (is_num(level, 0.0) || js::number(level) <= rules.maximum_spell_level as f64) {
+        if class_spell_available(spell, profile, actor) && (is_num(level, 0.0) || js::number(level) <= rules.maximum_spell_level as f64) {
             by_id.insert(js::s(spell.get("id")), spell);
         }
     }
-    let raw_known = selected_spell_ids(actor, "knownSpellIds", "known_spell_ids");
+    let explicit = profile.progression == Progression::Third || (profile.key == "bard" && prop(actor, "bardSecrets").is_some_and(Value::is_object));
+    let raw_known = selected_spell_ids(actor, "knownSpellIds", "known_spell_ids").or_else(|| explicit.then(IndexSet::new));
     let raw_prepared = selected_spell_ids(actor, "preparedSpellIds", "prepared_spell_ids");
     let take = |source: &Option<IndexSet<String>>, predicate: &dyn Fn(Option<&Value>) -> bool, maximum: f64| -> Option<IndexSet<String>> {
         let source = source.as_ref()?;
@@ -624,6 +719,9 @@ fn bounded_selection(actor: Option<&Value>, profile: CasterProfile, rules: &Spel
 /// Нормализованный выбор заклинаний героя: `{ knownSpellIds?, preparedSpellIds? }`.
 /// Поле отсутствует, если у героя нет соответствующего выбора (`undefined` в JS).
 pub fn normalized_spell_selections_for(actor: Option<&Value>) -> Value {
+    if let Some(view) = actor.and_then(multiclass::primary) {
+        return normalized_spell_selections_for(Some(&view));
+    }
     let Some(profile) = caster_profile(actor) else {
         return json!({ "knownSpellIds": [], "preparedSpellIds": [] });
     };
@@ -643,6 +741,21 @@ pub fn normalized_spell_selections_for(actor: Option<&Value>) -> Value {
 
 fn jsv_strings(items: impl IntoIterator<Item = String>) -> Value {
     Value::Array(items.into_iter().map(Value::String).collect())
+}
+
+/// Для новых команд. Домен не расходует подготовку, а при повторе
+/// заговора классовое место надо заполнить другим выбором игрока.
+pub fn exclude_domain_grants(benefits: &Value, known: &[String], prepared: &mut Vec<String>) -> Result<(), &'static str> {
+    let domain = array(benefits.get("domain_spells"));
+    prepared.retain(|id| !domain.iter().any(|spell| spell.as_str() == Some(id.as_str())));
+    for grant in array(benefits.get("spell_grants")) {
+        if matches!(grant["source"].as_str(), Some("light-domain" | "nature-domain"))
+            && known.iter().any(|id| grant["id"].as_str() == Some(id.as_str()))
+        {
+            return Err("Заговор домена уже получен. Выберите другой классовый заговор");
+        }
+    }
+    Ok(())
 }
 
 /// `domainSpellIdsFor(actor)`: заклинания домена, всегда подготовленные.
@@ -693,6 +806,9 @@ pub fn hero_spell_attack_modifier(actor: Option<&Value>, ability: &str) -> i64 {
 /// Сводка заклинателя класса для листа героя:
 /// `{ ability, attack_bonus, save_dc }`; у класса без заклинаний — `None`.
 pub fn hero_spellcasting_summary_for(actor: Option<&Value>) -> Option<Value> {
+    if let Some(hero) = actor.filter(|a| a["classLevels"].is_object()) {
+        return multiclass::summary(hero);
+    }
     let profile = caster_profile(actor)?;
     let attack_bonus = hero_spell_attack_modifier(actor, profile.ability);
     Some(json!({ "ability": profile.ability, "attack_bonus": attack_bonus, "save_dc": 8 + attack_bonus }))
@@ -701,6 +817,9 @@ pub fn hero_spellcasting_summary_for(actor: Option<&Value>) -> Option<Value> {
 /// Карточки заклинаний героя: классовые с подготовкой и ресурсом ячейки,
 /// затем врождённые заклинания вида и черт.
 pub fn combat_spells_for(actor: Option<&Value>, options: Option<&Value>) -> Vec<Value> {
+    if let Some(hero) = actor.filter(|a| a["classLevels"].is_object()) {
+        return multiclass::cards(hero, options);
+    }
     let ruleset_id = ruleset_id_of(options);
     let profile = caster_profile(actor);
     let level = bounded_level(actor);
@@ -714,7 +833,7 @@ pub fn combat_spells_for(actor: Option<&Value>, options: Option<&Value>) -> Vec<
             let id = js::s(spell.get("id"));
             let spell_level = spell.get("level");
             let is_cantrip = is_num(spell_level, 0.0);
-            if !((is_class_spell_available(Some(spell), profile.key, actor) || domain_spell_ids.contains(&id)) && (is_cantrip || js::number(spell_level) <= maximum as f64)) {
+            if !((class_spell_available(spell, profile, actor) || domain_spell_ids.contains(&id)) && (is_cantrip || js::number(spell_level) <= maximum as f64)) {
                 continue;
             }
             let known_has = |known: &Option<IndexSet<String>>| known.as_ref().is_none_or(|known| known.contains(&id));
@@ -1084,6 +1203,9 @@ pub fn monster_spellcasting_issues(actor: Option<&Value>) -> Vec<String> {
 /// Максимумы ресурсов заклинаний: общие ячейки существа, договор колдуна или
 /// ячейки заклинателя класса — `{ spell_slots_N | pact_slots | mystic_arcanum_6: max }`.
 pub fn spell_slot_maximums_for(actor: Option<&Value>) -> Value {
+    if let Some(hero) = actor.filter(|a| a["classLevels"].is_object()) {
+        return multiclass::slots(hero);
+    }
     if let Some(slots) = monster_spellcasting_for(actor).and_then(|monster| monster.slot_maximums) {
         return Value::Object(slots.into_iter().map(|(level, maximum)| (format!("spell_slots_{level}"), num(maximum))).collect());
     }
@@ -1101,7 +1223,12 @@ pub fn spell_slot_maximums_for(actor: Option<&Value>) -> Value {
         }
         return Value::Object(result);
     }
-    let slots = if profile.progression == Progression::Full { table_at(&FULL_CASTER_SLOTS, level) } else { table_at(&HALF_CASTER_SLOTS, level) };
+    let slots = match profile.progression {
+        Progression::Full => table_at(&FULL_CASTER_SLOTS, level),
+        Progression::Half => table_at(&HALF_CASTER_SLOTS, level),
+        Progression::Third => table_at(&THIRD_CASTER_SLOTS, level),
+        Progression::Pact => unreachable!("договор обработан выше"),
+    };
     for (index, maximum) in slots.unwrap_or(&[]).iter().enumerate() {
         result.insert(format!("spell_slots_{}", index + 1), Value::from(*maximum));
     }

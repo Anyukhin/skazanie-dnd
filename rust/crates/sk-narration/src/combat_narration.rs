@@ -166,11 +166,12 @@ fn defeated_enemy(state: &Value, id: Option<&Value>) -> JsResult<bool> {
 // ---------------------------------------------------------------------------
 
 /// Причина конца боя словами стола; незнакомый служебный код не печатается.
-const ENCOUNTER_END_TEXT: [(&str, &str); 9] = [
+const ENCOUNTER_END_TEXT: [(&str, &str); 10] = [
     ("resolved", "исход подтверждён"),
     ("victory", "победа"),
     ("enemies_defeated", "противники повержены"),
     ("party_defeated", "отряд пал"),
+    ("party_retreated", "отряд оторвался от преследователей"),
     ("party_incapacitated", "отряд не может продолжать бой"),
     ("surrendered", "противник сдался"),
     ("truce", "стороны заключили перемирие"),
@@ -928,6 +929,43 @@ fn roll_text(natural: f64, modifier: f64, total: f64) -> String {
 /// Строки хода и строки про небо.
 fn tactical_narration_lines(list: &[Value], state: &Value, options: Option<&Value>) -> JsResult<(Vec<String>, Vec<String>)> {
     let mut meaningful: Vec<String> = Vec::new();
+    // Суммы и исходы личного дела предназначены только для журнала владельца.
+    for event in list.iter().filter(|e| event_type(e) == Some("PersonalJusticeResolved")) {
+        let p = &event["payload"];
+        let paid = p["paid_cp"].as_u64().unwrap_or(0);
+        let coins = if paid % 100 == 0 { format!("{} зм", paid / 100) } else { format!("{paid} мм") };
+        let success = p["success"] == true;
+        let line = match p["resolution"].as_str() {
+            Some("hearing") => "Стража проводила вас в городской суд Штормберга. Судья готов выслушать ваше объяснение.".to_owned(),
+            Some("search") if p["evidence_count"].as_u64().unwrap_or(0) > 0 =>
+                "При обыске нашли вещи, чьё происхождение подтверждает журнал. Показания о текущем деле проверяются отдельно.".to_owned(),
+            Some("search") => "Обыск окончен. Краденых вещей не обнаружили. Показания остаются в деле.".to_owned(),
+            Some("fine") => format!("Вы заплатили штраф в размере {coins}. Дело закрыто."),
+            Some("bribe") if success => format!("Страж принял {coins} и отпустил вас."),
+            Some("bribe") => "Страж отказался от денег и сообщил о попытке подкупа. Розыск усилен.".to_owned(),
+            Some("surrender") => "Вы сдались страже. В камере можно отбыть срок или попытаться бежать.".to_owned(),
+            Some("serve") => "Вы отбыли срок и вышли на свободу.".to_owned(),
+            Some("escape") if success => "Побег удался. Вы на свободе, но стража продолжает вас искать.".to_owned(),
+            Some("escape") => "Стража пресекла побег. Придётся отбыть оставшийся срок.".to_owned(),
+            _ => continue,
+        };
+        meaningful.push(line);
+    }
+    // В журнал попадает только подтверждённый итог, без слов героя и скрытых сведений.
+    for event in list.iter().filter(|e| event_type(e) == Some("GuardInquiryResolved")) {
+        let line = match payload_field(event, "verdict").and_then(Value::as_str) {
+            Some("escaped") if list.iter().any(|e| event_type(e) == Some("WantedLevelRaised")
+                && payload_field(e, "reason").and_then(Value::as_str) == Some("inquiry_escape")) =>
+                "Вы ушли от стражи. В этом краю вас разыскивают за побег.",
+            Some("escaped") => "Вы ушли от стражи, не закончив объяснение.",
+            Some("contradicted") => "Стража выслушала вас. Ваши слова расходятся с показаниями очевидца. Опрос окончен с предупреждением.",
+            Some("warning") if payload_field(event, "kind").and_then(Value::as_str) == Some("theft") =>
+                "Стража сверила показания и выслушала вас. За попытку кражи на этот раз ограничились предупреждением.",
+            Some("warning") => "Стража выслушала вас и сверила показания. На этот раз ограничились предупреждением.",
+            _ => continue,
+        };
+        meaningful.push(line.to_owned());
+    }
     let mut turns: Vec<String> = Vec::new();
     let mut sky: Vec<String> = Vec::new();
     let mut book = Phrasebook::new();
@@ -1110,6 +1148,7 @@ fn tactical_narration_lines(list: &[Value], state: &Value, options: Option<&Valu
                 let reply = reaction_instrumental_text(payload);
                 let trigger = js::s(field("trigger"));
                 meaningful.push(match trigger.as_str() {
+                    "enemy-entered-reach" => format!("{source} входит в досягаемость — {reactor} может ответить {reply}."),
                     "enemy-left-reach" => format!("{source} выходит из досягаемости — {reactor} может ответить {reply}."),
                     "spell-cast" => format!("{source} начинает колдовать — {reactor} может ответить {reply}."),
                     _ => format!("Момент для реакции: {reactor} может ответить {reply}."),
@@ -1141,10 +1180,13 @@ fn tactical_narration_lines(list: &[Value], state: &Value, options: Option<&Valu
                 let explicit = js::s(field("level_label"));
                 let explicit = text::trim(&explicit);
                 let label = if explicit.is_empty() { format!("этаж {}", n(num_or0(field("to_level")))) } else { explicit.to_string() };
-                meaningful.push(if js::number(field("to_level")) > js::number(field("from_level")) {
-                    format!("Партия поднимается по лестнице — {label}.")
-                } else {
-                    format!("Партия спускается по лестнице — {label}.")
+                meaningful.push(match field("arrival_prop_id").and_then(Value::as_str) {
+                    Some("stormberg:castle") => "Отряд выходит через южные ворота во двор. За парапетом видны корабли в гавани.".into(),
+                    Some("stormberg:court") => "Отряд входит в таверну «Семь узлов».".into(),
+                    Some("stormberg:tavern") => "Отряд выходит из «Семи узлов» в южный двор.".into(),
+                    Some("stormberg:south-gate") => "Отряд возвращается через ворота в галерею Ареса.".into(),
+                    _ if js::number(field("to_level")) > js::number(field("from_level")) => format!("Партия поднимается по лестнице — {label}."),
+                    _ => format!("Партия спускается по лестнице — {label}."),
                 });
             }
             "DoorLockpicked" => meaningful.push(if js::is_true(field("success")) {
@@ -1269,6 +1311,14 @@ fn tactical_narration_lines(list: &[Value], state: &Value, options: Option<&Valu
                 let source = if kind == "SpellSavingThrowResolved" || kind == "NpcSavingThrowResolved" { spell_source_text(&public_spell_label(payload)) } else { String::new() };
                 let saved = field("saved").and_then(Value::as_bool);
                 meaningful.push(save_phrase(&mut book, &target, saved, &source, ev));
+            }
+            "SpellCast" if is_str(field("no_effect_reason"), "magical-barrier") => {
+                let name = text_or2(field("name"), field("spell_id"), "магия");
+                meaningful.push(format!("Магическая преграда останавливает чары «{name}»."));
+            }
+            "SpellCast" if is_str(field("partial_effect_reason"), "magical-barrier") => {
+                let name = text_or2(field("name"), field("spell_id"), "магия");
+                meaningful.push(format!("{actor} творит «{name}». Магическая преграда останавливает часть чар."));
             }
             "SpellCast" if !is_additional_beam_spell_cast(event) => {
                 let spell = format!("«{}»", text_or2(field("name"), field("spell_id"), "магия"));
@@ -1403,7 +1453,11 @@ fn tactical_narration_lines(list: &[Value], state: &Value, options: Option<&Valu
                     Some(value) => js::s(Some(value)),
                     None => "сработает выбранный триггер".into(),
                 };
-                meaningful.push(format!("{target} замирает с оружием наготове и ждёт, когда {trigger}."));
+                meaningful.push(if js::truthy(field("spell_id")) {
+                    format!("{target} удерживает заклинание и ждёт, когда {trigger}.")
+                } else {
+                    format!("{target} замирает с оружием наготове и ждёт, когда {trigger}.")
+                });
             }
             "ReadiedActionExpired" => {
                 if is_str(field("reason"), "concentration-lost") {
@@ -1648,6 +1702,8 @@ pub fn combat_narration(events: &[Value], state: &Value, options: Option<&Value>
 
 /// Типы событий, про которые этот рассказчик умеет говорить.
 pub const COMBAT_NARRATION_EVENT_TYPES: &[&str] = &[
+    "GuardInquiryResolved",
+    "PersonalJusticeResolved",
     "ActionReadied",
     "ActorMoved",
     "AreaAttackResolved",

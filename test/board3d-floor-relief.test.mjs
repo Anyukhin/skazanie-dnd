@@ -7,8 +7,8 @@ import test from 'node:test'
 import { compileClientModules } from './kit/client-ts.mjs'
 import { createTacticalMap, serializeTacticalMap, setCell } from '../server/tactical-map.mjs'
 
-const build = await compileClientModules(['src/board3d-floor-relief.ts', 'src/board3d-landscape.ts', 'src/tactical-map-client.ts'])
-const [relief, landscape, mapClient] = build.modules
+const build = await compileClientModules(['src/board3d-floor-relief.ts', 'src/board3d-landscape.ts', 'src/tactical-map-client.ts', 'src/board3d-floor-tiles.ts'])
+const [relief, landscape, mapClient, floors] = build.modules
 const THREE = await import('three')
 
 function mapWith(cells, { width = 4, height = 3 } = {}) {
@@ -27,6 +27,54 @@ const topHeights = (geometry) => {
   for (let index = 0; index < position.count; index += 1) if (normal.getY(index) > .5) result.push(position.getY(index))
   return result
 }
+
+test('крупный план и свет выбирают свои участки рельефа, не обрезая видимые вершины и тени', () => {
+  const map = mapWith([[3, 2, { elevation: 2 }], [23, 14, { revealed: false }]], { width: 36, height: 18 })
+  const strips = []
+  const geometry = landscape.createTileGroundGeometry(map, {
+    uvCells: 2, strips, relief: { subdivisions: 3, depth: .1, height: seams, surfaceKey: () => 'stone' },
+  })
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial())
+  floors.clipFloorStrips(mesh, strips)
+  function lookingDown(x, z) {
+    const camera = new THREE.OrthographicCamera(-1.5, 1.5, 1.5, -1.5, .1, 25)
+    camera.position.set(x, 12, z)
+    camera.up.set(0, 0, -1)
+    camera.lookAt(x, 0, z)
+    camera.updateMatrixWorld()
+    return camera
+  }
+  const eye = lookingDown(3, 2), light = lookingDown(23, 14)
+  function check(camera) {
+    const point = new THREE.Vector3()
+    const { start, count } = geometry.drawRange
+    let visible = 0
+    for (let i = 0; i < geometry.index.count; i++) {
+      point.fromBufferAttribute(geometry.attributes.position, geometry.index.getX(i)).project(camera)
+      if (Math.max(Math.abs(point.x), Math.abs(point.y), Math.abs(point.z)) > 1) continue
+      visible++
+      assert.ok(i >= start && i < start + count)
+    }
+    assert.ok(visible > 0 && count < geometry.index.count / 2)
+    return start
+  }
+  try {
+    mesh.onBeforeRender(null, null, eye)
+    const near = check(eye)
+    mesh.onAfterRender()
+    assert.deepEqual(geometry.drawRange, { start: 0, count: Infinity })
+    mesh.onBeforeShadow(null, null, eye, light)
+    assert.ok(check(light) > near, 'тень за пределами кадра игрока')
+    mesh.onAfterShadow()
+    assert.deepEqual(geometry.drawRange, { start: 0, count: Infinity })
+    mesh.onBeforeRender(null, null, lookingDown(-10, -10))
+    assert.equal(geometry.drawRange.count, 0)
+    mesh.onAfterRender()
+  } finally {
+    mesh.material.dispose()
+    geometry.dispose()
+  }
+})
 
 test('карта высот: усреднение до частоты сетки, билинейная выборка и заворот повтора', () => {
   const width = 8, height = 8

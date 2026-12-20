@@ -714,6 +714,56 @@ fn normalize_language(value: Option<&Value>) -> Option<String> {
     (!result.is_empty()).then_some(result)
 }
 
+/// Первый круг из таблиц доменов и покровителей 2014 (DMG, SCAG, XGE,
+/// TCE, VRGR). Остальные особенности сохраняют собственный статус поддержки.
+/// Сам справочник PHB остаётся доступен отдельно для сверки с книгой.
+pub fn additional_subclasses(class: &str) -> impl Iterator<Item = &'static Value> + '_ {
+    static OPTIONS: LazyLock<Vec<Value>> = LazyLock::new(|| [
+        ("cleric-domen-smerti", "Домен смерти"),
+        ("cleric-domen-magii", "Домен магии"),
+        ("cleric-domen-kuzni", "Домен кузни"),
+        ("cleric-domen-upokoeniya", "Домен упокоения"),
+        ("cleric-domen-mira", "Домен мира"),
+        ("cleric-domen-poryadka", "Домен порядка"),
+        ("cleric-domen-sumerek", "Домен сумерек"),
+        ("sorcerer-bozhestvennaya-dusha", "Божественная душа"),
+        ("sorcerer-tenevaya-magiya", "Теневая магия"),
+        ("sorcerer-shtormovoe-koldovstvo", "Штормовое колдовство"),
+        ("sorcerer-aberrantnyy-razum", "Аберрантный разум"),
+        ("sorcerer-zavodnaya-dusha", "Заводная душа"),
+        ("sorcerer-lunnoe-charodeystvo", "Лунное чародейство"),
+        ("warlock-bessmertnyy", "Бессмертный"),
+        ("warlock-vedmovskoy-klinok", "Ведьмовской клинок"),
+        ("warlock-nebozhitel", "Небожитель"),
+        ("warlock-bezdonnyy", "Бездонный"),
+        ("warlock-geniy", "Гений"),
+        ("warlock-nezhit", "Нежить"),
+    ].into_iter().map(|(id, label)| {
+        let mut entry = json!({ "id": id, "label": label, "features": [], "mechanics_support": "ruling-only" });
+        match id {
+            "cleric-domen-smerti" => entry["domain_spells"] = domain_spells(&["false_life", "ray_of_sickness"]),
+            "cleric-domen-magii" => entry["domain_spells"] = domain_spells(&["detect_magic", "magic_missile"]),
+            "cleric-domen-kuzni" => entry["domain_spells"] = domain_spells(&["identify", "searing_smite"]),
+            "cleric-domen-upokoeniya" => entry["domain_spells"] = domain_spells(&["bane", "false_life"]),
+            "cleric-domen-mira" => entry["domain_spells"] = domain_spells(&["heroism", "sanctuary"]),
+            "cleric-domen-poryadka" => entry["domain_spells"] = domain_spells(&["heroism", "command"]),
+            "cleric-domen-sumerek" => entry["domain_spells"] = domain_spells(&["faerie_fire", "sleep"]),
+            "warlock-bessmertnyy" => entry["expanded_spell_list"] = json!({ "1": ["false_life", "ray_of_sickness"] }),
+            "warlock-vedmovskoy-klinok" => entry["expanded_spell_list"] = json!({ "1": ["shield", "wrathful_smite"] }),
+            "warlock-nebozhitel" => entry["expanded_spell_list"] = json!({ "1": ["cure_wounds", "guiding_bolt"] }),
+            "warlock-bezdonnyy" => entry["expanded_spell_list"] = json!({ "1": ["thunderwave", "create_or_destroy_water"] }),
+            "warlock-geniy" => entry["expanded_spell_list"] = json!({ "1": ["detect_evil_and_good"] }),
+            "warlock-nezhit" => entry["expanded_spell_list"] = json!({ "1": ["bane", "false_life"] }),
+            _ => {}
+        }
+        if id == "warlock-geniy" {
+            entry["genie_spells"] = json!({"dao": "sanctuary", "djinni": "thunderwave", "efreeti": "burning_hands", "marid": "fog_cloud"});
+        }
+        entry
+    }).collect());
+    OPTIONS.iter().filter(move |entry| entry["id"].as_str().and_then(|id| id.split_once('-')).is_some_and(|(key, _)| key == class))
+}
+
 fn selected_subclass(definition: &'static Value, raw_value: Option<&Value>, errors: &mut Vec<String>) -> Option<&'static Value> {
     let label = js::s(definition.get("subclass_label"));
     let has_text = |value: Option<&Value>| js::present(value) && !text::trim(&js::s(value)).is_empty();
@@ -728,7 +778,8 @@ fn selected_subclass(definition: &'static Value, raw_value: Option<&Value>, erro
         return None;
     }
     let token = normalized_token(raw_value);
-    let option = array(definition.get("subclass_options")).iter().find(|entry| {
+    let class = definition["id"].as_str().unwrap_or_default();
+    let option = array(definition.get("subclass_options")).iter().chain(additional_subclasses(class)).find(|entry| {
         let mut names: Vec<Option<&Value>> = vec![entry.get("id"), entry.get("label")];
         names.extend(array(entry.get("aliases")).iter().map(Some));
         names.into_iter().any(|value| normalized_token(value) == token)
@@ -783,8 +834,9 @@ fn validate_ranger_choices(choices: &Map<String, Value>, errors: &mut Vec<String
     if enemy_type.is_none() {
         errors.push("Избранный враг: выберите допустимый тип врага".into());
     }
+    let known_languages = prop(context, "known_languages").and_then(Value::as_array);
     if let Some(enemy_type) = &enemy_type {
-        if FAVORED_ENEMY_LANGUAGE_REQUIRED_TYPES.contains(&enemy_type.as_str()) && language.is_none() {
+        if known_languages.is_none() && FAVORED_ENEMY_LANGUAGE_REQUIRED_TYPES.contains(&enemy_type.as_str()) && language.is_none() {
             errors.push("Избранный враг: для этого типа нужно указать язык, на котором говорят враги".into());
         }
     }
@@ -808,6 +860,27 @@ fn validate_ranger_choices(choices: &Map<String, Value>, errors: &mut Vec<String
         }
     } else if !races.is_empty() {
         errors.push("Избранный враг: расы можно указывать только для гуманоидов".into());
+    }
+    if let (Some(kind), Some(known)) = (enemy_type.as_deref(), known_languages) {
+        let enemies = crate::character_creation_catalog::ranger_enemies();
+        let mut offered = array(enemies["types"].get(kind)).to_vec();
+        if kind == "humanoids" {
+            for race in &races {
+                let Some(entry) = array(enemies.get("humanoids")).iter().find(|row| row["id"] == race.as_str()) else {
+                    errors.push("Избранный враг: выберите расы из списка гуманоидов".into());
+                    break;
+                };
+                offered.extend_from_slice(array(entry.get("languages")));
+            }
+        }
+        offered.retain(|id| !known.contains(id));
+        if let Some(id) = &language {
+            if !offered.contains(&json!(id.replace('_', "-"))) {
+                errors.push("Избранный враг: выберите новый язык, на котором говорят враги".into());
+            }
+        } else if !offered.is_empty() && FAVORED_ENEMY_LANGUAGE_REQUIRED_TYPES.contains(&kind) {
+            errors.push("Избранный враг: укажите язык врага".into());
+        }
     }
     json!({ "type": enemy_type, "races": races, "language": language })
 }
@@ -991,6 +1064,15 @@ fn validate_choices(class_key: &str, choices: Option<&Value>, context: Option<&V
 
     let subclass = selected_subclass(definition, first_choice(choices, &["subclass", "domain", "origin", "patron"]), &mut errors);
     normalized.insert("subclass".into(), subclass.and_then(|entry| entry.get("id")).cloned().unwrap_or(Value::Null));
+    if let Some(spells) = subclass.and_then(|entry| entry.get("genie_spells")) {
+        if let Some(kind) = choices.get("genie_kind").and_then(Value::as_str) {
+            if spells.get(kind).is_some() {
+                normalized.insert("genie_kind".into(), json!(kind));
+            } else {
+                errors.push("Гений: выберите вид покровителя".into());
+            }
+        }
+    }
 
     if class_key == "cleric" {
         if let Some(subclass) = subclass {
@@ -1005,6 +1087,10 @@ fn validate_choices(class_key: &str, choices: Option<&Value>, context: Option<&V
                     .iter()
                     .filter_map(|entry| normalize_language(Some(entry)))
                     .collect();
+                let known = array(prop(context, "known_languages"));
+                if languages.iter().any(|id| known.contains(&json!(id.replace('_', "-")))) {
+                    errors.push("Домен знаний: выберите язык, который ещё не знаете".into());
+                }
                 if languages.len() != 2 {
                     errors.push("Домен знаний: нужно выбрать два языка".into());
                 }
@@ -1159,7 +1245,13 @@ fn build_benefits(class_key: &str, choices: &Map<String, Value>, subclass: Optio
         benefits.insert("domain_spells_count_against_prepared_limit".into(), json!(false));
     }
     if let Some(list) = field("expanded_spell_list").filter(|list| js::truthy(Some(list))) {
-        benefits.insert("expanded_spell_list".into(), list.clone());
+        let mut expanded = list.clone();
+        if let Some(kind) = choices.get("genie_kind").and_then(Value::as_str) {
+            if let (Some(spell), Some(ids)) = (field("genie_spells").and_then(|spells| spells.get(kind)), expanded["1"].as_array_mut()) {
+                ids.push(spell.clone());
+            }
+        }
+        benefits.insert("expanded_spell_list".into(), expanded);
     }
     Value::Object(benefits)
 }

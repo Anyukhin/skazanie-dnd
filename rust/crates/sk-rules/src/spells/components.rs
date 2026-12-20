@@ -91,6 +91,22 @@ fn catalog_of(item: &Value) -> Option<&'static Value> {
     catalog_item(&js::s(item.get("catalog_id")))
 }
 
+fn occupies_hand(item: &Value, catalog: Option<&Value>) -> bool {
+    js::truthy(item.get("equipped"))
+        && (matches!(at(at(catalog, "lifecycle"), "equip_slot").and_then(Value::as_str), Some("main_hand" | "off_hand"))
+            || (catalog.is_none() && (item.get("type").and_then(Value::as_str) == Some("weapon")
+                || at(item.get("armor_profile"), "kind").and_then(Value::as_str) == Some("shield"))))
+}
+
+/// Соматические компоненты и физическая рука для удержания клинка — разные требования.
+pub(crate) fn assert_free_hand_for_blade(state: &Value, owner: &str) -> Result<(), Halt> {
+    let items = spell_inventory_for(state, sk_core::game::find_actor(state, owner));
+    if items.iter().filter(|item| quantity_of(item) > 0.0 && occupies_hand(item, catalog_of(item))).count() >= 2 {
+        return Err(crate::pause::rule("Для горящего клинка нужна свободная рука", "FLAME_BLADE_HAND_REQUIRED"));
+    }
+    Ok(())
+}
+
 /// `spellMaterialItemFor(state, actor, spell)`.
 fn spell_material_item_for(state: &Value, actor: Option<&Value>, spell: Option<&Value>) -> Option<Value> {
     let minimum = minimum_material_value(spell);
@@ -98,6 +114,9 @@ fn spell_material_item_for(state: &Value, actor: Option<&Value>, spell: Option<&
     spell_inventory_for(state, actor).into_iter().find(|item| {
         if quantity_of(item) <= 0.0 {
             return false;
+        }
+        if spell_id.and_then(Value::as_str) == Some(super::protection::EVIL_AND_GOOD) && sk_core::game::uses_2014(state) {
+            return item.get("catalog_id").and_then(Value::as_str) == Some("srd_5_2_1:holy-water");
         }
         let material = catalog_of(item).and_then(|entry| entry.get("material_component"));
         if spell_id.and_then(Value::as_str) == Some("borrowed-knowledge") {
@@ -136,17 +155,59 @@ pub fn spell_material_payment_for(state: &Value, actor: Option<&Value>, spell: O
     None
 }
 
+/// У «Возрождения» засчитывается сумма алмазов, в том числе отдельных
+/// экземпляров по 50 зм. Для остальных заклинаний сохраняется требование
+/// одного предмета. Не допускаем двойного учёта одного ID.
+fn material_payments(state: &Value, actor: Option<&Value>, spell: Option<&Value>) -> Option<Vec<(Value, f64)>> {
+    if !sk_core::game::uses_2014(state) || !SUMMED_DIAMOND_SPELLS.contains(&js::s(at(spell, "id")).as_str()) {
+        return spell_material_payment_for(state, actor, spell).map(|payment| vec![payment]);
+    }
+    let mut remaining = minimum_material_value(spell);
+    let mut payments = Vec::new();
+    let mut seen = sk_core::indexmap::IndexSet::new();
+    for item in spell_inventory_for(state, actor) {
+        let id = js::s(item.get("id"));
+        if !id.is_empty() && !seen.insert(id.clone()) {
+            return None;
+        }
+        let material = catalog_of(&item).and_then(|entry| entry.get("material_component"));
+        if id.is_empty() || remaining <= 0.0 || at(material, "kind").and_then(Value::as_str) != Some("diamond") {
+            continue;
+        }
+        let each = js::safe_int(at(material, "value_cp"), 0) as f64;
+        if each <= 0.0 {
+            continue;
+        }
+        let take = (remaining / each).ceil().min(js::safe_int(item.get("quantity"), 1).max(0) as f64);
+        if take > 0.0 {
+            remaining -= take * each;
+            payments.push((item, take));
+        }
+    }
+    (remaining <= 0.0 && !payments.is_empty()).then_some(payments)
+}
+
 /// `spellComponentCostEvents(state, command, spell, context)`: расход
 /// материального компонента (2014).
 pub fn spell_component_cost_events(state: &Value, command: &Value, spell: Option<&Value>, context: &Context) -> Result<Vec<Value>, Halt> {
-    if !sk_core::game::uses_2014(state) || context.truthy("additionalBeam") || context.truthy("readiedRelease") || !js::truthy(at(at(at(spell, "components"), "material"), "consumed")) {
+    if !sk_core::game::uses_2014(state) || context.truthy("additionalBeam") || context.truthy("readiedRelease") {
+        return Ok(Vec::new());
+    }
+    if at(spell, "id").and_then(Value::as_str) == Some("cordon-of-arrows") {
+        return super::ammunition::plant_cordon(state, command);
+    }
+    if !js::truthy(at(at(at(spell, "components"), "material"), "consumed")) {
         return Ok(Vec::new());
     }
     let actor_id = js::s(command.get("actor_id"));
     let actor = sk_core::game::find_actor(state, &actor_id);
-    let Some((item, quantity)) = spell_material_payment_for(state, actor, spell) else {
+    let Some(payments) = material_payments(state, actor, spell) else {
         return Err(rule("Не найден расходуемый материальный компонент", "SPELL_MATERIAL_COMPONENT_REQUIRED"));
     };
+    Ok(payments.into_iter().map(|(item, quantity)| material_spent_event(state, command, spell, &item, quantity)).collect())
+}
+
+fn material_spent_event(state: &Value, command: &Value, spell: Option<&Value>, item: &Value, quantity: f64) -> Value {
     let spell_id = at(spell, "id").cloned();
     if sk_core::game::is_enemy_actor(state, &js::string(command.get("actor_id"))) {
         let mut payload = Map::new();
@@ -164,7 +225,7 @@ pub fn spell_component_cost_events(state: &Value, command: &Value, spell: Option
         if let Some(spell_id) = spell_id {
             payload.insert("spell_id".into(), spell_id);
         }
-        return Ok(vec![crate::combat::npc_items::npc_equipment_spent_event(command, &Value::Object(payload))]);
+        return crate::combat::npc_items::npc_equipment_spent_event(command, &Value::Object(payload));
     }
     let mut payload = Map::new();
     if let Some(id) = item.get("id") {
@@ -179,7 +240,7 @@ pub fn spell_component_cost_events(state: &Value, command: &Value, spell: Option
         payload.insert("spell_id".into(), spell_id);
     }
     let targets = json!([command.get("actor_id").cloned().unwrap_or(Value::Null)]);
-    Ok(vec![event_from(&command_with_rules(command, &[rule_ids::RESOURCE]), "ItemConsumed", Some(Value::Object(payload)), Some(&targets))])
+    event_from(&command_with_rules(command, &[rule_ids::RESOURCE]), "ItemConsumed", Some(Value::Object(payload)), Some(&targets))
 }
 
 /// Итог `spellComponentAvailabilityFor`: `{ available }` или отказ с кодом и причиной.
@@ -225,11 +286,7 @@ pub fn spell_component_availability_for(state: &Value, actor: Option<&Value>, sp
     let verbal = js::truthy(components.get("verbal")) && !subtle;
     let somatic = js::truthy(components.get("somatic")) && !subtle;
     let material = components.get("material").filter(|value| js::truthy(Some(value)));
-    let position = crate::tactical_geometry::actor_point(state, &actor_id);
-    let silence = sk_core::game::mechanics(state)
-        .get("active_effects")
-        .and_then(Value::as_array)
-        .is_some_and(|effects| effects.iter().any(|effect| effect.get("spell_id").and_then(Value::as_str) == Some("silence") && crate::areas::shape::position_in_effect(state, position, effect, actor)));
+    let silence = verbal && super::senses::wholly_in_silence(state, &actor_id);
     if verbal && (silence || conditions.contains("silenced") || conditions.contains("gagged")) {
         return ComponentAvailability::refuse("SPELL_VERBAL_COMPONENT_BLOCKED", "Для заклинания нужно произнести слова; сейчас это невозможно.");
     }
@@ -237,14 +294,7 @@ pub fn spell_component_availability_for(state: &Value, actor: Option<&Value>, sp
         let catalog = catalog_of(&item);
         (item, catalog)
     }).collect();
-    let held = inventory
-        .iter()
-        .filter(|(item, catalog)| {
-            js::truthy(item.get("equipped"))
-                && (matches!(at(at(*catalog, "lifecycle"), "equip_slot").and_then(Value::as_str), Some("main_hand" | "off_hand"))
-                    || (catalog.is_none() && (item.get("type").and_then(Value::as_str) == Some("weapon") || at(item.get("armor_profile"), "kind").and_then(Value::as_str) == Some("shield"))))
-        })
-        .count();
+    let held = inventory.iter().filter(|(item, catalog)| occupies_hand(item, *catalog)).count();
     let house_rules = state.get("enabled_house_rules").and_then(Value::as_array);
     let free_hand = held < 2 || house_rules.is_some_and(|rules| rules.iter().any(|rule| rule.as_str() == Some(sk_ruleset::ruleset_config::BG3_SPELL_HANDS_HOUSE_RULE_ID)));
     let creation = at(actor, "creationBenefits");
@@ -269,12 +319,34 @@ pub fn spell_component_availability_for(state: &Value, actor: Option<&Value>, sp
     let focus = focuses.iter().find(|(_, catalog)| !worn(catalog)).or_else(|| focuses.first()).copied();
     let mut material_in_hand = focus.is_some_and(|(_, catalog)| !worn(catalog));
     if let Some(material) = material {
-        if js::truthy(material.get("unresolved")) {
+        // Для «Защиты от зла и добра» доступен первый вариант из каталога.
+        // Мешочек не заменяет расходуемую святую воду.
+        let holy_water = spell_value.get("id").and_then(Value::as_str) == Some(super::protection::EVIL_AND_GOOD);
+        if js::truthy(material.get("unresolved")) && !holy_water {
             let note = material.get("requirementNote").filter(|value| js::truthy(Some(value))).map(|value| js::string(Some(value))).unwrap_or_else(|| "Особое требование к компоненту пока не поддержано.".into());
             return ComponentAvailability::refuse("SPELL_MATERIAL_COMPONENT_UNSUPPORTED", note);
         }
         let spell_id = js::s(spell_value.get("id"));
-        if spell_id == "chromatic-orb" {
+        if spell_id == crate::resolve::spell::contingency::SPELL && sk_core::game::uses_2014(state) {
+            if crate::resolve::spell::contingency::figurine(state, actor, None).is_none() {
+                return ComponentAvailability::refuse("SPELL_MATERIAL_COMPONENT_REQUIRED", "Нужна ваша личная статуэтка стоимостью от 1500 зм.");
+            }
+            if !free_hand {
+                return ComponentAvailability::refuse("SPELL_MATERIAL_HAND_REQUIRED", "Освободите руку, чтобы достать статуэтку.");
+            }
+        } else if spell_id == super::warding_bond::SPELL {
+            if !super::warding_bond::wearing(state, actor) {
+                return ComponentAvailability::refuse("SPELL_MATERIAL_COMPONENT_REQUIRED", "Наденьте платиновое кольцо стоимостью от 50 зм.");
+            }
+        } else if matches!(spell_id.as_str(), "cordon-of-arrows" | "conjure-barrage" | "conjure-volley" | "swift-quiver") {
+            let items = spell_inventory_for(state, actor);
+            if let Some(reason) = super::ammunition::requirement(&spell_id, &items, None) {
+                return ComponentAvailability::refuse("SPELL_MATERIAL_COMPONENT_REQUIRED", reason);
+            }
+            if !free_hand {
+                return ComponentAvailability::refuse("SPELL_MATERIAL_HAND_REQUIRED", "Освободите руку, чтобы достать снаряд.");
+            }
+        } else if spell_id == "chromatic-orb" {
             let required = js::number(material.get("costGp")) * 100.0;
             let diamond = inventory.iter().any(|(_, catalog)| {
                 let component = at(*catalog, "material_component");
@@ -307,7 +379,10 @@ pub fn spell_component_availability_for(state: &Value, actor: Option<&Value>, sp
                 return ComponentAvailability::refuse("SPELL_MATERIAL_HAND_REQUIRED", "Нужна свободная рука для материального компонента.");
             }
         } else {
-            if spell_material_payment_for(state, actor, spell).is_none() {
+            if material_payments(state, actor, spell).is_none() {
+                if holy_water {
+                    return ComponentAvailability::refuse("SPELL_MATERIAL_COMPONENT_REQUIRED", "Нужна святая вода. Порошок металлов пока не поддержан.");
+                }
                 return ComponentAvailability::refuse("SPELL_MATERIAL_COMPONENT_REQUIRED", format!("Нужен материальный компонент: {}.", js::string(material.get("description"))));
             }
             if !free_hand {

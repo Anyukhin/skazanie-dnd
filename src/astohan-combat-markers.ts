@@ -7,7 +7,9 @@ type ProjectedCondition = string | { id: string }
 const BADGE_PIXELS = 64
 const BADGE_SIZE = .36
 const VISIBLE_CONDITIONS = 3
-const BADGE_SLOTS = VISIBLE_CONDITIONS + 1
+// Для двух длинных подписей резервируем по три ячейки вместо одной.
+const BADGE_SLOTS = VISIBLE_CONDITIONS + 1 + 4
+const badgeWidth = (id: string) => id === 'unconscious' || id === 'prone' ? 3 : 1
 const PRIORITY = ['concentration', 'stunned', 'poisoned', 'dead', 'unconscious', 'paralyzed', 'petrified', 'incapacitated']
 const COLORS: Readonly<Record<string, string>> = {
   concentration: '#85e3ff',
@@ -16,7 +18,7 @@ const COLORS: Readonly<Record<string, string>> = {
 }
 const SHORT_LABELS: Readonly<Record<string, string>> = {
   dead: '×',
-  unconscious: 'БС',
+  unconscious: 'Без сознания',
   deafened: 'ГЛ',
   exhaustion: 'ИС',
   hasted: 'СК',
@@ -43,6 +45,7 @@ function projectedMarkerIds(conditions: readonly ProjectedCondition[], concentra
 function badgeText(id: string) {
   const exhaustion = /^exhaustion:([1-6])$/u.exec(id)
   if (exhaustion) return 'И' + exhaustion[1]
+  if (id === 'prone') return conditionPresentation(id).label
   if (Object.hasOwn(SHORT_LABELS, id)) return SHORT_LABELS[id]
   const word = /\p{Script=Cyrillic}+/u.exec(conditionPresentation(id).label)?.[0]
   return word?.slice(0, 2).toUpperCase() ?? '◆'
@@ -53,7 +56,8 @@ function drawBadge(context: CanvasRenderingContext2D, index: number, id: string,
   context.save()
   context.translate(index * BADGE_PIXELS, 0)
   context.beginPath()
-  context.roundRect(3, 3, 58, 58, 11)
+  const width = badgeWidth(id) * BADGE_PIXELS
+  context.roundRect(3, 3, width - 6, 58, 11)
   context.fillStyle = '#12151f'
   context.fill()
   context.strokeStyle = accent
@@ -103,10 +107,10 @@ function drawBadge(context: CanvasRenderingContext2D, index: number, id: string,
       context.fill()
       break
     default:
-      context.font = '700 31px system-ui'
+      context.font = badgeWidth(id) > 1 ? '600 23px system-ui' : '700 31px system-ui'
       context.textAlign = 'center'
       context.textBaseline = 'middle'
-      context.fillText(extra > 0 ? '+' + extra : badgeText(id), 32, 32, 49)
+      context.fillText(extra > 0 ? '+' + extra : badgeText(id), width / 2, 32, width - 15)
   }
   context.restore()
 }
@@ -150,11 +154,14 @@ export function createCombatMarker() {
       key = nextKey
       const shown = ids.slice(0, VISIBLE_CONDITIONS)
       const extra = ids.length - shown.length
-      const count = shown.length + Number(extra > 0)
+      let count = 0
       const { context, texture } = drawing
       context.clearRect(0, 0, context.canvas.width, context.canvas.height)
-      shown.forEach((id, index) => drawBadge(context, index, id))
-      if (extra > 0) drawBadge(context, shown.length, '', extra)
+      for (const id of shown) {
+        drawBadge(context, count, id)
+        count += badgeWidth(id)
+      }
+      if (extra > 0) drawBadge(context, count++, '', extra)
       texture.repeat.x = count / BADGE_SLOTS
       texture.needsUpdate = true
       object.scale.set(count * BADGE_SIZE, BADGE_SIZE, 1)

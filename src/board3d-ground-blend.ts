@@ -2,6 +2,7 @@ import * as THREE from 'three'
 
 import { smoothNoise, TILE_JITTER } from './board3d-landscape'
 import { terrainHeightAt } from './board3d-terrain'
+import { approachDistance, doorApproaches } from './board3d-roads'
 import { cellAt } from './tactical-map-client'
 import type { TacticalCell, TacticalMap } from './types'
 
@@ -80,11 +81,14 @@ export function createGroundBlend(map: TacticalMap, keyOf: (cell: TacticalCell) 
     levels[y * width + x] = terrainHeightAt(map, x, y)
   }
   const keyAt = (x: number, y: number) => x < 0 || y < 0 || x >= width || y >= height ? null : keys[y * width + x]
+  const approaches = doorApproaches(map, keys)
   /** Трава ли сосед с точки зрения клетки `(ox, oy)`: чужой и недоступный сосед — как сама клетка. */
   const grassSeenFrom = (ox: number, oy: number, x: number, y: number) => {
     const own = keys[oy * width + ox] === GROUND_BLEND_GRASS ? 1 : 0
     const key = keyAt(x, y)
     if (!key || levels[y * width + x] !== levels[oy * width + ox]) return own
+    // Улица подхватывает дорожку в месте примыкания, без полоски травы поперёк.
+    if (!own && approaches.has(y * width + x)) return 0
     return key === GROUND_BLEND_GRASS ? 1 : 0
   }
   const touchedCells = new Uint8Array(width * height)
@@ -104,6 +108,10 @@ export function createGroundBlend(map: TacticalMap, keyOf: (cell: TacticalCell) 
     }
     if (grass && counts.size) fillKeys[y * width + x] = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0][0]
   }
+  for (const [index, path] of approaches) {
+    touchedCells[index] = 1
+    fillKeys[index] = path.key
+  }
   const touched = (x: number, y: number) => x >= 0 && y >= 0 && x < width && y < height && touchedCells[y * width + x] === 1
   const grassAt = (px: number, pz: number) => {
     const ox = Math.floor(px), oy = Math.floor(pz)
@@ -117,6 +125,11 @@ export function createGroundBlend(map: TacticalMap, keyOf: (cell: TacticalCell) 
     const c = grassSeenFrom(ox, oy, ix, iy + 1), d = grassSeenFrom(ox, oy, ix + 1, iy + 1)
     const smooth = (a + (b - a) * s) * (1 - t) + (c + (d - c) * s) * t
     const wave = (smoothNoise(px * 2.6, pz * 2.6, 57) - .5) * GROUND_BLEND_NOISE + (smoothNoise(px * 6.3, pz * 6.3, 58) - .5) * .1
+    const path = approaches.get(oy * width + ox)
+    if (path) {
+      const distance = approachDistance(path.mask, px - ox - .5, pz - oy - .5)
+      return THREE.MathUtils.clamp(Math.min(smooth + wave, .5 + (distance - .36) * 2.4 + wave), 0, 1)
+    }
     return THREE.MathUtils.clamp(smooth + wave, 0, 1)
   }
   // Откосы: у каждой нижней природной клетки — верхние природные соседи.

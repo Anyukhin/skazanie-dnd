@@ -108,6 +108,26 @@ const fireball = {
   shape: 'sphere', sizeFeet: 20, durationMs: 480,
 }
 
+test('громкость игрока применяется после сведения клипов, включая браузер без компрессора', async () => {
+  for (const compress of [true, false]) {
+    const context = new FakeContext()
+    if (!compress) context.createDynamicsCompressor = undefined
+    const manifest = JSON.parse(readFileSync(join(repositoryRoot, 'public/assets/audio/combat/manifest.json'), 'utf8'))
+    const audio = createCombatAudio({ audioContextFactory: () => context, manifest, volume: .25, loader: async () => ({ duration: .6 }) })
+    try {
+      await audio.unlock()
+      await audio.playCue(fireball, 'start')
+      const mix = context.sources[0].destination.destination
+      assert.equal(mix instanceof FakeCompressor, compress)
+      const volume = compress ? mix.destination : mix
+      assert.equal(volume.destination, context.destination)
+      assert.equal(volume.gain.value, .25)
+      audio.setEffectsVolume(.08)
+      assert.equal(volume.gain.value, .08)
+    } finally { await audio.dispose() }
+  }
+})
+
 test('повтор HTTP/SSE Скорохода и переподключение не повторяют звук одного накладывания на несколько целей', async () => {
   const context = new FakeContext()
   const clock = timers()
@@ -144,6 +164,33 @@ test('запись огня слышна до удара, с мягким вхо
   assert.equal(envelope[2][0], 'ramp')
   assert.ok(envelope[2][1] > 0 && envelope[2][2] > context.currentTime)
   assert.ok(Math.abs((voice.stops[0] - context.currentTime) - (1.2 - voice.offset)) < 1e-6)
+  await audio.dispose()
+})
+
+test('Полёт звучит от первого движения рук до раскрытия крыльев, пропуск отменяет отложенный ветер', async () => {
+  const context = new FakeContext()
+  const manifest = JSON.parse(readFileSync(join(repositoryRoot, 'public/assets/audio/combat/manifest.json'), 'utf8'))
+  const cue = { id: 'fly', spellId: 'fly', kind: 'channel', actorId: 'mage', targetId: 'mage',
+    channelType: 'cast', school: 'transmutation', durationMs: 2150 }
+  const clock = timers()
+  const audio = createCombatAudio({ audioContextFactory: () => context, manifest,
+    loader: async url => ({ url, duration: 1.2 }), setTimeout: clock.setTimeout, clearTimeout: clock.clearTimeout })
+  await audio.unlock()
+  await audio.preload([cue])
+  const handle = audio.schedule(cue, { castGesture: true })
+  clock.queue.find(timer => timer.delay === 0).handler()
+  await new Promise(resolve => setImmediate(resolve))
+  const [cast, wind] = context.sources
+  assert.equal(cast.starts[0], context.currentTime)
+  assert.ok(wind.buffer.url.endsWith('spell-wind-cast.ogg'))
+  const delay = wind.starts[0] - cast.starts[0]
+  assert.ok(delay >= .3 && delay <= .45, 'ветер вступает при раскрытии рук')
+  const contact = context.currentTime + clock.queue[1].delay / 1000
+  assert.ok(wind.stops[0] >= contact - .1 && wind.stops[0] <= contact)
+  handle.cancel()
+  await clock.flush()
+  assert.equal(wind.stops.at(-1), context.currentTime)
+  assert.equal(context.sources.length, 2, 'контакт отменён')
   await audio.dispose()
 })
 
@@ -674,6 +721,24 @@ class RateContext extends PannerContext {
 }
 
 const voicePeak = (gain) => gain.gain.events.find((event) => event[0] === 'set')?.[1]
+
+test('запись полёта перемещается от руки к цели только при известных координатах', async () => {
+  const context = new RateContext()
+  const manifest = JSON.parse(readFileSync(join(repositoryRoot, 'public/assets/audio/combat/manifest.json'), 'utf8'))
+  const audio = createCombatAudio({ audioContextFactory: () => context, manifest, loader: async () => ({ duration: .7 }) })
+  const cue = { ...fireball, spellId: 'fire-bolt', kind: 'projectile', projectileCount: 1 }
+  try {
+    await audio.unlock()
+    const spatial = { source: { pan: 0 }, target: { pan: .6 } }
+    assert.ok(await audio.playCue(cue, 'launch', { spatial }))
+    const pan = context.panners[0].pan.events
+    assert.deepEqual(pan[0], ['set', 0, context.currentTime])
+    assert.deepEqual(pan[1], ['ramp', .6, context.sources[0].stops[0]])
+    assert.ok(await audio.playCue({ ...cue, id: 'hidden-target' }, 'launch', { spatial: { source: { pan: -.3 } } }))
+    assert.equal(context.panners[1].pan.value, -.3)
+    assert.deepEqual(context.panners[1].pan.events, [])
+  } finally { await audio.dispose() }
+})
 
 test('разброс повтора: скорость ±5 %, громкость ±1.5 дБ, повтор той же реплики стабилен', () => {
   const rates = new Set()

@@ -474,6 +474,81 @@ fn class_spells(class_id: &str, level: i64, abilities: &IndexMap<&'static str, i
     (known, prepared)
 }
 
+/// Только доступные классу исполнимые карточки. Учебный набор можно
+/// заполнить частично, но нельзя превысить ни один из двух лимитов.
+fn training_spells(class_id: &str, level: i64) -> Option<(Value, Vec<Value>)> {
+    use sk_combat_content::combat_spells::{combat_spells_for, spell_selection_rules_for};
+    let abilities = standard_abilities(class_id);
+    let (known, prepared) = class_spells(class_id, level, &abilities);
+    let abilities: Map<String, Value> = abilities.into_iter().map(|(key, value)| (key.to_owned(), Value::from(value))).collect();
+    let actor = json!({
+        "characterClass": class_id, "level": level, "abilities": abilities,
+        "knownSpellIds": known, "preparedSpellIds": prepared,
+    });
+    let rules = spell_selection_rules_for(Some(&actor))?;
+    let cards = combat_spells_for(Some(&actor), Some(&json!(COMBAT_LAB_RULESET_ID)))
+        .into_iter().filter(|card| sk_core::MechanicsSupport::executable(card.get("mechanicsSupport"))).collect();
+    Some((rules.to_value(), cards))
+}
+
+/// Общие описания хранятся однократно, отдельно от списков по классу и уровню.
+pub fn combat_lab_spell_catalog() -> Value {
+    static CATALOG: std::sync::LazyLock<Value> = std::sync::LazyLock::new(|| {
+        let mut spells = Map::new();
+        let mut levels = Map::new();
+        for class_id in CLASS_IDS {
+            for level in 1..=12 {
+                let Some((rules, cards)) = training_spells(class_id, level) else { continue };
+                let mut ids = Vec::new();
+                let mut defaults = Vec::new();
+                for card in cards {
+                    let Some(id) = card["id"].as_str() else { continue };
+                    spells.entry(id).or_insert_with(|| json!({
+                        "id": id, "name": card["name"], "level": card["level"], "school": card["school"],
+                        "range": card["range"], "mechanicsSupport": card["mechanicsSupport"], "supportNote": card["supportNote"],
+                    }));
+                    ids.push(card["id"].clone());
+                    if card["prepared"] == true {
+                        defaults.push(card["id"].clone());
+                    }
+                }
+                levels.insert(format!("{class_id}-{level}"), json!({ "rules": rules, "ids": ids, "defaults": defaults }));
+            }
+        }
+        json!({ "spells": spells, "levels": levels })
+    });
+    CATALOG.clone()
+}
+
+/// Проверяет явный набор учебного героя, в том числе в ещё неполной комнате.
+pub fn validate_training_spells(entry: &Value) -> Result<()> {
+    let Some(selection) = entry.get("spellIds") else { return Ok(()) };
+    let invalid = || CombatLabSetupError::new("Проверьте класс, уровень, повторы и лимиты заклинаний учебного героя", "INVALID_COMBAT_LAB_SPELLS");
+    if !is_str(entry.get("source"), "class") {
+        return Err(invalid());
+    }
+    let ids = selection.as_array().ok_or_else(invalid)?;
+    let class_id = entry["classId"].as_str().ok_or_else(invalid)?;
+    let level = entry["level"].as_f64().unwrap_or(1.0) as i64;
+    let (rules, cards) = training_spells(class_id, level).ok_or_else(invalid)?;
+    let mut seen = HashSet::new();
+    let mut cantrips = 0;
+    for id in ids {
+        if !seen.insert(id.as_str().ok_or_else(invalid)?) {
+            return Err(invalid());
+        }
+        let card = cards.iter().find(|card| card.get("id") == Some(id)).ok_or_else(invalid)?;
+        if card["level"] == 0 {
+            cantrips += 1;
+        }
+    }
+    let limit = if rules["mode"] == "known" { &rules["spellsKnown"] } else { &rules["preparedLimit"] };
+    if cantrips as f64 > js::number(rules.get("cantrips")) || (ids.len() - cantrips) as f64 > js::number(Some(limit)) {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
 /// `trainingHero(classId, level, position, index)`.
 fn training_hero(class_id: &str, level: i64, position: (i64, i64), index: usize) -> Result<Value> {
     let Some(class_label) = class_name(class_id) else {
@@ -636,31 +711,73 @@ fn hero_from_campaign(source: &str, state: &Value, entry: &Value, position: (i64
 
 // --- расстановка ----------------------------------------------------------
 
-type Occupied = HashSet<(i64, i64)>;
+const ARENA_METRES: f64 = 1.524;
+type Occupied = Vec<(Value, i64)>;
 
-/// `validateMapPlacement(map, entry, label, occupied, actor)`.
+/// Координаты без точной позиции читаем как в прежних конфигурациях стенда.
+fn placement_point(entry: &Value, label: &str) -> Result<Value> {
+    let invalid = || CombatLabSetupError::new(format!("Некорректная позиция {label} на карте"), "INVALID_COMBAT_LAB_POINT");
+    let Some(point) = entry.get("combat_point") else {
+        return Ok(json!({ "x": js::number(entry.get("x")) * ARENA_METRES, "z": js::number(entry.get("y")) * ARENA_METRES }));
+    };
+    if point.as_object().is_none_or(|fields| fields.len() != 2) {
+        return Err(invalid());
+    }
+    for (axis, key) in [("x", "x"), ("z", "y")] {
+        let metres = point[axis].as_f64().ok_or_else(invalid)?;
+        if Some((metres / ARENA_METRES + 0.5).floor()) != strict_integer(entry.get(key)) {
+            return Err(invalid());
+        }
+    }
+    Ok(point.clone())
+}
+
 fn validate_map_placement(map: &TacticalMap, entry: &Value, label: &str, occupied: &mut Occupied, actor: Option<&Value>) -> Result<(i64, i64)> {
     let x = integer(entry.get("x"), &format!("{label}.x"), 0, map.width - 1)?;
     let y = integer(entry.get("y"), &format!("{label}.y"), 0, map.height - 1)?;
-    let anchor = json!({ "x": x, "y": y });
-    let cells = sk_geometry::actor_footprint::footprint_cells_for(actor, Some(&anchor));
-    if cells.is_empty() || cells.iter().any(|cell| !cell_at(map, cell.x, cell.y).is_some_and(|cell| cell.passable)) {
-        return Err(CombatLabSetupError::new(format!("{label} стоит на стене или выходит за карту"), "PLACEMENT_BLOCKED"));
-    }
-    let keys: HashSet<(i64, i64)> = cells.iter().map(|cell| (cell.x, cell.y)).collect();
-    for cell in &cells {
-        for (dx, dy) in [(1, 0), (0, 1)] {
-            let next = (cell.x + dx, cell.y + dy);
-            if keys.contains(&next) && movement_step_blocked(map, cell.x, cell.y, next.0, next.1)? {
+    let point = placement_point(entry, label)?;
+    let size = sk_geometry::actor_footprint::footprint_size_for(actor);
+    let extent = |key: &str| {
+        let origin = js::number(point.get(key)) / ARENA_METRES + 0.5;
+        ((origin - 0.2).floor() as i64, (origin + (size - 1) as f64 + 0.2).ceil() as i64 - 1)
+    };
+    let (left, right) = extent("x");
+    let (top, bottom) = extent("z");
+    for i in left..=right {
+        for j in top..=bottom {
+            if !cell_at(map, i, j).is_some_and(|cell| cell.passable) {
+                return Err(CombatLabSetupError::new(format!("{label} стоит на стене или выходит за карту"), "PLACEMENT_BLOCKED"));
+            }
+            if (i > left && movement_step_blocked(map, i - 1, j, i, j)?) || (j > top && movement_step_blocked(map, i, j - 1, i, j)?) {
                 return Err(CombatLabSetupError::new(format!("{label} занимает перекрытую внутренним ребром площадь"), "PLACEMENT_BLOCKED"));
             }
         }
     }
-    if cells.iter().any(|cell| occupied.contains(&(cell.x, cell.y))) {
-        return Err(CombatLabSetupError::new(format!("{label} занимает уже занятую клетку"), "PLACEMENT_OCCUPIED"));
+    if occupied.iter().any(|(other, other_size)| sk_rules::geometry::walk::combat::overlap(&point, size, other, *other_size)) {
+        let message = if entry.get("combat_point").is_some() { format!("{label} пересекается с другим бойцом") } else { format!("{label} занимает уже занятую клетку") };
+        return Err(CombatLabSetupError::new(message, "PLACEMENT_OCCUPIED"));
     }
-    occupied.extend(cells.iter().map(|cell| (cell.x, cell.y)));
+    occupied.push((point, size));
     Ok((x, y))
+}
+
+/// В совместной комнате участники добавляются по одному, отряд и противники могут быть пустыми.
+pub fn validate_training_placement(config: &Value) -> Result<()> {
+    let definition = map_definition(&js::s(config.get("mapId")))
+        .ok_or_else(|| CombatLabSetupError::new("Неизвестная арена", "UNKNOWN_COMBAT_LAB_MAP"))?;
+    let map = arena_map(definition)?;
+    let mut occupied = Occupied::new();
+    for entry in config["party"].as_array().into_iter().flatten() {
+        validate_map_placement(&map, entry, "Герой", &mut occupied, None)?;
+    }
+    let records = monsters()?;
+    for entry in config["enemies"].as_array().into_iter().flatten() {
+        let record = records.iter().find(|record| record["id"] == entry["monsterId"])
+            .ok_or_else(|| CombatLabSetupError::new("Неизвестный противник", "UNKNOWN_COMBAT_LAB_MONSTER"))?;
+        let actor = json!({ "footprint": sk_geometry::actor_footprint::footprint_metadata_for_size(record.get("size")).to_value() });
+        validate_map_placement(&map, entry, "Противник", &mut occupied, Some(&actor))?;
+    }
+    Ok(())
 }
 
 /// Пробная расстановка: отказ стенда — `false`, прочие исключения — наверх.
@@ -695,7 +812,7 @@ fn validate_config(config: Option<&Value>) -> Result<&'static Value> {
     for (index, entry) in party.iter().enumerate() {
         let label = format!("config.party[{index}]");
         assert_object(Some(entry), &label)?;
-        assert_allowed_fields(entry, &["source", "campaignId", "heroId", "classId", "level", "x", "y"], &label)?;
+        assert_allowed_fields(entry, &["source", "campaignId", "heroId", "classId", "level", "spellIds", "x", "y", "combat_point"], &label)?;
         let hero = is_str(entry.get("source"), "hero");
         let class = is_str(entry.get("source"), "class");
         if !hero && !class {
@@ -710,13 +827,14 @@ fn validate_config(config: Option<&Value>) -> Result<&'static Value> {
         if present(entry.get("level")) {
             integer(entry.get("level"), &format!("{label}.level"), 1, 12)?;
         }
+        validate_training_spells(entry)?;
         integer(entry.get("x"), &format!("{label}.x"), 0, width - 1)?;
         integer(entry.get("y"), &format!("{label}.y"), 0, height - 1)?;
     }
     for (index, entry) in enemies.iter().enumerate() {
         let label = format!("config.enemies[{index}]");
         assert_object(Some(entry), &label)?;
-        assert_allowed_fields(entry, &["monsterId", "x", "y"], &label)?;
+        assert_allowed_fields(entry, &["monsterId", "x", "y", "combat_point"], &label)?;
         if !js::truthy(entry.get("monsterId")) {
             return Err(CombatLabSetupError::new("Для противника нужен monsterId", "MONSTER_ID_REQUIRED"));
         }
@@ -919,6 +1037,7 @@ fn normalize_encounter_request<'a>(input: Option<&'a Value>, options: &Encounter
 }
 
 fn coordinate_check(entry: &Value, label: &str) -> Result<()> {
+    if entry.get("combat_point").is_some() { placement_point(entry, label)?; }
     for name in ["x", "y"] {
         if present(entry.get(name)) && strict_integer(entry.get(name)).is_none() {
             return Err(CombatLabSetupError::new(format!("{label}.{name} должен быть целым числом"), "INVALID_COMBAT_LAB_VALUE"));
@@ -937,7 +1056,7 @@ fn normalize_encounter_party(party: Option<&Value>) -> Result<Vec<Map<String, Va
     for (index, entry) in party.iter().enumerate() {
         let label = format!("config.party[{index}]");
         assert_object(Some(entry), &label)?;
-        assert_allowed_fields(entry, &["source", "campaignId", "heroId", "classId", "level", "x", "y"], &label)?;
+        assert_allowed_fields(entry, &["source", "campaignId", "heroId", "classId", "level", "spellIds", "x", "y", "combat_point"], &label)?;
         let hero = is_str(entry.get("source"), "hero");
         let class = is_str(entry.get("source"), "class");
         if !hero && !class {
@@ -953,6 +1072,7 @@ fn normalize_encounter_party(party: Option<&Value>) -> Result<Vec<Map<String, Va
         if present(entry.get("level")) {
             integer(entry.get("level"), &format!("{label}.level"), 1, 12)?;
         }
+        validate_training_spells(entry)?;
         coordinate_check(entry, &label)?;
         entries.push(entry.as_object().cloned().unwrap_or_default());
     }
@@ -972,7 +1092,7 @@ fn normalize_encounter_enemies(enemies: Option<&Value>) -> Result<Vec<Value>> {
     for (index, entry) in enemies.iter().enumerate() {
         let label = format!("config.enemies[{index}]");
         assert_object(Some(entry), &label)?;
-        assert_allowed_fields(entry, &["monsterId", "x", "y"], &label)?;
+        assert_allowed_fields(entry, &["monsterId", "x", "y", "combat_point"], &label)?;
         if !entry.get("monsterId").and_then(Value::as_str).is_some_and(|text| !text.is_empty()) {
             return Err(CombatLabSetupError::new("Для противника нужен monsterId", "MONSTER_ID_REQUIRED"));
         }
@@ -1249,7 +1369,11 @@ fn position_party_for_generated_encounter(map: &TacticalMap, entries: Vec<Map<St
 /// `enemyPositionsForGeneratedEncounter(map, party, records, seed)`.
 fn enemy_positions_for_generated_encounter(map: &TacticalMap, party: &[Map<String, Value>], records: &[Value], seed: &str) -> Result<Vec<(i64, i64)>> {
     let members: Vec<(i64, i64)> = party.iter().map(|entry| (js::number(entry.get("x")) as i64, js::number(entry.get("y")) as i64)).collect();
-    let mut occupied: Occupied = members.iter().copied().collect();
+    let mut occupied = Occupied::new();
+    for member in party {
+        let actor = Value::Object(member.clone());
+        validate_map_placement(map, &actor, "Герой", &mut occupied, Some(&actor))?;
+    }
     let reachable = reachable_cells(map, members[0].0, members[0].1, true, None);
     if members.iter().any(|member| !reachable.contains(member)) {
         return Err(CombatLabSetupError::new("Герои должны находиться в одной достижимой области карты", "PLACEMENT_UNREACHABLE"));
@@ -1263,7 +1387,7 @@ fn enemy_positions_for_generated_encounter(map: &TacticalMap, party: &[Map<Strin
         if !seen.insert(cell) {
             continue;
         }
-        if !reachable.contains(&cell) || occupied.contains(&cell) {
+        if !reachable.contains(&cell) || members.contains(&cell) {
             continue;
         }
         let distance = members.iter().map(|member| (cell.0 - member.0).abs() + (cell.1 - member.1).abs()).min().unwrap_or(i64::MAX);
@@ -1345,26 +1469,6 @@ pub fn generate_combat_lab_encounter(input: Option<&Value>, options: &EncounterO
     Ok(json!({ "config": config, "assessment": assessment }))
 }
 
-/// `mapCells(map)`: старые клетки с пометкой труднопроходимости.
-fn map_cells(map: &TacticalMap) -> Vec<Value> {
-    legacy_cells_from_tactical_map(map)
-        .into_iter()
-        .map(|raw| {
-            let (x, y) = xy(&raw);
-            let mut cell = Map::new();
-            cell.insert("x".into(), raw.get("x").cloned().unwrap_or(Value::Null));
-            cell.insert("y".into(), raw.get("y").cloned().unwrap_or(Value::Null));
-            if let Some(kind) = raw.get("type") {
-                cell.insert("type".into(), kind.clone());
-            }
-            if cell_at(map, x, y).is_some_and(|cell| cell.move_cost > 1) {
-                cell.insert("difficult".into(), Value::Bool(true));
-            }
-            Value::Object(cell)
-        })
-        .collect()
-}
-
 /// `buildCombatLabState(config, { loadCampaign })`: нормализованное состояние
 /// боевой кампании стенда.
 pub fn build_combat_lab_state(config: Option<&Value>, sources: &Sources<'_>) -> Result<Value> {
@@ -1387,7 +1491,15 @@ pub fn build_combat_lab_state(config: Option<&Value>, sources: &Sources<'_>) -> 
         let hero = if is_str(entry.get("source"), "class") {
             let position = validate_map_placement(&map, entry, &label, &mut occupied, None)?;
             let level = nullish(entry.get("level")).and_then(Value::as_f64).unwrap_or(1.0) as i64;
-            training_hero(&js::string(entry.get("classId")), level, position, index)?
+            let mut hero = training_hero(&js::string(entry.get("classId")), level, position, index)?;
+            if let Some(ids) = entry.get("spellIds") {
+                hero["knownSpellIds"] = ids.clone();
+                hero["preparedSpellIds"] = ids.clone();
+                let selection = sk_combat_content::combat_spells::normalized_spell_selections_for(Some(&hero));
+                hero["knownSpellIds"] = selection["knownSpellIds"].clone();
+                hero["preparedSpellIds"] = selection["preparedSpellIds"].clone();
+            }
+            hero
         } else {
             let source = text::upper(&js::string(entry.get("campaignId")));
             if !used_source_heroes.insert(format!("{source}:{}", js::s(entry.get("heroId")))) {
@@ -1442,19 +1554,9 @@ pub fn build_combat_lab_state(config: Option<&Value>, sources: &Sources<'_>) -> 
             return Err(CombatLabSetupError::new(format!("Клетка {},{} недостижима от первого героя", js::s(actor.get("x")), js::s(actor.get("y"))), "PLACEMENT_UNREACHABLE"));
         }
     }
-    let cells: Vec<Value> = map_cells(&map)
-        .into_iter()
-        .map(|mut cell| {
-            let difficult = js::truthy(cell.get("difficult"));
-            if let Some(cell) = cell.as_object_mut() {
-                cell.insert("revealed".into(), Value::Bool(true));
-                if difficult {
-                    cell.insert("moveCost".into(), Value::from(2));
-                }
-            }
-            cell
-        })
-        .collect();
+    // Не теряем предметы и материалы арены. Если удалить feature из
+    // производной клетки, нормализация сочтёт карту другой и пересоберёт её.
+    let cells = legacy_cells_from_tactical_map(&map);
     let party_ids: Vec<Value> = party.iter().map(|actor| actor.get("id").cloned().unwrap_or(Value::Null)).collect();
     let active = party_ids.first().cloned().unwrap_or(Value::Null);
     let state = json!({
@@ -1485,7 +1587,16 @@ pub fn build_combat_lab_state(config: Option<&Value>, sources: &Sources<'_>) -> 
         "enabled_house_rules": ["skazanie:2014-preview-legacy-catalogs-v1"],
         "engine_mode": "enforce",
     });
-    Ok(sk_rules::normalize::normalize_campaign_state(&state)?)
+    let mut state = sk_rules::normalize::normalize_campaign_state(&state)?;
+    for (field, actors) in [("players", entries), ("enemies", enemy_entries)] {
+        for (index, entry) in actors.iter().enumerate() {
+            if let Some(point) = entry.get("combat_point") {
+                let id = js::s(state[field][index].get("id"));
+                state["mechanics"]["positions"][&id]["combat_point"] = point.clone();
+            }
+        }
+    }
+    Ok(state)
 }
 
 /// Все классы профиля 2014 (`Object.keys(CLASS_NAMES)`).

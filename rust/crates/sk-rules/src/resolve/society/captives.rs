@@ -32,7 +32,7 @@ fn get<'a>(value: &'a Value, key: &str) -> Value {
 pub fn interrogate_captive(r: &mut Resolve<'_>) -> Flow {
     let captive = captive_of(r, "npc_id")?;
     let actor = sk_core::game::find_actor(&r.state, &js::s(r.command.get("actor_id"))).cloned();
-    let standing = sk_society::reputation_policy::reputation_standing_for(&r.state, &get(&captive, "npc_id"));
+    let standing = sk_society::reputation_policy::reputation_standing_for_actor(&r.state, &get(&captive, "npc_id"), &js::s(r.command.get("actor_id")));
     let mut policy_options = Map::new();
     insert_present(&mut policy_options, "skill", r.command.get("skill"));
     insert_present(&mut policy_options, "reputationShift", standing.get("social_dc_shift"));
@@ -90,10 +90,51 @@ pub fn interrogate_captive(r: &mut Resolve<'_>) -> Flow {
     Ok(())
 }
 
+/// Пленение Ареса не даёт разрешения решить его судьбу после боя.
+/// Перед исполнением проверяем то же действие, того же пленника и героя.
+pub fn settle_captive(r: &mut Resolve<'_>) -> Flow {
+    let captive = captive_of(r, "npc_id")?;
+    let npc_id = js::s(captive.get("npc_id"));
+    let king = sk_scenario::protected_npcs::requires_hostility_decision(&r.state, &npc_id);
+    let kind = js::s(r.command.get("command_type"));
+    if r.context.is_true("scenarioHostilityResolution") {
+        let decision = &r.state["agentInteraction"];
+        let marker = &decision["scenarioHostility"];
+        if !king || !sk_memory::party_decision::scenario_hostility_approved(decision)
+            || sk_memory::party_decision::scenario_captive_command(marker) != Some(kind.as_str())
+            || marker["npcId"] != npc_id || marker["captiveId"] != captive["id"] || marker["actorId"] != r.command["actor_id"]
+        {
+            return Err(crate::pause::rule("Нет согласия отряда на этот исход плена", "SCENARIO_HOSTILITY_CONFIRMATION_REQUIRED"));
+        }
+    } else if king {
+        let event = sk_memory::party_decision::scenario_hostility_opened_event(&r.state, &r.command, &r.context.json(), &npc_id)
+            .map_err(|error| Interrupt::Rule(error.into()))?;
+        r.events.push(event);
+        return Ok(());
+    }
+    let start = r.events.len();
+    match kind.as_str() {
+        "ReleaseCaptive" => release_captive(r, captive, king),
+        "HandCaptiveToGuards" => hand_captive_to_guards(r, captive, king),
+        "ExecuteCaptive" => execute_captive(r, captive),
+        _ => Err(crate::pause::rule("Неизвестный исход плена", "INVALID_CAPTIVE_ACTION")),
+    }?;
+    // Старое пленение могло ещё не хранить исход в листе жителя.
+    if r.state["mechanics"]["resident_vitals"][&npc_id].is_object() {
+        for event in &mut r.events[start..] {
+            if matches!(event["event_type"].as_str(), Some("CaptiveReleased" | "CaptiveHandedOver" | "CaptiveExecuted")) {
+                event["payload"]["captive_status_version"] = json!(1);
+            }
+        }
+    }
+    Ok(())
+}
+
 /// `ReleaseCaptive` (21103–21154).
-pub fn release_captive(r: &mut Resolve<'_>) -> Flow {
-    let captive = captive_of(r, "id")?;
-    let disposition = captive_spared_disposition(&captive);
+fn release_captive(r: &mut Resolve<'_>, captive: Value, king: bool) -> Flow {
+    // У освобождённого короля уже есть роль в сюжете. Случайную роль
+    // союзника или осведомителя ему не назначаем.
+    let disposition = if king { "none" } else { captive_spared_disposition(&captive) };
     let minutes = elapsed_minutes(&r.state);
     let release_event_id = format!("captive-released:{}", command_id_head(&r.command, 100));
     let mut payload = Map::new();
@@ -141,15 +182,14 @@ pub fn release_captive(r: &mut Resolve<'_>) -> Flow {
 }
 
 /// `HandCaptiveToGuards` (21155–21206).
-pub fn hand_captive_to_guards(r: &mut Resolve<'_>) -> Flow {
-    let captive = captive_of(r, "id")?;
+fn hand_captive_to_guards(r: &mut Resolve<'_>, captive: Value, king: bool) -> Flow {
     let Some(settlement) = captive_settlement_for(&r.state) else {
         return Err(Fault::type_error("Cannot read properties of null (reading 'id')").into());
     };
     let Some(actor) = player_actor(&r.state, r.command.get("actor_id")).cloned() else {
         return Err(Fault::type_error("Cannot read properties of null (reading 'currency')").into());
     };
-    let bounty_cp = captive_bounty_cp(&captive);
+    let bounty_cp = if king { 0 } else { captive_bounty_cp(&captive) };
     let before_cp = balance_cp(Some(&actor));
     let after_cp = sk_economy::merchant_economy::MAX_CURRENCY_CP.min(before_cp + bounty_cp);
     let minutes = elapsed_minutes(&r.state);
@@ -190,6 +230,9 @@ pub fn hand_captive_to_guards(r: &mut Resolve<'_>) -> Flow {
         "recorded_at_minutes": minutes,
     });
     r.events.push(event_from(&party, "WorldFactRecorded", Some(json!({ "fact": fact })), Some(&json!([]))));
+    if king {
+        r.events.extend(crate::society_helpers::npc_departure_events(&r.command, &r.state, sk_scenario::protected_npcs::ARES_ID)?);
+    }
     Ok(())
 }
 
@@ -217,8 +260,7 @@ pub fn neglect_captive(r: &mut Resolve<'_>) -> Flow {
 }
 
 /// `ExecuteCaptive` (21226–21266).
-pub fn execute_captive(r: &mut Resolve<'_>) -> Flow {
-    let captive = captive_of(r, "npc_id")?;
+fn execute_captive(r: &mut Resolve<'_>, captive: Value) -> Flow {
     let npc_id = get(&captive, "npc_id");
     let vital = npc_vital_for(&r.state, &npc_id);
     let amount = js::safe_int(vital.get("hp"), 1).max(1);

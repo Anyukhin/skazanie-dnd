@@ -12,8 +12,8 @@
 use serde_json::{json, Value};
 use sk_core::js;
 use sk_economy::merchant_economy::{
-    bargain_for, currency_to_copper, find_merchant, find_merchant_service, inventory_item_from_stock, inventory_stack_key, merchant_trade_availability_for, normalize_merchant_purse_cp, quote_merchant_buy_unit,
-    quote_merchant_sell_unit, quote_merchant_service, resolve_catalog_price, sellability, trusted_item_appraisal_for, MAX_CURRENCY_CP, MAX_STOCK_QUANTITY, MAX_TRANSACTION_QUANTITY,
+    bargain_for, currency_to_copper, find_merchant, find_merchant_service, inventory_item_from_stock, inventory_stack_key, merchant_trade_availability_for_actor, normalize_merchant_purse_cp,
+    quote_merchant_buy_unit_for, quote_merchant_sell_unit_for, quote_merchant_service_for, trade_catalog_price, sellability_for, trusted_item_appraisal_for, MAX_CURRENCY_CP, MAX_STOCK_QUANTITY, MAX_TRANSACTION_QUANTITY,
 };
 
 use super::Validation;
@@ -105,17 +105,35 @@ fn inventory_weight(actor: &Value) -> Result<f64, Halt> {
 
 /// Блок 63 (7086–7178): сделки с торговцем.
 pub fn check_trade(v: &mut Validation<'_>) -> Step {
+    if command_type(v) == "BarterItems" {
+        return super::barter::check(v);
+    }
+    check_trade_line(v, false)
+}
+
+// При обмене обе стороны рассчитываются только за разницу всей корзины.
+pub(crate) fn check_trade_line(v: &mut Validation<'_>, barter: bool) -> Step {
     let kind = command_type(v);
     if !["BargainWithMerchant", "AppraiseItem", "BuyItem", "SellItem", "PurchaseMerchantService"].contains(&kind.as_str()) {
         return Ok(());
     }
     let state = v.state;
     let actor = player_actor(state, v.command.get("actor_id"));
-    let merchant = find_merchant(state, v.command.get("merchant_id"));
+    let merchant_id = v.command.get("merchant_id");
+
+    let merchant = find_merchant(state, merchant_id);
     let Some(actor) = actor else { return Err(rule("Торговать может только герой кампании", "ACTOR_FORBIDDEN")) };
     let Some(merchant) = merchant else { return Err(rule("Торговец не найден", "MERCHANT_NOT_FOUND")) };
+    if let Some(shop) = merchant["id"].as_str().and_then(crate::merchants::stormberg_vendor) {
+        let id = js::s(shop.get("id"));
+        crate::merchants::check_counter(state, &js::s(actor.get("id")), &id)?;
+        if state["merchants"].as_array().is_some_and(|rows| rows.len() >= 100 && !rows.iter().any(|row| row["id"] == id)) {
+            return Err(rule("В этой кампании достигнут предел числа торговцев", "MERCHANT_LIMIT_EXCEEDED"));
+        }
+    }
     let remote = kind == "PurchaseMerchantService" && find_merchant_service(Some(merchant), v.command.get("service_id")).and_then(|service| service.get("requires_presence")) == Some(&Value::Bool(false));
-    let availability = merchant_trade_availability_for(state, Some(merchant), remote);
+    let trader = js::s(actor.get("id"));
+    let availability = merchant_trade_availability_for_actor(state, Some(merchant), remote, &trader);
     if !availability.can_trade {
         let reason = availability.reason.filter(|reason| !reason.is_empty()).unwrap_or_else(|| "Торговец сейчас недоступен".into());
         return Err(rule(reason, availability.code.filter(|code| !code.is_empty()).unwrap_or("MERCHANT_UNAVAILABLE")));
@@ -140,7 +158,7 @@ pub fn check_trade(v: &mut Validation<'_>) -> Step {
         let Some(item) = inventory_item(Some(actor), v.command.get("item_id")) else {
             return Err(rule("Предмет не найден в инвентаре героя", "ITEM_NOT_FOUND"));
         };
-        if resolve_catalog_price(Some(item)).is_some() {
+        if trade_catalog_price(Some(merchant), Some(item)).is_some() {
             return Err(rule("Каталожный предмет уже имеет серверную цену", "APPRAISAL_NOT_REQUIRED"));
         }
         if appraisal_blocked(Some(item)) {
@@ -157,15 +175,15 @@ pub fn check_trade(v: &mut Validation<'_>) -> Step {
         if js::safe_int(stock.get("quantity"), 0) < quantity {
             return Err(rule("У торговца недостаточно товара", "INSUFFICIENT_STOCK"));
         }
-        let reputation = json!(sk_society::reputation_policy::reputation_price_bps(state, &merchant_id));
-        let Some(quote) = quote_merchant_buy_unit(Some(merchant), actor_id, Some(stock), Some(&reputation)) else {
+        let reputation = json!(sk_society::reputation_policy::reputation_price_bps_for_actor(state, &merchant_id, &trader));
+        let Some(quote) = quote_merchant_buy_unit_for(state, Some(merchant), actor_id, Some(stock), Some(&reputation)) else {
             return Err(rule("Для товара не задана серверная цена", "PRICE_UNAVAILABLE"));
         };
         let total = checked_transaction_total(quote.get("unit_price_cp"), quantity_value).map_err(halt)?;
-        if currency_to_copper(actor.get("currency")) < total {
+        if !barter && currency_to_copper(actor.get("currency")) < total {
             return Err(rule("У героя недостаточно монет", "INSUFFICIENT_FUNDS"));
         }
-        if normalize_merchant_purse_cp(merchant.get("purse_cp"), None) + total > MAX_CURRENCY_CP {
+        if !barter && normalize_merchant_purse_cp(merchant.get("purse_cp"), None) + total > MAX_CURRENCY_CP {
             return Err(rule("Кошелёк торговца не может вместить столько монет", "MERCHANT_PURSE_LIMIT_EXCEEDED"));
         }
         let purchased = inventory_item_from_stock(Some(stock));
@@ -191,11 +209,11 @@ pub fn check_trade(v: &mut Validation<'_>) -> Step {
         if js::is_false(service.get("available")) {
             return Err(rule("Услуга торговца сейчас недоступна", "SERVICE_UNAVAILABLE"));
         }
-        let standing = sk_society::reputation_policy::reputation_standing_for(state, &merchant_id);
+        let standing = sk_society::reputation_policy::reputation_standing_for_actor(state, &merchant_id, &trader);
         if !js::truthy(standing.get("services_available")) {
             return Err(rule("Торговец не станет оказывать услуги отряду с такой славой", "SERVICE_REFUSED_BY_REPUTATION"));
         }
-        let Some(quote) = quote_merchant_service(Some(merchant), actor_id, Some(service), standing.get("price_adjustment_bps")) else {
+        let Some(quote) = quote_merchant_service_for(state, Some(merchant), actor_id, Some(service), standing.get("price_adjustment_bps")) else {
             return Err(rule("Для услуги не удалось рассчитать серверную цену", "PRICE_UNAVAILABLE"));
         };
         let total = checked_transaction_total(quote.get("price_cp"), Some(&json!(1))).map_err(halt)?;
@@ -214,7 +232,7 @@ pub fn check_trade(v: &mut Validation<'_>) -> Step {
             return Err(rule("В инвентаре недостаточно предметов", "INSUFFICIENT_ITEMS"));
         }
         let appraisal = trusted_item_appraisal_for(state, actor_id, Some(item));
-        let allowed = sellability(Some(item), appraisal.as_ref());
+        let allowed = sellability_for(Some(merchant), Some(item), appraisal.as_ref());
         if !allowed.can_sell {
             let code = if js::truthy(item.get("equipped")) {
                 "ITEM_EQUIPPED"
@@ -231,15 +249,15 @@ pub fn check_trade(v: &mut Validation<'_>) -> Step {
         if refuses {
             return Ok(());
         }
-        let reputation = json!(sk_society::reputation_policy::reputation_price_bps(state, &merchant_id));
-        let Some(quote) = quote_merchant_sell_unit(Some(merchant), actor_id, Some(item), appraisal.as_ref(), Some(&reputation), stance.get("discountBps")) else {
+        let reputation = json!(sk_society::reputation_policy::reputation_price_bps_for_actor(state, &merchant_id, &trader));
+        let Some(quote) = quote_merchant_sell_unit_for(state, Some(merchant), actor_id, Some(item), appraisal.as_ref(), Some(&reputation), stance.get("discountBps")) else {
             return Err(rule("Для предмета не задана серверная цена", "PRICE_UNAVAILABLE"));
         };
         let total = checked_transaction_total(quote.get("unit_price_cp"), quantity_value).map_err(halt)?;
-        if normalize_merchant_purse_cp(merchant.get("purse_cp"), None) < total {
+        if !barter && normalize_merchant_purse_cp(merchant.get("purse_cp"), None) < total {
             return Err(rule("У торговца недостаточно монет для выкупа предмета", "INSUFFICIENT_MERCHANT_FUNDS"));
         }
-        if currency_to_copper(actor.get("currency")) + total > MAX_CURRENCY_CP {
+        if !barter && currency_to_copper(actor.get("currency")) + total > MAX_CURRENCY_CP {
             return Err(rule("Кошелёк героя не может вместить столько монет", "CURRENCY_LIMIT_EXCEEDED"));
         }
         let key = inventory_stack_key(Some(item));
@@ -274,6 +292,36 @@ pub fn check_pickpocket(v: &mut Validation<'_>) -> Step {
     }
     if sk_core::game::combat_active(state) {
         return Err(rule("Посреди боя карманов не чистят", "COMBAT_ACTIVE"));
+    }
+    use crate::geometry::stormberg::residents;
+    let hero = js::s(v.command.get("actor_id"));
+    if residents::vitals::by_id(state, &npc_id).is_some() {
+        let Some(npc) = residents::target(state, &hero, &npc_id, 1.524) else {
+            return Err(rule("Подойдите к жителю на расстояние вытянутой руки", "PICKPOCKET_OUT_OF_REACH"));
+        };
+        if crate::geometry::stormberg::magic::origin(state, &hero).is_none()
+            || !state["mechanics"]["positions"][&hero]["world"].is_object()
+            || ["invisible", "unconscious", "incapacitated"].iter().any(|c| sk_core::game::has_condition(state, &npc_id, c))
+            || ["blinded", "incapacitated", "stunned", "paralyzed", "unconscious"].iter().any(|c| sk_core::game::has_condition(state, &hero, c)) {
+            return Err(rule("Сейчас обчистить карман нельзя", "NPC_NOT_PRESENT"));
+        }
+        if condition_ids_for(state, &npc_id).contains(&pickpocket_spent_condition(Some(&json!(npc_id)))) {
+            return Err(rule("У этого человека карман уже пуст", "PICKPOCKET_POCKET_EMPTY"));
+        }
+        let observers = residents::pocket_observers(state, &hero, npc);
+        let mut declared = sk_items::pickpocket::pickpocket_difficulty_for(state, &json!({"id":npc.id}), Some(&json!(2+observers.len())));
+        declared["npc_id"] = json!(npc.id);
+        declared["npc_name"] = json!(npc.name);
+        declared["npc_role"] = json!(npc.role);
+        declared["world"] = json!(true);
+        // Внимательный очевидец способен заметить руку, даже если жертва отвлеклась.
+        for id in &observers {
+            let dc = sk_items::pickpocket::npc_passive_insight_for(state, &json!({"id":id}));
+            declared["difficulty"] = json!(dc.max(js::safe_int(declared.get("difficulty"),10)));
+        }
+
+        set_field(&mut v.command, "pickpocket", declared);
+        return Ok(());
     }
     let present_npcs = sk_npc_world::npc_positioning::present_scene_npcs(state);
     let Some(npc) = present_npcs.iter().find(|candidate| js::string(candidate.get("id")) == npc_id) else {

@@ -19,6 +19,7 @@ type DiceTrayProps = {
 
 /* Кости меню; сервер отдельно проверяет допустимое число граней. */
 const DICE = [4, 6, 10, 20, 100] as const
+const FREE_ROLL_HINT = 'Для жеребьёвки за столом. Все увидят результат. Проверки и спасброски игра делает отдельно.'
 
 type AnimationPhase = 'idle' | 'rolling' | 'settled'
 
@@ -148,7 +149,7 @@ export function DiceTray({ latestRoll, onRoll, disabled = false, compact = false
   }
 
   const rolling = phase === 'rolling'
-  const scene = sceneOpen && <DiceRollScene sides={sides} value={visibleRoll?.value ?? sides} rolling={rolling} reducedMotion={reducedMotion} playerName={rolling ? undefined : visibleRoll?.playerName} onSettled={onRollSettled} onClose={() => setSceneOpen(false)} />
+  const scene = sceneOpen && <DiceRollScene freeRollHint={FREE_ROLL_HINT} sides={sides} value={visibleRoll?.value ?? sides} rolling={rolling} reducedMotion={reducedMotion} playerName={rolling ? undefined : visibleRoll?.playerName} onSettled={onRollSettled} onClose={() => setSceneOpen(false)} />
   const status = error
     ? error
     : rolling
@@ -164,14 +165,14 @@ export function DiceTray({ latestRoll, onRoll, disabled = false, compact = false
       <aside className={`dice-tray dice-tray--panel dice-tray--cinematic${error ? ' dice-tray--error' : ''}`} aria-label="Свободный бросок" aria-busy={rolling}>
         {scene}
         <span className="dice-tray__tag"><CombatIcon id="free-roll" kind="roll" size={12} compact />Свободный бросок</span>
-        <button ref={trigger} className="dice-tray__big" type="button" onClick={() => { void handleRoll() }} disabled={disabled || rolling} aria-label={rolling ? `Выполняется бросок d${sides}` : `Бросить d${sides}`}>
-          <span className="dice-tray__die"><D20 value={displayValue} /></span>
+        <button ref={trigger} title={FREE_ROLL_HINT} className="dice-tray__big" type="button" onClick={() => { void handleRoll() }} disabled={disabled || rolling} aria-label={rolling ? `Выполняется бросок d${sides}` : `Бросить d${sides}`}>
+          <span className="dice-tray__die"><D20 value={rolling || sides === visibleRoll?.sides ? displayValue : sides} /></span>
           <strong>{rolling ? 'Катится…' : <>Бросок<br />d{sides}</>}</strong>
         </button>
         <div className="dice-tray__sides" role="group" aria-label="Какую кость бросать">
           {DICE.map((die) => <button key={die} type="button" aria-pressed={die === sides} disabled={rolling} onClick={() => setSides(die)}>d{die}</button>)}
         </div>
-        <em className={error ? 'dice-tray__error' : ''}>{error || (visibleRoll ? `${visibleRoll.playerName}: ${visibleRoll.value} на d${visibleRoll.sides ?? sides}` : 'Видят все за столом')}</em>
+        <em className={error ? 'dice-tray__error' : ''}>{error || (visibleRoll ? `${visibleRoll.playerName}: ${visibleRoll.value} на d${visibleRoll.sides ?? sides}` : 'Жеребьёвка для всех. Без влияния на игру.')}</em>
         <span className="dice-tray__sr-status" role="status" aria-live="polite">{status}</span>
       </aside>
     )
@@ -194,13 +195,14 @@ export function DiceTray({ latestRoll, onRoll, disabled = false, compact = false
           aria-label="Свободный бросок — выбрать кость"
           aria-haspopup="menu"
           aria-expanded={menuOpen}
-          title={rolling ? 'Кость катится…' : 'Свободный бросок — выберите кость'}
+          title={rolling ? 'Кость катится…' : FREE_ROLL_HINT}
         >
           <span className="dice-tray__die"><D20 value={displayValue} /></span>
           <b>{rolling ? '…' : visibleRoll ? visibleRoll.value : `d${sides}`}</b>
         </button>
         {menuOpen && <div className="dice-tray__menu" role="menu">
           <small>Свободный бросок</small>
+          <span>{FREE_ROLL_HINT}</span>
           <div>{DICE.map((die) => <button key={die} type="button" role="menuitem" className={die === sides ? 'active' : ''} onClick={() => { void handleRoll(die) }}>d{die}</button>)}</div>
           <em className={error ? 'dice-tray__error' : ''}>{error || (visibleRoll ? `${visibleRoll.playerName}: ${visibleRoll.value} · ${timeLabel(visibleRoll.rolledAt)}` : 'Результат увидят все')}</em>
         </div>}

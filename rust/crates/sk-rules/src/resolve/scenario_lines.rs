@@ -46,7 +46,7 @@ pub fn resolve_scenario_line(r: &mut Resolve<'_>) -> Flow {
 /// «Барьер не восстановить. Ломаете?». Голосующих снимает маршрут
 /// (`scenarioLineVoters`: назначенные героям игроки, и отключённые тоже),
 /// без него голосует весь отряд по героям. Кворум и голоса фиксируются при
-/// открытии (`roster_decision_policy`), исход исполняет сервер командой
+/// открытии (`unanimous_decision_policy`), исход исполняет сервер командой
 /// `ResolveScenarioLineDecision`.
 pub fn propose_scenario_line(r: &mut Resolve<'_>) -> Flow {
     let actor = js::string(r.command.get("actor_id"));
@@ -71,7 +71,7 @@ pub fn propose_scenario_line(r: &mut Resolve<'_>) -> Flow {
             fallback
         }
     };
-    options.insert("policy".into(), sk_memory::party_decision::roster_decision_policy(r.state.get("partyDecisionPolicy")));
+    options.insert("policy".into(), sk_memory::party_decision::unanimous_decision_policy(r.state.get("partyDecisionPolicy")));
     let event = sk_memory::party_decision::party_decision_opened_event(&interaction, r.command.get("actor_id"), &Value::Object(options)).map_err(|error| Interrupt::Rule(error.into()))?;
     r.events.push(event);
     Ok(())
@@ -80,6 +80,9 @@ pub fn propose_scenario_line(r: &mut Resolve<'_>) -> Flow {
 /// Решение отряда принято за шаг `choice`: вариант набрал кворум явных
 /// голосов (как договор, `scenario_treaty_decision_approved`).
 fn line_decision_approved(decision: &Value, choice: &str) -> bool {
+    if decision["policy"]["policyVersion"] == sk_memory::party_decision::UNANIMOUS_DECISION_POLICY_VERSION {
+        return sk_memory::party_decision::unanimously_approved(decision, choice);
+    }
     let required = decision.get("requiredVotes").and_then(Value::as_u64).unwrap_or(0) as usize;
     let votes = decision.get("votes").and_then(Value::as_object).map_or(0, |votes| votes.values().filter(|vote| vote.as_str() == Some(choice)).count());
     text(decision.get("resolvedOptionId")) == choice && required > 0 && votes >= required
@@ -269,15 +272,23 @@ pub fn treaty_card_terms(state: &Value, command: &Value) -> Option<(Value, Strin
     let can_protect = js::is_true(record.and_then(|record| record.get("can_protect")));
     let can_swear = js::is_true(record.and_then(|record| record.get("can_swear")));
     let mut options = vec![json!({ "id": "decline", "label": "Не заключать договор" }), json!({ "id": "surrender", "label": "Договор: выдать Гедрика Саргату" })];
-    let mut description = format!("Саргат требует коменданта Гедрика Сола: выдать его или защитить вирой {}.", crate::validate::scenario_lines::coins(cp("protect_cp")));
+    let full = crate::validate::scenario_lines::coins(cp("protect_cp"));
+    let mut description = format!("Гедрика можно выдать без платы. Вира за защиту — {full} из кошельков отряда.");
     if can_protect {
-        options.push(json!({ "id": "protect", "label": format!("Договор: защитить Гедрика, вира {}", crate::validate::scenario_lines::coins(cp("protect_cp"))) }));
+        options.push(json!({ "id": "protect", "label": format!("Защитить Гедрика. Отряд заплатит {full} из своих кошельков.") }));
     } else {
         description.push(' ');
         description.push_str(&js::s(wergild.and_then(|wergild| wergild.get("short_text"))));
         if can_swear {
-            options.push(json!({ "id": "oath", "label": format!("Договор: защитить Гедрика, {} сейчас и клятва", crate::validate::scenario_lines::coins(cp("oath_cp"))) }));
+            let deposit = crate::validate::scenario_lines::coins(cp("oath_cp"));
+            let debt = crate::validate::scenario_lines::coins(cp("protect_cp") - cp("oath_cp"));
+            let minutes = js::safe_int(wergild.and_then(|rules| rules.get("oath_deadline_minutes")), 0);
+            let term = sk_social::promise_words::remaining_label(minutes);
+            options.push(json!({ "id": "oath", "label": format!("Защитить Гедрика. Задаток {deposit} из кошельков отряда, ещё {debt} по клятве за {term}.") }));
         }
+    }
+    if can_protect || can_swear {
+        description.push_str(" Сначала платит переговорщик, при нехватке — остальные по порядку.");
     }
     Some((Value::Array(options), description))
 }
@@ -287,6 +298,9 @@ pub fn treaty_card_terms(state: &Value, command: &Value) -> Option<(Value, Strin
 pub fn treaty_decision_choice(decision: &Value) -> Option<&'static str> {
     let resolved = text(decision.get("resolvedOptionId"));
     let (_, choice) = TREATY_TERMS_OPTIONS.iter().find(|(option, _)| *option == resolved)?;
+    if decision["policy"]["policyVersion"] == sk_memory::party_decision::UNANIMOUS_DECISION_POLICY_VERSION {
+        return sk_memory::party_decision::unanimously_approved(decision, resolved).then_some(*choice);
+    }
     let required = decision.get("requiredVotes").and_then(Value::as_u64).unwrap_or(0) as usize;
     let votes = decision.get("votes").and_then(Value::as_object).map_or(0, |votes| votes.values().filter(|vote| vote.as_str() == Some(resolved)).count());
     (text(decision.get("resolutionReason")) == "quorum" && required > 0 && votes >= required).then_some(*choice)
@@ -343,7 +357,12 @@ pub fn append_treaty_terms(r: &mut Resolve<'_>) -> Flow {
         r.events.push(event_from(&source, SCENARIO_WERGILD_PAID_EVENT, Some(Value::Object(paid_payload)), Some(&json!([hero_id]))));
     }
     let fact_key = if outcome == "surrendered" { "surrender_fact" } else { "protect_fact" };
-    if let Some(summary) = gedrik.and_then(|gedrik| gedrik.get(fact_key)).filter(|_| outcome != "gone") {
+    let summary = if oath {
+        Some(json!(sk_scenario::scenario_epilogue::wergild_oath_summary(&r.state, wergild_cp, js::safe_int(record.get("promised_cp"), 0))))
+    } else {
+        gedrik.and_then(|gedrik| gedrik.get(fact_key)).filter(|_| outcome != "gone").cloned()
+    };
+    if let Some(summary) = summary {
         let fact = json!({
             "id": format!("fact:scenario-treaty:gedrik:{outcome}"),
             "subject_id": npc_id,

@@ -9712,7 +9712,7 @@ function protectiveAttackReactionOptions(state, target, { hit, critical, attackT
 
 /** Острое словцо барда Знаний (PHB 2014, 3-й уровень). */
 const CUTTING_WORDS_ACTION_ID = 'bard-kollegiya-znaniy-ostroe-slovtso'
-/** Боевой стиль «Оборона» (PHB 2014) — id каталожной «Защиты» dnd.su. */
+/** Боевой стиль «Защита» (PHB 2014), реакция со щитом. */
 const PROTECTION_ACTION_IDS = new Set(['fighter-zaschita', 'paladin-zaschita'])
 
 /** Кость Вдохновения барда по его уровню: к6, с 5-го к8, с 10-го к10, с 15-го к12. */
@@ -9724,7 +9724,7 @@ function bardicInspirationDieSides(bard) {
 /**
  * Союзник, который реакцией отвечает на атаку врага по герою: «Острое
  * словцо» барда Знаний — после броска и до исхода, враг в 60 футах; боевой
- * стиль «Оборона» — до броска, цель в 5 футах от защитника, щит в руке.
+ * стиль «Защита» — до броска, цель в 5 футах от защитника, щит в руке.
  * Защитник дееспособен, не ослеплён, видит атакующего и не потратил реакцию.
  * Если таких несколько — первый по инициативе.
  * @param {any} state
@@ -12877,7 +12877,7 @@ const REACTION_PREFERENCE_LABELS = Object.freeze({
   'opportunity-attack': 'Атака по возможности', 'cast:counterspell': 'Контрзаклинание', 'cast:shield': 'Щит',
   'cast:absorb-elements': 'Поглощение стихий', 'cast:hellish-rebuke': 'Адское возмездие', 'cast:silvery-barbs': 'Искусная острота',
   'uncanny-dodge': 'Невероятное уклонение', parry: 'Парирование', riposte: 'Ответный удар',
-  [CUTTING_WORDS_ACTION_ID]: 'Острое словцо', 'fighter-zaschita': 'Оборона', 'paladin-zaschita': 'Оборона',
+  [CUTTING_WORDS_ACTION_ID]: 'Острое словцо', 'fighter-zaschita': 'Защита', 'paladin-zaschita': 'Защита',
 })
 const REACTION_PREFERENCE_SPELL_IDS = Object.freeze(['counterspell', 'shield', 'absorb-elements', 'hellish-rebuke', 'silvery-barbs'])
 const REACTION_PREFERENCE_ACTION_IDS = Object.freeze(['uncanny-dodge', 'parry', 'riposte', CUTTING_WORDS_ACTION_ID, ...PROTECTION_ACTION_IDS])

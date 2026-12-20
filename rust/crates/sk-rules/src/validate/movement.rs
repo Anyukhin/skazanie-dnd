@@ -25,6 +25,28 @@ pub fn check_move_actor(v: &mut Validation<'_>) -> Step {
         return Ok(());
     }
     let command = &v.command;
+    if let Some(jump) = command.get("jump") {
+        if jump != true || command.get("combat_point").is_none() || !sk_core::game::uses_2014(v.state)
+            || ["jump_running_start", "swing_prop_id", "swing_ruling", "movement_mode"].iter().any(|key| command.get(key).is_some())
+        {
+            return Err(rule("Для прыжка укажите только точку приземления в бою 2014", "INVALID_JUMP"));
+        }
+        let id = js::s(command.get("actor_id"));
+        if crate::resolve::spell::flight::height(v.state, &id) > 0 {
+            return Err(rule("Прыгать можно только с земли", "JUMP_START_BLOCKED"));
+        }
+    }
+    if command.get("combat_point").is_some() && !crate::geometry::walk::combat::valid(v.state, command) {
+        return Err(rule("Нужна доступная точка движения в бою", "INVALID_COMBAT_POINT"));
+    }
+    if let Some(walk) = command.get("world_walk") {
+        if ["walk", "to", "guard_case_key", "movement_mode", "reaction_movement"].iter().any(|key| command.get(*key).is_some())
+            || !crate::geometry::stormberg::valid_request(walk)
+        {
+            return Err(rule("Нужен один маршрут по Асстохану", "INVALID_WORLD_WALK"));
+        }
+        return Ok(());
+    }
     let to = command.get("to");
     if !js::is_safe_integer_number(at(to, "x")) || !js::is_safe_integer_number(at(to, "y")) {
         return Err(rule("Нужны целые координаты назначения", "INVALID_DESTINATION"));
@@ -32,6 +54,18 @@ pub fn check_move_actor(v: &mut Validation<'_>) -> Step {
     let actor = sk_core::game::find_actor(v.state, &js::s(command.get("actor_id")));
     if !actor.is_some_and(sk_core::game::is_living_actor) {
         return Err(rule("Побеждённый участник не может двигаться", "ACTOR_DEFEATED"));
+    }
+    if command.get("guard_case_key").is_some() {
+        crate::resolve::guard_inquiry::validate_departure(v.state, command)?;
+    }
+    if let Some(walk) = command.get("walk") {
+        if sk_core::game::combat_active(v.state) || js::is_true(command.get("reaction_movement")) {
+            return Err(rule("В бою укажите точку назначения", "WALK_EXPLORATION_ONLY"));
+        }
+        let hero = crate::core::player_actor(v.state, command.get("actor_id"));
+        if hero.is_none() || sk_geometry::actor_footprint::footprint_size_for(hero) != 1 || !crate::geometry::walk::valid_request(walk) {
+            return Err(rule("Нужен маршрут героя вне боя", "INVALID_WALK"));
+        }
     }
     let mode = command.get("movement_mode");
     let jump_mode = matches!(mode.and_then(Value::as_str), Some("long_jump" | "swing"));
@@ -48,6 +82,9 @@ pub fn check_move_actor(v: &mut Validation<'_>) -> Step {
     if jump_mode && !js::is_true(command.get("server_authoritative")) && !v.context.server_authoritative_combat() {
         return Err(rule("Прыжковый манёвр выбирает только серверный план", "JUMP_SERVER_ONLY"));
     }
+    if (jump_mode || command["jump"] == true) && sk_core::game::uses_2014(v.state) && sk_core::game::has_condition(v.state, &js::s(command.get("actor_id")), "prone") {
+        return Err(rule("Перед прыжком нужно встать", "PRONE_CANNOT_JUMP"));
+    }
     if mode.and_then(Value::as_str) == Some("swing") {
         let policy = at(command.get("swing_ruling"), "policy_id");
         let wrong_policy = js::present(policy) && js::string(policy) != SCENE_SWING_POLICY_ID;
@@ -63,6 +100,10 @@ pub fn check_move_actor(v: &mut Validation<'_>) -> Step {
 pub fn check_move_speed(v: &mut Validation<'_>) -> Step {
     if !is_move(v) || js::is_true(v.command.get("reaction_movement")) {
         return Ok(());
+    }
+    let actor = js::s(v.command.get("actor_id"));
+    if crate::resolve::spell::flight::height(v.state, &actor) > 0 && sk_core::game::has_condition(v.state, &actor, "levitating") {
+        return Err(rule("В воздухе Левитация допускает только смену высоты", "LEVITATE_HORIZONTAL"));
     }
     if let Some(condition) = speed_zero_condition_for(v.state, &js::s(v.command.get("actor_id"))) {
         return Err(rule(format!("Скорость существа равна 0 из-за состояния «{condition}»"), "SPEED_IS_ZERO"));

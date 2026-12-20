@@ -134,7 +134,7 @@ pub fn validate_npc_item_use_command(command: &Value, state: &Value, context: &C
         }
         let distance = crate::targets::distance_between_actors(state, &js::s(actor_id), &target_id);
         let range_feet = js::safe_int(item_use.get("range_feet"), 20).max(5) as f64;
-        if distance.is_none_or(|distance| distance < 5.0 || distance > range_feet) {
+        if distance.is_none_or(|distance| distance <= 0.0 || distance > range_feet) {
             return Err(rule("Цель находится вне дальности броска склянки", "ITEM_TARGET_OUT_OF_RANGE"));
         }
         if js::is_true(item_use.get("requires_line_of_sight")) {

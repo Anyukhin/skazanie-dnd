@@ -227,6 +227,75 @@ test('ответ свободной реплики обновляет прошл
   assert.equal(next.scene, current.scene)
 })
 
+test('боевые карточки комнаты PHB обновляются пустыми списками и переживают частичную дельту', () => {
+  const profile = { ruleset_id: 'dnd_5e_2014', catalog_policy_id: 'phb-2014-core-v1' }
+  const held = { combatActions: [{ id: 'hide' }], combatSpells: [{ id: 'aid', prepared: true }] }
+  const start = gameState({ ...profile, players: [hero('hero', held)] })
+  const incoming = gameState({ ...profile, state_version: 2, players: [hero('hero', { combatActions: [], combatSpells: [] })] })
+  for (const merge of [
+    (current, next) => mergeTacticalCommandState(current, next, {}, 'шаг'),
+    (current, next) => mergeAuthoritativeState(current, { authoritative_state: next }),
+  ]) {
+    const partial = merge(start, { players: [{ id: 'hero', hp: 8 }] })
+    assert.deepEqual(partial.players[0].combatActions, held.combatActions)
+    assert.deepEqual(partial.players[0].combatSpells, held.combatSpells)
+    assert.equal(partial.catalog_policy_id, profile.catalog_policy_id)
+    assert.equal(partial.ruleset_id, profile.ruleset_id)
+    const next = merge(partial, incoming)
+    assert.deepEqual(next.players[0].combatActions, [])
+    assert.deepEqual(next.players[0].combatSpells, [])
+    assert.equal(next.state_version, 2)
+  }
+})
+
+test('запоздавшая команда или ручной повтор не возвращают прежние права на карточки PHB', () => {
+  const profile = { ruleset_id: 'dnd_5e_2014', ruleset_version: '2014.1.0', catalog_policy_id: 'phb-2014-core-v1' }
+  const current = gameState({ ...profile, state_version: 7, players: [hero('hero', { combatActions: [], combatSpells: [] })] })
+  const changed = gameState({ ...profile, state_version: 8, players: [hero('hero', { combatSpells: [{ id: 'aid' }] })] })
+  for (const other of [
+    { ...changed, sessionCode: 'B' },
+    { ...changed, ruleset_id: 'srd_5_2_1' },
+    { ...changed, ruleset_version: '2014.0.9' },
+    { ...changed, catalog_policy_id: 'other' },
+    { ...changed, state_version: 6 },
+  ]) {
+    assert.equal(mergeTacticalCommandState(current, other, { idempotent_replay: true }, 'повтор'), current)
+    assert.equal(mergeAuthoritativeState(current, { authoritative_state: other }), current)
+  }
+  const retry = mergeTacticalCommandState(current, changed, { idempotent_replay: true }, 'повтор')
+  assert.equal(retry.players[0].combatSpells[0].id, 'aid')
+  assert.equal(retry.state_version, 8)
+  assert.equal(mergeTacticalCommandState(gameState({ ruleset_id: 'srd_5_2_1' }), changed, {}, 'другая редакция').catalog_policy_id, undefined)
+})
+
+test('Ответ хода без присутствия сохраняет подключения комнаты, включая повтор после выхода', () => {
+  const presence = ids => ({ transport: 'sse', online_hero_ids: ids, connected_users: ids.length, connected_heroes: ids.length })
+  const current = gameState({
+    players: [hero('mirta', { online: true }), hero('runa', { online: true })],
+    presence: presence(['mirta', 'runa']),
+  })
+  const move = gameState({
+    players: [hero('mirta', { online: false, x: 4 }), hero('runa', { online: false }), hero('new', { online: true })],
+  })
+  const online = state => state.players.map(player => player.online)
+  const moved = mergeTacticalCommandState(current, move, {}, 'шаг')
+  assert.deepEqual(online(moved), [true, true, true])
+  assert.equal(moved.players[0].x, 4)
+  assert.deepEqual(moved.presence, current.presence)
+
+  const room = gameState({
+    players: [hero('mirta', { online: true }), hero('runa', { online: false }), hero('new', { online: true })],
+    presence: presence(['mirta', 'new']),
+  })
+  const left = mergeTacticalCommandState(moved, room, {}, 'полный снимок')
+  assert.deepEqual(online(left), [true, false, true])
+  assert.deepEqual(left.presence, room.presence)
+  const old = { ...move, players: current.players }
+  const replay = mergeTacticalCommandState(left, old, { idempotent_replay: true }, 'шаг')
+  assert.deepEqual(online(replay), [true, false])
+  assert.deepEqual(online(mergeTacticalCommandState(current, { ...move, sessionCode: 'B' }, {}, 'другая комната')), [false, false, true])
+})
+
 test('mergeTacticalCommandState: игроки сервера поверх локального представления', () => {
   const current = gameState({
     players: [hero('hero', { abilities: { str: 10, dex: 14 }, currency: { gp: 1, sp: 5 }, portrait: 'local.png', portraitPosition: 'top' })],
@@ -289,3 +358,31 @@ test('mergeTacticalCommandState: устаревшие поля сервера н
   assert.equal(next.engine_mode, 'enforce', 'режим движка без серверного остаётся локальным')
   assert.deepEqual(next.enemies, [{ id: 'local' }], 'отсутствующий список врагов не стирает локальный')
 })
+
+for (const [source, merge] of [
+  ['реплика', (current, next) => mergeAuthoritativeState(current, { authoritative_state: next })],
+  ['команда', (current, next) => mergeTacticalCommandState(current, next, {}, 'вопрос')],
+]) {
+  test(`Остановка собеседника — ${source} заменяет видимый список, пропуск снимает паузу`, () => {
+    const held = gameState({ state_version: 2, worldResidentPauses: [{ id: 'guest', heldAt: 7000, expiresAt: 82000 }] })
+    const seen = merge(gameState(), held)
+    assert.deepEqual(seen.worldResidentPauses, held.worldResidentPauses)
+    const next = gameState({ state_version: 3, worldResidentPauses: [{ id: 'other', heldAt: 9000, expiresAt: 84000 }] })
+    assert.deepEqual(merge(seen, next).worldResidentPauses, next.worldResidentPauses)
+    const removed = merge(seen, gameState({ state_version: 4 }))
+    assert.equal(removed.worldResidentPauses, undefined)
+    assert.equal(merge(removed, held).worldResidentPauses, undefined)
+  })
+  test(`Личные свидетельства — ${source} заменяет записи и убирает чужую улику вместе с ответами`, () => {
+    const evidence = [{ id: 'page', topic: 'Журнал', text: 'Из журнала вырвана страница.' }]
+    const scene_dialogues = { gedrik: { options: [{ id: 'question', evidence_ids: ['page'] }] } }
+    const heard = gameState({ state_version: 2, dialogue_evidence: evidence, scene_dialogues })
+    const known = merge(gameState(), heard)
+    assert.deepEqual(known.dialogue_evidence, evidence)
+    assert.deepEqual(known.scene_dialogues, scene_dialogues)
+    const other = merge(known, gameState({ state_version: 3, activePlayerId: 'other', players: [hero('other')] }))
+    assert.equal(other.dialogue_evidence, undefined)
+    assert.equal(other.scene_dialogues, undefined)
+    assert.equal(merge(other, heard).dialogue_evidence, undefined)
+  })
+}

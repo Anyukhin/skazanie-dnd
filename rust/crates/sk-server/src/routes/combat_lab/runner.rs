@@ -25,6 +25,8 @@
 //!   стенду именно `planHeroCombatCommand`), а признак — наличие
 //!   `choose_command` у запроса.
 
+pub(super) mod play;
+
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
@@ -280,6 +282,11 @@ fn push_item(actor: &mut Value, item: Value) {
 
 /// `fixture(scenario)`.
 fn fixture(scenario: &str) -> Try<Value> {
+    let state = fixture_state(scenario)?;
+    sk_rules::normalize::normalize_campaign_state(&state).map_err(|halt| Thrown::halt(&halt))
+}
+
+fn fixture_state(scenario: &str) -> Try<Value> {
     let mut players = vec![hero("hero", 1, 2)];
     let near = ["duel", "opportunity-attack", "concentration"].contains(&scenario);
     let mut enemies = vec![enemy("enemy", if near { 2 } else { 7 }, 2)];
@@ -336,6 +343,11 @@ fn fixture(scenario: &str) -> Try<Value> {
             }
         }
     }
+    if scenario == "surfaces" {
+        for (x,y,surface) in [(3,1,"oil"),(3,2,"oil"),(4,2,"oil"),(5,2,"water"),(6,2,"water"),(7,2,"water"),(7,3,"water")] {
+            sk_tactical::tactical_map::set_cell_json(&mut map, x, y, &json!({ "surface": surface })).map_err(map_error)?;
+        }
+    }
     let serialized = sk_tactical::tactical_map::serialize_tactical_map(&map).map_err(map_error)?;
     let party_ids: Vec<Value> = players.iter().map(|actor| actor.get("id").cloned().unwrap_or(Value::Null)).collect();
     let state = json!({
@@ -345,7 +357,7 @@ fn fixture(scenario: &str) -> Try<Value> {
         "partyMemberIds": party_ids, "activePlayerId": "hero", "players": players, "enemies": enemies,
         "scene": { "title": "Арена стенда", "location": "combat-lab", "turn": 1, "cells": cells, "map": serialized },
     });
-    sk_rules::normalize::normalize_campaign_state(&state).map_err(|halt| Thrown::halt(&halt))
+    Ok(state)
 }
 
 // --- бот арены --------------------------------------------------------------------
@@ -370,7 +382,6 @@ fn choose_lab_command(view: &Value, actor_id: &str, steps: &[Map<String, Value>]
         return Ok(end);
     }
     let economy = get(get(combat, "action_economy"), actor_id);
-    let from = actor_position(view, actor_id);
     if js::is_false(get(economy, "action")) {
         return Ok(end);
     }
@@ -386,7 +397,7 @@ fn choose_lab_command(view: &Value, actor_id: &str, steps: &[Map<String, Value>]
     for actor in list(view.get("players")) {
         if num(actor.get("hp")) < num(actor.get("maxHp")) / 3.0 {
             let id = js::string(actor.get("id"));
-            if distance(point_coords(from)?, point_coords(actor_position(view, &id))?) <= 5.0 {
+            if sk_rules::targets::distance_between_actors(view, actor_id, &id).is_some_and(|feet| feet <= 5.0) {
                 wounded = Some(actor);
                 break;
             }
@@ -398,17 +409,17 @@ fn choose_lab_command(view: &Value, actor_id: &str, steps: &[Map<String, Value>]
     let mut targets: Vec<(&Value, f64, String)> = Vec::new();
     for actor in list(view.get("enemies")).iter().filter(|actor| !js::is_false(actor.get("alive"))) {
         let id = js::string(actor.get("id"));
-        let gap = distance(point_coords(from)?, point_coords(actor_position(view, &id))?);
+        let gap = sk_rules::targets::distance_between_actors(view, actor_id, &id).unwrap_or(f64::INFINITY);
         targets.push((actor, gap, id));
     }
     targets.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal).then_with(|| sk_core::text::locale_compare(&a.2, &b.2)));
-    let Some((target, _, target_id)) = targets.into_iter().next() else { return Ok(end) };
+    let Some((target, gap, target_id)) = targets.into_iter().next() else { return Ok(end) };
     if scenario == "concentration" {
         return Ok(json!({ "command_type": "CastSpell", "actor_id": actor_id, "spell_id": "sacred-flame", "target_id": target.get("id") }));
     }
     let to = actor_position(view, &target_id);
     let range = hero.get("attackRange").filter(|range| !range.is_null()).map_or(5.0, |range| num(Some(range)));
-    if distance(point_coords(from)?, point_coords(to)?) <= range {
+    if gap <= range {
         let weapon = list(hero.get("inventory")).iter().find(|item| js::s(item.get("type")) == "weapon" && js::truthy(item.get("equipped")));
         let mut command = json!({ "command_type": "MakeAttack", "actor_id": actor_id, "target_id": target.get("id") });
         if let Some(weapon) = weapon {
@@ -436,7 +447,7 @@ fn choose_lab_command(view: &Value, actor_id: &str, steps: &[Map<String, Value>]
         route.truncate(blocked);
     }
     let budget = num(hero.get("speed")) + get(economy, "movement_bonus").filter(|v| !v.is_null()).map_or(0.0, |v| num(Some(v))) - get(economy, "movement_spent").filter(|v| !v.is_null()).map_or(0.0, |v| num(Some(v)));
-    while !route.is_empty() && sk_rules::geometry::terrain::movement_cost_of_path(view, actor_id, &route, None) > budget {
+    while !route.is_empty() && sk_rules::geometry::walk::combat::planned_cost(view, actor_id, &route).is_none_or(|cost| cost > budget) {
         route.pop();
     }
     Ok(match route.last() {
@@ -590,6 +601,12 @@ impl EventChecker {
                         budget.bump("dashes", 1.0);
                     }
                 }
+                "ActorMoved" if field("action_id").and_then(Value::as_str) == Some("throw-creature") => {
+                    let target = js::s(field("target_id"));
+                    ensure(self.positions.contains_key(&target) && target != id && js::is_true(field("forced_movement"))
+                        && !js::truthy(field("spend_movement")), || "Неверная цель вынужденного перемещения".into())?;
+                    self.moved(&target, p)?;
+                }
                 "ActorMoved" => self.moved(&id, p)?,
                 "ConcentrationStarted" => {
                     ensure(!self.concentration.contains(&id), || "Две концентрации одновременно".into())?;
@@ -631,23 +648,58 @@ impl EventChecker {
         let route = list(get(p, "path"));
         let to = get(p, "to").cloned().unwrap_or(Value::Null);
         ensure(route.last().is_some_and(|last| deep_equal(last, &to)), || "Конец пути расходится с целью".into())?;
+        let thrown = get(p, "action_id").and_then(Value::as_str) == Some("throw-creature");
+        let jumping = get(p, "movement_mode").and_then(Value::as_str) == Some("long_jump");
         let mut previous = coords(Some(&from))?;
         let mut cost = 0.0;
         for at in route {
             let here = coords(Some(at))?;
-            ensure(distance(previous, here) == 5.0, || "Путь перескакивает клетку".into())?;
+            ensure(distance(previous, here) == 5.0 || (thrown || jumping) && previous == here, || "Путь перескакивает клетку".into())?;
             let cell = (here.0.fract() == 0.0 && here.1.fract() == 0.0).then(|| sk_tactical::tactical_map::cell_at(&self.map, here.0 as i64, here.1 as i64)).flatten();
             ensure(cell.as_ref().is_some_and(|cell| cell.passable), || "Путь проходит сквозь стену".into())?;
             cost += if cell.is_some_and(|cell| cell.move_cost > 1) { 10.0 } else { 5.0 };
             previous = here;
         }
-        ensure(num(get(p, "movement_cost")) == cost, || "Неверная стоимость пути по правилам 2014".into())?;
+        if let Some(points) = get(p, "combat_path").and_then(Value::as_array) {
+            ensure(points.len() >= 2 && points.last() == get(p, "combat_point"), || "Конец маршрута не совпадает с точкой остановки".into())?;
+            // Независимая сверка малых арен. Делим каждый отрезок по границам
+            // рельефа и оплачиваем только длину внутри конкретного участка.
+            let mut length = 0.0;
+            cost = 0.0;
+            let local = |point: &Value| (num(point.get("x")) / 1.524 + 0.5, num(point.get("z")) / 1.524 + 0.5);
+            for pair in points.windows(2) {
+                let ((x, y), (end_x, end_y)) = (local(&pair[0]), local(&pair[1]));
+                let (dx, dy) = (end_x - x, end_y - y);
+                let feet = dx.hypot(dy) * 5.0;
+                length += feet;
+                let mut cuts = vec![0.0, 1.0];
+                for (start, delta) in [(x, dx), (y, dy)] {
+                    if delta == 0.0 { continue; }
+                    for edge in (start.min(start + delta).floor() as i64 + 1)..=(start.max(start + delta).floor() as i64) {
+                        cuts.push((edge as f64 - start) / delta);
+                    }
+                }
+                cuts.sort_by(f64::total_cmp);
+                for interval in cuts.windows(2) {
+                    let mid = (interval[0] + interval[1]) / 2.0;
+                    let cell = sk_tactical::tactical_map::cell_at(&self.map, (x + dx * mid).floor() as i64, (y + dy * mid).floor() as i64);
+                    cost += (interval[1] - interval[0]) * feet * if cell.is_some_and(|cell| cell.move_cost > 1) { 2.0 } else { 1.0 };
+                }
+            }
+            ensure((num(get(p, "distance")) - length).abs() < 1e-6, || "Длина перемещения расходится с маршрутом".into())?;
+            if thrown {
+                cost = 0.0;
+            } else if jumping {
+                cost = length;
+            }
+        }
+        ensure((num(get(p, "movement_cost")) - cost).abs() < 1e-6, || "Неверная стоимость пути по правилам 2014".into())?;
         if js::truthy(get(p, "spend_movement")) {
             let speed = self.speeds.get(id).copied().ok_or_else(|| Thrown::type_error("Cannot read properties of undefined (reading 'speed')"))?;
             let budget = self.economies.get_mut(id).ok_or_else(|| Thrown::type_error("Cannot read properties of undefined (reading 'movement')"))?;
             budget.bump("movement", cost);
             let (movement, dashes) = (budget.get("movement"), budget.get("dashes"));
-            ensure(movement <= speed * (1.0 + dashes), || format!("{id}: превышена скорость"))?;
+            ensure(movement <= speed * (1.0 + dashes) + 1e-6, || format!("{id}: превышена скорость"))?;
         }
         self.positions.insert(id.to_string(), to);
         Ok(())
@@ -721,6 +773,60 @@ fn first_truthy<'a>(values: &[Option<&'a Value>]) -> Option<&'a Value> {
     values.iter().copied().find(|value| js::truthy(*value)).unwrap_or_else(|| values.last().copied().flatten())
 }
 
+/// В исходном броске хранится КД до защитной реакции. Подпись строим по
+/// защите после неё с учётом укрытия и нижнего порога «Дубовой коры».
+/// Статус попадания задаёт движок, в том числе при естественной двадцатке.
+fn frame_attack_text(state: &Value, previous: Option<&Value>, event: &Value) -> Option<String> {
+    let payload = &event["payload"];
+    if event["event_type"] != "AttackResolved" {
+        return None;
+    }
+    if !payload["armor_class"].is_number() {
+        return Some(if payload["hit"] == true { "Атака попала" } else { "Атака не попала" }.into());
+    }
+    let previous = previous?;
+    let target = payload["target_id"].as_str()?;
+    if previous["event_type"] != "ConditionAdded" || previous["payload"]["condition"] != "shielded"
+        || previous["target_ids"][0] != target || previous["command_id"] != event["command_id"]
+        || !sk_core::game::has_condition(state, target, "shielded")
+    {
+        return None;
+    }
+    let actor = sk_core::game::find_actor(state, target)?;
+    let armor = sk_rules::damage::effective_armor_class(state, Some(actor), target).ok()?;
+    let mut display = event.clone();
+    display["payload"]["armor_class"] = js::num(armor + payload["cover_bonus"].as_f64().unwrap_or_default());
+    Some(sk_rules::summary::event_summary(&display, &|id| id.cloned()))
+}
+
+#[cfg(test)]
+mod frame_tests {
+    use super::*;
+
+    #[test]
+    fn shield_labels_use_effective_ac_once_for_weapons_and_spells() {
+        let mut state = fixture("duel").unwrap();
+        let shield = json!({"event_type":"ConditionAdded","command_id":"c","target_ids":["hero"],"payload":{"condition":"shielded"}});
+        state["mechanics"]["conditions"]["hero"] = json!([{"id":"shielded"}]);
+        let base = sk_rules::damage::effective_armor_class(&state, Some(&state["players"][0]), "hero").unwrap();
+        let mut attack = json!({"event_type":"AttackResolved","command_id":"c","payload":{
+            "target_id":"hero","total":19,"armor_class":18,"cover_bonus":2,"hit":false,"shielded_by_reaction":true
+        }});
+        assert_eq!(frame_attack_text(&state, Some(&shield), &attack).unwrap(), format!("Атака не попала: 19 против КД {}", base + 2.0));
+        assert_eq!(attack["payload"]["armor_class"], 18);
+        attack["payload"]["spell_id"] = json!("fire-bolt");
+        attack["payload"]["hit"] = json!(true);
+        attack["payload"]["critical"] = json!(true);
+        assert_eq!(frame_attack_text(&state, Some(&shield), &attack).unwrap(), format!("Атака попала: 19 против КД {}", base + 2.0));
+        // Повторная атака по уже защищённому герою несёт полный КД в броске.
+        assert!(frame_attack_text(&state, None, &attack).is_none());
+        attack["payload"]["target_id"] = json!("enemy");
+        assert!(frame_attack_text(&state, Some(&shield), &attack).is_none());
+        attack["payload"]["armor_class"] = Value::Null;
+        assert_eq!(frame_attack_text(&state, Some(&shield), &attack).unwrap(), "Атака попала");
+    }
+}
+
 /// `frameEventText(event, names)`.
 fn frame_event_text(event: &Value, names: &HashMap<String, String>) -> String {
     let resolve = |id: Option<&Value>| -> Option<Value> { names.get(&js::string(id)).map(|name| Value::String(name.clone())).or_else(|| id.cloned()) };
@@ -736,6 +842,15 @@ fn frame_event_text(event: &Value, names: &HashMap<String, String>) -> String {
         }
     };
     match js::s(event.get("event_type")).as_str() {
+        "ActorMoved" => {
+            let metres = field("distance").and_then(Value::as_f64).unwrap_or_default() * 0.3048;
+            let length = format!("{metres:.2}").trim_end_matches('0').trim_end_matches('.').replace('.', ",");
+            if js::is_true(field("forced_movement")) {
+                let moved = resolve(event["target_ids"].get(0)).and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_else(|| "Цель".into());
+                return format!("{moved} смещается на {length} м");
+            }
+            return format!("{} перемещается на {length} м", actor());
+        }
         "SpellCast" => {
             let name = first_truthy(&[field("spell_name"), field("name"), field("spell_id")]).filter(|name| js::truthy(Some(name)));
             return format!("{} накладывает заклинание «{}»", actor(), name.map_or_else(|| "заклинание".to_string(), |name| js::s(Some(name))));
@@ -777,6 +892,10 @@ fn support_or_partial(value: Option<&Value>) -> Value {
 
 /// `combatFrame(state, events, index)`.
 fn combat_frame(state: &Value, events: &[Value], index: i64) -> Value {
+    frame_for_viewer(state, events, index, state)
+}
+
+fn frame_for_viewer(state: &Value, events: &[Value], index: i64, defense_state: &Value) -> Value {
     let players = list(state.get("players"));
     let enemies = list(state.get("enemies"));
     let all: Vec<(&Value, &str)> = players.iter().map(|actor| (actor, "party")).chain(enemies.iter().map(|actor| (actor, "enemy"))).collect();
@@ -808,6 +927,16 @@ fn combat_frame(state: &Value, events: &[Value], index: i64) -> Value {
             entry.insert("maxHp".into(), js::num(max_hp.map_or(0.0, |hp| num(Some(hp)))));
             entry.insert("x".into(), js::num(x));
             entry.insert("y".into(), js::num(y));
+            let point = sk_rules::geometry::footprint::combat_anchor(state, &id, sk_geometry::Point::new(x, y));
+            let stored = &state["mechanics"]["positions"][&id]["combat_point"];
+            let exact = match (stored["x"].as_f64(), stored["z"].as_f64()) {
+                (Some(mx), Some(mz)) if mx / 1.524 == point.x && mz / 1.524 == point.y => stored.clone(),
+                _ => json!({"x": js::num(point.x * 1.524), "z": js::num(point.y * 1.524)}),
+            };
+            entry.insert("combat_point".into(), exact);
+            if let Some(footprint) = actor.get("footprint") {
+                entry.insert("footprint".into(), footprint.clone());
+            }
             // `actor.image || actor.portrait`: `undefined` в JSON не попадает.
             let image = if js::truthy(actor.get("image")) { actor.get("image") } else { actor.get("portrait") };
             if let Some(image) = image {
@@ -848,7 +977,8 @@ fn combat_frame(state: &Value, events: &[Value], index: i64) -> Value {
                 None => format!("{index}-{event_index}-{}", js::string(event.get("event_type"))),
             };
             let actor = event.get("actor_id").filter(|id| !id.is_null()).map_or(Value::Null, |id| Value::String(js::s(Some(id))));
-            json!({ "id": id, "text": frame_event_text(event, &names), "actorId": actor })
+            let text = frame_attack_text(defense_state, events[..event_index].last(), event).unwrap_or_else(|| frame_event_text(event, &names));
+            json!({ "id": id, "text": text, "actorId": actor })
         })
         .collect();
     let mut frame = Map::new();
@@ -872,6 +1002,7 @@ fn combat_frame(state: &Value, events: &[Value], index: i64) -> Value {
 /// Отказ отмены или кадра уходит из коммита ошибкой хранилища, а исходное
 /// исключение запоминается в `fault` и становится ошибкой прогона.
 struct Observed<'a> {
+    public_frames: bool,
     store: &'a EventStore,
     on_frame: RefCell<&'a mut dyn FnMut(Value) -> Result<(), CombatLabError>>,
     signal: &'a AbortSignal,
@@ -902,7 +1033,11 @@ impl Observed<'_> {
     fn notify(&self, state: &Value, events: &[Value]) -> StoreResult<()> {
         let index = self.frame_index.get() + 1;
         self.frame_index.set(index);
-        let mut frame = combat_frame(state, events, index);
+        let mut frame = if self.public_frames {
+            play::shared::public_frame(state, events, index).map_err(|error| self.fail(error))?
+        } else {
+            combat_frame(state, events, index)
+        };
         if let Some((text, actor_id)) = self.pending_tactic.borrow_mut().take() {
             let mut entry = Map::new();
             entry.insert("id".into(), Value::String(format!("tactic-{index}")));
@@ -1038,7 +1173,7 @@ impl Run<'_> {
             *self.observed.pending_tactic.borrow_mut() = tactic.clone().filter(|tactic| !tactic.is_empty()).map(|tactic| (tactic, actor.clone()));
             let planned = js::spread(&command, json!({ "command_id": format!("lab-command-{step}"), "server_authoritative": true }));
             let actor_list = json!([actor.clone().unwrap_or(Value::Null)]);
-            let context = json!({ "serverAuthoritativeCombat": true, "allowedActorIds": actor_list, "actor_ids": actor_list });
+            let context = json!({ "serverAuthoritativeCombat": true, "metricCombat": true, "allowedActorIds": actor_list, "actor_ids": actor_list });
             let committed = self.execute(&key, &planned, &context)?;
             self.check_events(&committed.commit.events)?;
             let roll_count = self.rolls_len();
@@ -1175,7 +1310,7 @@ fn run_combat_scenario(request: ScenarioRun, on_frame: &mut dyn FnMut(Value) -> 
     // произвольных эффектов; общие проверки состояния и replay остаются.
     let checker = if custom { None } else { Some(RefCell::new(EventChecker::new(&initial_state).map_err(RunFailure::from)?)) };
     let campaign_id = js::s(initial_state.get("sessionCode"));
-    let observed = Observed { store: &store, on_frame: RefCell::new(on_frame), signal, frame_index: Cell::new(0), pending_tactic: RefCell::new(None), fault: RefCell::new(None) };
+    let observed = Observed { public_frames: false, store: &store, on_frame: RefCell::new(on_frame), signal, frame_index: Cell::new(0), pending_tactic: RefCell::new(None), fault: RefCell::new(None) };
     let mut run = Run {
         request: &request,
         custom,

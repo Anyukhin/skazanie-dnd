@@ -1,0 +1,19 @@
+.inv-pouches { flex: none; margin: 0 var(--inv-pad) 8px; font: var(--inv-small) var(--f-ui); color: var(--text2); }
+.inv-pouches :is(nav,form,div,label) { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.inv-pouches nav { overflow-x: auto; scrollbar-width: thin; padding: 3px; }
+.inv-pouches :is(form,div) { flex-wrap: wrap; margin-top: 4px; overflow-wrap: anywhere; }
+.inv-pouches :is(label,input) { flex: 1 1 135px; min-width: 0; }
+.inv-pouches :is(button,input,select) {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  min-height: 34px; padding: 3px 8px; background: #1d1510; color: #ebd5ac;
+  border: 1px solid #735336; border-radius: 2px; font: inherit; flex-shrink: 0;
+}
+.inv-pouches button { cursor: pointer; min-width: 34px; }
+.inv-pouches nav button { font: 600 var(--inv-copy) var(--f-serif); }
+.inv-pouches button:is([aria-pressed=true],:hover,.is-over) { border-color: #dbac61; background: #422b18; }
+.inv-pouches :is(button,input,select):focus-visible, .inv-pouches button.is-over { outline: 2px solid #ffdc92; outline-offset: -2px; }
+.inv-pouches img { width: 28px; height: 28px; object-fit: contain; }
+.inv-pouches b { color: #dbac61; font: var(--inv-small) var(--f-ui); }
+.inv-pouches :is(button,label) span { max-width: 12em; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.inv-pouches label span { flex: 1; }
+.inv-pouches select { max-width: 65%; }

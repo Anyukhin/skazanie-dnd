@@ -98,6 +98,15 @@ function makeMapTexture() {
   return texture
 }
 
+/** Общий условный рисунок местности на столах военного совета и Гедрика. */
+export function fieldMapMaterial(owned: Resources) {
+  const cached = owned.materialPool.get('gedrik-table-map')
+  if (cached) return cached
+  const texture = makeMapTexture()
+  if (texture) owned.textures.add(texture)
+  return material(owned, 'gedrik-table-map', texture ? '#ffffff' : MAP_PAPER, { roughness: 1, metalness: 0, map: texture })
+}
+
 /** Авторский стол Гедрика. Карта условная и декоративная, поэтому содержит
  * только рельеф, маршрутную линию и цветные грузики без буквенных названий. */
 export function buildGedrikTable(owned: Resources, parent: THREE.Group, width: number, depth: number) {
@@ -110,12 +119,7 @@ export function buildGedrikTable(owned: Resources, parent: THREE.Group, width: n
   const dark = material(owned, 'gedrik-table-dark', WOOD_DARK, { roughness: .9 })
   const edge = material(owned, 'gedrik-table-edge', WOOD_EDGE, { roughness: .76 })
   const brass = material(owned, 'gedrik-table-brass', BRASS, { roughness: .42, metalness: .46 })
-  let map = owned.materialPool.get('gedrik-table-map')
-  if (!map) {
-    const texture = makeMapTexture()
-    if (texture) owned.textures.add(texture)
-    map = material(owned, 'gedrik-table-map', texture ? '#ffffff' : MAP_PAPER, { roughness: 1, metalness: 0, map: texture })
-  }
+  const map = fieldMapMaterial(owned)
   const green = material(owned, 'gedrik-table-map-low', MAP_LOW, { roughness: 1 })
   const high = material(owned, 'gedrik-table-map-high', MAP_HIGH, { roughness: 1 })
   const red = material(owned, 'gedrik-table-route-marker', RED_MARK, { roughness: .56, metalness: .12 })

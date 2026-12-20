@@ -221,7 +221,12 @@ async fn run_intents(core: Rc<GameCore>, app: Arc<AppState>, user: Value, body: 
     }
     let authoritative = set.autonomous.load(&campaign_id).map_err(orchestrator_failure)?;
     persist_authoritative_projection(&core, &campaign_id, &authoritative.state, &events, None, PersistOptions::default())?;
-    let viewer = viewer_state_for(&authoritative.state, &user, authoritative.state.get("activePlayerId"))?.unwrap_or(Value::Null);
+    let viewer = if authoritative.state["table_mode"] == true {
+        let own = crate::access::campaign_membership(&user, &campaign_id).and_then(|m| m["heroIds"].as_array());
+        viewer(&core, &authoritative.state, &user, own.map_or(&[][..], Vec::as_slice))?
+    } else {
+        viewer_state_for(&authoritative.state, &user, authoritative.state.get("activePlayerId"))?.unwrap_or(Value::Null)
+    };
     let mut answer = Map::new();
     if let Some(intent) = result.get("intent") {
         answer.insert("intent".into(), intent.clone());
@@ -294,7 +299,8 @@ struct Advance {
 }
 
 async fn advance_body(ctx: &mut RouteCtx, user: Value) -> Result<axum::response::Response, Caught> {
-    let (body, campaign_id, _) = admit(ctx, &user).await?;
+    let (body, campaign_id, room_state) = admit(ctx, &user).await?;
+    let user = super::table::actor_user(user, Some(&room_state));
     let actor_id = text::trim(&js::s(body.get("actor_id"))).to_string();
     let accounts = ctx.state.accounts.clone();
     let (checked_user, code) = (user.clone(), campaign_id.clone());
@@ -321,7 +327,16 @@ fn owned_viewer(hero_ids: &[Value], state: &Value) -> String {
     hero_ids.iter().map(|id| js::string(Some(id))).find(|id| players.iter().any(|player| js::string(player.get("id")) == *id)).unwrap_or_default()
 }
 
-fn viewer(state: &Value, user: &Value, hero_ids: &[Value]) -> Result<Value, Failure> {
+fn viewer(core: &GameCore, state: &Value, user: &Value, hero_ids: &[Value]) -> Result<Value, Failure> {
+    // У Режиссёра — состояние журнала. Здесь нужна и накладка, иначе
+    // ответ на переход снова откроет лобби и скроет встреченных героев.
+    let mut with_table;
+    let state = if state["table_mode"] == true && state["party_table"].is_null() {
+        let room = crate::room::get_room(core, &js::s(state.get("sessionCode")))?;
+        with_table = state.clone();
+        with_table["party_table"] = room.state.and_then(|mut s| s.get_mut("party_table").map(Value::take)).unwrap_or_default();
+        &with_table
+    } else { state };
     Ok(viewer_state_for(state, user, Some(&Value::String(owned_viewer(hero_ids, state))))?.unwrap_or(Value::Null))
 }
 
@@ -380,7 +395,7 @@ async fn run_advance(core: Rc<GameCore>, step: Advance) -> Result<Value, Caught>
                 "duplicate": true,
                 "state_version": current.state_version,
                 "admin_commands": 0,
-                "state": viewer(&current.state, &user, &hero_ids)?,
+                "state": viewer(&core, &current.state, &user, &hero_ids)?,
             }));
         }
         replayed_intent = duplicate.events.iter().find(|event| is_type(event, "DirectorIntentRecorded")).and_then(|event| at(Some(event), &["payload", "intent"])).filter(|intent| !intent.is_null()).cloned();
@@ -404,14 +419,14 @@ async fn run_advance(core: Rc<GameCore>, step: Advance) -> Result<Value, Caught>
                 "reward": Value::Null,
                 "state_version": completion.get("state_version"),
                 "admin_commands": 0,
-                "state": viewer(&completion_state, &user, &hero_ids)?,
+                "state": viewer(&core, &completion_state, &user, &hero_ids)?,
             }));
         }
     }
     let recovered = core.events.get_by_idempotency_key(&campaign_id, &format!("{key}:campaign-completion")).map_err(Failure::from)?;
     if recovered.is_some_and(|commit| commit.events.iter().any(|event| is_type(event, "CampaignCompleted") && event["payload"]["ending"]["id"] == "treaty")) {
         return Ok(json!({ "duplicate": true, "state_version": loaded.state_version, "admin_commands": 0,
-            "state": viewer(&loaded.state, &user, &hero_ids)? }));
+            "state": viewer(&core, &loaded.state, &user, &hero_ids)? }));
     }
     playable(&loaded.state)?;
     assert_director_advance_ready(&app, &campaign_id, &loaded.state).await?;
@@ -449,7 +464,7 @@ async fn run_advance(core: Rc<GameCore>, step: Advance) -> Result<Value, Caught>
     if let Some(refusal) = refusal {
         let message = json!({ "id": format!("director-{}", sha_tail(&key)), "text": refusal, "speaker": "narrator", "turnConsumed": false });
         persist_authoritative_projection(&core, &campaign_id, &loaded.state, &events, Some(&message), PersistOptions::default())?;
-        return Ok(json!({ "no_fight_here": true, "narration": refusal, "state_version": loaded.state_version, "admin_commands": 0, "state": viewer(&loaded.state, &user, &hero_ids)? }));
+        return Ok(json!({ "no_fight_here": true, "narration": refusal, "state_version": loaded.state_version, "admin_commands": 0, "state": viewer(&core, &loaded.state, &user, &hero_ids)? }));
     }
     let decision = match replayed_intent {
         Some(intent) => json!({ "intent": intent, "trace": { "mode": "idempotent-pending-transition" } }),
@@ -503,7 +518,7 @@ async fn run_advance(core: Rc<GameCore>, step: Advance) -> Result<Value, Caught>
     }
     answer.insert("state_version".into(), json!(authoritative.state_version));
     answer.insert("admin_commands".into(), json!(0));
-    answer.insert("state".into(), viewer(state, &user, &hero_ids)?);
+    answer.insert("state".into(), viewer(&core, state, &user, &hero_ids)?);
     Ok(Value::Object(answer))
 }
 

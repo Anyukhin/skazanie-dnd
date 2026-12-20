@@ -137,8 +137,8 @@ fn ending_and_line_fates_give_texts_that_differ_by_facts() {
             }
         }
     }
-    // Убит, изгнан, поражение: 3 правды × 5 Ломара × 3 Каэлана; договор: 2 × 5 × 3 × 3 Гедрика.
-    assert_eq!(rows, 3 * (3 * 5 * 3) + 2 * 5 * 3 * 3);
+    // У каждой развязки 5 вариантов правды × 5 Ломара × 3 Каэлана. У договора ещё 3 Гедрика.
+    assert_eq!(rows, 3 * (5 * 5 * 3) + 5 * 5 * 3 * 3);
     let repeated: Vec<&Vec<String>> = texts.values().filter(|labels| labels.len() > 1).collect();
     assert!(repeated.is_empty(), "разные судьбы — разные тексты: {repeated:?}");
     // Абзацы разных вариантов одной судьбы в одной развязке различаются.
@@ -150,6 +150,46 @@ fn ending_and_line_fates_give_texts_that_differ_by_facts() {
             assert_eq!(unique.len(), variants.len(), "{id}/{group}");
         }
     }
+}
+
+#[test]
+fn council_keeps_the_evidence_without_presuming_the_king_can_act() {
+    for (ending, outcome) in ENDINGS {
+        let mut state = lair_state(outcome);
+        state["npc_world"] = json!({ "vitals": { "astohan-ares": { "alive": false } } });
+        reveal(&mut state, "camp-gedrik");
+        reveal(&mut state, "stormberg-journal-page");
+        assert_eq!(fates(&state).ares, Some(if ending == "treaty" { "sworn_council" } else { "revealed" }));
+        for (actor, flag, expected) in [
+            ("astohan-ivara", "astohan-public-hearing", "hearing"),
+            ("astohan-ares", "ares-signed-confession", "signed_council"),
+        ] {
+            state["dialogues"] = json!({ (actor): { "flags": [flag] } });
+            let epilogue = scenario_composed_epilogue(&state).expect("эпилог");
+            let paragraph = epilogue.part(&format!("scenario-fate:ares:{expected}")).expect("судьба дела о походе");
+            assert!(paragraph.contains("Совет"), "{ending}: {paragraph}");
+            assert!(!epilogue.text().contains("на троне"), "{ending}: {paragraph}");
+        }
+    }
+}
+
+#[test]
+fn flight_closes_the_lair_before_the_director_records_rewards() {
+    use sk_scenario::campaign_scenario::{astohan_finale_ended, sargat_dialogue_closed, scenario_encounter_for};
+    let mut state = lair_state("fled");
+    state["autonomy"]["encounter_outcomes"] = json!([]);
+    assert!(astohan_finale_ended(&state));
+    assert!(sargat_dialogue_closed(&state, SARGAT));
+    assert!(!sargat_dialogue_closed(&state, "astohan-gedrik"));
+    assert!(scenario_encounter_for(&state).is_none());
+    assert!(scenario_ending(&state).is_none(), "эпилог дождётся записи исхода");
+    for (key, value) in [("status", json!("active")), ("outcome", json!("resolved")), ("enemy_ids", json!(["other"]))] {
+        let mut other = state.clone();
+        other["mechanics"]["encounter"][key] = value;
+        assert!(!astohan_finale_ended(&other), "{key}");
+    }
+    state["scene"]["location_id"] = json!("astohan-stormberg");
+    assert!(!astohan_finale_ended(&state));
 }
 
 /// Поражение и победы без договора не берут абзацев, которые предполагают
@@ -405,6 +445,15 @@ fn line_outcomes_reach_the_epilogue() {
     assert_eq!(read.wergild_cp, Some(30_000));
     let text = scenario_composed_epilogue(&state).expect("составной эпилог").text();
     assert!(text.contains(&coins_label(30_000)), "сумма виры — из состояния: {text}");
+    assert!(!text.contains("задаток"), "сумма без записи о клятве не доказывает долг");
+
+    state["scenario_lines"]["wergild"] = json!({ "paid_cp": 30_000, "oath": true, "promised_cp": 70_000 });
+    let sworn = scenario_composed_epilogue(&state).expect("составной эпилог с клятвой");
+    let pledge = sworn.part("scenario-fate:wergild:oath").expect("клятва");
+    assert!(pledge.contains("задаток 300 зм") && pledge.contains("700 зм") && pledge.contains("тридцать дней"), "{pledge}");
+    assert!(sworn.part("scenario-fate:wergild:paid:30000").is_none());
+    let other = EpilogueFates { ending: "slain".into(), ..fates(&state) };
+    assert!(!compose_scenario_epilogue(scenario(), &other).expect("другая развязка").text().contains("задаток"));
 
     state["scenario_lines"]["gedrik"] = json!({ "outcome": "gone" });
     state["scenario_lines"]["wergild"] = json!({ "paid_cp": 0 });

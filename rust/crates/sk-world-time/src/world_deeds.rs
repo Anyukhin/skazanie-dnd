@@ -277,7 +277,7 @@ fn safe_deed(value: Option<&Value>) -> Option<Value> {
     let mut factions = sorted(text_list(get(source, "reputation_faction_ids"), 120));
     factions.truncate(60);
     let secret = witness_ids.is_empty();
-    Some(json!({
+    let mut result = json!({
         "id": id,
         "kind": kind_name,
         "alignment": alignment,
@@ -295,7 +295,17 @@ fn safe_deed(value: Option<&Value>) -> Option<Value> {
         "spread_at_minutes": js::num(spread),
         "reputation_faction_ids": strings(&factions),
         "policy_id": WORLD_DEEDS_POLICY_ID,
-    }))
+    });
+    if kind_name == "violence" && matches!(value["assault_outcome"].as_str(), Some("miss" | "unhurt" | "wound")) {
+        result["assault_outcome"] = value["assault_outcome"].clone();
+    }
+    if let Some(ids) = value.get("direct_witness_ids").and_then(Value::as_array) {
+        let direct: Vec<_> = ids.iter().filter(|id| id.is_string() && witness_ids.contains(&js::s(Some(id)))).take(MAX_WITNESSES).collect();
+        if !direct.is_empty() {
+            result["direct_witness_ids"] = json!(direct);
+        }
+    }
+    Some(result)
 }
 
 fn normalize_deeds(deeds: &[Value]) -> Value {
@@ -478,7 +488,9 @@ fn recognize_deed(state: &Value, event: &Value) -> Option<Recognized> {
                 subject: or_else(or_else(text(field("npc_name"), 160), || npc_name_for(state, Some(&string(npc_id.clone())))), || "прохожий".to_string()),
                 actor_ids: hero_or_actor(),
                 severity: None,
-                witness_ids: Some(with_scene_witnesses(npc_id, state)),
+                witness_ids: Some(if field("schema_version") == Some(&json!(3)) {
+                    sorted(text_list(field("witness_ids"),120))
+                } else { with_scene_witnesses(npc_id, state) }),
             })
         }
         "TruceBroken" => {
@@ -518,16 +530,30 @@ fn recognize_deed(state: &Value, event: &Value) -> Option<Recognized> {
                 witness_ids: None,
             })
         }
-        // Нападение на мирного NPC без боевого листа: побои при свидетелях
-        // сцены, без урона (событие Rust).
-        kind if kind == sk_society::npc_assault::ASSAULT_EVENT_TYPE => Some(Recognized {
-            kind: "violence",
-            key: text(field("npc_id"), 120),
-            subject: or_else(text(field("npc_name"), 160), || npc_name_for(state, field("npc_id"))),
-            actor_ids: hero_or_actor(),
-            severity: None,
-            witness_ids: None,
-        }),
+        kind if kind == sk_society::npc_assault::ASSAULT_EVENT_TYPE => {
+            let victim = text(field("npc_id"), 120);
+            let world = world_assault(event);
+            let dead = world && js::is_true(field("dead"));
+            // На карте учитываем только записанных в момент нападения очевидцев.
+            // У старых побоев без координат остаются свидетели сцены.
+            let witnesses = world.then(|| {
+                let mut ids = sorted(text_list(field("witness_ids"), 120));
+                if dead {
+                    ids.retain(|id| id != &victim);
+                }
+                ids
+            });
+            Some(Recognized {
+                kind: if dead { "murder" } else { "violence" },
+                key: victim,
+                subject: or_else(text(field("npc_name"), 160), || {
+                    if world { "мирный житель".into() } else { npc_name_for(state, field("npc_id")) }
+                }),
+                actor_ids: hero_or_actor(),
+                severity: None,
+                witness_ids: witnesses,
+            })
+        }
         // Сорванная кража вещи со сцены (событие Rust): поступок, только если
         // её видели люди сцены.
         kind if kind == sk_society::free_action_outcome::COST_EVENT_TYPE => {
@@ -631,12 +657,29 @@ fn recognize_deed(state: &Value, event: &Value) -> Option<Recognized> {
     }
 }
 
-fn summary_for(state: &Value, deed: &Value) -> String {
+fn world_assault(event: &Value) -> bool {
+    event["event_type"] == sk_society::npc_assault::ASSAULT_EVENT_TYPE
+        && event["payload"]["schema_version"] == 2
+        && matches!(event["payload"]["cause"].as_str(), Some("world_spell" | "world_weapon"))
+}
+
+fn summary_for(state: &Value, deed: &Value, event: &Value) -> String {
     let who = party_label(state, &str_list(deed.get("actor_names")));
     let place = or_else(js::s(deed.get("location_name")), || "неизвестном месте".to_string());
     let what = or_else(js::s(deed.get("subject")), || "—".to_string());
     let kind_name = js::s(deed.get("kind"));
     let line = match kind_name.as_str() {
+        "violence" | "murder" if world_assault(event) => {
+            let method = if event["payload"]["cause"] == "world_weapon" { "оружием" } else { "заклинанием" };
+            let action = if deed["kind"] == "murder" { "убийство" } else { "нападение" };
+            let outcome = match deed["assault_outcome"].as_str() {
+                Some("miss") => ", промах",
+                Some("unhurt") => ", без урона",
+                Some("wound") => ", ранение",
+                _ => "",
+            };
+            format!("{who}: {action} {method} — {what}{outcome} ({place})")
+        }
         "murder" => format!("{who}: убийство — {what} ({place})"),
         "cruelty" => format!("{who}: жестокость к пленному — {what} ({place})"),
         "treachery" => format!("{who}: удар под перемирием — {what} ({place})"),
@@ -686,7 +729,7 @@ pub fn deed_from_event(state: &Value, event: &Value) -> Option<Value> {
     let scene = get(Some(state), "scene");
     let source_event_ids: Vec<String> = [text(get(event_ref, "event_id"), 120)].into_iter().filter(|entry| !entry.is_empty()).collect();
     let delay = local_delay(severity).unwrap_or(RUMOR_HOP_MINUTES) as f64;
-    let draft = json!({
+    let mut draft = json!({
         "id": id,
         "kind": recognized.kind,
         "alignment": alignment_of(recognized.kind),
@@ -701,8 +744,25 @@ pub fn deed_from_event(state: &Value, event: &Value) -> Option<Value> {
         "source_event_ids": strings(&source_event_ids),
         "spread_at_minutes": js::num(at + delay),
     });
+    // Старое заклинание без броска и урона сохраняет прежнюю запись.
+    if recognized.kind == "violence" && world_assault(event) {
+        let p = &event["payload"];
+        if p["hit"] == false {
+            draft["assault_outcome"] = json!("miss");
+        } else if let Some(damage) = p["damage"].as_i64() {
+            draft["assault_outcome"] = json!(if damage > 0 { "wound" } else { "unhurt" });
+        }
+    }
+    // Старые события не содержат правила прямой видимости. При воспроизведении
+    // не добавляем к ним показания, которых не было в исходной партии.
+    if event["event_type"] == "NpcPickpocketNoticed" && event["payload"]["schema_version"] == 2 {
+        if let (Some(victim), [hero]) = (event["payload"]["npc_id"].as_str(), actor_ids.as_slice()) {
+            let ids = sk_npc_world::npc_positioning::guard_response::direct_eyewitnesses(state, victim, hero);
+            draft["direct_witness_ids"] = strings(&ids);
+        }
+    }
     let mut deed = safe_deed(Some(&draft))?;
-    let summary = summary_for(state, &deed);
+    let summary = summary_for(state, &deed, event);
     if let Value::Object(map) = &mut deed {
         map.insert("summary".into(), Value::String(summary));
     }
@@ -792,6 +852,7 @@ pub fn world_deeds_feed(state: &Value, options: &Value) -> Vec<Value> {
             let witness_count = array(deed.get("witness_ids")).len();
             if let Value::Object(map) = &mut deed {
                 map.insert("label".into(), Value::String(label));
+                map.shift_remove("direct_witness_ids");
                 map.insert("witness_count".into(), Value::from(witness_count));
             }
             deed
@@ -931,7 +992,18 @@ fn truthy_text(value: Option<&Value>, fallback: &str) -> String {
 pub fn rumor_wording(deed: &Value, hop: Option<&Value>) -> String {
     let deed = Some(deed);
     let kind_name = js::string(get(deed, "kind"));
-    let variants = RUMOR_PHRASES.iter().find(|(key, _)| *key == kind_name).map_or(&FALLBACK_RUMOR_PHRASES, |(_, phrases)| phrases);
+    let variants = match get(deed, "assault_outcome").and_then(Value::as_str) {
+        Some(outcome @ ("miss" | "unhurt" | "wound")) if kind_name == "violence" => &[
+            match outcome {
+                "miss" => "В «{place}» напали на человека, но промахнулись. Цель — {what}. Свидетели указывают на нападавшего — {who}.",
+                "unhurt" => "В «{place}» обошлось без ран. Цель нападения — {what}. Свидетели указывают на нападавшего — {who}.",
+                _ => "В «{place}» ранили человека. Имя жертвы — {what}. Свидетели указывают на нападавшего — {who}.",
+            },
+            "Говорят, в «{place}» чужаки напали на человека.",
+            "Слыхал, будто в «{place}» из-за пришлых был переполох.",
+        ],
+        _ => RUMOR_PHRASES.iter().find(|(key, _)| *key == kind_name).map_or(&FALLBACK_RUMOR_PHRASES, |(_, phrases)| phrases),
+    };
     let index = integer(hop, 0).clamp(0, variants.len() as i64 - 1) as usize;
     let who = match get(deed, "actor_names") {
         Some(Value::Array(items)) => items.iter().map(|item| js::s(Some(item))).collect::<Vec<_>>().join(", "),
@@ -1192,4 +1264,62 @@ pub fn plan_world_rumor_reputation(state: &Value) -> Vec<Value> {
         }
     }
     events
+}
+
+#[cfg(test)]
+mod street_assault_tests {
+    use super::*;
+    use sk_society::law_and_order::apply_law_event;
+
+    fn assault(cause: &str) -> Value {
+        json!({"event_type":"NpcAssaulted","event_id":"event","command_id":"attack","actor_id":"hero",
+            "payload":{"hero_id":"hero","npc_id":"target","npc_name":"Мира","law_actor_id":"hero",
+                "schema_version":2,"cause":cause,"witness_ids":["target","guard"],"identified":true,
+                "hit":true,"damage":4,"dead":false}})
+    }
+
+    #[test]
+    fn street_assault_records_only_one_witnessed_crime_even_on_replay() {
+        for cause in ["world_weapon", "world_spell"] {
+            let mut state = json!({"scene":{"location_id":"street"},"players":[{"id":"hero"}],
+                "worldMap":{"currentLocationId":"street","locations":[{"id":"street","regionId":"shore"}]}});
+            let mut event = assault(cause);
+            event["payload"]["dead"] = json!(true);
+            for _ in 0..2 {
+                state["world_deeds"] = apply_world_deed_event(state.get("world_deeds"), &event, &state);
+                state["law"] = apply_law_event(state.get("law"), &event, &state);
+            }
+            let deed = &state["world_deeds"]["deeds"][0];
+            assert_eq!(deed["kind"], "murder");
+            assert_eq!(deed["witness_ids"], json!(["guard"]));
+            assert_eq!(state["law"]["crimes"].as_array().unwrap().len(), 1);
+            assert_eq!(state["law"]["crimes"][0]["points"], 4);
+            event["payload"]["witness_ids"] = json!(["target"]);
+            let secret = deed_from_event(&state, &event).unwrap();
+            assert_eq!(secret["secret"], true);
+            state["world_deeds"]["deeds"] = json!([secret]);
+            assert!(sk_society::law_and_order::crime_from_deed_ledger(&state, &event).is_none());
+        }
+    }
+
+    #[test]
+    fn street_assault_rumors_keep_outcome_and_old_spells_keep_their_summary() {
+        let state = json!({});
+        for (hit, damage, phrase) in [(false, 0, "промахнулись"), (true, 0, "без ран"), (true, 4, "ранили")] {
+            let mut event = assault("world_weapon");
+            event["payload"]["hit"] = json!(hit);
+            event["payload"]["damage"] = json!(damage);
+            let ledger = apply_world_deed_event(None, &event, &state);
+            let deed = &ledger["deeds"][0];
+            assert!(rumor_wording(deed, None).contains(phrase));
+            assert!(deed["summary"].as_str().unwrap().contains("оружием"));
+        }
+        let mut old = assault("world_spell");
+        for key in ["hit", "damage", "dead"] {
+            old["payload"].as_object_mut().unwrap().shift_remove(key);
+        }
+        let deed = deed_from_event(&state, &old).unwrap();
+        assert!(deed.get("assault_outcome").is_none());
+        assert!(deed["summary"].as_str().unwrap().contains("нападение заклинанием — Мира ("));
+    }
 }

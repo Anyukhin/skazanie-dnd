@@ -41,7 +41,7 @@ const EXPECTED_CATALOG_IDS = [
   'srd_5_2_1:shawm',
   'srd_5_2_1:viol',
 ]
-const MATERIALS = new Set(['cloth', 'leather', 'steel', 'wood', 'bone', 'brass', 'gem'])
+const MATERIALS = new Set(['cloth', 'leather', 'steel', 'wood', 'bone', 'brass', 'gem', 'leaf'])
 
 function nodesOf(root) {
   const names = new Set()
@@ -175,4 +175,36 @@ test('неизвестные ключи и варианты не маскиру�
   assert.equal(createAccessoryModel('unknown'), null)
   assert.equal(createAccessoryModel('ring', 'unknown'), null)
   assert.equal(createAccessoryModel('srd_5_2_1:ring-of-protection'), null)
+})
+
+test('струнные различаются силуэтом корпуса, на грифе лежит точка хвата', () => {
+  const lute = createAccessoryModel('lute')
+  const viol = createAccessoryModel('viol')
+  const bodies = [lute, viol].map((model, i) => {
+    const key = i ? 'viol' : 'lute'
+    const neck = new THREE.Box3().setFromObject(model.getObjectByName(`${key}-neck`))
+    assert.ok(neck.containsPoint(new THREE.Vector3()), `${key}: хват приходится на гриф`)
+    const geometry = model.getObjectByName(`${key}-body`).geometry
+    return [...geometry.getAttribute('position').array]
+  })
+  assert.notDeepEqual(...bodies)
+  dispose(lute)
+  dispose(viol)
+})
+
+test('у инструментов и фокусов нет отдельно висящих деталей', () => {
+  for (const spec of ACCESSORY_MODELS.slice(4)) {
+    const model = createAccessoryModel(spec.key)
+    const parts = []
+    model.traverse((object) => {
+      if (object.isMesh) parts.push({ name: object.name, box: new THREE.Box3().setFromObject(object, true).expandByScalar(.0001) })
+    })
+    // Заведомо раздельные группы по габаритам. Касания границ допустимы.
+    const connected = new Set([parts[0]])
+    for (const { box } of connected) {
+      for (const part of parts) if (box.intersectsBox(part.box)) connected.add(part)
+    }
+    assert.deepEqual(parts.filter((part) => !connected.has(part)).map((part) => part.name), [], spec.key)
+    dispose(model)
+  }
 })

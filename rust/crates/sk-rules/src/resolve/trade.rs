@@ -11,7 +11,7 @@ use serde_json::{json, Map, Value};
 use sk_core::js;
 use sk_economy::merchant_economy::{
     copper_to_currency, currency_to_copper, find_merchant, find_merchant_service, inventory_item_from_stock, inventory_stack_key, normalize_currency, normalize_inventory_item, normalize_merchant_purse_cp,
-    quote_merchant_buy_unit, quote_merchant_sell_unit, quote_merchant_service, resolve_catalog_price, trusted_item_appraisal_for, trusted_stock_appraisal_for, InventoryItemOptions, ECONOMY_POLICY_ID,
+    quote_merchant_buy_unit_for, quote_merchant_sell_unit_for, quote_merchant_service_for, trade_catalog_price, trusted_item_appraisal_for, trusted_stock_appraisal_for, InventoryItemOptions, ECONOMY_POLICY_ID,
     MERCHANT_SERVICES_POLICY_ID,
 };
 
@@ -57,7 +57,8 @@ fn or_null(value: Option<&Value>) -> Value {
 /// Герой и торговец сделки.
 fn parties(r: &Resolve<'_>) -> (Option<Value>, Option<Value>) {
     let actor = player_actor(&r.state, r.command.get("actor_id")).cloned();
-    let merchant = find_merchant(&r.state, r.command.get("merchant_id")).cloned();
+    let id = r.command.get("merchant_id");
+    let merchant = find_merchant(&r.state, id).cloned();
     (actor, merchant)
 }
 
@@ -96,6 +97,7 @@ pub fn bargain_with_merchant(r: &mut Resolve<'_>) -> Flow {
     payload.insert("policy_id".into(), json!(ECONOMY_POLICY_ID));
     payload.insert("request_fingerprint".into(), fingerprint_or_null(&r.command));
     let targets = actor_targets(&r.command);
+    crate::merchants::opening_stock(&r.state, &merchant, &mut payload);
     r.events.push(event_from(&r.command, "MerchantBargainResolved", Some(Value::Object(payload)), Some(&targets)));
     Ok(())
 }
@@ -127,14 +129,23 @@ pub fn buy_item(r: &mut Resolve<'_>) -> Flow {
     let (actor, merchant) = parties(r);
     let (Some(actor), Some(merchant)) = (actor, merchant) else { return Err(missing("id")) };
     let Some(stock) = merchant_stock(Some(&merchant), r.command.get("stock_id")).cloned() else { return Err(missing("stock_id")) };
-    let reputation = json!(sk_society::reputation_policy::reputation_price_bps(&r.state, &field(&merchant, "id")));
-    let Some(quote) = quote_merchant_buy_unit(Some(&merchant), actor.get("id"), Some(&stock), Some(&reputation)) else { return Err(missing("unit_price_cp")) };
+    let reputation = json!(sk_society::reputation_policy::reputation_price_bps_for_actor(&r.state, &field(&merchant, "id"), &js::s(actor.get("id"))));
+    let Some(quote) = quote_merchant_buy_unit_for(&r.state, Some(&merchant), actor.get("id"), Some(&stock), Some(&reputation)) else { return Err(missing("unit_price_cp")) };
     let total = checked_transaction_total(quote.get("unit_price_cp"), r.command.get("quantity")).map_err(Interrupt::Rule)?;
     let balance_before = currency_to_copper(actor.get("currency"));
     let purse_before = normalize_merchant_purse_cp(merchant.get("purse_cp"), None);
     let mut item = crate::core::spread_value(Some(&inventory_item_from_stock(Some(&stock))));
     item.insert("origin".into(), json!("purchased"));
+    item.insert("purchase_unit_cp".into(), quote["unit_price_cp"].clone());
     item.insert("quantity".into(), field(&r.command, "quantity"));
+    // У повторно проданного портрета сохраняется облик первого заказчика.
+    if item.get("catalog_id").and_then(Value::as_str) == Some(sk_items::item_catalog::PORTRAIT_STATUETTE)
+        && !item.contains_key("portrait_actor_id")
+    {
+        item.insert("portrait_actor_id".into(), field(&actor, "id"));
+        let stack_key = inventory_stack_key(Some(&Value::Object(item.clone())));
+        item.insert("stack_key".into(), json!(stack_key));
+    }
     let mut item = Value::Object(item);
     let inventory: Vec<Value> = actor.get("inventory").and_then(Value::as_array).cloned().unwrap_or_default();
     if let Some(index) = inventory_stack_index(&inventory, &item) {
@@ -148,7 +159,7 @@ pub fn buy_item(r: &mut Resolve<'_>) -> Flow {
         record.insert("item_stack_key".into(), json!(inventory_stack_key(Some(&item))));
         Value::Object(record)
     });
-    let catalog = resolve_catalog_price(Some(&stock));
+    let catalog = trade_catalog_price(Some(&merchant), Some(&stock));
     let mut payload = Map::new();
     put(&mut payload, "merchant_id", merchant.get("id"));
     put(&mut payload, "stock_id", stock.get("stock_id"));
@@ -173,6 +184,8 @@ pub fn buy_item(r: &mut Resolve<'_>) -> Flow {
     payload.insert("policy_id".into(), json!(ECONOMY_POLICY_ID));
     payload.insert("request_fingerprint".into(), fingerprint_or_null(&r.command));
     let targets = actor_targets(&r.command);
+    payload.insert("customer_trade_version".into(), json!(sk_economy::merchant_economy::CUSTOMER_TRADE_VERSION));
+    crate::merchants::opening_stock(&r.state, &merchant, &mut payload);
     r.events.push(event_from(&r.command, "MerchantPurchaseCompleted", Some(Value::Object(payload)), Some(&targets)));
     Ok(())
 }
@@ -182,8 +195,8 @@ pub fn purchase_merchant_service(r: &mut Resolve<'_>) -> Flow {
     let (actor, merchant) = parties(r);
     let (Some(actor), Some(merchant)) = (actor, merchant) else { return Err(missing("id")) };
     let Some(service) = find_merchant_service(Some(&merchant), r.command.get("service_id")).cloned() else { return Err(missing("service_id")) };
-    let reputation = json!(sk_society::reputation_policy::reputation_price_bps(&r.state, &field(&merchant, "id")));
-    let Some(quote) = quote_merchant_service(Some(&merchant), actor.get("id"), Some(&service), Some(&reputation)) else { return Err(missing("price_cp")) };
+    let reputation = json!(sk_society::reputation_policy::reputation_price_bps_for_actor(&r.state, &field(&merchant, "id"), &js::s(actor.get("id"))));
+    let Some(quote) = quote_merchant_service_for(&r.state, Some(&merchant), actor.get("id"), Some(&service), Some(&reputation)) else { return Err(missing("price_cp")) };
     let total = checked_transaction_total(quote.get("price_cp"), Some(&json!(1))).map_err(Interrupt::Rule)?;
     let balance_before = currency_to_copper(actor.get("currency"));
     let purse_before = normalize_merchant_purse_cp(merchant.get("purse_cp"), None);
@@ -208,6 +221,7 @@ pub fn purchase_merchant_service(r: &mut Resolve<'_>) -> Flow {
     payload.insert("economy_policy_id".into(), json!(ECONOMY_POLICY_ID));
     payload.insert("request_fingerprint".into(), fingerprint_or_null(&r.command));
     let targets = actor_targets(&r.command);
+    payload.insert("customer_trade_version".into(), json!(sk_economy::merchant_economy::CUSTOMER_TRADE_VERSION));
     r.events.push(event_from(&r.command, "MerchantServicePurchased", Some(Value::Object(payload)), Some(&targets)));
     Ok(())
 }
@@ -243,7 +257,7 @@ pub fn sell_item(r: &mut Resolve<'_>) -> Flow {
             })),
             Some(&targets),
         ));
-        let options = json!({ "wantedLevel": sk_society::law_and_order::wanted_level_here(&r.state), "itemId": js::string(r.command.get("item_id")) });
+        let options = json!({ "wantedLevel": sk_society::law_and_order::wanted_level_for_actor(&r.state, &js::s(r.command.get("actor_id"))), "itemId": js::string(r.command.get("item_id")) });
         if sk_society::underworld::fence_denunciation_for(&r.state, &field(&stance, "npc"), &options).is_some() {
             let targets = json!([js::string(Some(&merchant_id))]);
             r.events.push(event_from(
@@ -263,14 +277,14 @@ pub fn sell_item(r: &mut Resolve<'_>) -> Flow {
     let (Some(actor), Some(merchant)) = (actor, merchant) else { return Err(missing("id")) };
     let appraisal = trusted_item_appraisal_for(&r.state, actor.get("id"), item.as_ref());
     let merchant_id = field(&merchant, "id");
-    let reputation = json!(sk_society::reputation_policy::reputation_price_bps(&r.state, &merchant_id));
+    let reputation = json!(sk_society::reputation_policy::reputation_price_bps_for_actor(&r.state, &merchant_id, &js::s(actor.get("id"))));
     let stance = fence_stance_for(&r.state, Some(&merchant_id), item.as_ref());
-    let Some(quote) = quote_merchant_sell_unit(Some(&merchant), actor.get("id"), item.as_ref(), appraisal.as_ref(), Some(&reputation), stance.get("discountBps")) else { return Err(missing("unit_price_cp")) };
+    let Some(quote) = quote_merchant_sell_unit_for(&r.state, Some(&merchant), actor.get("id"), item.as_ref(), appraisal.as_ref(), Some(&reputation), stance.get("discountBps")) else { return Err(missing("unit_price_cp")) };
     let total = checked_transaction_total(quote.get("unit_price_cp"), r.command.get("quantity")).map_err(Interrupt::Rule)?;
     let Some(item) = item else { return Err(missing("id")) };
     let balance_before = currency_to_copper(actor.get("currency"));
     let purse_before = normalize_merchant_purse_cp(merchant.get("purse_cp"), None);
-    let catalog = resolve_catalog_price(Some(&item));
+    let catalog = trade_catalog_price(Some(&merchant), Some(&item));
     let key = inventory_stack_key(Some(&item));
     let stock: &[Value] = merchant.get("stock").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
     let matching = stock.iter().find(|entry| inventory_stack_key(Some(entry)) == key);
@@ -280,6 +294,8 @@ pub fn sell_item(r: &mut Resolve<'_>) -> Flow {
     };
     let mut source = crate::core::spread_value(Some(&item));
     source.insert("item_id".into(), field(&item, "id"));
+    // Прежняя цена покупки относится к стопке продавца, не к витрине.
+    source.shift_remove("purchase_unit_cp");
     let mut resale = inventory_item_from_stock(Some(&Value::Object(source)));
     resale["quantity"] = field(&r.command, "quantity");
     let mut payload = Map::new();
@@ -313,6 +329,7 @@ pub fn sell_item(r: &mut Resolve<'_>) -> Flow {
     payload.insert("policy_id".into(), json!(ECONOMY_POLICY_ID));
     payload.insert("request_fingerprint".into(), fingerprint_or_null(&r.command));
     let targets = actor_targets(&r.command);
+    crate::merchants::opening_stock(&r.state, &merchant, &mut payload);
     r.events.push(event_from(&r.command, "MerchantSaleCompleted", Some(Value::Object(payload)), Some(&targets)));
     Ok(())
 }
@@ -394,12 +411,32 @@ pub fn pickpocket_npc(r: &mut Resolve<'_>) -> Flow {
     let actor = player_actor(&r.state, r.command.get("actor_id")).cloned();
     let npc_id = declared.get("npc_id").cloned().unwrap_or(Value::Null);
     let npc_key = js::string(Some(&npc_id));
+    let world = declared["world"] == true;
+    if world {
+        if r.context.get("worldAssaultApproval").is_none() && r.context.get("scenarioHostilityVoters").is_none()
+            && crate::npc_item_events::party_member_ids(&r.state).len() > 1 {
+            return Err(crate::pause::rule("Нужно согласие отряда", "WORLD_ASSAULT_VOTERS_REQUIRED"));
+        }
+        if super::world_vote::request(r, &[json!({"id":npc_id})], &[])? {
+            return Ok(());
+        }
+    }
     let modifier = ability_modifier(actor.as_ref().and_then(|actor| actor.get("abilities")).and_then(|abilities| abilities.get(PICKPOCKET_ABILITY)))
         + crate::checks::skills::skill_proficiency_bonus(actor.as_ref(), PICKPOCKET_SKILL, Some(&r.state));
     let mut options = Map::new();
     options.insert("modifier".into(), json!(modifier));
     put(&mut options, "difficulty", declared.get("difficulty"));
     options.insert("purpose".into(), json!(format!("pickpocket:{npc_key}")));
+    if world {
+        let preview = crate::preview_checks::preview_d20_check(&r.state, &json!({
+            "actorId":r.command["actor_id"], "kind":"check", "skill":PICKPOCKET_SKILL,
+            "ability":PICKPOCKET_ABILITY,"difficulty":declared["difficulty"]
+        }))?;
+        let actor_id = js::s(r.command.get("actor_id"));
+        let unseen = !crate::geometry::stormberg::residents::sees_hand(&r.state, &actor_id, &npc_key);
+        options.insert("advantage".into(), json!(unseen || preview["advantage"] == true));
+        options.insert("disadvantage".into(), preview["disadvantage"].clone());
+    }
     put(&mut options, "actorId", r.command.get("actor_id"));
     options.insert("visibility".into(), r.command.get("visibility").filter(|value| !value.is_null()).cloned().unwrap_or_else(|| json!("party")));
     let options = Value::Object(options);
@@ -420,7 +457,7 @@ pub fn pickpocket_npc(r: &mut Resolve<'_>) -> Flow {
     r.events.push(event_from(
         &hidden,
         "ConditionAdded",
-        Some(json!({ "condition": pickpocket_spent_condition(Some(&npc_id)), "duration": "until-long-rest", "source_actor": field(&r.command, "actor_id") })),
+        Some(json!({ "condition": pickpocket_spent_condition(Some(&npc_id)), "duration": if world && roll["success"] == true { "until-removed" } else { "until-long-rest" }, "source_actor": field(&r.command, "actor_id") })),
         Some(&npc_targets),
     ));
     if js::truthy(roll.get("success")) {
@@ -445,7 +482,15 @@ pub fn pickpocket_npc(r: &mut Resolve<'_>) -> Flow {
         payload.insert("balance_before_cp".into(), json!(balance_before));
         payload.insert("balance_after_cp".into(), json!(balance_before + purse));
         payload.insert("currency_after".into(), copper_to_currency(Some(&json!(balance_before + purse))));
-        if let Some(item) = stolen {
+        if let Some(mut item) = stolen {
+            // При объединении стопок в сумке остаётся идентификатор прежней стопки.
+            let inventory = actor.as_ref().and_then(|a| a["inventory"].as_array());
+            if let Some(items) = inventory {
+                if let Some(index) = inventory_stack_index(items, &item) {
+                    item["id"] = items[index]["id"].clone();
+                }
+            }
+            payload.insert("theft_receipt_version".into(), json!(1));
             payload.insert("item".into(), item);
         }
         payload.insert("policy_id".into(), json!(PICKPOCKET_POLICY_ID));
@@ -459,6 +504,21 @@ pub fn pickpocket_npc(r: &mut Resolve<'_>) -> Flow {
     put(&mut payload, "hero_id", r.command.get("actor_id"));
     put(&mut payload, "crowd_label", declared.get("crowd_label"));
     payload.insert("policy_id".into(), json!(PICKPOCKET_POLICY_ID));
+    // В версии 2 журнал фиксирует отдельно тех, кто действительно видел обе стороны.
+    // Список хранится только в памяти мира, не в публичном результате броска.
+    payload.insert("schema_version".into(), json!(if world { 3 } else { 2 }));
+    if world {
+        let hero = js::s(r.command.get("actor_id"));
+        if sk_core::game::has_condition(&r.state, &hero, "hidden") {
+            r.events.push(event_from(&hidden, "ConditionRemoved", Some(json!({"condition":"hidden","reason":"pickpocket-noticed"})), Some(&actor_targets)));
+        }
+        use crate::geometry::stormberg::residents;
+        let mut witnesses: Vec<_> = residents::target(&r.state, &hero, &npc_key, 1.524)
+            .map(|npc| residents::pocket_observers(&r.state, &hero, npc))
+            .unwrap_or_default().into_iter().map(Value::String).collect();
+        witnesses.push(npc_id.clone());
+        payload.insert("witness_ids".into(), Value::Array(witnesses));
+    }
     r.events.push(event_from(&check_source, "NpcPickpocketNoticed", Some(Value::Object(payload)), Some(&npc_targets)));
     let options = json!({
         "npcId": npc_id,

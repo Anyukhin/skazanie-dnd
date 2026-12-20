@@ -26,10 +26,25 @@ mod campaign;
 mod character;
 mod combat_action;
 mod combat_lifecycle;
+mod crown_path;
+pub mod crown_trial;
+pub mod errands;
+pub mod city_jobs;
+pub mod road_events;
+pub(crate) mod road_fight;
+pub(crate) mod world_assault;
+pub(crate) mod world_weapon;
+mod world_vote;
+pub mod alarm;
+pub mod bandit_camp;
+pub mod fountain;
+pub mod city_justice;
 mod custom_image;
 mod dispatch;
 mod doors;
 mod end_turn;
+pub(crate) mod guard_inquiry;
+pub(crate) mod justice;
 mod items;
 pub mod kernel;
 mod monster;
@@ -37,17 +52,22 @@ mod movement;
 mod objects;
 pub mod opening_strike;
 pub mod post;
+pub mod camp;
 mod rest;
 pub mod resume;
 pub mod round_time;
 mod scenario;
 mod scene;
+mod barter;
+pub(crate) mod seating;
 mod society;
 pub mod spell;
 mod stranger;
 mod trade;
 pub mod vitals;
 pub mod world_time;
+mod world_travel;
+pub mod world_turns;
 
 pub use combat_action::awaken_candidates_for;
 pub use dispatch::RESOLVE_LABELS;
@@ -154,13 +174,20 @@ pub fn reaction_choices(raw: Option<&Value>, key_field: &str) -> IndexMap<String
 /// Прокси NPC сцены для заклинаний 2014 (13066–13075): видимый NPC без листа
 /// в бою получает в расчёте свой стат-блок. События сохраняют id NPC.
 fn push_npc_spell_proxies(state: &mut Value, input: &Value) -> Result<bool, Interrupt> {
-    if input.get("command_type").and_then(Value::as_str) != Some("CastSpell") || !sk_core::game::uses_2014(state) {
+    if !sk_core::game::uses_2014(state) {
         return Ok(false);
     }
-    let options = json!({ "rulesetId": "dnd_5e_2014" });
-    let spell = sk_combat_content::combat_spells::canonical_combat_spell_for(input.get("spell_id"), Some(&options));
-    if !sk_core::MechanicsSupport::is(spell.as_ref().and_then(|spell| spell.get("mechanicsSupport")), sk_core::MechanicsSupport::Verified) {
-        return Ok(false);
+    match input["command_type"].as_str() {
+        Some("CastSpell") => {
+            let options = json!({ "rulesetId": "dnd_5e_2014" });
+            let spell = sk_combat_content::combat_spells::canonical_combat_spell_for(input.get("spell_id"), Some(&options));
+            if !sk_core::MechanicsSupport::is(spell.as_ref().and_then(|spell| spell.get("mechanicsSupport")), sk_core::MechanicsSupport::Verified) {
+                return Ok(false);
+            }
+        }
+        Some("UseCombatAction") if input["action_id"] == "aura-of-vitality-heal"
+            && crate::spells::vitality::active(state, input.get("actor_id")) => {}
+        _ => return Ok(false),
     }
     let mut pushed = false;
     let ids = match input.get("target_ids").and_then(Value::as_array).filter(|ids| !ids.is_empty()) {
@@ -239,11 +266,11 @@ pub fn truce_broken_event(state: &Value, command: &Value, target_id: &Value, tru
 /// `resolveCommandInternal(input, rawState, { diceService, context })`.
 pub fn resolve_command_internal(input: &Value, raw_state: &Value, dice: &mut dyn RulesDice, context: &Context, uuid: Uuid<'_>) -> Result<Resolved, Interrupt> {
     let normalized = NormalizedState::normalize(raw_state)?;
-    resolve_command_internal_state(input, &normalized, dice, context, uuid)
+    resolve_command_internal_state(input, &normalized, dice, context, uuid, None)
 }
 
 /// [`resolve_command_internal`] над нормализованным состоянием.
-pub(crate) fn resolve_command_internal_state(input: &Value, normalized: &NormalizedState, dice: &mut dyn RulesDice, context: &Context, uuid: Uuid<'_>) -> Result<Resolved, Interrupt> {
+fn resolve_command_internal_state(input: &Value, normalized: &NormalizedState, dice: &mut dyn RulesDice, context: &Context, uuid: Uuid<'_>, projection: Option<&mut api::MoveProjection<'_>>) -> Result<Resolved, Interrupt> {
     let depth = context.resolve_depth().max(0);
     let context = context.with("__resolve_depth", Value::from(depth + 1));
     let recording = Recording::new(dice);
@@ -279,8 +306,9 @@ pub(crate) fn resolve_command_internal_state(input: &Value, normalized: &Normali
         projector,
     };
     r.append_truce_broken();
+    spell::summon::activate_weapon(&mut r);
     dispatch::dispatch(&mut r)?;
-    post::finish(r)
+    post::finish_step(r, projection)
 }
 
 impl Resolve<'_> {

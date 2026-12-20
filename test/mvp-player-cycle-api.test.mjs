@@ -693,18 +693,35 @@ async function runMvpScenario(t) {
             combatEvents.push(...(moved.body.mechanics ?? []))
             battleState = moved.body.authoritative_state
             target = await nearestEnemy(battleState, actorId)
+            // У крупной цели центр смещён относительно соседней клетки.
+            // После обхода препятствий подходим на 30 см ближе к её краю.
+            if (target?.distance === 5 && path.length <= availableSteps) {
+              const cells = await footprintCellsFor(target.enemy, await actorPosition(battleState, target.enemy.id))
+              const edge = cells.find(cell => Math.abs(cell.x - to.x) + Math.abs(cell.y - to.y) === 1)
+              if (cells.length > 1 && edge) {
+                const close = await playerCommand(server.baseUrl, actorCookie, 'player-close-' + (++commandIndex), {
+                  command_type: 'MoveActor', actor_id: actorId, to,
+                  combat_point: {
+                    x: to.x * 1.524 + (edge.x - to.x) * 0.3,
+                    z: to.y * 1.524 + (edge.y - to.y) * 0.3,
+                  },
+                })
+                assert.equal(close.status, 200, close.text)
+                combatEvents.push(...(close.body.mechanics ?? []))
+                battleState = close.body.authoritative_state
+              }
+            }
           } else {
-            // The step count above is a client-side guess and is not
-            // authoritative: the server routes around creatures that moved in
-            // between, and charges extra for crawling, difficult terrain and
-            // reduced speed.  Both refusals below are the server correctly
-            // rejecting that guess; neither may change the state.
+            // Путь по клеткам лишь оценка. Из смещённой позиции сервер
+            // проверяет реальный отрезок до цели, препятствия и остаток скорости.
             assert.ok(
-              ['INVALID_DESTINATION', 'SPEED_EXCEEDED', 'PATH_BLOCKED'].includes(moved.body.code),
+              ['INVALID_DESTINATION', 'SPEED_EXCEEDED', 'PATH_BLOCKED', 'WALK_BLOCKED'].includes(moved.body.code),
               `неожиданный отказ на перемещение: ${moved.text}`,
             )
             const afterRefusal = await request(server.baseUrl, '/api/rooms/PLAYER-MVP', { cookie: actorCookie })
             assert.equal(afterRefusal.status, 200, afterRefusal.text)
+            assert.deepEqual(afterRefusal.body.state.mechanics.positions[actorId]?.combat_point,
+              battleState.mechanics.positions[actorId]?.combat_point, 'отказ не меняет точку внутри клетки')
             assert.deepEqual(
               await actorPosition(afterRefusal.body.state, actorId),
               await actorPosition(battleState, actorId),

@@ -170,7 +170,13 @@ fn farthest_reachable_destination(state: &Value, enemy_id: &str) -> Option<Point
             .into_iter()
             .fold(f64::INFINITY, |a, b| if a.is_nan() || b.is_nan() { f64::NAN } else { a.min(b) });
         let score = hero_distance * 100.0 + route.len() as f64 * 4.0 - edge;
-        if best.as_ref().is_none_or(|(best_score, _)| score > *best_score) {
+        // Сглаженный маршрут может пересечь союзника и оказаться дороже
+        // пути по клеткам. Проверяем итоговую цену перед выбором отступления.
+        if best.as_ref().is_none_or(|(best_score, _)| score > *best_score)
+            && (!sk_core::game::combat_active(state)
+                || sk_rules::geometry::walk::combat::planned_cost(state, enemy_id, &route)
+                    .is_some_and(|price| price <= budget))
+        {
             best = Some((score, destination));
         }
     }

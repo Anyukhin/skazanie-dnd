@@ -257,7 +257,8 @@ fn first_active_quest(state: &Value) -> Option<&Value> {
 fn first_available_npc(state: &Value) -> Option<&Value> {
     let location = text::lower(&clean(path(Some(state), &["scene", "location"]), 180));
     array(path(Some(state), &["social", "npcs"])).iter().find(|npc| {
-        !js::is_false(get(Some(npc), "available"))
+        !sk_social::npc_social::background_resident(npc)
+            && !js::is_false(get(Some(npc), "available"))
             && (!js::truthy(get(Some(npc), "location")) || location.is_empty() || text::lower(&clean(get(Some(npc), "location"), 180)) == location)
     })
 }
@@ -452,7 +453,7 @@ pub fn public_director_brief(state: &Value, player_action: &str, contract_versio
     let npc_candidates: Vec<&Value> = array(social.get("npcs"))
         .iter()
         .filter(|npc| {
-            if js::is_false(get(Some(npc), "available")) {
+            if sk_social::npc_social::background_resident(npc) || js::is_false(get(Some(npc), "available")) {
                 return false;
             }
             let npc_location_id = clean(coalesce(get(Some(npc), "location_id"), get(Some(npc), "locationId")), 120);

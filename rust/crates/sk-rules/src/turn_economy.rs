@@ -101,6 +101,9 @@ pub fn loading_resource_for_command(command: &Value, context: &crate::context::C
     if sk_core::js::is_true(command.get("reaction_attack")) || context.is_true("reactionResolution") {
         return "reaction";
     }
+    if command["great_weapon_bonus"] == true {
+        return "bonus_action";
+    }
     let from_payload = payload.and_then(|p| p.get("loading_action_type")).filter(|value| !value.is_null());
     declared_loading_resource(from_payload.or(context.loading_action_type.as_ref()))
 }
@@ -280,6 +283,7 @@ fn weapon_attacks_per_action(actor: Option<&Value>) -> f64 {
 /// `allowedWeaponAttacks(state, actor, id)`: мультиатака стат-блока или
 /// «Дополнительная атака» героя, с «Ускорением» — на одну больше.
 pub fn allowed_weapon_attacks(state: &Value, actor: Option<&Value>, id: &str) -> i64 {
+    if crate::spells::polymorph::active(state, id) { return 1; }
     let monster = match monster_trait_for(actor, "multiattack") {
         Some(multiattack) => {
             let action_count = multiattack_action_count(multiattack);
@@ -349,6 +353,15 @@ pub fn apply_versioned_attack_economy(state: &mut Value, actor_id: Option<&str>,
             let extra = (safe_int(economy.get("extra_actions"), 0) - 1).max(0);
             economy["extra_actions"] = Value::from(extra);
             remove_keys(&mut economy, &["extra_action_kind", "extra_action_limit"]);
+        }
+    }
+    if let Some(valid) = payload["polearm_attack_v1"].as_bool() {
+        if valid && (boundary == "start" || previous["polearm_item_id"] == payload["item_id"]) {
+            economy["polearm_item_id"] = payload["item_id"].clone();
+            economy["polearm_ability"] = payload["attack_ability"].clone();
+            economy["polearm_mode"] = payload["attack_mode"].clone();
+        } else {
+            remove_keys(&mut economy, &["polearm_item_id", "polearm_ability", "polearm_mode"]);
         }
     }
     let used = safe_int(economy.get("attacks_used"), 0).max(0) + 1;
@@ -443,6 +456,7 @@ pub fn spend_versioned_attack_replacement(state: &mut Value, id: &str) {
             "loading_weapon_item_ids": current.loading,
         }),
     );
+    remove_keys(&mut next, &["polearm_item_id", "polearm_ability", "polearm_mode"]);
     if current.kind != "normal" && used >= current.limit {
         let mut pending = pending_frames(&economy);
         let extra_actions = (safe_int(economy.get("extra_actions"), 0) - 1).max(0);

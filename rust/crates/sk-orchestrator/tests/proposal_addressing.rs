@@ -164,6 +164,12 @@ fn balance(table: &Table) -> i64 {
 fn ask_with_money(npc: Option<&str>, words: &str) -> (Table, Value) {
     let mut state = prologue();
     state["players"][0]["currency"] = json!({ "gold": 20, "silver": 0, "copper": 0, "platinum": 0 });
+    if npc == Some("astohan-mira") {
+        // Условное предложение из окна беседы произносится рядом с Мирой.
+        state["players"][0]["x"] = json!(14);
+        state["players"][0]["y"] = json!(8);
+        state["mechanics"]["positions"][HERO] = json!({ "x": 14, "y": 8 });
+    }
     let table = table_with(state);
     let (_, state) = head(&table);
     let fields = json!({

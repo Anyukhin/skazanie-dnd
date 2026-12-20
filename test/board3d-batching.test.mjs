@@ -1,40 +1,14 @@
 import assert from 'node:assert/strict'
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { spawnSync } from 'node:child_process'
-import { join } from 'node:path'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { compileClientModules } from './kit/client-ts.mjs'
 import test from 'node:test'
 
 import { buildThemedScene } from '../server/scene-themes.mjs'
 import { createInteriorModel, disposeInteriorModel, mergeStaticInteriorMeshes } from '../tools/build-interior-models.mjs'
 
-const root = fileURLToPath(new URL('..', import.meta.url))
-mkdirSync(join(root, 'tmp'), { recursive: true })
-const buildDir = mkdtempSync(join(root, 'tmp', 'board3d-batching-'))
-const outputDir = join(buildDir, 'src')
-mkdirSync(outputDir, { recursive: true })
-mkdirSync(join(buildDir, 'server'), { recursive: true })
-copyFileSync(join(root, 'server', 'circular-area-geometry.mjs'), join(buildDir, 'server', 'circular-area-geometry.mjs'))
-const compiler = fileURLToPath(new URL('../node_modules/typescript/bin/tsc', import.meta.url))
-const sources = ['../src/board3d-batching.ts', '../src/board3d-props.ts', '../src/board-render.ts']
-  .map((relative) => fileURLToPath(new URL(relative, import.meta.url)))
-const compiled = spawnSync(process.execPath, [
-  compiler, '--ignoreConfig', '--target', 'ES2022', '--module', 'ESNext', '--moduleResolution', 'Bundler',
-  '--lib', 'ES2022,DOM', '--strict', '--skipLibCheck', '--rootDir', root, '--outDir', buildDir, ...sources,
-], { encoding: 'utf8' })
-assert.equal(compiled.status, 0, compiled.stderr || compiled.stdout)
-for (const name of readdirSync(outputDir)) {
-  const path = join(outputDir, name)
-  if (statSync(path).isDirectory() || !name.endsWith('.js')) continue
-  const source = readFileSync(path, 'utf8').replace(/(from\s+["'])(\.\/[^"']+)(["'])/g, '$1$2.mjs$3')
-  writeFileSync(path, source)
-  renameSync(path, path.replace(/\.js$/u, '.mjs'))
-}
-const batch = await import(pathToFileURL(join(outputDir, 'board3d-batching.mjs')).href)
-const props3d = await import(pathToFileURL(join(outputDir, 'board3d-props.mjs')).href)
-const render = await import(pathToFileURL(join(outputDir, 'board-render.mjs')).href)
+const { modules: [batch, props3d, render] } = await compileClientModules([
+  'src/board3d-batching.ts', 'src/board3d-props.ts', 'src/board-render.ts',
+])
 const THREE = await import('three')
-process.on('exit', () => rmSync(buildDir, { recursive: true, force: true }))
 
 function visibleIn(rootGroup, object) {
   for (let current = object; current && current !== rootGroup; current = current.parent) if (!current.visible) return false
@@ -103,6 +77,55 @@ test('batch сохраняет матрицы мира и пропускает �
   assert.equal(geometryDisposals, 0, 'batch не владеет общей геометрией')
   assert.equal(materialDisposals, 0, 'batch не владеет общим материалом')
   assert.equal(result.batches[0].parent, null)
+})
+
+test('камера отсекает только целиком скрытые экземпляры, сохраняя все тени и исходный порядок', () => {
+  const root = new THREE.Group()
+  root.position.x = 8
+  const geometry = new THREE.BoxGeometry(1, 1, 1)
+  const material = new THREE.MeshStandardMaterial()
+  for (const x of [-10, 0, 10, 1.4]) {
+    const mesh = new THREE.Mesh(geometry, material)
+    mesh.castShadow = true
+    mesh.position.x = x
+    root.add(mesh)
+  }
+  const built = batch.batchEnvironmentMeshes(root)
+  const [mesh] = built.batches
+  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 100)
+  const positions = () => Array.from({ length: mesh.count }, (_, index) => {
+    const matrix = new THREE.Matrix4()
+    mesh.getMatrixAt(index, matrix)
+    return Number(matrix.elements[12].toFixed(2))
+  })
+  const frame = x => {
+    camera.position.set(x, 0, 10)
+    built.updateVisibility(camera)
+    assert.deepEqual(positions().sort((a, b) => a - b), [-10, 0, 1.4, 10], 'полный набор в проходе света')
+    mesh.onBeforeRender()
+    const visible = positions()
+    mesh.onAfterRender()
+    assert.equal(mesh.count, 4)
+    return visible
+  }
+  try {
+    assert.deepEqual(frame(8), [0, 1.4], 'центр за границей, край в кадре')
+    const version = mesh.instanceMatrix.version
+    assert.deepEqual(frame(8.1), [0, 1.4])
+    assert.equal(mesh.instanceMatrix.version, version, 'состав не менялся, повторной загрузки нет')
+    assert.deepEqual(frame(-2), [-10])
+    assert.deepEqual(frame(50), [])
+    assert.deepEqual(frame(18), [10])
+    root.position.x = 18
+    assert.deepEqual(frame(18), [0, 1.4], 'положение партии учитывается даже при неподвижной камере')
+    camera.zoom = .05
+    camera.updateProjectionMatrix()
+    assert.deepEqual(frame(18), [-10, 0, 10, 1.4])
+  } finally {
+    built.dispose()
+    geometry.dispose()
+    material.dispose()
+  }
 })
 
 test('batch не извлекает дочерние meshes из animated GLB hinge-группы', () => {

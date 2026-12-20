@@ -1,0 +1,53 @@
+.server-column .situational-overlay:has(.guard-inquiry) { animation: none; background: var(--panel); }
+.guard-inquiry { display: grid; gap: 12px; color: var(--text); font: var(--fs-md)/1.44 var(--f-serif); overflow-wrap: anywhere; }
+.guard-inquiry p, .guard-inquiry blockquote { margin: 0; }
+.guard-inquiry > header small, .guard-inquiry blockquote strong { color: var(--acc2); }
+.guard-inquiry > header strong { color: var(--text); }
+.guard-inquiry blockquote { padding: 2px 0 2px 12px; border-left: 2px solid var(--line2); }
+.guard-inquiry form, .guard-inquiry label { display: grid; gap: 7px; }
+.guard-inquiry label { color: var(--acc2); font: 600 var(--fs-sm) var(--f-ui); }
+.guard-inquiry textarea { width: 100%; padding: 9px; resize: vertical; color: var(--text); border: 1px solid var(--line2); background: var(--well); font: var(--fs-md)/1.4 var(--f-ui); }
+.guard-inquiry textarea:focus-visible { outline: 2px solid var(--acc2); outline-offset: 1px; }
+.guard-inquiry-flight { display: grid; gap: 9px; padding-top: 12px; border-top: 1px solid var(--line); font: var(--fs-sm)/1.4 var(--f-ui); color: var(--muted); }
+.guard-inquiry-flight button { justify-self: start; }
+.guard-terms, .guard-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+.guard-terms { justify-content: space-between; padding-block: 6px; border-block: 1px solid var(--line); font: var(--fs-sm) var(--f-ui); }
+.guard-terms b, .guard-evidence strong, .guard-confirm p { color: var(--acc2); }
+.guard-actions small { flex: 1 0 100%; color: var(--text2); font: var(--fs-sm)/1.35 var(--f-ui); }
+.guard-actions button { min-width: 0; white-space: normal; }
+.guard-evidence ul { margin: 3px 0 0; padding-left: 20px; }
+.guard-panel.guard-inquiry { background: var(--panel); border-color: var(--frame); border-radius: 0; }
+.city-justice .guard-panel.guard-inquiry { padding: 0; border: 0; background: transparent; }
+.guard-confirm { display: grid; gap: 10px; }
+.guard-inquiry [role="alert"] { color: var(--acc2); }
+@media (max-height: 800px), (max-width: 760px) {
+  .guard-inquiry { gap: 6px; line-height: 1.32; }
+  .guard-inquiry > header span { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+  .guard-inquiry > header small { order: 1; }
+  .guard-inquiry blockquote strong { margin-right: 6px; }
+  .guard-inquiry blockquote p { display: inline; }
+  .guard-inquiry form, .guard-inquiry label { gap: 5px; }
+  .guard-inquiry textarea { height: 3.8em; padding: 6px 9px; }
+  .guard-inquiry-flight { padding-top: 8px; gap: 6px; }
+}
+.guard-inquiry[data-phase="inquiry"] { gap: 8px; }
+.guard-inquiry[data-phase="inquiry"] textarea { height: 3.8em; padding: 6px 9px; }
+.guard-inquiry[data-phase="inquiry"] blockquote strong { margin-right: 6px; }
+.guard-inquiry[data-phase="inquiry"] blockquote p { display: inline; }
+.guard-inquiry .guard-testimony { display: grid; gap: 7px; font-size: calc(17px * var(--hud-text-scale, 1)); }
+.guard-inquiry .guard-testimony blockquote { background: #e8d6b3; color: #2c2015; padding: 9px 12px; border-left: 3px solid #b78a54; }
+.guard-inquiry .guard-testimony strong { color: #67411c; }
+.guard-inquiry .guard-evidence { padding: 8px 12px; border-left: 3px solid var(--acc); background: var(--well); }
+.guard-inquiry .guard-result { color: var(--text); font-weight: 600; }
+.guard-inquiry label, .guard-inquiry textarea { min-width: 0; box-sizing: border-box; }
+.guard-inquiry[data-phase="inquiry"] .guard-inquiry-flight { grid-template-columns: minmax(0,1fr) auto; align-items: center; padding-top: 8px; }
+.guard-inquiry[data-phase="inquiry"] .guard-inquiry-flight strong { grid-column: 1 / -1; }
+@media (max-height: 800px), (max-width: 760px) {
+  .server-column .situational-overlay:has(.guard-inquiry) { inset-block: 5px; }
+  .server-column .situational-overlay:has(.guard-inquiry) > header { padding-block: 4px; }
+  .guard-inquiry[data-phase="inquiry"] { gap: 5px; }
+  .guard-inquiry[data-phase="inquiry"] form { grid-template-columns: minmax(0,1fr) auto; align-items: end; gap: 7px; }
+  .guard-inquiry[data-phase="inquiry"] form button { min-height: 3.8em; }
+  .guard-inquiry[data-phase="inquiry"] .guard-actions { gap: 4px; }
+  .guard-inquiry[data-phase="inquiry"] .guard-terms { padding-block: 3px; }
+}

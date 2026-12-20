@@ -1,10 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
 import { RotateCcw } from 'lucide-react'
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import {
   actorFigureHeight,
-  availableActorModels,
   createActorModel,
   DEFAULT_ACTOR_MODEL_MANIFEST,
   loadActorModelManifest,
@@ -37,41 +36,11 @@ type PreviewRuntime = {
 
 type PreviewStatus = 'loading' | 'ready' | 'fallback' | 'error' | 'equipment-error' | 'unavailable'
 
-const MODEL_STORAGE_PREFIX = 'skazanie-3d-models:'
-/**
- * Пустой ключ — «по персонажу»: каталог сам выбирает фигуру по классу героя,
- * как на доске. Прежде здесь по умолчанию стоял путник, и примерка показывала
- * не ту фигуру, что видят игроки.
- */
-const DEFAULT_MODEL_KEY = ''
-const AUTO_CHOICE = { key: DEFAULT_MODEL_KEY, label: 'По персонажу' }
-const FALLBACK_CHOICES = [AUTO_CHOICE]
-
-function readStoredModel(storageKey: string, actorId: string): string {
-  try {
-    const value = JSON.parse(window.localStorage.getItem(storageKey) ?? '{}') as Record<string, unknown>
-    return typeof value[actorId] === 'string' ? value[actorId] : DEFAULT_MODEL_KEY
-  } catch {
-    return DEFAULT_MODEL_KEY
-  }
-}
-
-function writeStoredModel(storageKey: string, actorId: string, modelKey: string) {
-  try {
-    const value = JSON.parse(window.localStorage.getItem(storageKey) ?? '{}') as Record<string, unknown>
-    value[actorId] = modelKey
-    window.localStorage.setItem(storageKey, JSON.stringify(value))
-  } catch {
-    // Недоступное хранилище не должно ломать примерку в текущем окне.
-  }
-}
-
-function previewModelInput(player: Player, modelKey: string, appearance?: ActorAppearance) {
+function previewModelInput(player: Player, appearance?: ActorAppearance) {
   return {
     id: `equipment-preview:${player.id}`,
     label: player.character || 'Герой',
     kind: 'hero' as const,
-    modelKey,
     archetype: player.characterClass ?? player.role ?? 'fighter',
     species: player.species,
     color: player.color,
@@ -83,17 +52,9 @@ function disposeModel(model: ActorModel | undefined) {
   model?.dispose()
 }
 
-function modelChoices(manifest: ActorModelManifest | null) {
-  if (!manifest) return FALLBACK_CHOICES
-  const choices = availableActorModels(manifest)
-    .map((choice) => ({ key: choice.key, label: choice.label }))
-  return [AUTO_CHOICE, ...choices]
-}
-
 function useEquipmentPreviewRuntime(
   host: RefObject<HTMLDivElement | null>,
   player: Player,
-  modelKey: string,
   appearanceRef: { current: ActorAppearance | undefined },
   manifest: ActorModelManifest | null,
   setStatus: (status: PreviewStatus) => void,
@@ -101,16 +62,16 @@ function useEquipmentPreviewRuntime(
   equipmentBase: boolean,
 ) {
   const runtimeRef = useRef<PreviewRuntime | null>(null)
-  const previewInputRef = useRef({ player, modelKey, manifest })
-  previewInputRef.current = { player, modelKey, manifest }
+  const previewInputRef = useRef({ player, manifest })
+  previewInputRef.current = { player, manifest }
   const appearance = appearanceRef.current
-  const defaultProfile = modelKey ? undefined : appearance?.profile
-  const defaultStature = !modelKey && appearance?.version === 2 ? appearance.stature : undefined
+  const defaultProfile = appearance?.profile
+  const defaultStature = appearance?.version === 2 ? appearance.stature : undefined
   const figureIdentity = JSON.stringify({
     player: [player.id, player.character, player.characterClass, player.role, player.color, player.species],
-    modelKey,
     profile: defaultProfile,
     stature: defaultStature,
+    customization: appearance?.customization,
     equipmentBase,
     catalog: manifest ? 'loaded' : 'default',
   })
@@ -120,7 +81,9 @@ function useEquipmentPreviewRuntime(
   // а не только перевешивает экипировку на прежнюю основу.
   useEffect(() => {
     const element = host.current
-    if (!element) return undefined
+    // Временная основа без каталога не знает скелета героя. Не показываем
+    // на ней части доспеха перед загрузкой настоящей фигуры.
+    if (!element || !manifest) return undefined
     let disposed = false
     const scene = new THREE.Scene()
     // Холст прозрачный: под фигурой — свет панели куклы, а не тёмный прямоугольник.
@@ -269,16 +232,20 @@ function useEquipmentPreviewRuntime(
       loadingIdentity = identity
       try {
         const current = previewInputRef.current
-        const input = previewModelInput(current.player, current.modelKey, appearanceRef.current)
+        const input = previewModelInput(current.player, appearanceRef.current)
         const catalog = current.manifest ?? DEFAULT_ACTOR_MODEL_MANIFEST
-        const height = current.modelKey ? PREVIEW_HEIGHT : actorFigureHeight(input, resolveModelProfile(input, catalog), 1, PREVIEW_HEIGHT)
+        const height = actorFigureHeight(input, resolveModelProfile(input, catalog), 1, PREVIEW_HEIGHT)
         const loaded = await createActorModel(input, { manifest: catalog, height, signal: currentAbort.signal })
+        await loaded.equipmentReady
         if (disposed || currentAbort.signal.aborted) {
           disposeModel(loaded)
           return
         }
         loaded.setPose('idle', 0)
         replacePreviewModel(runtime, loaded)
+        // Подставка под обеими парами копыт, центр смещён к крупу.
+        ground.scale.y = loaded.userData.quadruped ? 1.65 : 1
+        ground.position.z = loaded.userData.quadruped ? -.42 * loaded.scale.y : 0
         runtime.modelIdentity = identity
         modelAbort = undefined
         loadingIdentity = undefined
@@ -325,7 +292,7 @@ function useEquipmentPreviewRuntime(
       element.replaceChildren()
       runtimeRef.current = null
     }
-  }, [host, onModelReady])
+  }, [host, manifest, onModelReady])
 
   useEffect(() => {
     runtimeRef.current?.replaceModel(figureIdentity)
@@ -337,35 +304,26 @@ function useEquipmentPreviewRuntime(
 /**
  * Сцена куклы героя: 3D-фигурка с надетыми вещами. Слоты, сводка и сумка
  * живут вокруг неё во вкладке «Вещи»; здесь только холст, состояние загрузки
- * и два зрительских переключателя — вид и основа фигурки.
+ * и сброс камеры. Внешность берётся из листа героя.
  */
 export function EquipmentStage({ player, campaignId = '', appearance }: { player: Player; campaignId?: string; appearance?: ActorAppearance }) {
   const host = useRef<HTMLDivElement>(null)
   const appearanceRef = useRef<ActorAppearance | undefined>(appearance)
   appearanceRef.current = appearance
   const [manifest, setManifest] = useState<ActorModelManifest | null>(null)
-  const [modelKey, setModelKey] = useState(DEFAULT_MODEL_KEY)
   const [status, setStatus] = useState<PreviewStatus>('loading')
   const [modelRevision, setModelRevision] = useState(0)
-  const storageKey = `${MODEL_STORAGE_PREFIX}${campaignId}`
-  const choices = useMemo(() => modelChoices(manifest), [manifest])
-  const validModelKey = choices.some((choice) => choice.key === modelKey) ? modelKey : DEFAULT_MODEL_KEY
-
-  useEffect(() => {
-    setModelKey(readStoredModel(storageKey, player.id))
-  }, [player.id, storageKey])
-
   useEffect(() => {
     const controller = new AbortController()
     void loadActorModelManifest({ signal: controller.signal }).then((value) => setManifest(value)).catch(() => {
-      if (!controller.signal.aborted) setManifest(null)
+      if (!controller.signal.aborted) setManifest(DEFAULT_ACTOR_MODEL_MANIFEST)
     })
     return () => controller.abort()
   }, [campaignId])
 
   const onModelReady = useCallback(() => setModelRevision((value) => value + 1), [])
   const equipmentBase = appearance?.version === 2
-  const runtimeRef = useEquipmentPreviewRuntime(host, player, validModelKey, appearanceRef, manifest, setStatus, onModelReady, equipmentBase)
+  const runtimeRef = useEquipmentPreviewRuntime(host, player, appearanceRef, manifest, setStatus, onModelReady, equipmentBase)
 
   const appearanceKey = JSON.stringify(appearance ?? null)
   useEffect(() => {
@@ -385,16 +343,11 @@ export function EquipmentStage({ player, campaignId = '', appearance }: { player
     return undefined
   }, [appearanceKey, modelRevision, runtimeRef])
 
-  const selectModel = (next: string) => {
-    if (!choices.some((choice) => choice.key === next)) return
-    setModelKey(next)
-    writeStoredModel(storageKey, player.id, next)
-  }
   const resetView = () => {
     runtimeRef.current?.controls.reset()
     host.current?.querySelector<HTMLElement>('.equipment-preview-canvas')?.focus()
   }
-  const beastBase = manifest?.models.find((entry) => entry.key === validModelKey)?.profile === 'beast'
+  const beastBase = appearance?.profile === 'beast'
   const overlay = status === 'loading' ? 'Загрузка фигуры…'
     : status === 'error' ? 'Фигура не загрузилась'
       : status === 'unavailable' ? '3D-просмотр недоступен в этом браузере'
@@ -407,9 +360,6 @@ export function EquipmentStage({ player, campaignId = '', appearance }: { player
     {overlay && <div className={`paperdoll-stage-note${status === 'loading' || status === 'error' || status === 'unavailable' ? ' is-blocking' : ''}`} role="status">{overlay}</div>}
     <div className="paperdoll-stage-tools">
       <button type="button" onClick={resetView} aria-label="Вернуть вид на фигуру" title="Вернуть вид"><RotateCcw size={14} /></button>
-      <select value={validModelKey} onChange={(event) => selectModel(event.target.value)} aria-label="Фигура героя">
-        {choices.map((choice) => <option key={choice.key} value={choice.key}>{choice.key === DEFAULT_MODEL_KEY ? 'Фигура по классу' : choice.label}</option>)}
-      </select>
     </div>
   </div>
 }

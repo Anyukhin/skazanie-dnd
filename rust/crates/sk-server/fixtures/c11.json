@@ -1,6 +1,6 @@
 {
   "format": "skazanie.golden/1",
-  "scenario": "решения отряда и задания: отказ и принятие задания, голоса с кворумом по присутствию, гонка повтора, истечение, общий бросок",
+  "scenario": "решения отряда и задания: отказ и принятие задания, единогласие по составу при открытии, гонка повтора, истечение, общий бросок",
   "exchanges": [
     {
       "as": "anon",
@@ -1573,7 +1573,7 @@
       "body_norm": {
         "version": 2,
         "updatedAt": "<time>",
-        "state": "<sha256:6848334f5d5b80a710d3f653d26199af3585a19620884b0ea07582380967855c:30076>"
+        "state": "<sha256:7f7002ffcbc49b13753c781607f13e904a8560e379027482e63cd09c5e9c9dfc:30099>"
       }
     },
     {
@@ -1590,7 +1590,7 @@
       "body_norm": {
         "version": 2,
         "updatedAt": "<time>",
-        "state": "<sha256:6848334f5d5b80a710d3f653d26199af3585a19620884b0ea07582380967855c:30076>"
+        "state": "<sha256:7f7002ffcbc49b13753c781607f13e904a8560e379027482e63cd09c5e9c9dfc:30099>"
       }
     },
     {
@@ -1801,7 +1801,7 @@
       "status": 200,
       "body_norm": {
         "version": 2,
-        "state": "<sha256:af7d5f4664b50e30085d77c84a6fdb23dac6e29fef45b909110319b98d6fcd69:30095>",
+        "state": "<sha256:7ba1ec9c33f74eacb3bd55863a6ff75e8f377146566bb8ae0b65055219dda455:30118>",
         "updatedAt": "<time>"
       }
     },
@@ -1829,7 +1829,7 @@
           "body_norm": {
             "version": 3,
             "updatedAt": "<time>",
-            "state": "<sha256:95edffd8a2734142818fd51b154d2e857c0316fca5270ef2cbafd2ab6940a5b2:30115>",
+            "state": "<sha256:3c27c25824808806cbbe2719055b34cb0a338bc1f6beaa0467669dfa68f6dcfe:30138>",
             "mechanics": [
               {
                 "event_type": "PartyVoteCast",
@@ -1881,7 +1881,7 @@
           "body_norm": {
             "version": 3,
             "updatedAt": "<time>",
-            "state": "<sha256:95edffd8a2734142818fd51b154d2e857c0316fca5270ef2cbafd2ab6940a5b2:30115>",
+            "state": "<sha256:3c27c25824808806cbbe2719055b34cb0a338bc1f6beaa0467669dfa68f6dcfe:30138>",
             "mechanics": [
               {
                 "event_type": "PartyVoteCast",
@@ -2213,7 +2213,7 @@
       "body_norm": {
         "version": 6,
         "updatedAt": "<time>",
-        "state": "<sha256:44e36086dc69aeb0aefd23566597bc7ee8ce9234216c00f16a157365f51f50ee:30356>"
+        "state": "<sha256:967e25ae0e7d836878bb628c8948587eac4a61df7776a7c4ef7411517e0bd72d:30379>"
       }
     },
     {
@@ -2230,7 +2230,7 @@
       "body_norm": {
         "version": 7,
         "updatedAt": "<time>",
-        "state": "<sha256:62d4e3ac3c949c52482877ac4be0927919d07a547eafbde109c49f0d856003ab:30381>",
+        "state": "<sha256:8938f151b1bcd418854c26485d4454282fa23cd31e7d2b52cc6730f9b8337a18:29538>",
         "mechanics": [
           {
             "event_type": "PartyDecisionAbstained",
@@ -2253,7 +2253,7 @@
               "active_voter_ids": [
                 "<voter:owner>"
               ],
-              "required_votes": 1,
+              "required_votes": 2,
               "interaction_id": "quest-fccbaf9c2e1bc423100f9884",
               "hero_id": "hero-two",
               "voter_id": "<voter:guest>",
@@ -2275,9 +2275,45 @@
             "state_version_before": 7,
             "state_version_after": 8,
             "created_at": "<time>"
+          },
+          {
+            "event_type": "PartyDecisionConsumed",
+            "actor_id": null,
+            "visibility": "party",
+            "target_ids": [
+              "hero-one",
+              "hero-two"
+            ],
+            "source_rule_ids": [],
+            "payload": {
+              "eligible_hero_ids": [
+                "hero-one",
+                "hero-two"
+              ],
+              "eligible_voter_ids": [
+                "<voter:owner>",
+                "<voter:guest>"
+              ],
+              "active_voter_ids": [
+                "<voter:owner>"
+              ],
+              "required_votes": 2,
+              "interaction_id": "quest-fccbaf9c2e1bc423100f9884",
+              "reason": "quorum_not_reached",
+              "quest_id": "quest:offer"
+            },
+            "campaign_id": "PARTY-1",
+            "event_id": "<uuid>",
+            "command_id": "v-3",
+            "idempotency_key": "v-3",
+            "reducer_version": 15,
+            "ruling_id": null,
+            "state_version_before": 8,
+            "state_version_after": 9,
+            "created_at": "<time>"
           }
         ],
-        "state_version": 8
+        "state_version": 9
       }
     },
     {
@@ -2294,7 +2330,7 @@
       "body_norm": {
         "version": 7,
         "updatedAt": "<time>",
-        "state": "<sha256:62d4e3ac3c949c52482877ac4be0927919d07a547eafbde109c49f0d856003ab:30381>",
+        "state": "<sha256:8938f151b1bcd418854c26485d4454282fa23cd31e7d2b52cc6730f9b8337a18:29538>",
         "mechanics": [
           {
             "event_type": "PartyDecisionAbstained",
@@ -2317,7 +2353,7 @@
               "active_voter_ids": [
                 "<voter:owner>"
               ],
-              "required_votes": 1,
+              "required_votes": 2,
               "interaction_id": "quest-fccbaf9c2e1bc423100f9884",
               "hero_id": "hero-two",
               "voter_id": "<voter:guest>",
@@ -2339,9 +2375,45 @@
             "state_version_before": 7,
             "state_version_after": 8,
             "created_at": "<time>"
+          },
+          {
+            "event_type": "PartyDecisionConsumed",
+            "actor_id": null,
+            "visibility": "party",
+            "target_ids": [
+              "hero-one",
+              "hero-two"
+            ],
+            "source_rule_ids": [],
+            "payload": {
+              "eligible_hero_ids": [
+                "hero-one",
+                "hero-two"
+              ],
+              "eligible_voter_ids": [
+                "<voter:owner>",
+                "<voter:guest>"
+              ],
+              "active_voter_ids": [
+                "<voter:owner>"
+              ],
+              "required_votes": 2,
+              "interaction_id": "quest-fccbaf9c2e1bc423100f9884",
+              "reason": "quorum_not_reached",
+              "quest_id": "quest:offer"
+            },
+            "campaign_id": "PARTY-1",
+            "event_id": "<uuid>",
+            "command_id": "v-3",
+            "idempotency_key": "v-3",
+            "reducer_version": 15,
+            "ruling_id": null,
+            "state_version_before": 8,
+            "state_version_after": 9,
+            "created_at": "<time>"
           }
         ],
-        "state_version": 8
+        "state_version": 9
       }
     },
     {
@@ -2354,10 +2426,10 @@
         "option_id": "accept",
         "idempotency_key": "v-4"
       },
-      "status": 409,
+      "status": 400,
       "body_norm": {
-        "error": "Этот участник уже воздержался",
-        "code": "PARTY_DECISION_ABSTAINED"
+        "error": "Групповое решение должно быть объектом",
+        "code": "INVALID_PARTY_DECISION"
       }
     },
     {
@@ -2370,96 +2442,10 @@
         "option_id": "accept",
         "idempotency_key": "v-5"
       },
-      "status": 200,
+      "status": 400,
       "body_norm": {
-        "version": 9,
-        "updatedAt": "<time>",
-        "state": "<sha256:9e0b85e001e62197b8382603be84b32c30d28b33975c8870dbfcf8bd6f8bf046:29500>",
-        "mechanics": [
-          {
-            "event_type": "PartyVoteCast",
-            "actor_id": "hero-one",
-            "visibility": "party",
-            "target_ids": [
-              "hero-one",
-              "hero-two"
-            ],
-            "source_rule_ids": [],
-            "payload": {
-              "eligible_hero_ids": [
-                "hero-one",
-                "hero-two"
-              ],
-              "eligible_voter_ids": [
-                "<voter:owner>",
-                "<voter:guest>"
-              ],
-              "active_voter_ids": [
-                "<voter:owner>"
-              ],
-              "required_votes": 1,
-              "interaction_id": "quest-fccbaf9c2e1bc423100f9884",
-              "hero_id": "hero-one",
-              "voter_id": "<voter:owner>",
-              "option_id": "accept",
-              "votes": {
-                "hero-one": "accept"
-              }
-            },
-            "campaign_id": "PARTY-1",
-            "event_id": "<uuid>",
-            "command_id": "v-5",
-            "idempotency_key": "v-5",
-            "reducer_version": 15,
-            "ruling_id": null,
-            "state_version_before": 8,
-            "state_version_after": 9,
-            "created_at": "<time>"
-          },
-          {
-            "event_type": "PartyDecisionResolved",
-            "actor_id": "hero-one",
-            "visibility": "party",
-            "target_ids": [
-              "hero-one",
-              "hero-two"
-            ],
-            "source_rule_ids": [],
-            "payload": {
-              "eligible_hero_ids": [
-                "hero-one",
-                "hero-two"
-              ],
-              "eligible_voter_ids": [
-                "<voter:owner>",
-                "<voter:guest>"
-              ],
-              "active_voter_ids": [
-                "<voter:owner>"
-              ],
-              "required_votes": 1,
-              "interaction_id": "quest-fccbaf9c2e1bc423100f9884",
-              "resolved_option_id": "accept",
-              "votes": {
-                "hero-one": "accept"
-              },
-              "abstained_voter_ids": [
-                "<voter:guest>"
-              ],
-              "resolution_reason": "quorum"
-            },
-            "campaign_id": "PARTY-1",
-            "event_id": "<uuid>",
-            "command_id": "v-5",
-            "idempotency_key": "v-5",
-            "reducer_version": 15,
-            "ruling_id": null,
-            "state_version_before": 9,
-            "state_version_after": 10,
-            "created_at": "<time>"
-          }
-        ],
-        "state_version": 10
+        "error": "Групповое решение должно быть объектом",
+        "code": "INVALID_PARTY_DECISION"
       }
     },
     {
@@ -2470,8 +2456,8 @@
       "body": null,
       "status": 200,
       "body_norm": {
-        "version": 9,
-        "state": "<sha256:9e0b85e001e62197b8382603be84b32c30d28b33975c8870dbfcf8bd6f8bf046:29500>",
+        "version": 7,
+        "state": "<sha256:5bfd994f42553ca8f7b008fd70054bea0517acf685d57c3200c2ae7d0dceb4f2:29538>",
         "updatedAt": "<time>"
       }
     },
@@ -2498,7 +2484,7 @@
       "body_norm": {
         "version": 2,
         "updatedAt": "<time>",
-        "state": "<sha256:5bc1cede3d5211dfcc8a79971f27afe11444fd75d79f09525cf662c64d5d09b8:29945>"
+        "state": "<sha256:7f52ff287a6ba931f14f81771aa9e812da36dc53aaf8c6f62b03a04226accac2:29968>"
       }
     },
     {
@@ -2531,7 +2517,7 @@
       "body_norm": {
         "version": 3,
         "updatedAt": "<time>",
-        "state": "<sha256:c2d9d01490a380ae282df47b401b19f8516c98cac716d0a8fd104e1eb8fc3be6:29965>",
+        "state": "<sha256:90b2d0fafab4d0cd943b73994e966270fc17b79c65329091caefabb1aecb1f0b:29988>",
         "mechanics": [
           {
             "event_type": "PartyVoteCast",
@@ -2587,7 +2573,7 @@
       "status": 200,
       "body_norm": {
         "version": 3,
-        "state": "<sha256:c2d9d01490a380ae282df47b401b19f8516c98cac716d0a8fd104e1eb8fc3be6:29965>",
+        "state": "<sha256:90b2d0fafab4d0cd943b73994e966270fc17b79c65329091caefabb1aecb1f0b:29988>",
         "updatedAt": "<time>"
       }
     },
@@ -2614,7 +2600,7 @@
       "body_norm": {
         "version": 2,
         "updatedAt": "<time>",
-        "state": "<sha256:6cbe0af85b47d281d14c537f1ae31fc4fa6573d936a14b7d48cb221848fc7cd1:30083>"
+        "state": "<sha256:e9114147a744f47268b5629719a7dfbbde852a023a383c4f64e6e2aae25e901d:30106>"
       }
     },
     {
@@ -2653,7 +2639,7 @@
       "status": 200,
       "body_norm": {
         "version": 3,
-        "state": "<sha256:b12fcdc2b77367d3d51c20023f82ea2fff3e0c3e4761ae0e95eeed0cbd740741:29062>",
+        "state": "<sha256:4e8cb6c4408e4592d38f7c12b028aee024620efa6f7112454c3fe8a75252af06:29266>",
         "updatedAt": "<time>"
       }
     },
@@ -2988,85 +2974,10 @@
         "actor_id": "hero-one",
         "idempotency_key": "golden-open-roll"
       },
-      "status": 200,
+      "status": 409,
       "body_norm": {
-        "version": 3,
-        "updatedAt": "<time>",
-        "state": "<sha256:f8b17e140dd5ad8bde43b346de2e58b881076e8f40fe2688eb20c802a93fb7a4:31603>",
-        "mechanics": [
-          {
-            "event_type": "PartyDecisionOpened",
-            "actor_id": "hero-one",
-            "visibility": "party",
-            "target_ids": [],
-            "source_rule_ids": [],
-            "payload": {
-              "interaction": {
-                "id": "roll-gate-1",
-                "type": "roll",
-                "title": "Прорваться через ворота?",
-                "description": "Один общий бросок решает, успеет ли отряд.",
-                "options": [
-                  {
-                    "id": "through",
-                    "label": "Прорваться"
-                  },
-                  {
-                    "id": "retreat",
-                    "label": "Отступить"
-                  }
-                ],
-                "votes": {},
-                "status": "open",
-                "eligibleActorIds": [
-                  "hero-one",
-                  "hero-two"
-                ],
-                "eligibleVoterIds": [
-                  "hero:hero-one",
-                  "hero:hero-two"
-                ],
-                "voterByActorId": {
-                  "hero-one": "hero:hero-one",
-                  "hero-two": "hero:hero-two"
-                },
-                "activeVoterIds": [
-                  "hero:hero-one",
-                  "hero:hero-two"
-                ],
-                "abstainedVoterIds": [],
-                "abstentions": {},
-                "requiredVotes": 2,
-                "voterScope": "account",
-                "policy": {
-                  "schemaVersion": 1,
-                  "policyVersion": "skazanie:party-decision-policy:v1",
-                  "voterScope": "account",
-                  "decisionTtlMs": 120000,
-                  "quorumMode": "majority_of_active_voters",
-                  "disconnectAction": "abstain",
-                  "expiryResolution": "plurality_first_option",
-                  "visibility": "party"
-                },
-                "policyVersion": "skazanie:party-decision-policy:v1",
-                "difficulty": 12,
-                "resolutionPrompt": "",
-                "createdAt": "<time>",
-                "expiresAt": "<time>"
-              }
-            },
-            "event_id": "<uuid>",
-            "campaign_id": "PARTY-3",
-            "command_id": "<uuid>",
-            "idempotency_key": "golden-open-roll",
-            "reducer_version": 15,
-            "ruling_id": null,
-            "state_version_before": 0,
-            "state_version_after": 1,
-            "created_at": "<time>"
-          }
-        ],
-        "state_version": 1
+        "error": "Ключ уже использован для другого действия",
+        "code": "IDEMPOTENCY_CONFLICT"
       }
     },
     {

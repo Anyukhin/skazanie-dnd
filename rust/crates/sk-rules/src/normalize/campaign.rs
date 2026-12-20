@@ -582,7 +582,7 @@ fn normalize_player(state: &Value, player: &Value) -> Result<Value, Halt> {
     let has = |key: &str| fields.is_some_and(|fields| fields.contains_key(key));
     let mut normalized = Value::Object(spread_of(Some(player)));
     if has("subclass") {
-        match sk_combat_content::combat_actions::normalized_combat_subclass_for(Some(player)) {
+        match sk_combat_content::combat_actions::normalized_character_subclass_for(Some(player)) {
             Some(subclass) => normalized["subclass"] = Value::String(subclass),
             None => js::delete(&mut normalized, "subclass"),
         }
@@ -869,6 +869,16 @@ pub fn normalize_campaign_state_owned(input: Value) -> Result<Value, Halt> {
 /// Запасы и клетки существ (2160–2172): ячейки заклинаний и запасы классов —
 /// полными, позиция — из `x`/`y` существа, если её ещё нет.
 fn seed_resources_and_positions(state: &mut Value) {
+    // Старые снимки могли перенести клетку наблюдателя из его карточки.
+    // После очистки list_actors не вернёт наблюдателя в боевую сцену.
+    if state["world_assault"].is_object() {
+        let outside: Vec<_> = state["players"].as_array().into_iter().flatten()
+            .chain(state["actors"].as_array().into_iter().flatten())
+            .map(actor_id).filter(|id| sk_core::game::world_bystander(state,id)).collect();
+        for id in outside {
+            js::delete(&mut state["mechanics"]["positions"], &id);
+        }
+    }
     let options = sk_combat_content::combat_actions::class_resource_options_for(Some(state));
     let mut seeds: Vec<(String, Vec<(String, Value)>, Option<(f64, f64)>)> = Vec::new();
     for actor in list_actors(state) {

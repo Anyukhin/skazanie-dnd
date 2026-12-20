@@ -1,0 +1,50 @@
+#mill-dialog {
+  box-sizing: border-box;
+  inset: auto 0 clamp(8px, 3vh, 30px);
+  margin: auto;
+  width: min(680px, 96vw);
+  max-height: 82dvh;
+  overflow: auto;
+  padding: 10px clamp(12px, 2vw, 22px);
+  border: 1px solid #986f3a;
+  border-block-color: #e4be80;
+  background: #21190ff5;
+  color: #fff1d2;
+  font: 500 clamp(17px, 1.5vw, 20px)/1.3 var(--f-serif);
+  box-shadow: 0 8px 30px #130c0799;
+}
+#mill-dialog::backdrop { background: #130c071a }
+body:has(#mill-dialog[open]) > footer { display: none }
+#mill-dialog .mill-bar, #mill-dialog .mill-ask {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+#mill-dialog h2 { font-size: 1.13em; color: #ffdd9e; margin: 0 }
+#mill-dialog p { margin: 5px 0 12px; outline: none; user-select: text }
+#mill-dialog .mill-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr)); gap: 5px }
+#mill-dialog button, #mill-dialog input {
+  padding: 6px 10px;
+  min-height: 35px;
+  color: inherit;
+  font: inherit;
+  font-size: .92em;
+  background: #44301e;
+  border: 1px solid #826139;
+}
+#mill-dialog button { text-align: left; cursor: pointer }
+#mill-dialog form { margin-top: 9px }
+#mill-dialog .mill-ask input { flex: 1; min-width: 0; background: #180f09; user-select: text }
+#mill-dialog .mill-mode { display: flex; align-items: baseline; gap: 2px 12px; flex-wrap: wrap; margin-top: 6px; font-size: 16px }
+#mill-dialog .mill-mode label { cursor: pointer; color: #ffdd9e }
+#mill-dialog .mill-mode input { min-height: 0; accent-color: #e4be80; vertical-align: middle }
+#mill-dialog .mill-mode small { flex: 1 1 210px; font-size: 15px; color: #dec8a4 }
+#mill-dialog :is([inert], :disabled) { opacity: .65; cursor: wait }
+#mill-dialog p { overflow-wrap: anywhere }
+#mill-dialog input::placeholder { color: #c9b494 }
+#mill-dialog .mill-bar button { background: transparent; border: 0; white-space: nowrap; padding-inline: 3px; color: #e4be80 }
+#mill-dialog button:hover { background: #684728; color: #fff1d2 }
+#mill-dialog :is(button,input):focus-visible { outline: 2px solid #ffdd9e; outline-offset: 1px }
+#mill-dialog .mill-info { margin-top: 7px; color: #e4be80; font-size: 16px; flex-wrap: wrap; gap: 0 6px }
+#mill-dialog .mill-info button { text-decoration: underline; text-underline-offset: 3px }

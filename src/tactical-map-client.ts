@@ -29,7 +29,7 @@ export const SPAWN_ROLES: readonly TacticalSpawnRole[] = ['party', 'enemy', 'neu
    а не только у запертого: запертость выводится из сида, и объяви её кнопка —
    игрок читал бы наличие замка, не притронувшись к сундуку. Клиент глаголы не
    выводит, а перечисляет. */
-const SCENE_OBJECT_INTENTS: readonly SceneObjectIntent[] = ['inspect', 'open', 'lockpick', 'take', 'use', 'topple', 'ignite', 'pray']
+const SCENE_OBJECT_INTENTS: readonly SceneObjectIntent[] = ['strike', 'inspect', 'open', 'lockpick', 'take', 'use', 'topple', 'ignite', 'pray']
 
 const MAX_WIDTH = 100
 const MAX_HEIGHT = 100
@@ -179,6 +179,42 @@ export function edgeNeighbor(edge: { x: number; y: number; dir: TacticalEdgeDire
 
 export function edgeKey(x: number, y: number, dir: TacticalEdgeDirection) {
   return `${x},${y},${dir}`
+}
+
+/** Временные грани только на копии карты для расчёта. Невидимую стену
+ * силы можно видеть насквозь, но через неё нельзя пройти или выстрелить. */
+export function spellBarrierMap(
+  map: TacticalMap | null,
+  effects: NonNullable<import('./types').GameState['mechanics']>['active_effects'],
+  sightOnly = false,
+) {
+  if (!map || !effects?.length) return map
+  let edges: TacticalMap['edges'] | null = null
+  for (const { cells, barrier } of effects) {
+    if (barrier?.version !== 1 || !cells?.length || (sightOnly && barrier.kind === 'force')) continue
+    if (barrier.kind === 'ring') continue
+    for (const [index, { x, y }] of cells.entries()) {
+      const side = barrier.sides ? barrier.sides[index] : barrier.side
+      if (!side) continue
+      const dx = side === 'west' ? -1 : side === 'east' ? 1 : 0
+      const dy = side === 'north' ? -1 : side === 'south' ? 1 : 0
+      if (!revealedAt(map, x, y) || !revealedAt(map, x + dx, y + dy)) continue
+      const edge = canonicalEdge(x, y, x + dx, y + dy)
+      if (!edge) continue
+      edges ??= { ...map.edges }
+      const key = edgeKey(edge.x, edge.y, edge.dir)
+      if (barrier.kind === 'passage') {
+        if (edges[key]?.kind === 'wall' && !edges[key].doorId) delete edges[key]
+      } else {
+        edges[key] = { ...edge, kind: 'wall', blocksMove: true, blocksSight: true, cover: 'none', doorId: null }
+      }
+    }
+  }
+  if (!edges) return map
+  // Ключ окружения 3D должен меняться и при появлении/закрытии проёма,
+  // даже когда каноническая карта сцены осталась прежней.
+  const terrainHash = map.terrainHash + ':' + fnv1a(JSON.stringify(edges))
+  return { ...map, edges, terrainHash }
 }
 
 export function edgeBetween(map: TacticalMap, ax: number, ay: number, bx: number, by: number): TacticalEdge | null {
@@ -442,6 +478,7 @@ function decodeProp(value: unknown): TacticalProp | null {
   return {
     id,
     assetId: text(raw.assetId, 120),
+    ...(typeof raw.looseWeightLb === 'number' && raw.looseWeightLb > 0 ? { looseWeightLb: raw.looseWeightLb } : {}),
     ...(text(raw.label, 120) ? { label: text(raw.label, 120) } : {}),
     x: Number(raw.x) || 0,
     y: Number(raw.y) || 0,

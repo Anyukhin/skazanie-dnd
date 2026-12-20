@@ -1,0 +1,50 @@
+.tavern-voice, .tavern-dialogue {
+  position: fixed;
+  z-index: 1;
+  box-sizing: border-box;
+  text-align: center;
+  background: #21190feb;
+  color: #fff1d2;
+  line-height: 1.21;
+  text-wrap: balance;
+}
+.tavern-voice {
+  left: 0;
+  top: 0;
+  width: max-content;
+  max-width: min(250px, 78vw);
+  border-top: 1px solid #c19961;
+  padding: 5px 13px 9px;
+  pointer-events: none;
+  font-size: clamp(16px, 1.32vw, 18px);
+}
+.tavern-voice b { color: #ffdb95; font-size: .94em }
+.tavern-voice::after {
+  content: '';
+  position: absolute;
+  left: clamp(10px, var(--speaker-x), 100% - 10px);
+  bottom: -7px;
+  transform: translateX(-50%);
+  border: 7px solid transparent;
+  border-top-color: #21190feb;
+  border-bottom: 0;
+}
+.tavern-dialogue {
+  left: 50%;
+  bottom: clamp(12px, 3vh, 30px);
+  transform: translateX(-50%);
+  width: min(740px, 95vw);
+  max-height: 62vh;
+  overflow: auto;
+  font-size: clamp(18px, 1.6vw, 21px);
+  padding: 12px clamp(8px, 2vw, 26px) 15px;
+  border-block: 1px solid #c19961;
+}
+.tavern-dialogue p { margin: 4px auto 13px; max-width: 580px }
+.tavern-dialogue div { display: flex; flex-wrap: wrap; justify-content: center; gap: 7px }
+#root .tavern-dialogue button { --action-pad: 12px }
+#tavern-ui.in-conversation ~ footer { display: none }
+@media (max-width: 620px) {
+  .tavern-dialogue div { display: grid; gap: 5px }
+  #root .tavern-dialogue button { --action-height: 37px; --action-size: 16px }
+}

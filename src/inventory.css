@@ -20,7 +20,7 @@
 .sheet-field input, .sheet-field textarea, .sheet-field select { font-size: var(--fs-xs); }
 
 @media(max-width:920px){.combat-grid{grid-template-columns:repeat(4,1fr)}.ability-editor{grid-template-columns:repeat(3,1fr)}}
-@media(max-width:680px){.sheet-overlay,.item-modal-backdrop{padding:0}.character-editor{height:100dvh;border-radius:0;grid-template-rows:95px 42px 1fr 56px}.editor-head{padding:9px 11px}.editor-avatar{width:65px;height:65px}.editor-actions>button:not(.close-editor){width:30px;padding:0;justify-content:center;font-size:0}.identity-grid{grid-template-columns:1fr 1fr}.combat-grid{grid-template-columns:repeat(2,1fr)}.currency-editor{grid-template-columns:1fr 1fr}.currency-editor>span{grid-column:1/-1}.story-editor-grid{grid-template-columns:1fr}.story-editor-grid .textarea-field:last-child{grid-column:auto}.editor-footer p{display:none}.item-modal{width:100%;height:100dvh;max-height:none;grid-template-columns:1fr;grid-template-rows:minmax(260px,42vh) 1fr;border-radius:0}.item-hero{min-height:0}.item-modal-body{padding:24px 17px 18px}.item-form{grid-template-columns:1fr 1fr}}
+@media(max-width:680px){.sheet-overlay,.item-modal-backdrop{padding:0}.character-editor{height:100dvh;border-radius:0;grid-template-rows:95px 42px 1fr 56px}.editor-head{padding:9px 11px}.editor-avatar{width:65px;height:65px}.editor-actions>.game-action{width:36px;--action-pad:0px;--action-size:0px;--action-gap:0px}.identity-grid{grid-template-columns:1fr 1fr}.combat-grid{grid-template-columns:repeat(2,1fr)}.currency-editor{grid-template-columns:1fr 1fr}.currency-editor>span{grid-column:1/-1}.story-editor-grid{grid-template-columns:1fr}.story-editor-grid .textarea-field:last-child{grid-column:auto}.editor-footer p{display:none}.item-modal{width:100%;height:100dvh;max-height:none;grid-template-columns:1fr;grid-template-rows:minmax(260px,42vh) 1fr;border-radius:0}.item-hero{min-height:0}.item-modal-body{padding:24px 17px 18px}.item-form{grid-template-columns:1fr 1fr}}
 @media(max-width:440px){.ability-editor{grid-template-columns:1fr 1fr}.item-form{grid-template-columns:1fr}.item-form .textarea-field{grid-column:auto}}
 
 /* Match the main high-DPI readability baseline. */
@@ -161,4 +161,76 @@
   
   
   
+}
+
+/* На последнем шаге рядом с возвратом стоят два длинных действия. */
+@media (max-width: 760px) {
+  .character-development-wizard > footer > span {
+    width: 100%;
+    grid-template-columns: auto repeat(2, minmax(0, 1fr));
+    --action-size: 15px;
+    --action-pad: 8px;
+  }
+  .character-development-wizard > footer .is-back { --action-pad: 17px; }
+  .character-development-wizard > footer .game-action > svg { display: none; }
+}
+
+/* Мастер развития и лист используют чернила и золото мастера создания. */
+.character-development-wizard .advancement-block{border-color:var(--cw-rule);border-radius:3px;background:var(--cw-raised)}
+.character-development-wizard .advancement-block>header{min-height:60px;border-bottom-color:var(--cw-rule)}
+.character-development-wizard .advancement-block>header :is(svg,b),.character-development-wizard .spell-choice-counters span b{color:var(--cw-accent-text)}
+.character-development-wizard .advancement-block>header strong{color:var(--cw-heading);font:700 19px/1.3 var(--f-serif)}
+.character-development-wizard .advancement-block :is(small,.sheet-field>span),.character-development-wizard .spell-choice-counters span{color:var(--cw-secondary);font:400 14px/1.4 var(--f-ui);letter-spacing:normal}
+.character-development-wizard .advancement-block p{color:var(--cw-secondary);font:400 15px/1.45 var(--f-ui)}
+.character-development-wizard .advancement-block strong{color:var(--cw-heading);font:700 16px/1.25 var(--f-serif);white-space:normal;overflow-wrap:anywhere}
+.character-development-wizard .advancement-block .invalid{color:var(--cw-attention)}
+.character-development-wizard .advancement-search{height:auto;min-height:44px;background:var(--cw-sunken);border-color:var(--cw-rule-mid);color:var(--cw-accent-text)}
+.character-development-wizard .advancement-search input{border:0;background:transparent;padding-inline:0;color:var(--cw-text)}
+.character-development-wizard .advancement-search input::placeholder{color:var(--cw-muted)}
+.character-development-wizard :is(.class-skill-list,.feature-progression-list,.development-spell-list){max-height:none;gap:8px;padding:12px}
+.character-development-wizard .feature-progression-list article.locked{opacity:1;background:var(--cw-sunken)}
+.character-development-wizard .feature-progression-list article.locked :is(strong,p){color:var(--cw-muted)}
+.character-development-wizard :is(.class-skill-list,.feature-choice-groups,.advancement-level-filter,.development-spell-list,.development-improvement-mode) button{
+  height:auto;min-height:38px;padding:8px 12px;border:1px solid var(--cw-rule-mid);border-radius:3px;background:var(--cw-tile);color:var(--cw-text);font-size:14px
+}
+.character-development-wizard .advancement-block button:not(:disabled):hover{border-color:var(--cw-link)}
+.character-development-wizard .advancement-block :is(button.selected,button.active,button[aria-pressed=true],article.selected){
+  background:var(--cw-selected);border-color:var(--cw-accent-text);color:var(--cw-link)
+}
+.character-development-wizard .ability-score-choice-grid label{color:var(--cw-secondary);font:500 14px var(--f-ui)}
+.character-development-wizard .ability-score-choice-grid select{border-color:var(--cw-rule-mid);color:var(--cw-text);font-size:15px}
+.character-development-wizard .preparation-guide{margin:12px}
+.character-development-wizard .development-spell-list{grid-template-columns:repeat(auto-fit,minmax(min(465px,100%),1fr))}
+.character-development-wizard .development-spell-list article{padding:14px;gap:12px;border-color:var(--cw-rule)}
+.character-development-wizard .advancement-level-filter{flex-wrap:wrap;gap:6px}
+.character-development-wizard .hw-facts dd,.character-development-wizard .hw-aside-title{overflow-wrap:anywhere}
+.character-editor{background:var(--cw-paper);color:var(--cw-text);border-color:var(--cw-rule-mid);border-radius:3px}
+.character-editor :is(.editor-head,.currency-editor,.ability-editor label){background:var(--cw-raised);border-color:var(--cw-rule)}
+.character-editor .editor-head h2{color:var(--cw-heading);font:700 30px/1.2 var(--f-serif)}
+.character-editor :is(.editor-head p,.sheet-section-note,.editor-footer p,.editor-tabs>span){color:var(--cw-secondary);font-size:14px}
+.character-editor .editor-head>div:nth-child(2)>span,.character-editor :is(.ability-editor span,.currency-editor>span){color:var(--cw-accent-text)}
+.character-editor .editor-tabs{overflow-x:auto;background:var(--cw-sunken)}
+.character-editor .editor-tabs button{white-space:nowrap;color:var(--cw-secondary);font:700 15px var(--f-serif)}
+.character-editor .editor-tabs button.active,.character-editor .editor-tabs button:hover:not(:disabled){color:var(--cw-link);border-color:var(--cw-accent-text)}
+.character-editor .sheet-field>span{font:500 14px/1.35 var(--f-ui);color:var(--cw-secondary);letter-spacing:normal}
+.character-editor .sheet-field :is(input,textarea,select){color:var(--cw-text);background:var(--cw-sunken);border-color:var(--cw-rule-mid);font:400 15px/1.4 var(--f-ui);color-scheme:dark}
+.character-editor .sheet-field--readonly :is(input,select){background:transparent;border-color:transparent;opacity:1;font-weight:600}
+.character-editor .ability-editor input{color:var(--cw-heading)}
+.character-editor .ability-editor b{background:var(--cw-sunken);color:var(--cw-link);font-size:16px}
+.character-editor :is(button,input,textarea,select):focus-visible{outline:2px solid var(--cw-link);outline-offset:2px}
+.sheet-preparation{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:18px;padding:14px 0;border-block:1px solid var(--cw-rule)}
+.sheet-preparation b{font:700 18px var(--f-serif);color:var(--cw-link)}
+.sheet-preparation p{margin:4px 0 0;color:var(--cw-secondary);font:400 14px/1.4 var(--f-ui)}
+.sheet-preparation .game-action{flex:none}
+@media(max-width:760px){
+  .character-editor .ability-editor{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .sheet-preparation{align-items:flex-start;flex-direction:column;gap:8px}
+  .character-development-wizard .hw-footer-actions{gap:6px;flex-wrap:wrap}
+  .character-development-wizard .hw-footer-actions .game-action{--action-size:15px;--action-pad:12px}
+}
+@media(max-width:560px){
+  .character-development-wizard .development-spell-list article{grid-template-columns:40px minmax(0,1fr)}
+  .character-development-wizard .development-spell-list article>div{grid-column:1/-1}
+  .character-development-wizard .class-skill-list,.character-development-wizard .ability-score-choice-grid{grid-template-columns:minmax(0,1fr)}
+  .character-editor .editor-head h2{font-size:21px}
 }

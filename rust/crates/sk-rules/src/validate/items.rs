@@ -44,9 +44,20 @@ pub fn check_item_use(v: &mut Validation<'_>) -> Step {
     if !ITEM_LIFECYCLE_COMMAND_TYPES.contains(&kind.as_str()) {
         return Ok(());
     }
+    if kind == "TransferItem" && v.command["item_id"] == crate::bestiary::BOOK_ID && crate::bestiary::has_book(v.state, &actor_id) {
+        return Err(rule("Полевой бестиарий принадлежит только его владельцу", "PERSONAL_ITEM"));
+    }
     let context = v.context.json();
     let patch = validate_item_lifecycle_command(&v.command, v.state, Some(&context)).map_err(item_lifecycle_halt)?;
     js::assign(&mut v.command, patch);
+    let contact = match kind.as_str() {
+        "TransferItem" => v.command["recipient_id"].as_str(),
+        "UseItem" => v.command["target_id"].as_str(),
+        _ => None,
+    };
+    if contact.is_some_and(|id| !crate::geometry::stormberg::same_floor(v.state, &actor_id, id)) {
+        return Err(rule("Для этого подойдите на тот же этаж", "ITEM_TARGET_OUT_OF_RANGE"));
+    }
     if kind != "UseItem" {
         return Ok(());
     }
@@ -66,6 +77,11 @@ pub fn check_item_use(v: &mut Validation<'_>) -> Step {
         }
     }
     let target = game::find_actor(v.state, &target_id);
+    if let Some(mode @ ("dip_fire" | "dip_poison")) = v.command["use_mode"].as_str() {
+        if !crate::weapon_dip::available(v.state, &actor_id, |_, _| true).contains(&mode) {
+            return Err(rule("Нужна доступная поверхность в пределах 5 футов", "DIP_SOURCE_UNAVAILABLE"));
+        }
+    }
     let profile_kind = use_profile(&v.command, "kind").and_then(Value::as_str);
     let dead = match target {
         None => true,

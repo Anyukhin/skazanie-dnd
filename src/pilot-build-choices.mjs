@@ -1,3 +1,5 @@
+import { chosenSpeciesSkills } from './character-creation-draft.mjs'
+
 const normalizeSkill = (id) => String(id).replaceAll('-', '_')
 const arrayStrings = (value) => Array.isArray(value) ? value.map(String) : []
 const toolKey = (id) => ({
@@ -43,7 +45,7 @@ export function pilotCreationChoicesFor(catalog, recipe) {
   const grantedSkills = [
     ...recipe.class_skills,
     ...speciesFixedSkills,
-    ...species?.choice_groups?.filter((group) => group.kind === 'skill').flatMap((group) => speciesChoices[group.id] ?? []) ?? [],
+    ...chosenSpeciesSkills(species?.choice_groups, speciesChoices),
     ...(background?.skillProficiencies ?? []),
   ].map(normalizeSkill)
   const knownSkills = new Set(grantedSkills)

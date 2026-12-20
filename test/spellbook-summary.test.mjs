@@ -84,7 +84,7 @@ test('врождённые заклинания расы идут отдельн
 })
 
 test('плитка и книга показывают разведённые счётчики, а не длину списка класса', () => {
-  assert.match(dungeonMap, /heroSpellCounts\(spells, \{ mode: spellSelectionRules\(activeHero\)\?\.mode \?\? null, knownSpellIds: activeHero\?\.knownSpellIds \?\? null \}\)/u)
+  assert.match(dungeonMap, /heroSpellCounts\(spells, activeHero\?\.classLevels \? \{\} : \{ mode: spellSelectionRules\(activeHero\)\?\.mode \?\? null, knownSpellIds: activeHero\?\.knownSpellIds \?\? null \}\)/u)
   assert.match(dungeonMap, /<strong>Книга<\/strong><small>\{heroSpellTileLabel\(heroSpellTally\)\}<\/small>/u)
   assert.doesNotMatch(dungeonMap, /\{spells\.length\} в списке/u)
   assert.doesNotMatch(dungeonMap, /заклинаний в списке героя/u)

@@ -1,0 +1,12 @@
+.hd-wizard .level-class-picker {
+  display:grid; gap:10px; margin-bottom:18px; padding-bottom:16px; border-bottom:1px solid var(--hf-rule);
+  color:var(--hf-title); font:500 16px/1.35 var(--f-ui);
+}
+.level-class-picker select {
+  display:block; width:100%; min-width:0; margin-top:5px; padding:8px;
+  background:#241e19; color:var(--hf-title); border:1px solid var(--hf-rule); font:inherit;
+}
+.level-class-picker fieldset { border:1px solid var(--hf-rule); min-width:0; }
+.level-class-picker legend { color:var(--hf-gold); }
+.level-class-picker label { display:block; min-width:0; padding-block:3px; }
+.level-class-picker :focus-visible { outline:2px solid var(--hf-gold); outline-offset:2px; }

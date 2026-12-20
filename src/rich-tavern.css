@@ -313,6 +313,9 @@
 /* Задания — листки пергамента с печатью слева: красный воск у текущей цели,
    бирюзовый у перенесённой из прошлой арки, золотой у остальных. */
 .campaign-journal-page .quest-card {
+  --rt-parch: #cbb38a;
+  --rt-parch-muted: #503b24;
+  --rt-wax: #752319;
   position: relative;
   margin: 0 0 12px;
   padding: 14px 16px 14px 70px;
@@ -350,6 +353,8 @@
 .campaign-journal-page .quest-card .quest-tag, .campaign-journal-page .quest-card.carried .quest-tag { border: 1px solid rgba(143, 42, 31, .5); border-radius: 2px; background: transparent; color: var(--rt-wax); font-family: var(--f-label); letter-spacing: .12em; }
 .campaign-journal-page .quest-card.carried .quest-tag { border-color: rgba(45, 90, 80, .5); color: #2d5a50; }
 .campaign-journal-page .quest-card .quest-clock { color: var(--rt-parch-muted); }
+.campaign-journal-page .quest-card .quest-clock u { border-color: var(--rt-parch-muted); }
+.campaign-journal-page .quest-card .quest-clock u.filled { background: var(--rt-wax); }
 .campaign-journal-page .quest-abandon-button { margin-top: 10px; }
 
 /* ---------------- мир ---------------- */

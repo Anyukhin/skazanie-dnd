@@ -1556,8 +1556,17 @@ fn move_command(actor_id: &str, x: f64, y: f64) -> Value {
 }
 
 fn resolve_level_transition_phrase(state: &Value, actor_id: &str, value: &str, map: &TacticalMap, actor_at: (f64, f64)) -> Option<Value> {
-    let up = text::test(level_up_phrase(), value);
-    let down = !up && text::test(level_down_phrase(), value);
+    let passage = if map.location_id == "astohan-stormberg" {
+        match (map.level_index, value) {
+            (0, phrase) if text::test(re!(r"^(?:я )?(?:выхожу|ид[уеё]м?|иду|пойд[уеё]м?) (?:в (?:южный )?двор|в порт|на набережную)[.!]?$", "iu"), phrase) => Some(-1),
+            (-1, phrase) if text::test(re!(r"^(?:я )?(?:захожу|вхожу|иду|пойд[уеё]м?) в таверну[.!]?$", "iu"), phrase) => Some(-2),
+            (-1, phrase) if text::test(re!(r"^(?:я )?(?:возвращаюсь|захожу|вхожу|иду) в (?:замок|галерею)[.!]?$", "iu"), phrase) => Some(0),
+            (-2, phrase) if text::test(re!(r"^(?:я )?(?:выхожу из таверны|возвращаюсь во двор|выхожу во двор)[.!]?$", "iu"), phrase) => Some(-1),
+            _ => None,
+        }
+    } else { None };
+    let up = passage.map_or_else(|| text::test(level_up_phrase(), value), |level| level > map.level_index);
+    let down = !up && (passage.is_some() || text::test(level_down_phrase(), value));
     if !up && !down {
         return None;
     }
@@ -1582,7 +1591,7 @@ fn resolve_level_transition_phrase(state: &Value, actor_id: &str, value: &str, m
         if label.is_empty() { (if up { "верхний этаж" } else { "нижний этаж" }).to_string() } else { label }
     };
     let use_command = |prop: &sk_tactical::tactical_map::TacticalProp| json!({ "command_type": "UseLevelTransition", "actor_id": actor_id, "prop_id": prop.id });
-    let verb = if up { "поднимается" } else { "спускается" };
+    let verb = if passage.is_some() { "идёт" } else if up { "поднимается" } else { "спускается" };
     if let Some(adjacent) = visible.iter().find(|prop| near(prop, actor_at)) {
         return Some(json!({ "status": "command", "command": use_command(adjacent), "narration": format!("Отряд {verb}: {}.", label(adjacent)) }));
     }
@@ -1980,6 +1989,8 @@ pub fn resolve_exploration_command(state: &Value, actor_id: &str, value_text: &s
             "narration": "Действие с дверью разрешено по её состоянию.",
         }));
     }
+    let mut map = map;
+    sk_rules::scene::astohan::entrance(&mut map).ok()?;
     if let Some(stairs) = resolve_level_transition_phrase(state, actor_id, &value, &map, actor_at) {
         return Some(stairs);
     }

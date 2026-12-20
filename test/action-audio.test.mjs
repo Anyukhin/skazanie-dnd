@@ -84,6 +84,16 @@ async function harness(manifest, extra = {}) {
   return { audio, context, clock, played }
 }
 
+test('Звон не теряется при одновременной смене хода и не повторяется в той же пачке', async () => {
+  const manifest = JSON.parse(readFileSync(join(repositoryRoot, 'public/assets/audio/combat/manifest.json'), 'utf8'))
+  const { audio, played } = await harness(manifest)
+  assert.equal(await audio.playAction('turn:start'), true)
+  assert.equal(await audio.playAction('alarm:bell'), true)
+  assert.equal(await audio.playAction('alarm:bell'), false)
+  assert.equal(played().length, 2)
+  await audio.dispose()
+})
+
 test('варианты действия чередуются без повтора подряд', async () => {
   const manifest = { version: 1, clips: clips('click-a', 'click-b', 'click-c'), profiles: {}, actions: { 'ui:click': ['click-a', 'click-b', 'click-c'] } }
   const { audio, clock, played } = await harness(manifest)

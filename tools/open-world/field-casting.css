@@ -1,0 +1,21 @@
+#world[data-casting]{cursor:crosshair}
+.field-spell-hint,.field-spell-damage{
+  position:fixed;pointer-events:none;z-index:5;text-align:center;
+  font:600 16px/1.35 Georgia,serif;font-variant-numeric:tabular-nums;
+  color:#fff0c6;text-shadow:0 1px 3px #100900,0 0 5px #100900
+}
+.field-spell-hint{
+  left:50%;bottom:22%;transform:translateX(-50%);width:max-content;max-width:90vw;
+  padding:4px 20px;background:linear-gradient(90deg,transparent,#19120ce0 8% 92%,transparent)
+}
+.field-spell-hint[data-warning=true]{color:#ffb69e}
+.has-game-ribbon .field-spell-hint{
+  bottom:calc(var(--field-ribbon-h,168px) + 22px);
+  font:600 clamp(15px,1.3vw,19px)/1.3 book,Georgia,serif;
+  white-space:normal;max-width:min(94vw,640px)
+}
+.field-spell-damage{transform:translate(-50%,-100%);font-size:26px;color:#ffad82}
+@media(prefers-reduced-motion:no-preference){
+  .field-spell-damage{animation:field-spell-rise 1.35s ease-out forwards}
+  @keyframes field-spell-rise{to{transform:translate(-50%,-235%)}}
+}

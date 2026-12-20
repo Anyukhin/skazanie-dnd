@@ -175,14 +175,16 @@ impl Tally {
 }
 
 /// Намеренная правка поведения: `SK_FIXTURE_DUMP=<файл>` дописывает ответы Rust
-/// разошедшихся сверок (`plan\t<индекс в plans>\tacc|val\t<json>`,
-/// `run\t<индекс>\to\t<json>`) — ими эталон правится данными
+/// разошедшихся сверок (`plan\t<индекс в plans>\t<поле>\t<json>`,
+/// `run\t<индекс>\to|calls\t<json>`, `legendary\t<индекс>\to\t<json>`).
+/// `new_acc` и `new_val` относятся к изменившемуся плану, `acc` и `val`
+/// к исполнению исходного. Эталон правится данными
 /// (`rust/AGENTS.md` §1). Сверка идёт в потоках: запись под замком.
 fn dump_differing(key: &str, expected: &Value, actual: &Value) {
     use std::io::Write;
     static LOCK: Mutex<()> = Mutex::new(());
     let Ok(path) = std::env::var("SK_FIXTURE_DUMP") else { return };
-    if !matches!(compare(expected, actual), Verdict::Different) {
+    if js::stringify(expected) == js::stringify(actual) {
         return;
     }
     let _guard = LOCK.lock().expect("замок выгрузки");
@@ -268,7 +270,7 @@ fn accept(state: &Value, commands: &[Value], seed: u64) -> Value {
         .enumerate()
         .map(|(index, command)| js::spread(command, json!({ "server_authoritative": true, "campaign_id": "N1", "command_id": format!("n1:{}", index + 1) })))
         .collect();
-    let resolved = engine.resolve_plan(&proposed, state, &json!({ "isAdmin": true, "isNpcScheduler": true, "serverAuthoritativeCombat": true, "actor_ids": [] }));
+    let resolved = engine.resolve_plan(&proposed, state, &json!({ "isAdmin": true, "isNpcScheduler": true, "metricCombat": true, "serverAuthoritativeCombat": true, "actor_ids": [] }));
     outcome(resolved.map(|resolved| {
         let events = resolved["events"].as_array().cloned().unwrap_or_default();
         json!({
@@ -283,7 +285,7 @@ fn accept(state: &Value, commands: &[Value], seed: u64) -> Value {
 
 fn validate_first(state: &Value, command: &Value) -> Value {
     let input = js::spread(command, json!({ "command_id": "n1-validate", "server_authoritative": true }));
-    let context = Context::from_json(&json!({ "serverAuthoritativeCombat": true, "isNpcScheduler": true, "allowedActorIds": [js::string(command.get("actor_id"))] }));
+    let context = Context::from_json(&json!({ "serverAuthoritativeCombat": true, "isNpcScheduler": true, "metricCombat": true, "allowedActorIds": [js::string(command.get("actor_id"))] }));
     let mut uuid = || "uuid".to_string();
     outcome(sk_rules::validate::validate_command(&input, state, &context, &mut uuid).map(|_| Value::Bool(true)))
 }
@@ -297,12 +299,33 @@ fn plan_checks(index: usize, case: &Value, tally: &mut Tally, acceptance: bool) 
     let label = format!("#{index} {source} {id}");
     let plan = outcome(plan_npc_turn(&raw, &id).map(Value::from));
     tally.check(format!("{label} план"), &case["o"], &plan);
+    if std::env::var_os("SK_FIXTURE_DUMP").is_some() && matches!(compare(&case["o"], &plan), Verdict::Different) {
+        dump_differing(&format!("plan\t{index}\to"), &case["o"], &plan);
+        // Отдельно от проверки старого плана ниже. При смене цели вместе
+        // с решением меняются исполнение и нанесённый урон.
+        if let Some(commands) = plan.get("ok").and_then(Value::as_array).filter(|commands| !commands.is_empty()) {
+            if let Some(expected) = case.get("acc") {
+                let accepted = accept(&raw, commands, case["seed"].as_u64().unwrap_or(0));
+                dump_differing(&format!("plan\t{index}\tnew_acc"), expected, &accepted);
+            }
+            if let Some(expected) = case.get("val") {
+                dump_differing(&format!("plan\t{index}\tnew_val"), expected, &validate_first(&raw, &commands[0]));
+            }
+        }
+    }
     if let Some(expected) = case.get("cand") {
         let actual = outcome(probe::target_candidates_json(&raw, &id));
         match (expected, actual.get("ok")) {
-            (Value::Array(top), Some(Value::Array(all))) => {
-                tally.equal(format!("{label} кандидаты"), &Value::Array(top.clone()), &Value::Array(all.iter().take(6).cloned().collect()));
-                tally.equal(format!("{label} хеш кандидатов"), &case["candHash"], &Value::String(sha(&Value::Array(all.clone()))));
+            (Value::Array(_), Some(Value::Array(all))) => {
+                let candidates = Value::Array(all.iter().take(6).cloned().collect());
+                let hash = Value::String(sha(&actual["ok"]));
+                let count = Value::from(all.len());
+                dump_differing(&format!("plan\t{index}\tcand"), expected, &candidates);
+                dump_differing(&format!("plan\t{index}\tcandHash"), &case["candHash"], &hash);
+                dump_differing(&format!("plan\t{index}\tcandN"), &case["candN"], &count);
+                tally.equal(format!("{label} кандидаты"), expected, &candidates);
+                tally.equal(format!("{label} число кандидатов"), &case["candN"], &count);
+                tally.equal(format!("{label} хеш кандидатов"), &case["candHash"], &hash);
             }
             (Value::Null, Some(Value::Null)) => tally.same += 1,
             (Value::Object(_), _) => tally.check(format!("{label} кандидаты-ошибка"), expected, &actual),
@@ -311,6 +334,7 @@ fn plan_checks(index: usize, case: &Value, tally: &mut Tally, acceptance: bool) 
     }
     if let (Some(expected), Some(commands)) = (case.get("tactic"), plan.get("ok").and_then(Value::as_array)) {
         let actual = outcome(probe::public_tactic_json(&raw, &id, commands));
+        dump_differing(&format!("plan\t{index}\ttactic"), expected, actual.get("ok").unwrap_or(&actual));
         tally.equal(format!("{label} тактика"), expected, actual.get("ok").unwrap_or(&actual));
     }
     if !acceptance {
@@ -326,8 +350,11 @@ fn plan_checks(index: usize, case: &Value, tally: &mut Tally, acceptance: bool) 
 }
 
 fn check_plans(prefix: &str, acceptance: bool) {
-    let cases: Vec<Value> = FIXTURE.plans.iter().filter(|case| js::s(case.get("src")).starts_with(prefix)).cloned().collect();
-    let tally = parallel(&cases, |index, case, tally| plan_checks(index, case, tally, acceptance));
+    let (indices, cases): (Vec<usize>, Vec<Value>) = FIXTURE.plans.iter().enumerate()
+        .filter(|(_, case)| js::s(case.get("src")).starts_with(prefix))
+        .map(|(index, case)| (index, case.clone()))
+        .unzip();
+    let tally = parallel(&cases, |index, case, tally| plan_checks(indices[index], case, tally, acceptance));
     tally.finish(&format!("планы {prefix}"));
 }
 
@@ -386,6 +413,7 @@ fn legendary_actions_match() {
         let raw = state(&case["s"]);
         let id = js::s(case.get("id"));
         let actual = outcome(plan_legendary_action(&raw, &id).map(|command| command.unwrap_or(Value::Null)));
+        dump_differing(&format!("legendary\t{index}\to"), &case["o"], &actual);
         tally.check(format!("#{index} {} {id}", js::s(case.get("src"))), &case["o"], &actual);
     });
     tally.finish("легендарные действия");
@@ -550,7 +578,7 @@ fn scheduler_failure(error: &SchedulerError) -> Value {
     }
 }
 
-fn run_case(case: &Value) -> (Value, Vec<Value>) {
+fn run_case(case: &Value, soak_steps: usize) -> (Value, Vec<Value>) {
     let raw = state(&case["s"]);
     let campaign = js::s(case.get("campaign"));
     let seed = case["seed"].as_u64().unwrap_or(0);
@@ -568,7 +596,7 @@ fn run_case(case: &Value) -> (Value, Vec<Value>) {
     }
     let engine = engine(seed);
     let mut segments = Vec::new();
-    let steps = if soak { 40 } else { 1 };
+    let steps = if soak { soak_steps } else { 1 };
     for step in 0..steps {
         let mut options = SchedulerOptions::new(&campaign, &journal, &engine);
         options.npc_controller = agent.as_deref();
@@ -655,6 +683,46 @@ fn without_state_hashes(value: &Value) -> Value {
 }
 
 #[test]
+fn tiger_keeps_its_attack_and_only_retreats_within_the_remaining_speed() {
+    let case = &FIXTURE.plans[3275];
+    assert_eq!(case["id"], "srd-tiger");
+    let raw = state(&case["s"]);
+    let plan = plan_npc_turn(&raw, "srd-tiger").unwrap();
+    let result = engine(case["seed"].as_u64().unwrap_or_default()).resolve_plan(&plan, &raw,
+        &json!({"isAdmin":true, "isNpcScheduler":true, "metricCombat":true, "serverAuthoritativeCombat":true})).expect("весь ход тигра");
+    let events = result["events"].as_array().unwrap();
+    let moves: Vec<_> = events.iter().filter(|e| e["event_type"] == "ActorMoved").collect();
+    assert_eq!(moves.len(), 2);
+    assert!(events.iter().any(|e| e["event_type"] == "AttackResolved"));
+    let spent: f64 = moves.iter().map(|e| e["payload"]["movement_cost"].as_f64().unwrap()).sum();
+    assert!(moves[0]["payload"]["movement_cost"].as_f64().unwrap().fract() > 0.0);
+    assert!(spent <= raw["enemies"][0]["speed"].as_f64().unwrap(), "{spent}");
+
+    let fight = &FIXTURE.runs[307];
+    assert_eq!(fight["campaign"], "N1-RUN-308");
+    let (outcome, _) = run_case(fight, 40);
+    assert_eq!(outcome["final"]["active"], false, "{}", outcome["final"]);
+    assert!(outcome["segments"].as_array().unwrap().iter().all(|s| s.get("err").is_none() && s.get("heroErr").is_none()));
+}
+
+#[test]
+fn bandit_finishes_the_fight_after_the_fixture_cutoff() {
+    // Отряд пропускает ходы. С новым порядком целей к 40-му шагу
+    // разбойник ещё атакует. Проверяем, что дальше бой завершается.
+    let case = &FIXTURE.runs[200];
+    assert_eq!(case["campaign"], "N1-RUN-201");
+    let (outcome, _) = run_case(case, 80);
+    let segments = outcome["segments"].as_array().unwrap();
+    let first_forty = case["o"]["segments"].as_array().unwrap();
+    assert!(segments.starts_with(first_forty));
+    assert!(segments.iter().all(|s| s.get("err").is_none() && s.get("heroErr").is_none()));
+    assert_eq!(outcome["final"]["active"], false, "{}", outcome["final"]);
+    assert_eq!(outcome["final"]["round"], 49);
+    assert!(segments.iter().flat_map(|s| s["turns"].as_array().into_iter().flatten())
+        .any(|turn| turn["kind"] == "combat-end" && turn["reason"] == "party_incapacitated"));
+}
+
+#[test]
 fn scheduler_runs_match() {
     let only = std::env::var("N1_ONLY_RUN").ok().and_then(|value| value.parse::<usize>().ok());
     let tally = parallel(&FIXTURE.runs, |index, case, tally| {
@@ -664,7 +732,7 @@ fn scheduler_runs_match() {
             return;
         }
         let label = format!("#{index} {} {} {}", js::s(case.get("src")), js::s(case.get("campaign")), js::s(case.get("controller")));
-        let (actual, calls) = run_case(case);
+        let (actual, calls) = run_case(case, 40);
         dump_differing(&format!("run\t{index}\to"), &case["o"], &actual);
         if stable_recovery_healing(&case["o"]) {
             // Редьюсер `sk-rules` пишет строку летописи `healing` без
@@ -684,7 +752,11 @@ fn scheduler_runs_match() {
             Some(enemy) => json!({ "decide": enemy }),
             None => call.clone(),
         }).collect());
-        tally.equal(format!("{label} вызовы морали"), &strip(&case["calls"]), &strip(&Value::Array(calls)));
+        let calls = Value::Array(calls);
+        if strip(&case["calls"]) != strip(&calls) {
+            dump_differing(&format!("run\t{index}\tcalls"), &case["calls"], &calls);
+        }
+        tally.equal(format!("{label} вызовы морали"), &strip(&case["calls"]), &strip(&calls));
         if let Ok(path) = std::env::var("N1_DUMP_DIR") {
             if js::stringify(&case["o"]) != js::stringify(&actual) {
                 let _ = std::fs::write(format!("{path}/run-{index}-js.json"), js::stringify_pretty(&case["o"], 1));
@@ -728,3 +800,46 @@ fn scheduler_runs_match() {
     tally.finish("прогоны");
 }
 
+#[test]
+fn metric_npc_plans_respect_reach_and_real_target_distance() {
+    // Клетки (3,2) и (2,3) разделены диагональю в 5√2 футов.
+    let raw = state(&FIXTURE.plans[600]["s"]);
+    let plan = plan_npc_turn(&raw, "enemy").unwrap();
+    assert_eq!(plan[0]["command_type"], "MoveActor");
+    assert_eq!(plan[0]["to"], json!({"x":3,"y":3}));
+    assert_eq!(plan[1]["target_id"], "ally");
+    let mut close = raw;
+    close["mechanics"]["positions"]["enemy"] = json!({"x":3,"y":3});
+    let direct = plan_npc_turn(&close, "enemy").unwrap();
+    assert_eq!(direct[0]["command_type"], "MakeAttack");
+    assert_eq!(direct[0]["target_id"], "ally");
+
+    // У лучника в тумане нет пути. Расстояния до целей теперь 4 и √20.
+    let fog = state(&FIXTURE.plans[2789]["s"]);
+    let targets = probe::target_candidates_json(&fog, "m-hobgoblin").unwrap();
+    assert_eq!(targets[0]["actor_id"], "hero");
+    assert_eq!(targets[0]["distance"].as_f64(), Some(4.0));
+    assert_eq!(targets[1]["actor_id"], "archer");
+    assert!((targets[1]["distance"].as_f64().unwrap() - 20_f64.sqrt()).abs() < 1e-9);
+}
+
+#[test]
+fn scout_can_withdraw_on_the_same_metric_budget_as_the_scheduler() {
+    let case = &FIXTURE.plans[2492];
+    let raw = state(&case["s"]);
+    let plan = plan_npc_turn(&raw, "scout").unwrap();
+    assert_eq!(plan[0]["monster_ability"], "bloodied-withdrawal");
+    let outcome = accept(&raw, &plan, case["seed"].as_u64().unwrap());
+    assert_eq!(outcome["ok"]["types"], json!(["ActorMoved"]), "{outcome}");
+}
+
+#[test]
+fn morale_retreat_uses_the_actual_path_cost() {
+    let (result, calls) = run_case(&FIXTURE.runs[128], 1);
+    let turn = &result["segments"][0]["turns"][0];
+    assert_eq!(turn["actor_id"], "weak");
+    assert_eq!(turn["creative_decision"]["disposition"], "flee");
+    assert!(turn["creative_decision"].get("rejected").is_none(), "{turn}");
+    assert_eq!(turn["commands"], json!(["MoveActor", "AddCondition"]));
+    assert_eq!(calls.len(), 1);
+}

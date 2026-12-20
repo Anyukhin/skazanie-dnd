@@ -26,6 +26,7 @@ const clock = () => new Intl.DateTimeFormat('ru', { hour: '2-digit', minute: '2-
  * которого сервер не объявит.
  */
 export function twoPhaseCheckCommandFor(command) {
+  if (command.command_type === 'ResolveGuardEncounter' && (command.resolution === 'explain' || (command.case_key && command.resolution !== 'escape'))) return null
   switch (command.command_type) {
     case 'ProposeParley':
     case 'ResolveGuardEncounter':
@@ -74,6 +75,28 @@ export function pendingActionForSnapshot(current, incoming) {
 export function latestRoomVersion(current, candidate) {
   const version = Number(candidate)
   return Number.isSafeInteger(version) && version >= 0 ? Math.max(current, version) : current
+}
+
+/** Выдачу боевых карточек определяет сама комната ещё до загрузки справочника. */
+export function usesServerCatalog(state) {
+  return state.ruleset_id === 'dnd_5e_2014' && state.catalog_policy_id != null
+}
+
+// В другую комнату или редакцию переводит полный снимок при переключении.
+// Повтор уже принятой команды может прийти позже нового снимка с сервера.
+function staleProjectionResponse(current, incoming, resultVersion) {
+  // Поздний повтор не должен вернуть личное свидетельство из прежней
+  // проекции, в том числе в комнатах без каталога PHB.
+  const catalog = usesServerCatalog(current) || usesServerCatalog(incoming)
+  if (!catalog && !current.dialogue_evidence && !incoming.dialogue_evidence &&
+      !current.worldResidentPauses && !incoming.worldResidentPauses) return false
+  const version = incoming.state_version ?? resultVersion
+  if (Number.isSafeInteger(version) && version < current.state_version) return true
+  if (incoming.sessionCode != null && incoming.sessionCode !== current.sessionCode) return true
+  if (!catalog) return false
+  return (incoming.ruleset_id != null && incoming.ruleset_id !== current.ruleset_id)
+    || (incoming.ruleset_version != null && current.ruleset_version != null && incoming.ruleset_version !== current.ruleset_version)
+    || (Object.hasOwn(incoming, 'catalog_policy_id') && incoming.catalog_policy_id !== current.catalog_policy_id)
 }
 
 /** Идёт ли бой с очередью инициативы. Бой без очереди — ещё не бой. */
@@ -128,12 +151,17 @@ function activePlayerIdForRemote(current, next) {
  * локальной копии; реплика повествования добавляется один раз.
  */
 export function mergeTacticalCommandState(current, authoritative, result, requestId) {
+  if (staleProjectionResponse(current, authoritative, result.state_version)) return current
+  // В ответе команды online берётся из журнала. Только снимок комнаты
+  // с presence сообщает о подключениях, в том числе о выходе спутника.
+  const keepOnline = current.sessionCode && current.sessionCode === authoritative.sessionCode && !authoritative.presence
   const currentPlayers = new Map(current.players.map((player) => [player.id, player]))
   const players = (authoritative.players?.length ? authoritative.players : current.players).map((player) => {
     const fallback = currentPlayers.get(player.id)
     return fallback ? {
       ...fallback,
       ...player,
+      ...(keepOnline && typeof fallback.online === 'boolean' ? { online: fallback.online } : {}),
       abilities: { ...fallback.abilities, ...player.abilities },
       currency: { ...fallback.currency, ...player.currency },
       inventory: player.inventory ?? fallback.inventory,
@@ -159,6 +187,15 @@ export function mergeTacticalCommandState(current, authoritative, result, reques
   const next = {
     ...current,
     ...authoritative,
+    // Вне обзора сервер опускает эти поля целиком.
+    worldBystander: authoritative.worldBystander,
+    worldResidents: authoritative.worldResidents,
+    worldResidentPauses: authoritative.worldResidentPauses,
+    worldUnavailableResidents: authoritative.worldUnavailableResidents,
+    worldScorches: authoritative.worldScorches,
+    memoryChoices: authoritative.memoryChoices,
+    scene_dialogues: authoritative.scene_dialogues,
+    dialogue_evidence: authoritative.dialogue_evidence,
     engine_mode: authoritative.engine_mode ?? current.engine_mode,
     turn_clock: authoritative.turn_clock ?? null,
     turn_phase_actor_ids: authoritative.turn_phase_actor_ids,
@@ -169,6 +206,13 @@ export function mergeTacticalCommandState(current, authoritative, result, reques
     messages: withNarration,
     pendingCheck: authoritative.pendingCheck ?? null,
     agentInteraction: authoritative.agentInteraction ?? null,
+    guard_inquiry: authoritative.guard_inquiry ?? null,
+    guard_case: authoritative.guard_case ?? null,
+    awaiting_departure: authoritative.awaiting_departure,
+    citadel_access: authoritative.citadel_access,
+    city_jobs: authoritative.city_jobs,
+    road_events: authoritative.road_events,
+    stormberg_errands: authoritative.stormberg_errands,
     isNarrating: false,
   }
   return { ...next, activePlayerId: activePlayerIdForRemote(current, next) }
@@ -181,7 +225,9 @@ export function mergeTacticalCommandState(current, authoritative, result, reques
  */
 export function mergeAuthoritativeState(current, result) {
   const authoritative = result?.authoritative_state
-  if (!authoritative) return current
+  if (!authoritative || staleProjectionResponse(current, authoritative, result.state_version)) return current
+  const strict = usesServerCatalog(current)
+  const room = strict ? { ...current, ...authoritative } : authoritative
   const eventTypes = new Set((result.mechanics ?? []).map((event) => event.event_type))
   const byId = new Map(authoritative.players.map((player) => [player.id, player]))
   const players = current.players.map((player) => {
@@ -190,6 +236,10 @@ export function mergeAuthoritativeState(current, result) {
     return {
       ...player,
       hp: server.hp,
+      // Пропуск поля в частичном ответе сохраняет прежний выбор. Пустой
+      // массив означает, что сервер отозвал все карточки этого вида.
+      ...(strict && Object.hasOwn(server, 'combatActions') ? { combatActions: server.combatActions } : {}),
+      ...(strict && Object.hasOwn(server, 'combatSpells') ? { combatSpells: server.combatSpells } : {}),
       ...(eventTypes.has('ItemGranted') ? { inventory: server.inventory } : {}),
       ...(eventTypes.has('ActorMoved') || eventTypes.has('SceneAdvanced') || eventTypes.has('MapLevelChanged') ? { x: server.x, y: server.y } : {}),
     }
@@ -201,22 +251,38 @@ export function mergeAuthoritativeState(current, result) {
     players,
     enemies: authoritative.enemies ?? current.enemies,
     merchants: authoritative.merchants ?? current.merchants,
-    mechanics: authoritative.mechanics,
+    mechanics: room.mechanics,
+    worldBystander: authoritative.worldBystander,
+    worldResidents: authoritative.worldResidents,
+    worldResidentPauses: authoritative.worldResidentPauses,
+    worldUnavailableResidents: authoritative.worldUnavailableResidents,
+    worldScorches: authoritative.worldScorches,
     turn_clock: authoritative.turn_clock ?? null,
     turn_phase_actor_ids: authoritative.turn_phase_actor_ids,
     messages: authoritative.messages ?? current.messages,
     // Голосование и разговор меняются на той же карте. Ответ заявки уже
     // увеличил версию комнаты, и кадр потока той же версии заменой не станет.
     agentInteraction: authoritative.agentInteraction ?? null,
+    guard_inquiry: authoritative.guard_inquiry ?? null,
+    guard_case: authoritative.guard_case ?? null,
+    awaiting_departure: authoritative.awaiting_departure,
+    citadel_access: authoritative.citadel_access,
+    city_jobs: authoritative.city_jobs,
+    road_events: authoritative.road_events,
+    stormberg_errands: authoritative.stormberg_errands,
+    memoryChoices: authoritative.memoryChoices,
     social: authoritative.social,
+    scene_npcs: authoritative.scene_npcs,
+    law: authoritative.law,
     scene_dialogues: authoritative.scene_dialogues,
+    dialogue_evidence: authoritative.dialogue_evidence,
     engine_mode: authoritative.engine_mode ?? result.engine_mode ?? current.engine_mode,
-    state_version: authoritative.state_version ?? result.state_version,
-    ruleset_id: authoritative.ruleset_id,
-    ruleset_version: authoritative.ruleset_version,
-    enabled_rule_packs: authoritative.enabled_rule_packs,
-    enabled_house_rules: authoritative.enabled_house_rules,
-    ruleset_locked_at: authoritative.ruleset_locked_at,
+    state_version: authoritative.state_version ?? result.state_version ?? (strict ? current.state_version : undefined),
+    ruleset_id: room.ruleset_id,
+    ruleset_version: room.ruleset_version,
+    enabled_rule_packs: room.enabled_rule_packs,
+    enabled_house_rules: room.enabled_house_rules,
+    ruleset_locked_at: room.ruleset_locked_at,
     ...(sceneChanged ? {
       scene: authoritative.scene,
       adventure: authoritative.adventure,

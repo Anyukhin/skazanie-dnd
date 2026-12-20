@@ -17,6 +17,7 @@
 mod actor_turn;
 mod assault;
 mod attack;
+pub(crate) mod barter;
 mod campaign;
 mod combat_action;
 mod combat_lifecycle;
@@ -30,9 +31,11 @@ mod scenario;
 pub use scenario::scenario_treaty_parley;
 pub mod scenario_lines;
 mod scene;
+pub use scene::{assert_scene_change_available, assert_world_walk_available};
 mod social_check;
 mod society;
-mod spell;
+pub use society::visible_drop_distance;
+pub(crate) mod spell;
 mod trade;
 mod vitals;
 

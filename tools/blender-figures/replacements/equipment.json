@@ -1,0 +1,634 @@
+{
+  "models": [
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/club.glb",
+      "sourceSha256": "d321076d2b6a8cecfa4a4c25e9a01dccdd4d17770ad124c885b2a5574e8e5795",
+      "sha256": "3662277d56b53cf80f12b85b79e6aa90cf732ae7affb5b94403f067eb7541600",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/club.glb",
+      "blendSha256": "e9b946d6082e35795a14d8837a9613b60f9b883ea335c2a3535ea4e2fee03960"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/dagger.glb",
+      "sourceSha256": "9c3b116f5cefd44be37489c3f273f5d1eb4bf917969f4a3d4df1076ebfc5e4cd",
+      "sha256": "c65d564f6eaa41dbd747065d20f77d88442ba7e4a7a794725ebc2a8a605d533e",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/dagger.glb",
+      "blendSha256": "4ff1a87f84c5ca3f3770978d3a2ca3691f0bd2dc0e839f5a8a1c7a37c95f9911"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/greatclub.glb",
+      "sourceSha256": "a2ce161bd0d03d2afa5dcd509ea33b43a55bcb202bdece22a7c5e33feb1fc81e",
+      "sha256": "e5df438e596c43c0314d92c117a4a273044af424058e6281d00ddb94fd066c23",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/greatclub.glb",
+      "blendSha256": "668cceebbbc809292b25f50b6c65d542b073d5dc529297dc5912c907a4fde29c"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/handaxe.glb",
+      "sourceSha256": "7547a38b1381952ade283a763576aa830eb8c0990b214809560c85e7dc3d4d14",
+      "sha256": "1fd5eeaa56f5f4a34ba9d42604c50a79dabd23cf37c7733159ff7df4c56827a3",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/handaxe.glb",
+      "blendSha256": "74db2a1bda1913a88db53e5d24b4bffba1ab9b52863faeb40034b9092be07b67"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/javelin.glb",
+      "sourceSha256": "32c7be6cc8c345e6e36a35ba52c16977b3d94211659c477ed28dcce19f4ee93d",
+      "sha256": "6ff5378814a802fb469dbd38e2e7b4d628e00258b78e5b50e3c4c087e2895345",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/javelin.glb",
+      "blendSha256": "4000c89f616d4838d52ff6af2c6abdf9cf59ad732107cad934ca6e39acd05101"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/light-hammer.glb",
+      "sourceSha256": "8fc7841215251a9c7fd134bb5b92a89892a9f0035a7b04ed6da56c6c3ff97071",
+      "sha256": "c82f63c00a68e480951caa9ddbd6a31168caf0bc58880b590e6eafb15159b274",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/light-hammer.glb",
+      "blendSha256": "890467c793efea10e62fbf579449771b4d1c19fcfea83647025d93b5bbb4145f"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/mace.glb",
+      "sourceSha256": "a831a62e1240a43c85f5eaa003c32d50230e6a8d1c2f62c9974f078f4568cdfd",
+      "sha256": "cc1f725ced378ef786332c44b175954dbf82987fd29edfb00b59762803e0dad5",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "equipment/mace.glb",
+      "blendSha256": "664f502f204aa2164f03973823bb1c49d275d8495ddd65c2eeecb7a4b29b2e97"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/quarterstaff.glb",
+      "sourceSha256": "f49258e02a5de88e9d2cf4a1981da998a702ff5550014fed2eb4328a4be245bd",
+      "sha256": "05f7a882be61db280ee7f7c9b69c5dde44eef9bc16d873a27f4ec38428410956",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "equipment/quarterstaff.glb",
+      "blendSha256": "911de09e7bb8e7f8e34830c909def297bb9dd1769b8127ec45a994dd48310ccc"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/sickle.glb",
+      "sourceSha256": "5e4e6bceb504a1b35f993f71410d5fddbb5f6f4741fe6f652a0d0a91e2cd0270",
+      "sha256": "1befc5528a308fb1f9b64fb2fb0256764f2b40201c02be9aeed05519fd6b12ed",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/sickle.glb",
+      "blendSha256": "65860906cabf0950b5aa4cb31f01ef4fef005b4451c75c091b1073e62fc52ecc"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/spear.glb",
+      "sourceSha256": "9a82dc8220746ce308cb59d7db3623fb1685162cf1e12dfb4e57ee0565340551",
+      "sha256": "afa39f77da73548208960e9e86edf3f43125cf7278c99d075d058dc6c3890bd0",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/spear.glb",
+      "blendSha256": "3d9c0aa0b744f41a85b30d4524ecbbf0286cbbd3ae939a5741a54eb9b725305b"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/dart.glb",
+      "sourceSha256": "663889609aa49581a08eefc1fb93867b68d5f68c7f4a392f2d3678813b7adc4c",
+      "sha256": "b4e7d1a4b973358bf744117b70f58e66668fd7bf4687e5a571ea7abd56ae2d92",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/dart.glb",
+      "blendSha256": "9fac7ee8213aa90029bc791b641a97f0eb1ec558885c28df095945fdc09625fd"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/light-crossbow.glb",
+      "sourceSha256": "9c81f8e6e76e19eedc737bfbdd073df9d92005ccdd6601cbf55c0d57fa483780",
+      "sha256": "0095413881cddc1ffac4071e9e55496b20bfe359afdad9a2130fc9c08e575271",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "equipment/light-crossbow.glb",
+      "blendSha256": "2eee78fdb4571448c167c8f2613d2466ef4fdadc0b963ba15b9a247259ea849e"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/shortbow.glb",
+      "sourceSha256": "a5df1f31406cecd0438728e23088c9c56c822120928ab4e5c8f076c285eddd7a",
+      "sha256": "9734f54580a36e12c5ff8ee3bd04dde07bd93c2ee53eefd9d64047671faaaeaf",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/shortbow.glb",
+      "blendSha256": "1b3dc9475250739adce9c7c65a368e94e4996ad27bebe4ea269a9293b15dcd67"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/sling.glb",
+      "sourceSha256": "cba2ee94056a78fcd3a1fb2954d0093388be6ba048350ec7a12405de596a644d",
+      "sha256": "3554cd7978f67d536bad67383a1d7bb44cc396ce3bcc2a6f946befdfbd03a7a5",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/sling.glb",
+      "blendSha256": "48f101e320d252ae8ac972a4e87b2c404b27b43ed78c35c7ede37456901cba30"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/net.glb",
+      "sourceSha256": "b4a5bf2ebdebb9d19ca87f5fdfc6eb6faf92c9be9fce4ff309d99a76376efd66",
+      "sha256": "46f4a0d3e42353bd3432c710c2bd977cfdf45eef2da5e09ddf46beef55cc7f84",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/net.glb",
+      "blendSha256": "0df4ce4c9435c0738d642dd3924483311d5bd78b27705a16bbc2db76ac47b522"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/battleaxe.glb",
+      "sourceSha256": "5ee64b4bcbea45545868c39beccbdaf243f4041606958bcac64114938d13aa4c",
+      "sha256": "c25f018d29dcba5f478dd191570ada561e51e52ff76f58cd2db9deff44b15bf2",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/battleaxe.glb",
+      "blendSha256": "10317934a5ac3bc92bea535d5f273c0ea4831ef9d6b9c38d8549468c59e56989"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/flail.glb",
+      "sourceSha256": "1a604f69d3622283c125e761858e1d31c851279b0b93c631ef74f87e4e59e10a",
+      "sha256": "1420c0686852a725a4be061e724585a150868bca02b5171455298b697faa07a4",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/flail.glb",
+      "blendSha256": "ba891c7c12fd96d31935a4e4328e256c6d8057048fa76fae87d7a883e9435ac3"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/glaive.glb",
+      "sourceSha256": "980f15963089f542669908179819a770a883a6d4cdf7060ad424d4d94a7ef617",
+      "sha256": "84425b61a3eee2458d4ce70d3cf80bdd5dc12fee16e6d857c64ccfcf88680c81",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/glaive.glb",
+      "blendSha256": "24dcd63c01c77f98e07eac047950a9c50c8f6bebd9b1aeeb62f9a93c0c4facc8"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/greataxe.glb",
+      "sourceSha256": "fb2f35399cd837bcabd2aab767a0d69737311f5293627d138706a3be0e7a826c",
+      "sha256": "895d4d70cfce0c86c2a52fbfe3cff50a7b90443c880f39b67b3100fa3a96991e",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "equipment/greataxe.glb",
+      "blendSha256": "de2e0f2c7a66f7ca2428f7bf5be82a3dbe0d780f4d769224d4e9fcf7f66aff07"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/greatsword.glb",
+      "sourceSha256": "8409b7e99f7f1f0fac904f57dc1d6805f4fa6aa40fb046c689ce4cadf224a861",
+      "sha256": "3037b0ce1bf7127c04ede18e501e1f4bf99f81b469bd9995d8051e2a41adddec",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/greatsword.glb",
+      "blendSha256": "3e28c0615b856b0616c428f788753379f7d800ee3e71d96a2aa27bd863b0becf"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/halberd.glb",
+      "sourceSha256": "ffba96915ab9235c8e44016f0b3507930b34466cbb41e8254b159d361502093d",
+      "sha256": "a3d6b4b7272a950630971d0514c224444933de05a26fdf8b2aa66135ffab78da",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/halberd.glb",
+      "blendSha256": "2ea938bf282512f6847c9d354f33210a0103eb40cbeedf569c5940b61ebd71d4"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/lance.glb",
+      "sourceSha256": "2c76e5481fb42c33553b95abd7dc92caba4ece4c7c28bf9d6cbe097d1f4b2f36",
+      "sha256": "47230cb0125a7e95a28916e545728755778aa684dfd4601248c4aed104e1f907",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/lance.glb",
+      "blendSha256": "ee101c0d871c8fbe61d88d0ee6a455163cddc748660ca6073d689276248d58cb"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/longsword.glb",
+      "sourceSha256": "80c71b52a52f42f43a30f7aad215c752972880d16f00feb82f41e5d8430ba4c7",
+      "sha256": "eff395da8124ce06c76330da90d59279846c59ebead4e349a225316640669822",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "equipment/longsword.glb",
+      "blendSha256": "368e0ab0f1ec5ce70835a871cbd3e61f4d2e023a7492ad774db0e60c563a4ee3"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/maul.glb",
+      "sourceSha256": "dc2c2f3bd7821346e2d687259ff714713b83f891fbf5ac7b1682961de540e4e7",
+      "sha256": "6a750398a2201ba2d1216ecc666d7701468769ead4581cfb479624805ec26e35",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/maul.glb",
+      "blendSha256": "bc2bb38a8e4ca4a7667fe27acfe67a9001d6c16fd078a76985f628c791c65237"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/morningstar.glb",
+      "sourceSha256": "2be43318c54914dbd5fbf02272579fc1178e5c6382f8aa61a832391b9cbd6f86",
+      "sha256": "120b8f2e9577926c2c78550ce60858f6e573a007a7307509804dba6d3850ee1b",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/morningstar.glb",
+      "blendSha256": "431ba8116765e2e0d51b8905ad69eb98290ccff55fffb8b4cd78f83636dd3ceb"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/pike.glb",
+      "sourceSha256": "eba973042fc14871409a94853b41e6b28dc23c7ce8229246527b098ccdd17ea3",
+      "sha256": "d104b20957c4e734f3a2a0f1b168b492ae1ba9743a5dd362704376cb76d0761e",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/pike.glb",
+      "blendSha256": "1593d55f36377e0a2144fb954de98e5778d2bab77787cc1e39874fbdf6f2edfe"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/rapier.glb",
+      "sourceSha256": "262dabb3bc939e7e66c54f1704a5e225e2cd15e3573c678c831c98b8cd728eea",
+      "sha256": "448c9d82feb92c252122d9a949f0bf947f26f427b20ecc4411eedc480d301823",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "equipment/rapier.glb",
+      "blendSha256": "620e5fa7724523ebbab507b7cdde9d68c8d1a03fcd3e8263470935fe2bddeadc"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/scimitar.glb",
+      "sourceSha256": "691407eae86138ff3438839d2fcdfa340fd5b736489c1a6c8fa36130697538d4",
+      "sha256": "927d451a8d79571771411d7f400e6b861039335e35341d3453f914f5d337def3",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "equipment/scimitar.glb",
+      "blendSha256": "2a0f6118e34d1ff80108ae2ea26dd12829a64c8ddf96dc334a0c32d0d8a1a51a"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/shortsword.glb",
+      "sourceSha256": "080da8999b6ba44ad03c4f4fe9ffdea8c3604f25f40c272bc3275df52065a0f0",
+      "sha256": "d29924d9d7f24c288c17c1e8d5ef539a75b28c8a8ff63f2c36309886ec3befe4",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "equipment/shortsword.glb",
+      "blendSha256": "bcac98ba99e5d036963352befc58bac77bd2ad3d77747fba595b1b8d2393137e"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/trident.glb",
+      "sourceSha256": "8ec3f83c77e602d0b6bfc1991bd237bacfbd0000a46614f2312365c907b90f54",
+      "sha256": "912d466e402a3e8ac0f5143318ea56db1c842feaaab5060868e60d9cdd646cf0",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/trident.glb",
+      "blendSha256": "039bfb28532a39ed8eeb0225b7e27dc9d1f7be032d236ff5cc532ec20b833fa0"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/warhammer.glb",
+      "sourceSha256": "4213aa3fb91bb319d5c30786e10f578713210efb49e1beba438c887cc915eea3",
+      "sha256": "107cf81dff88bbfb4b01bcf6acebbf9094e7e66d1f336ee3b0a9b571839ba6a0",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/warhammer.glb",
+      "blendSha256": "94c2b9f3f9469feea41d0a033a3dc09493b45cad61b3b93fd956179386002184"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/war-pick.glb",
+      "sourceSha256": "efd07f28482267434b9a1fcfa0ed13c93fe45be293e28c6b625c065c998296bd",
+      "sha256": "de8d8b2920d466e2f67f25ea2cae0edeef6e0d5d5aed7089ab2f6a4054574e1d",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/war-pick.glb",
+      "blendSha256": "6d56930596480c05113ec943e8492644f62d4acac39f57eb2d86630789a8ff2e"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/whip.glb",
+      "sourceSha256": "05ea3b9d9df65d2cacbe7239e737696272d8c9e92cc1f019be4d66353bceb08a",
+      "sha256": "9619752701f6b81bff37f9729fd2e988e282802cfeeba797e92cdaa4da1e94f0",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/whip.glb",
+      "blendSha256": "c353701df3a7c7ae932c91c1defd4569d3e1833f3985bff95498f1abd84ebd97"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/blowgun.glb",
+      "sourceSha256": "cce9387dfd73f270de91e13859ebf07fccd74b202ef443f9de337712cd62c524",
+      "sha256": "ef7f647b96729e90750d24d2062e7cc37e6de052407afde750adef33c3727b7c",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/blowgun.glb",
+      "blendSha256": "bc05e41a294cb9794dc12c8dd576a967047f36c8491f3b49ce496fa26b47a348"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/hand-crossbow.glb",
+      "sourceSha256": "3972b7f66b4aa60f015d835b2f0b52815869d86c456c3476154108fc2bb0413a",
+      "sha256": "a95b69e54487463fe3aa8d85d25ec90525417fec4d0f939cfddabb901a4aadf7",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/hand-crossbow.glb",
+      "blendSha256": "fa2feda30959e0be9fe5f67dba17a0bd07767f7f5e2b168753651ae1e97aa6fd"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/heavy-crossbow.glb",
+      "sourceSha256": "1aa0ac336dc2d024730beb41e941c370e97fda651737f153280e62aacbb25ae1",
+      "sha256": "33849850763e662499794c9f536db0d1c25e85db3efa4b035ca382fceb2cdf6c",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/heavy-crossbow.glb",
+      "blendSha256": "dd276c512b96ebeb57fb6ae4610e6acdf2f036725beeb9ba67d887db2e987bb6"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/longbow.glb",
+      "sourceSha256": "6e7f016eb281ba37c26da6a6eeff85c25aa84f44d15b6c98f72f4163a4a0a504",
+      "sha256": "671a6be3ff35cb2063db5f98e88746f2ccad312cde583dc6831703bd7b77a591",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/longbow.glb",
+      "blendSha256": "ad8d337064298a62aa47c5c9e006d1a167ca537b839da9386e6aab22b117158a"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/musket.glb",
+      "sourceSha256": "d17d44992b1ea3675a3e75cbe79ed5b3e8332b0cbbe042f5246761126477ffdd",
+      "sha256": "cba8f96a8060823b4371dec2a819c570abf0a1d98dcc38bf7547e7ccd107f11c",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/musket.glb",
+      "blendSha256": "4a1741da4e720f9f01c8412daa11c913d7686e842f932e09ba9c7e40b5b43835"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/pistol.glb",
+      "sourceSha256": "e66dadce4d662be6763819fa7c54ceeca2958e7f8ff3c9167a35826685a56bf2",
+      "sha256": "b8d3bae2f668286eb464ddf217806f17f6011e920bb7b2a7d3b242878433fc9b",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/pistol.glb",
+      "blendSha256": "eafa0cefd54056c19452091b3a9f880d0d072c5c5902314713870b39ca259d1a"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/shield.glb",
+      "sourceSha256": "b158b82e2512b5a49cba61979ee38174c632dc6126643f75e0046698ff59b998",
+      "sha256": "f5e872500e871eba8995254bf5644e605f190173d98264ff9cfa000279dd8a20",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "equipment/shield.glb",
+      "blendSha256": "8cbf70398c1f91c48ab43a242ff9829147bdeda639e857c8449f186d4c45dddc"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/wand.glb",
+      "sourceSha256": "b9734edddf1c47dd348dfe686c6be87df31259849e72ccdaabb7993fa6eb02de",
+      "sha256": "93724207c9c1a5968039e7fee53ccf4d2dd30a594f2cc2495925486fe26914ce",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/wand.glb",
+      "blendSha256": "d8faaf1bee91db8b5e38bf29c7f83ffe753a52855a5e6a2f0fd1e55006cee166"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/wand-enchanted.glb",
+      "sourceSha256": "5132246ad304725adc838d2200e0865c072f7ca1309541accfe74f7e5dd74e34",
+      "sha256": "bdcedc3ab48b220517fb6ff6cc6eaa60f7a717bfbc387269cc22dbfe5c50ee45",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/wand-enchanted.glb",
+      "blendSha256": "bdd970df83e05c8039573d222bc888c77543952380c7d84fa2fa9e92f793d028"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/brooch.glb",
+      "sourceSha256": "eb19636c6f41c47ee8e0b756d05a9fad5fe3e2c556070871865a91a1c2ec2653",
+      "sha256": "e950b5560c655f746d5ea4695236e4f8116f7bc505c9f9d592b8887d2f2526ef",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/brooch.glb",
+      "blendSha256": "ed9b6605ba04162a2528aab1ff469694bb474b99307d1af06f26731358e8c382"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/ring.glb",
+      "sourceSha256": "4087faec75d33d993cfd76e76c1630824a7558c25dcec25d9da5bf4bccc51dbb",
+      "sha256": "d77d18613b523f0d9b1d19c3f2ee1c48403dfa594f5b1a015ef0b11b381730fb",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/ring.glb",
+      "blendSha256": "d5b80f85c320e08b60cfee9d04dd60b9d490d7585580b556cc28e698210b3137"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/arcane-crystal.glb",
+      "sourceSha256": "a7b33e0f1dbff6b413578fea1e014e307732dbe4c5d313e49bc78b376cf1a2fc",
+      "sha256": "f6f52c884fccec13c66f0594782d2d3528e918a02400c46dceda016b7d09699c",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/arcane-crystal.glb",
+      "blendSha256": "0f64971d7c1b753cf21189ea7428e0d5a6bac070ea9ba76f93afd937f2da9c3f"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/arcane-orb.glb",
+      "sourceSha256": "ceddd487afbaad49186875b402709e6d053d569554384ad0c83df1d164ea04f8",
+      "sha256": "14a8c6b5af2b762dedd4b1f49891d104093e8aade6924facaf038d7eca0eded4",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/arcane-orb.glb",
+      "blendSha256": "d1efbb7c47c579cdd2a80a0da4d2f98450687333919a1bc9dc454eb71f2eca83"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/arcane-rod.glb",
+      "sourceSha256": "49a16965a273f9d8455f70a3e3ca875a25e52787a1a4506d8c7662d47e73aa07",
+      "sha256": "d29a5c0428ee922069fe2d8e5b5ef8591270cef70e422fe07e05a87c3d22d6a1",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/arcane-rod.glb",
+      "blendSha256": "9fa133c90e5549e51326009980492b270a443b3ec2d575ee9cd6821adee21ee9"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/druidic-mistletoe.glb",
+      "sourceSha256": "6dc396841a2336c6a1143e61b9c0eed90c2e65e7ebbec8017dc91289079b21bd",
+      "sha256": "3c8291429ecc6c2f7ec95cc33c1da5a68cb81a9713a48e45c1d36ab83d16deed",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/druidic-mistletoe.glb",
+      "blendSha256": "efc1e90ef4be0dc1ca224ba1d725714b0f20973f967aa459dc8c5c2f39f7f6d6"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/druidic-totem.glb",
+      "sourceSha256": "0f8a7d3f7bddfe66ac7d42fe6eeaed99e11002efcfbce13a6263ec23f123cab9",
+      "sha256": "80b304c134141ec3bc52c3ead7dd9111eb385abb83386e4b68067e9f3d59525b",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/druidic-totem.glb",
+      "blendSha256": "389a0da5f84c152116017df1e5cc88eb311f00bdb67833a9e22a41d2bce56d33"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/holy-amulet.glb",
+      "sourceSha256": "e3ad96130e0b55b1c76562412c56aa59b4dbb6d2ce9ceaadc3ea85f0e3ccf7ec",
+      "sha256": "ef6d3a42ea5e3e30620ff3c4236ebbf60407b6095d8c431255d900c3798aa776",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "equipment/holy-amulet.glb",
+      "blendSha256": "16226c0a9429c3c26de750aeb25fd88d3e6da8370a6ab96f138fa3df1726df0a"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/holy-emblem.glb",
+      "sourceSha256": "358c40f34c508b714333e011e56a8949c421e76423ea6d4609c3ffef0a8c58f3",
+      "sha256": "a6faf6681af8148adacd7a959c21ec430ff1bb90ba59c3c52a8e08edf55cd697",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/holy-emblem.glb",
+      "blendSha256": "a111ba75c0d419d6c18e341ad5932c169f59d23f71ccf0bb4b15a84d4f90582a"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/holy-reliquary.glb",
+      "sourceSha256": "12a30d3f859c9d3ced4f07d22ddaac9e55b980aa46e1bf3e8202e3ff622f332f",
+      "sha256": "5d0e4e7a6e72b541efa5032ccf1825700beee89582dc9dc8a16c4d9db921f20e",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/holy-reliquary.glb",
+      "blendSha256": "2f967f9a1b0dea4c0f1b6281b9e9dd7138ece5600e4996abcf30cba5812a9e9a"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/bagpipes.glb",
+      "sourceSha256": "75f8076b962ad641bb49e50974522d674478cc250bb871837a4985929c696e2d",
+      "sha256": "fb1e1fb06ce29593cb67a2f900b46fa6b04ed049eebf69744bb8b5bc30952826",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/bagpipes.glb",
+      "blendSha256": "ca097a1ca2b25e604b824f5aae7d420344e927e0795a5592dc9e7dfd77970843"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/drum.glb",
+      "sourceSha256": "e8851c24b90efe78a63bdfe8ab36cea98b3d42f05f5a0846be074bb1452419b5",
+      "sha256": "47b6a37025d15c1a766f2c26f324efc3a3443e0e8cd51e53ac1be3c5d087db34",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/drum.glb",
+      "blendSha256": "6560369b5f474e4734601da5e5a227a1bf863c6df69efcab49e9a5c04b3177ef"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/dulcimer.glb",
+      "sourceSha256": "367eeda414a9655688a4e60c78eae897f76ee07f60bfabc292f01f6666355371",
+      "sha256": "e1e41d1b3410ed36fe9c90a70e2cf95c5f3a7156142f4fe12ad5e945b765a283",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/dulcimer.glb",
+      "blendSha256": "6c005ebaf5c3a35b3ab62384a11fc5e5a8c877f0dba7936bd68a8d5267baa410"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/flute.glb",
+      "sourceSha256": "75c4b997333590945cebdee6c3d805d9edb0eaba822dae23cadd9c4f23e56b8b",
+      "sha256": "b6885286d449583b72d0fd6283d0794def63ce8d6ef3682e3c35afa3122653f1",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/flute.glb",
+      "blendSha256": "7d69117a100f6c9ce3fe931efca1ca084c200257f2450e5c79be9974f2b64573"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/lute.glb",
+      "sourceSha256": "e7625cdee594a8ed9a0430a31105fad4c5ed441eae417fc6690031fd57aece37",
+      "sha256": "fdd93c508d79ba0d8cacd2f77b5bae3c03656d2d907aa803de0c9a9b9de0253e",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/lute.glb",
+      "blendSha256": "b5fb9db0059a0314c03a98c1b1d6da18a309e5d2e4f8efaf704510584691e148"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/lyre.glb",
+      "sourceSha256": "5e6bd1271ed261b6b7aa09d633d22f5e585f092c278317612d7fd3da005491f6",
+      "sha256": "3f174b7bcfe235150bb349b18398826539eab452d00527c5418046daf561f690",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/lyre.glb",
+      "blendSha256": "e9995222574edd9fe5759ca64a3bfe68341e855a80c65d8c708fd2146e0a51ff"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/horn.glb",
+      "sourceSha256": "fcd3962bfb4c424b0c0da982b42478d3f8ecfe93de0d56ad0d9285507285f613",
+      "sha256": "7e7b86541bf2f30df2ee7178d79bd82dd2b14811cdf8add3c44e897c367e210f",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/horn.glb",
+      "blendSha256": "616a72b4082a3243012e3a86fb2cea42a5caaccb21304dcc5a34665d4c707edb"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/pan-flute.glb",
+      "sourceSha256": "52b9e2b2d014feebac3647d57fb4eebf623152313f5a7e81bbb612ccdd3727eb",
+      "sha256": "75cd804b1be77bab28f8143721a4674639bfdbd1c9fa255eefe49bab3278e2b6",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/pan-flute.glb",
+      "blendSha256": "fbea405df2eec01298a122d3464c5352bf0d0c7e1de46d7afe74e4eacebec768"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/shawm.glb",
+      "sourceSha256": "32e32537fc4e5ecebe6079f4cfb7debf73dde12075d666f9bc8b99d5cb03b988",
+      "sha256": "f3b8c45648893132b6e7b6d67c361eb72c80a1afecfee876240d9ed3602233fe",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/shawm.glb",
+      "blendSha256": "b5580b535c00b2276da6c6f0ebc5e2e35e78d50b3cf916f8cbfd1dd2cc143aeb"
+    },
+    {
+      "sourceUrl": "/assets/models/equipment/equipment-47136fc73d1d0998ec66800f/viol.glb",
+      "sourceSha256": "03472a12912f4b1c9f08cf754fd34b4df510a26cedac97d588f76610a7aea8d7",
+      "sha256": "5d94d166933e78617d804d625deb7f0d52267fe027573eaddedfd8707335968e",
+      "targets": [
+        "game"
+      ],
+      "file": "equipment/viol.glb",
+      "blendSha256": "ea899f183b556054827c8a973c45c72153475fd1288f64e7484a7614f577f1c3"
+    }
+  ]
+}

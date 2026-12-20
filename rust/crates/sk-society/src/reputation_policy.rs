@@ -9,7 +9,7 @@
 use serde_json::{json, Map, Value};
 
 use crate::common::{array, coalesce, get, integer, js_string, prop, s, utf16_cmp};
-use crate::law_and_order::{wanted_level_here, wanted_price_bps, wanted_trade_available, WANTED_TRADE_REFUSAL_REASON};
+use crate::law_and_order::{wanted_level_for_actor, WANTED_PRICE_BPS, WANTED_TRADE_REFUSAL_LEVEL, WANTED_TRADE_REFUSAL_REASON};
 
 const FACTION_TAG_PREFIX: &str = "faction:";
 
@@ -120,21 +120,25 @@ fn npc_profile_for<'a>(state: &'a Value, npc_id: &str) -> Option<&'a Value> {
 /// Всё, что политика говорит про отношение мира к отряду у этого NPC
 /// (`reputationStandingFor`). `npc_id` — как в JS, `String(npcId ?? '')`.
 pub fn reputation_standing_for(state: &Value, npc_id: &Value) -> Value {
+    reputation_standing_for_actor(state, npc_id, "")
+}
+
+pub fn reputation_standing_for_actor(state: &Value, npc_id: &Value, actor: &str) -> Value {
     let npc_id = s(Some(npc_id));
     let npc = npc_profile_for(state, &npc_id);
     let factions = faction_ids_for_npc(npc);
     let score = reputation_score_for(state, npc);
     let tier = tier_for_score(score);
     // Розыск считается по краю, где отряд стоит сейчас.
-    let wanted_level = wanted_level_here(state);
-    let trade_available = wanted_trade_available(state);
+    let wanted_level = wanted_level_for_actor(state, actor);
+    let trade_available = wanted_level < WANTED_TRADE_REFUSAL_LEVEL;
     let mut standing = Map::new();
     standing.insert("npc_id".into(), json!(npc_id));
     standing.insert("faction_ids".into(), json!(factions));
     standing.insert("score".into(), json!(score));
     standing.insert("tier".into(), json!(tier.as_str()));
     standing.insert("wanted_level".into(), json!(wanted_level));
-    standing.insert("price_adjustment_bps".into(), json!(tier.price_bps() + wanted_price_bps(state)));
+    standing.insert("price_adjustment_bps".into(), json!(tier.price_bps() + WANTED_PRICE_BPS[wanted_level as usize].1));
     standing.insert("social_dc_shift".into(), json!(tier.social_dc_shift()));
     // Услуги — одолжение, и в нём отказывают; товар продают всем, пока отряд не в розыске.
     standing.insert("services_available".into(), json!(tier != ReputationTier::Reviled && trade_available));
@@ -147,7 +151,11 @@ pub fn reputation_standing_for(state: &Value, npc_id: &Value) -> Value {
 
 /// Готовая поправка к цене для торговца (`reputationPriceBps`).
 pub fn reputation_price_bps(state: &Value, merchant_id: &Value) -> i64 {
-    reputation_standing_for(state, merchant_id).get("price_adjustment_bps").and_then(Value::as_i64).unwrap_or(0)
+    reputation_price_bps_for_actor(state, merchant_id, "")
+}
+
+pub fn reputation_price_bps_for_actor(state: &Value, merchant_id: &Value, actor: &str) -> i64 {
+    reputation_standing_for_actor(state, merchant_id, actor).get("price_adjustment_bps").and_then(Value::as_i64).unwrap_or(0)
 }
 
 #[cfg(test)]

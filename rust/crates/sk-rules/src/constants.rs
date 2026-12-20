@@ -64,6 +64,11 @@ pub const MOVE_BATTLE_LOG_PATH_VERSION: i64 = 1;
 pub const EXTINGUISHABLE_FLAME_CONDITIONS: [&str; 2] = ["searing-smite-flames", "alchemists-fire-flames"];
 /// Триггеры «Готовности», которые сервер распознаёт (`READIED_TRIGGERS`).
 pub const READIED_TRIGGERS: [(&str, &str); 2] = [("enemy-approaches", "враг подойдёт вплотную"), ("enemy-casts-spell", "враг начнёт творить заклинание")];
+/// Две кнопки обычной атаки. Каждая явно задаёт условие «Готовности».
+pub const READY_WEAPON_ACTIONS_2014: [(&str, &str, &str); 2] = [
+    ("ready-approach", "enemy-approaches", "Удар при сближении"),
+    ("ready-casting", "enemy-casts-spell", "Удар по колдующему"),
+];
 /// Существа среди сущностей `SpawnEntity` (`CREATURE_ENTITY_KINDS`).
 pub const CREATURE_ENTITY_KINDS: [&str; 1] = ["enemy"];
 
@@ -80,7 +85,7 @@ pub const SOURCE_SCOPED_BOOLEAN_CONDITIONS: [&str; 16] = [
 
 /// Острое словцо барда Знаний (`CUTTING_WORDS_ACTION_ID`).
 pub const CUTTING_WORDS_ACTION_ID: &str = "bard-kollegiya-znaniy-ostroe-slovtso";
-/// Боевой стиль «Оборона» (`PROTECTION_ACTION_IDS`).
+/// Боевой стиль «Защита» (`PROTECTION_ACTION_IDS`).
 pub const PROTECTION_ACTION_IDS: [&str; 2] = ["fighter-zaschita", "paladin-zaschita"];
 
 /// Подписи реакций с режимом (`REACTION_PREFERENCE_LABELS`), в порядке JS.
@@ -95,8 +100,8 @@ pub const REACTION_PREFERENCE_LABELS: [(&str, &str); 12] = [
     ("parry", "Парирование"),
     ("riposte", "Ответный удар"),
     (CUTTING_WORDS_ACTION_ID, "Острое словцо"),
-    ("fighter-zaschita", "Оборона"),
-    ("paladin-zaschita", "Оборона"),
+    ("fighter-zaschita", "Защита"),
+    ("paladin-zaschita", "Защита"),
 ];
 /// `REACTION_PREFERENCE_SPELL_IDS`.
 pub const REACTION_PREFERENCE_SPELL_IDS: [&str; 5] = ["counterspell", "shield", "absorb-elements", "hellish-rebuke", "silvery-barbs"];

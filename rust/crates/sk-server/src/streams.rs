@@ -54,6 +54,9 @@ use sk_store::accounts::Accounts;
 
 use crate::core::{CoreError, GameCore};
 use crate::error::{ApiError, Failure};
+
+pub(crate) mod ping;
+pub(crate) mod coordination;
 use crate::room::Room;
 use crate::state::{AppState, Clock};
 
@@ -333,6 +336,7 @@ struct View {
     hero_ids: Vec<String>,
     actor_id: String,
     controls_party: bool,
+    table_mode: bool,
     /// Capability negotiated on the stream handshake and retained on reconnect.
     memory_transport_version: i64,
     /// Хеш карты, которую соединение действительно отправило.
@@ -382,6 +386,7 @@ pub struct LiveStreams {
     core: RefCell<Weak<GameCore>>,
     campaigns: RefCell<IndexMap<String, IndexMap<String, Rc<Connection>>>>,
     checked_at: RefCell<HashMap<String, i64>>,
+    coordination: RefCell<coordination::Registry>,
     typing: RefCell<HashMap<String, IndexMap<String, Typing>>>,
     turn_clock: RefCell<Option<TurnClockSource>>,
 }
@@ -399,6 +404,7 @@ impl LiveStreams {
             core: RefCell::new(Weak::new()),
             campaigns: RefCell::default(),
             checked_at: RefCell::default(),
+            coordination: RefCell::default(),
             typing: RefCell::default(),
             turn_clock: RefCell::new(None),
         })
@@ -513,7 +519,7 @@ impl LiveStreams {
         }
         view.user = scoped_user;
         view.user_id = js::string(user.get("id"));
-        view.controls_party = user.get("role").and_then(Value::as_str) == Some("admin");
+        view.controls_party = !view.table_mode && user.get("role").and_then(Value::as_str) == Some("admin");
         if let Some(state) = state {
             let actor_id = actor_for(&hero_ids, state);
             // Сменился актёр — клиентский кэш карты принадлежал прежней
@@ -782,6 +788,7 @@ impl StreamRegistry for LiveStreams {
         if session_key.is_empty() {
             return;
         }
+        self.coordination.borrow_mut().logout(session_key);
         let all: Vec<Rc<Connection>> = self.campaigns.borrow().values().flat_map(|connections| connections.values().cloned()).collect();
         for connection in all {
             if connection.session_key == session_key {
@@ -828,66 +835,63 @@ pub fn attach_group_turn_phase(state: &mut Value) -> Result<(), Failure> {
 /// потоков по этому состоянию, затем присутствие — только по соединениям с
 /// живой сессией и доступом. С заглушкой реестра потоков нет: герои не в сети.
 pub fn state_with_live_presence(core: &GameCore, state: &Value, campaign_id: &str) -> Result<Value, Failure> {
-    live_presence(core, state, campaign_id, false)
+    live_presence(core, state.clone(), campaign_id, false)
 }
 
 /// [`state_with_live_presence`] для уже нормализованного состояния (Ск3):
 /// часы хода сверяются с ним без повторной нормализации (она идемпотентна).
-pub fn normalized_state_with_live_presence(core: &GameCore, state: &Value, campaign_id: &str) -> Result<Value, Failure> {
+pub fn normalized_state_with_live_presence(core: &GameCore, state: Value, campaign_id: &str) -> Result<Value, Failure> {
     live_presence(core, state, campaign_id, true)
 }
 
-fn live_presence(core: &GameCore, state: &Value, campaign_id: &str, normalized: bool) -> Result<Value, Failure> {
-    let Value::Object(object) = state else { return Ok(state.clone()) };
+fn live_presence(core: &GameCore, mut state: Value, campaign_id: &str, normalized: bool) -> Result<Value, Failure> {
+    if !state.is_object() {
+        return Ok(state);
+    }
     let live = core.streams.live();
     if let Some(live) = live {
-        live.revalidate(campaign_id, Some(state), 0);
+        live.revalidate(campaign_id, Some(&state), 0);
     }
     let connections = live.map(|live| live.connections(campaign_id)).unwrap_or_default();
     let mut online = core.streams.connected_hero_ids(campaign_id);
     let typing = live.map(|live| live.typing_actor_ids(campaign_id)).unwrap_or_default();
     let clock = live.and_then(|live| live.turn_clock_for(campaign_id));
     let turn_clock = if normalized {
-        sk_turns::combat_turn_coordinator::combat_turn_clock_for_normalized_state(state, clock.as_ref())
+        sk_turns::combat_turn_coordinator::combat_turn_clock_for_normalized_state(&state, clock.as_ref())
     } else {
-        sk_turns::combat_turn_coordinator::combat_turn_clock_for_state(state, clock.as_ref())?
+        sk_turns::combat_turn_coordinator::combat_turn_clock_for_state(&state, clock.as_ref())?
     };
-    let players = state.get("players").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
-    if connections.iter().any(|connection| connection.view().controls_party) {
+    if let Some(players) = state.get_mut("players").and_then(Value::as_array_mut) {
+        let controls_party = connections.iter().any(|connection| connection.view().controls_party);
         for player in players {
-            online.insert(js::string(player.get("id")));
+            let id = js::string(player.get("id"));
+            if controls_party {
+                online.insert(id.clone());
+            }
+            if !player.is_object() {
+                *player = Value::Object(Default::default());
+            }
+            player["online"] = Value::Bool(online.contains(&id));
         }
+    } else {
+        state["players"] = Value::Array(Vec::new());
     }
-    let players: Vec<Value> = players
-        .iter()
-        .map(|player| {
-            let mut map = player.as_object().cloned().unwrap_or_default();
-            map.insert("online".into(), Value::Bool(online.contains(&js::string(player.get("id")))));
-            Value::Object(map)
-        })
-        .collect();
     let mut users: IndexSet<String> = IndexSet::new();
     for connection in &connections {
         users.insert(connection.view().user_id.clone());
     }
     let mut online_ids: Vec<Value> = online.iter().cloned().map(Value::String).collect();
     js::default_sort(&mut online_ids);
-    let mut next = object.clone();
-    next.insert("players".into(), Value::Array(players));
-    next.insert(
-        "presence".into(),
-        json!({
-            "transport": "sse",
-            "connected_users": users.len(),
-            "connected_heroes": online.len(),
-            "online_hero_ids": online_ids,
-            "typing_actor_ids": typing,
-        }),
-    );
-    next.insert("turn_clock".into(), turn_clock.unwrap_or(Value::Null));
-    let mut next = Value::Object(next);
-    attach_group_turn_phase(&mut next)?;
-    Ok(next)
+    state["presence"] = json!({
+        "transport": "sse",
+        "connected_users": users.len(),
+        "connected_heroes": online.len(),
+        "online_hero_ids": online_ids,
+        "typing_actor_ids": typing,
+    });
+    state["turn_clock"] = turn_clock.unwrap_or(Value::Null);
+    attach_group_turn_phase(&mut state)?;
+    Ok(state)
 }
 
 /// Собранный кадр комнаты одной рассылки: для кого и с какой картой.
@@ -906,7 +910,7 @@ struct RenderedRoom {
 /// заменён следующей рассылкой, а хеш карты продвигается только с записью.
 /// Ошибка сборки кадра при немедленной записи прерывает рассылку, как
 /// `throw` в JS.
-pub fn broadcast_campaign_room(core: &Rc<GameCore>, campaign_id: &str, supplied: Option<Room>) -> Result<(), Failure> {
+pub fn broadcast_campaign_room(core: &Rc<GameCore>, campaign_id: &str, supplied: Option<Rc<Room>>) -> Result<(), Failure> {
     let Some(live) = core.streams.live() else { return Ok(()) };
     let normalized = upper(campaign_id);
     if !live.has_connections(&normalized) {
@@ -915,18 +919,18 @@ pub fn broadcast_campaign_room(core: &Rc<GameCore>, campaign_id: &str, supplied:
     let room_span = sk_store::perf::span("broadcast.get_room");
     let room = match supplied {
         Some(room) => room,
-        None => crate::room::get_room(core, &normalized)?,
+        None => Rc::new(crate::room::get_room(core, &normalized)?),
     };
     drop(room_span);
     let Some(raw) = room.state.as_ref() else { return Ok(()) };
     let _span = sk_store::perf::span("broadcast.prepare");
     let norm_span = sk_store::perf::span("broadcast.normalize");
-    let normalized_state = sk_rules::normalize::normalize_campaign_state_cow(raw)?;
+    let normalized_state = sk_rules::normalize::normalize_campaign_state(raw)?;
     drop(norm_span);
     let presence_span = sk_store::perf::span("broadcast.presence");
     // Внутри — сверка сессий и прав: отозванные соединения закрываются до
     // цикла, остальные получают актуальные права.
-    let state = Arc::new(normalized_state_with_live_presence(core, &normalized_state, &normalized)?);
+    let state = Arc::new(live_presence(core, normalized_state, &normalized, true)?);
     // Кадры одной рассылки для одинаковых зрителей (тот же пользователь, герой
     // и карта, которую соединение уже отправило) совпадают байт в байт, кроме
     // номера кадра: проекция и сжатие считаются один раз (Ск3). Кадр
@@ -970,8 +974,11 @@ pub fn broadcast_campaign_room(core: &Rc<GameCore>, campaign_id: &str, supplied:
 
 /// Хук «проекция записана» (`onRoomSaved`, 2829–2835) — рассылка комнаты.
 /// Толчки координатора боя и часов мира из того же хука — у С17.
-fn broadcast_hook(core: Rc<GameCore>, campaign_id: String, room: Room) -> crate::core::LocalFuture<()> {
+fn broadcast_hook(core: Rc<GameCore>, campaign_id: String, room: Rc<Room>) -> crate::core::LocalFuture<()> {
     Box::pin(async move {
+        if let Some(live) = core.streams.live() {
+            live.coordination.borrow_mut().update_scene(&campaign_id, room.state.as_ref());
+        }
         if let Err(error) = broadcast_campaign_room(&core, &campaign_id, Some(room)) {
             eprintln!("[Сказание] Не удалось разослать комнату {campaign_id}: {}", error.message);
         }
@@ -1052,9 +1059,10 @@ impl LiveStreams {
         let actor_id = actor_for(&hero_ids, room_state);
         // Администратор ведёт весь отряд, но за его аккаунтом герои не
         // закреплены, поэтому heroIds пуст и присутствие показывало «0 в сети».
-        let controls_party = user.get("role").and_then(Value::as_str) == Some("admin");
+        let table_mode = room_state["table_mode"] == true;
+        let controls_party = !table_mode && user.get("role").and_then(Value::as_str) == Some("admin");
         let memory_transport_version = user.get("memory_transport_version").and_then(Value::as_i64).unwrap_or(1);
-        let view = View { user: user.clone(), user_id: js::string(user.get("id")), hero_ids, actor_id, controls_party, memory_transport_version, map_hash: String::new() };
+        let view = View { user: user.clone(), user_id: js::string(user.get("id")), hero_ids, actor_id, controls_party, table_mode, memory_transport_version, map_hash: String::new() };
         // Одна ограниченная очередь на соединение для всех кадров:
         // `room`/`presence` схлопываются до последнего, переполнение закрывает
         // поток — переподключение получит полное разрешённое состояние.
@@ -1216,7 +1224,7 @@ pub fn narration(core: &Rc<GameCore>) -> NarrationHub {
 
 /// Проверки `PUT …/presence/typing` до чтения тела (4175–4179): комната без
 /// сверки, затем доступ.
-pub fn typing_room_check(core: &GameCore, user: &Value, campaign_id: &str) -> Result<(), ApiError> {
+pub fn typing_room_check(core: &GameCore, user: &Value, campaign_id: &str) -> Result<Value, ApiError> {
     let Some(live) = core.streams.live() else { return Err(ApiError::internal("Реестр живых потоков не подключён")) };
     let room = crate::room::get_room(core, campaign_id)?;
     if room.state.is_none() {
@@ -1225,7 +1233,7 @@ pub fn typing_room_check(core: &GameCore, user: &Value, campaign_id: &str) -> Re
     if !crate::access::can_access_room(&live.accounts, Some(user), &room)? {
         return Err(ApiError::new(axum::http::StatusCode::FORBIDDEN, "Нет доступа к этой кампании"));
     }
-    Ok(())
+    Ok(crate::routes::table::actor_user(user.clone(), room.state.as_ref()))
 }
 
 /// Остаток `PUT …/presence/typing` (4181–4192): владелец героя, запись

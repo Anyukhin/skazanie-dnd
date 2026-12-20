@@ -1,0 +1,125 @@
+.guest-return-page {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: clamp(20px, 6vh, 60px);
+  height: 100dvh;
+  overflow: auto;
+  padding: 18px;
+  background: linear-gradient(#140e0973, #150e0899 62%, #100906f2), url('/assets/scenes/road-01.webp') center / cover;
+}
+.guest-return-page > h1 {
+  margin: 0;
+  color: #ffe8bc;
+  font: 700 clamp(29px, 4vw, 52px)/1.1 var(--f-display);
+  text-align: center;
+  text-shadow: 0 2px 6px #100703;
+}
+dialog.guest-return-dialog {
+  box-sizing: border-box;
+  width: min(1010px, 96vw);
+  max-width: none;
+  max-height: 94dvh;
+  margin: auto;
+  padding: 0;
+  background: transparent;
+  border: none;
+  overflow: auto;
+}
+.guest-return-dialog::backdrop { background: #100906a6 }
+.guest-return-panel {
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 37fr) minmax(0, 63fr);
+  position: relative;
+  width: 100%;
+  color: #f3e5cd;
+  background: linear-gradient(120deg, #30251afa, #1d1712fa 48%, #171411fa);
+  border: 1px solid #c29a62;
+  outline: 1px solid #b78a515e;
+  outline-offset: -6px;
+  border-radius: 4px;
+  box-shadow: 0 14px 40px #08050199, inset 0 0 35px #0e090466;
+  font: 500 18px/1.4 var(--f-serif);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.guest-return-page .guest-return-panel { width: min(880px, 92vw) }
+.guest-return-panel aside {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  background: #100d0b77;
+  padding: 22px;
+  color: #e6c58e;
+  text-align: center;
+  border-right: 1px solid #b78a515e;
+}
+.guest-return-panel aside .hero-preview { height: min(34vh, 320px); width: min(95%, 215px) }
+.guest-return-panel .hero-preview-portrait > svg { max-width: 100%; max-height: 100% }
+.guest-return-panel aside strong { font: 700 28px/1.15 var(--f-display) }
+.guest-return-panel article { min-width: 0; align-self: center; padding: 36px 46px }
+.guest-return-panel h2 {
+  margin: 0;
+  padding: 0 25px 14px 0;
+  color: #ebc786;
+  font: 700 28px/1.15 var(--f-display);
+  border-bottom: 1px solid #b78a515e;
+}
+.guest-return-panel p { margin: 18px 0 }
+.guest-return-panel small { display: block; margin-top: 20px; color: #d7be9d; font: 500 16px/1.35 var(--f-label) }
+.guest-return-panel .guest-return-close {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  right: 12px;
+  top: 12px;
+  width: 38px;
+  height: 38px;
+  color: #e6c58e;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+.guest-return-fields, .guest-return-actions { display: flex; flex-wrap: wrap; gap: 12px }
+.guest-return-panel label { display: grid; flex: 1 1 150px; gap: 6px; min-width: 0; color: #e6c58e }
+.guest-return-panel :is(input, select) {
+  box-sizing: border-box;
+  min-width: 0;
+  width: 100%;
+  min-height: 42px;
+  color: #f3e5cd;
+  border: 1px solid #a87a45;
+  border-radius: 0;
+  background: #261b11;
+  font: inherit;
+  padding: 5px 12px;
+}
+.guest-return-panel :focus-visible { outline: 2px solid #ffdc8d; outline-offset: 3px }
+.guest-return-link { display: grid; gap: 10px; margin-bottom: 12px }
+.guest-return-link .guest-return-actions input { flex: 1 1 166px }
+.guest-return-ok { color: #b6d59c }
+.guest-return-warning, .guest-return-panel [role="alert"] { color: #ffb799 }
+@media (max-width: 850px) {
+  .guest-return-panel article { padding: 28px }
+}
+@media (max-width: 660px) {
+  .guest-return-page { align-content: safe center }
+  .guest-return-panel { grid-template-columns: minmax(0, 1fr) }
+  .guest-return-panel aside {
+    display: grid;
+    grid-template-columns: 35% minmax(0, 1fr);
+    gap: 3px 12px;
+    padding: 16px 42px 16px 16px;
+    border-right: none;
+    border-bottom: 1px solid #b78a515e;
+  }
+  .guest-return-panel aside > :first-child { grid-row: 1 / span 2; justify-self: center }
+  .guest-return-panel aside .hero-preview { width: 98px; height: 125px; max-width: 100% }
+  .guest-return-panel aside strong { font-size: 22px }
+  .guest-return-panel article { padding: 20px }
+  .guest-return-panel h2 { font-size: 24px; padding-right: 0 }
+  .guest-return-panel p { margin: 12px 0 }
+}

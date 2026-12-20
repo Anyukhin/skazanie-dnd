@@ -1,0 +1,18 @@
+.board3d-floating-result {
+  position: absolute;
+  z-index: 7;
+  pointer-events: none;
+  user-select: none;
+  transform: translate(-50%, -100%);
+  font: 800 30px/1.1 var(--f-serif, book), Georgia, serif;
+  font-variant-numeric: lining-nums tabular-nums;
+  white-space: nowrap;
+  color: #ffad8b;
+  -webkit-text-stroke: 3px #20130e;
+  paint-order: stroke fill;
+  text-shadow: 0 2px 3px #120e0c;
+}
+.board3d-floating-result[data-tone="crit"] { color: #ffdc72; font-size: 34px; }
+.board3d-floating-result[data-tone="heal"] { color: #99ffbd; }
+.board3d-floating-result[data-tone="miss"] { color: #fff3da; font-size: 21px; }
+.board3d-floating-result[data-tone="condition"] { color: #e4d7ff; font-size: 18px; }

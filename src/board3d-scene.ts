@@ -1,3 +1,5 @@
+import { mountArenaDressing } from './combat-lab-dressing'
+import { arenaScenery } from './combat-lab-scenery'
 import { createLibraryLeaf } from './board3d-library-leaf'
 import * as THREE from 'three'
 
@@ -22,8 +24,12 @@ import {
 } from './board-render'
 import type { TacticalCell, TacticalEdge, TacticalMap, TacticalProp } from './types'
 import { cellAt, edgeList, edgeNeighbor, revealedAt } from './tactical-map-client'
-import { createEnvironmentModels, STORY_FRESCO_PROP_IDS } from './board3d-props'
-import { loadPropModelAssets, type PropModelAssets } from './prop-model-assets'
+import { poseToppled, createEnvironmentModels, STORY_FRESCO_PROP_IDS } from './board3d-props'
+import { councilTable } from './astohan-council'
+import { dressAstohan } from './astohan-scenery'
+import { mountLanding } from './astohan-scenery/landings'
+import { dressCloseUp } from './astohan-scenery/close-up'
+import { loadPropModelAssets, type createPropTemplateCache, type PropModelAssets } from './prop-model-assets'
 import { LIGHT_SOURCE_ASSETS, lightSourceAssetId } from './board-lighting'
 import { createContactShadows3D, createLightPools3D } from './board3d-light-pools'
 import { batchEnvironmentMeshes } from './board3d-batching'
@@ -31,18 +37,20 @@ import { BOARD3D_FIRE_LIGHT, fireFlicker, fireLightFor, zoneDarkness } from './b
 import { createFireGlow, flameAnchor, type FireGlowDetail, type FirePoint } from './board3d-fire'
 import { createSeeThrough, type SeeThrough } from './board3d-see-through'
 import { createTerrainSideGeometry, propTerrainHeight, terrainHeightAt } from './board3d-terrain'
-import { createBoard3DRoofs, structuralRoofRolesForMap, type Board3DRoofMode } from './board3d-roofs'
+import { createPlinthGeometry, fogVeilTexture, plinthShadow } from './board3d-plinth'
+import { createBoard3DRoofs, type Board3DRoofMode } from './board3d-roofs'
 import { createMasonryDressing, masonryStyleFor, MASONRY_COLORS, type MasonryRun } from './board3d-masonry'
 import { createBridgeRails, createFogCapGeometry, createGrassTufts, createRockClusters, createTileGroundGeometry, createLavaMaterial, createLavaSurfaceGeometry, createWaterMaterial, createWaterPlants, createWaterSurfaceGeometry, isRockCell, lavaGlowPoints, landscapeWantsModels, structuralBridgeRolesForMap, type LandscapeDetail, type LandscapeInstances } from './board3d-landscape'
 import { acquireLandscapeKit, type LandscapeKitHandle } from './landscape-model-assets'
-import { SURROUNDINGS_MODEL_ASSETS, createSurroundings, surroundingsGroundFloor, surroundingsModelFromTemplate, type SurroundingsModel, type SurroundingsModels } from './board3d-surroundings'
+import { SURROUNDINGS_MODEL_ASSETS, createSurroundings, surroundingsBiome, surroundingsGroundFloor, surroundingsModelFromTemplate, type SurroundingsModel, type SurroundingsModels } from './board3d-surroundings'
 import type { BoardBackdropStyle } from './board3d-distant-terrain'
 import { landscapeModelsOf } from './landscape-model-assets'
 import { propModelFor } from './prop-model-catalog'
 import { loadGraphicsStylePack, peekGraphicsStylePack, type GraphicsStylePack } from './board3d-style'
-import { buildStyledEdges, createPortalWedgeGeometry, doorState, edgeCenter, edgeFloorHeight, edgeSideCell, edgeVisible, libraryPortalBlocks, libraryPortalContext, libraryPortalMetrics, packHasWallLooks, structuralEdgeRolesForMap, wallEdgeEndpoints, wallEndpointKey, type StyledEdges } from './board3d-walls'
+import { buildStyledEdges, createPortalWedgeGeometry, doorState, galleryDoor, edgeCenter, edgeFloorHeight, edgeSideCell, edgeVisible, libraryPortalBlocks, libraryPortalContext, libraryPortalMetrics, packHasWallLooks, structuralEdgeRolesForMap, wallEdgeEndpoints, wallEndpointKey, type StyledEdges } from './board3d-walls'
 import { buildStyledFloors, buildStyledTerrainSides, floorKeyForCell, NATURAL_FLOORS } from './board3d-floor-tiles'
 import { createGroundBlend } from './board3d-ground-blend'
+import { paintedGround, placeRoadsidePlant } from './board3d-roads'
 import type { FloorReliefLevel } from './board3d-floor-relief'
 import { structuralLoadProps, structuralTemplate, type StructuralRole } from './board3d-structural'
 
@@ -60,8 +68,14 @@ const STORY_FRESCO_ATLAS_URL = '/assets/maps/story/astohan-cliffs-frescoes-v1.we
 
 export type Board3DOptions = {
   lighting?: boolean
+  showGrid?: boolean
+  propTemplates?: ReturnType<typeof createPropTemplateCache>
+  floorSources?: Map<string, THREE.Texture['source']>
   /** Двери, чья створка сейчас поворачивается: собираются подвижным узлом. */
   liveDoors?: ReadonlySet<string>
+  fallingProps?: ReadonlySet<string>
+  /** Только для прогулки: измерить также видимые препятствия без игровых действий. */
+  collectWalkBounds?: (prop: TacticalProp) => boolean
   /** Окрестности за краем карты (`board3d-surroundings.ts`); по умолчанию включены. */
   surroundings?: boolean
   backdropStyle?: BoardBackdropStyle
@@ -376,7 +390,7 @@ function addInstancedPieces(
   return meshes
 }
 
-function addFallbackLibraryPortal(resources: OwnedResources, map: TacticalMap, parent: THREE.Object3D, edge: TacticalEdge, palette: BoardPalette, wallHeight: number, thickness: number) {
+function addFallbackLibraryPortal(resources: OwnedResources, map: TacticalMap, parent: THREE.Object3D, edge: TacticalEdge, palette: BoardPalette, wallHeight: number, thickness: number, liveDoors?: ReadonlySet<string>) {
   const center = edgeCenter(edge)
   const along = edge.dir === 's' ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 0, 1)
   const across = new THREE.Vector3().crossVectors(along, new THREE.Vector3(0, 1, 0))
@@ -436,7 +450,8 @@ function addFallbackLibraryPortal(resources: OwnedResources, map: TacticalMap, p
   const state = doorState(map, edge)
   const { radius } = libraryPortalMetrics(wallHeight)
   const leaf = createLibraryLeaf(state, edge.dir === 'e', centerY, radius,
-    material(resources, palette.doorFrame), material(resources, palette.rail), resources.geometries)
+    material(resources, palette.doorFrame), material(resources, palette.rail), resources.geometries,
+    edge.doorId && liveDoors?.has(edge.doorId) ? edge.doorId : undefined)
   leaf.name = `door-leaf:${edge.x},${edge.y},${edge.dir}:${state}`
   group.add(leaf)
   parent.add(group)
@@ -582,11 +597,34 @@ function addEdgeScene(resources: OwnedResources, map: TacticalMap, parent: THREE
     if (edge.kind !== 'door') continue
     const state = doorState(map, edge)
     if (libraryPortalContext(map, edge)) {
-      addFallbackLibraryPortal(resources, map, doorGroup, edge, palette, BOARD3D_WALL_HEIGHT, BOARD3D_WALL_THICKNESS)
+      addFallbackLibraryPortal(resources, map, doorGroup, edge, palette, BOARD3D_WALL_HEIGHT, BOARD3D_WALL_THICKNESS, liveDoors)
       continue
     }
     const frameMaterial = material(resources, palette.doorFrame)
     const leafMaterial = material(resources, boardFillColor({ kind: 'door', state }, palette, false))
+    const gallery = galleryDoor(map, edge)
+    if (gallery && state !== 'broken') {
+      const along = (offset: number, y: number): [number, number, number] => horizontal
+        ? [center.x + offset, floorY + y, center.z] : [center.x, floorY + y, center.z + offset]
+      const h = gallery.height + .105
+      for (const offset of gallery.posts) {
+        mesh(resources, doorGroup, 'gallery-door-post', new THREE.BoxGeometry(.1, h, .13), frameMaterial, along(offset, h / 2))
+      }
+      mesh(resources, doorGroup, 'gallery-door-lintel', new THREE.BoxGeometry(horizontal ? 1 : .13, .1, horizontal ? .13 : 1), frameMaterial, along(0, h - .05))
+      const hinge = new THREE.Group(), leaf = new THREE.Group()
+      hinge.name = `door-swing:${edge.doorId}`
+      hinge.position.set(...along(gallery.pivot, 0))
+      if (gallery.east) hinge.rotation.y = Math.PI
+      leaf.name = 'door-swing-leaf'
+      leaf.userData = { animated: true, openYaw: horizontal && !gallery.east ? -Math.PI / 2 : Math.PI / 2 }
+      leaf.rotation.y = state === 'open' ? leaf.userData.openYaw : 0
+      const w = gallery.width
+      mesh(resources, leaf, `door-leaf:${edge.x},${edge.y},${edge.dir}:${state}`, new THREE.BoxGeometry(horizontal ? w : .1, gallery.height, horizontal ? .1 : w), leafMaterial,
+        [horizontal ? w / 2 : 0, gallery.height / 2, horizontal ? 0 : w / 2])
+      hinge.add(leaf)
+      doorGroup.add(hinge)
+      continue
+    }
     const frameWidth = 0.09
     const leafHeight = BOARD3D_WALL_HEIGHT - 0.13
     const baseX = center.x
@@ -641,6 +679,10 @@ function addEdgeScene(resources: OwnedResources, map: TacticalMap, parent: THREE
       pivot.add(swing)
       const closedLeaf = horizontal ? new THREE.BoxGeometry(0.58, leafHeight, 0.1) : new THREE.BoxGeometry(0.1, leafHeight, 0.58)
       mesh(resources, swing, `door-leaf:${edge.x},${edge.y},${edge.dir}:live`, closedLeaf, leafMaterial, horizontal ? [0.28, leafHeight / 2, 0] : [0, leafHeight / 2, 0.28])
+      if (state === 'locked') {
+        const lock = ownGeometry(resources, new THREE.SphereGeometry(.065, 8, 6))
+        mesh(resources, swing, `door-lock:${edge.x},${edge.y},${edge.dir}`, lock, material(resources, palette.lock, { metalness: .55, roughness: .38 }), horizontal ? [.28, .3, .06] : [.06, .3, .28], false)
+      }
       doorGroup.add(pivot)
     } else if (state === 'open') {
       // Петля стоит на краю проёма: створка уходит в соседнюю клетку и оставляет
@@ -828,7 +870,7 @@ function createGroundCanvasTexture(resources: OwnedResources, map: TacticalMap, 
 /** Сила рельефа пола из раскраски плиток; 0 — плоский пол. */
 export const BOARD3D_GROUND_RELIEF = 2.2
 
-function paintTerrainCanvas(resources: OwnedResources, map: TacticalMap, palette: BoardPalette, terrain: TerrainTiles | null, overlayOnly = false) {
+function paintTerrainCanvas(resources: OwnedResources, map: TacticalMap, palette: BoardPalette, terrain: TerrainTiles | null, overlayOnly = false, showGrid = true) {
   if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null
   try {
     const pixelsPerCell = Math.max(1, Math.min(64, Math.floor(BOARD3D_MAX_GROUND_CANVAS / Math.max(1, map.width, map.height))))
@@ -853,7 +895,7 @@ function paintTerrainCanvas(resources: OwnedResources, map: TacticalMap, palette
           drawDecals(context, scene, tile)
         }
         drawCellFeatures(context, scene, tile)
-        drawGrid(context, scene, tile)
+        if (showGrid) drawGrid(context, scene, tile)
         drawFog(context, scene, tile)
         context.restore()
       }
@@ -876,7 +918,7 @@ function paintTerrainCanvas(resources: OwnedResources, map: TacticalMap, palette
 /** Огонь за стеклом: у фонаря и люстры виден ореол, но не язык пламени и не искры. */
 const ENCLOSED_FIRES: ReadonlySet<string> = new Set(['lamp_post', 'lantern_wall', 'chandelier'])
 
-function addProps(map: TacticalMap, parent: THREE.Group, lighting: boolean, pointLightShadows: boolean, palette: BoardPalette, assets?: PropModelAssets | null, darkness = 0, seeThrough: SeeThrough | null = null, detail: FireGlowDetail = 'reduced', storyFrescoAtlas: THREE.Texture | null = null) {
+function addProps(map: TacticalMap, parent: THREE.Group, lighting: boolean, pointLightShadows: boolean, palette: BoardPalette, assets?: PropModelAssets | null, darkness = 0, seeThrough: SeeThrough | null = null, detail: FireGlowDetail = 'reduced', storyFrescoAtlas: THREE.Texture | null = null, collectWalkBounds?: Board3DOptions['collectWalkBounds'], fallingProps?: ReadonlySet<string>) {
   const library = createEnvironmentModels(palette, assets, { seeThrough, storyFrescoAtlas })
   const propsGroup = new THREE.Group()
   propsGroup.name = 'props'
@@ -886,12 +928,50 @@ function addProps(map: TacticalMap, parent: THREE.Group, lighting: boolean, poin
   const firePoints: FirePoint[] = []
   const visibleProps = visiblePropsOnBoard(map)
   const models = new Map(visibleProps.map((prop) => [prop.id, library.create(prop)]))
+  library.furnish(map, visibleProps, models)
   const propsById = new Map(visibleProps.map((prop) => [prop.id, prop]))
   for (const prop of visibleProps) {
     const model = models.get(prop.id)!
     // Высота предмета следует за раскрытым футпринтом; батчер ниже увидит уже
     // установленную мировую матрицу, поэтому возвышенные предметы не упадут на Y=0.
     model.position.y = propTerrainHeight(map, prop)
+    if (!collectWalkBounds && map.seed === 'authored-tactical:astohan-stormberg:v1' && !map.levelIndex && !prop.state && !prop.mount) {
+      // В боковых комнатах прежний GLB занимал лишь половину непроходимого
+      // квадрата. Подгоняем основание под занимаемые клетки, сохраняя высоту.
+      const round = prop.id === 'council-table' && prop.assetId === 'table_round'
+      const desk = prop.id === 'archive-desk' && prop.assetId === 'table_small'
+      const shelf = (prop.id === 'east-books' || prop.id === 'west-books') && prop.assetId === 'bookshelf'
+      if (!prop.rotation && prop.footprint.length === 4 && (round || desk || shelf)) {
+        const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3())
+        if (size.x > .1 && size.z > .1) {
+          model.scale.x *= (shelf ? 3.84 : 1.89) / size.x
+          model.scale.z *= (shelf ? .74 : 1.89) / size.z
+        }
+      }
+      if (prop.id === 'royal-runner' && prop.assetId === 'rug' && prop.footprint.length === 4
+        && prop.footprint.every(c => revealedAt(map, c.x, c.y)) && [11, 12].every(x => revealedAt(map, x, 13))) {
+        const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3())
+        if (size.x > .1 && size.z > .1) {
+          model.scale.x *= 1.8 / size.x
+          model.scale.z *= 1.98 / size.z
+          model.position.z = 13
+          model.position.y += .012
+        }
+      }
+    }
+    if (model.userData.topple) {
+      model.userData.topple.ground = model.position.y
+      poseToppled(model, 1)
+      if (fallingProps?.has(prop.id)) model.userData.animated = true
+    }
+    placeRoadsidePlant(map, prop, model.position)
+    if (prop.state === 'suspended') model.position.y += 1.65
+    if (prop.state === 'bridge-deck') {
+      model.userData.static = false
+      // Существующая вязанка брёвен образует низкий настил вдоль пролёта.
+      const size = new THREE.Box3().setFromObject(model).getSize(new THREE.Vector3())
+      if (size.x && size.y && size.z) model.scale.multiply(new THREE.Vector3(.98 / size.x, .1 / size.y, prop.footprint.length / size.z))
+    }
     if (prop.mount?.kind === 'surface') {
       const support = models.get(prop.mount.propId), supportProp = propsById.get(prop.mount.propId)
       if (support && supportProp && !['toppled', 'burned', 'broken'].includes(supportProp.state)) {
@@ -901,7 +981,9 @@ function addProps(map: TacticalMap, parent: THREE.Group, lighting: boolean, poin
         model.rotation.z = .8
       }
     }
-    propsGroup.add(model)
+    // Модель перехода служит для выбора мышью. Сами ступени и двери
+    // уже входят в обстановку площадки.
+    if (!(map.generator.id === 'astohan-landing' && prop.transition)) propsGroup.add(model)
     const sourceId = lightSourceAssetId(prop.assetId, prop.state)
     // Источник света не отбрасывает тень сам: иначе чаша жаровни кладёт под
     // себя тёмный диск от собственного огня.
@@ -912,7 +994,8 @@ function addProps(map: TacticalMap, parent: THREE.Group, lighting: boolean, poin
     // Видимое пламя — у каждого горящего источника, даже сверх числа огней
     // сцены; опрокинутая и разбитая утварь не горит.
     if (!lighting || !sourceId) continue
-    const anchor = flameAnchor(model)
+    const burningObject = prop.state === 'burning-object' || prop.state === 'burning-intact'
+    const anchor = burningObject ? new THREE.Box3().setFromObject(model).getCenter(new THREE.Vector3()) : flameAnchor(model)
     if (!anchor) continue
     const profile = LIGHT_SOURCE_ASSETS[sourceId]
     const zone = zoneOfCell(map, cellAt(map, Math.floor(prop.x), Math.floor(prop.y)))
@@ -952,17 +1035,36 @@ function addProps(map: TacticalMap, parent: THREE.Group, lighting: boolean, poin
     lightGroup.add(light)
     lights.push(light)
   }
+  const dropScenery = map.generator.id === 'astohan-landing' ? undefined : dressAstohan(propsGroup, map, propsById, models, BOARD3D_WALL_THICKNESS, seeThrough)
   propsGroup.updateMatrixWorld(true)
   const pickTargets: Board3DPropPickTarget[] = visibleProps.flatMap((prop) => {
-    if (!prop.interactive) return []
+    if (!prop.interactive && !prop.looseWeightLb && !prop.destructible && !collectWalkBounds?.(prop)) return []
     const object = models.get(prop.id)
     if (!object) return []
+    if (prop.looseWeightLb) object.userData.static = false
     object.userData.propId = prop.id
     object.updateMatrixWorld(true)
     const bounds = new THREE.Box3().setFromObject(object)
+    // Узор можно растянуть по комнате, а осмотр остаётся на исходном месте.
+    const rug = object.userData.rugPickBounds
+    if (rug) bounds.intersect(new THREE.Box3(
+      new THREE.Vector3(rug.min.x, bounds.min.y, rug.min.z),
+      new THREE.Vector3(rug.max.x, bounds.max.y, rug.max.z),
+    ))
+    if (object.userData.topple && object.userData.animated) object.userData.topple.bounds = bounds
     return bounds.isEmpty() ? [] : [{ propId: prop.id, zOrder: prop.zOrder, object, bounds }]
   })
+  // Декор галереи не входит в объёмы выбора и не перехватывает щелчки.
+  const windows = map.locationId === 'astohan-stormberg' && !map.levelIndex
+    ? library.dressGallery(propsGroup, map, lighting && detail !== 'minimal' ? darkness : undefined)
+    : undefined
+  // Прогулка сама собирает полную декорацию и измеряет её препятствия.
+  const closeUp = map.generator.id !== 'astohan-landing' && !collectWalkBounds && ((assets && detail !== 'minimal') || councilTable(map))
+    ? dressCloseUp(map, propsById, models, seeThrough) : undefined
   const batches = batchEnvironmentMeshes(propsGroup)
+  if (closeUp) propsGroup.add(closeUp.group)
+  const upperTier = windows && batchEnvironmentMeshes(windows)
+  if (windows) propsGroup.add(windows)
   propsGroup.userData.originalDrawCalls = batches.originalDrawCalls
   propsGroup.userData.batchedDrawCalls = batches.batchedDrawCalls
   if (propsGroup.children.length) parent.add(propsGroup)
@@ -972,6 +1074,13 @@ function addProps(map: TacticalMap, parent: THREE.Group, lighting: boolean, poin
   return {
     group: propsGroup,
     pickTargets,
+    updateVisibility(camera: THREE.Camera) {
+      closeUp?.update(camera)
+      batches.updateVisibility(camera)
+      // При взгляде с севера убираем верхний ярус, чтобы он не заслонял фигуры.
+      if (windows) windows.visible = camera.getWorldDirection(new THREE.Vector3()).z < -.08
+      if (windows?.visible) upperTier?.updateVisibility(camera)
+    },
     lights,
     fire,
     dispose() {
@@ -979,7 +1088,10 @@ function addProps(map: TacticalMap, parent: THREE.Group, lighting: boolean, poin
       propsGroup.removeFromParent()
       lightGroup.removeFromParent()
       fire?.dispose()
+      upperTier?.dispose()
       batches.dispose()
+      closeUp?.dispose()
+      dropScenery?.()
       library.dispose()
       for (const light of lights) {
         light.shadow.dispose()
@@ -1099,10 +1211,35 @@ function surroundingsLoadProps(): TacticalProp[] {
   }))
 }
 
+/** У каждого пола свои настройки и срок жизни. Общее изображение позволяет
+ * Three использовать ту же текстуру GPU при пересборке из-за тумана. */
+export function loadFloorSource(loader: THREE.TextureLoader, sources: Board3DOptions['floorSources'], url: string, ready: (texture: THREE.Texture) => void) {
+  const cached = sources?.get(url)
+  if (!cached) return loader.load(url, texture => {
+    sources?.set(url, texture.source)
+    ready(texture)
+  })
+  const texture = new THREE.Texture()
+  // Отмечаем новый экземпляр до подстановки источника, чтобы не увеличивать
+  // версию уже загруженного изображения. Геометрия ожидает асинхронный ответ.
+  texture.needsUpdate = true
+  texture.source = cached
+  queueMicrotask(() => ready(texture))
+  return texture
+}
+
 export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {}) {
   const resources: OwnedResources = { geometries: new Set(), materials: new Set(), textures: new Set() }
   const group = new THREE.Group()
   group.name = 'board-3d-scene'
+  const tacticalMap = map
+  map = arenaScenery(map)
+  const landing = mountLanding(group, map, options.propTemplates)
+  if (landing) {
+    // Коллизии оставляем серверу. Столы и колодцы уже есть в авторской
+    // обстановке, поэтому для рисунка пола убираем процедурные скалы.
+    map = { ...map, layers: { ...map.layers, passable: map.layers.present } }
+  }
   let disposed = false
   let readyCalled = false
   // Холсты пола рисуют палитрой темы как есть, как и 2D-доска; материалы
@@ -1131,6 +1268,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
   }
   const ground = new THREE.Mesh(groundGeometry, groundMaterial)
   ground.name = 'ground-plane'
+  if (landing) ground.visible = false
   ground.receiveShadow = true
   ground.castShadow = false
   groundGroup.add(ground)
@@ -1138,7 +1276,15 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
   const fogGeometry = createFogCapGeometry(map)
   if (fogGeometry) {
     ownGeometry(resources, fogGeometry)
-    const fog = new THREE.Mesh(fogGeometry, material(resources, '#27221c', { roughness: 1, metalness: 0 }))
+    const position = fogGeometry.getAttribute('position')
+    const uv = new THREE.BufferAttribute(new Float32Array(position.count * 2), 2)
+    const outside = !['indoor', 'rock'].includes(surroundingsBiome(map))
+    const scale = outside ? 38 : 10
+    for (let i = 0; i < position.count; i++) uv.setXY(i, position.getX(i) / scale, position.getZ(i) / scale)
+    fogGeometry.setAttribute('uv', uv)
+    const fog = new THREE.Mesh(fogGeometry, ownMaterial(resources, new THREE.MeshBasicMaterial({
+      map: ownTexture(resources, fogVeilTexture(outside)),
+    })))
     fog.name = 'fog-cap'
     fog.receiveShadow = false
     groundGroup.add(fog)
@@ -1149,13 +1295,29 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
   // Окрестности: земля, деревья и камни за краем карты вместо пустоты.
   // Модели окрестностей приходят позже (набор местности, деревья и утёсы
   // стиль-пака): до них — заменители, по приходу окрестности пересобираются.
-  const surroundingsEnabled = options.surroundings !== false
+  const surroundingsEnabled = !landing && options.surroundings !== false
   const darkness = Math.max(0, Math.min(1, options.darkness ?? 0))
   let backdropStyle = options.backdropStyle ?? 'landscape'
   let surroundingsModels: SurroundingsModels = {}
   const surroundingsOwned: THREE.BufferGeometry[] = []
   let surroundings = surroundingsEnabled ? createSurroundings(map, landscapeDetail, surroundingsModels, backdropStyle, darkness) : null
   if (surroundings) groundGroup.add(surroundings.group)
+  if (surroundingsEnabled && !surroundings && landscapeDetail !== 'minimal') {
+    const plinth = createPlinthGeometry(map)
+    if (plinth) {
+      const base = new THREE.Mesh(ownGeometry(resources, plinth), material(resources, '#ffffff', { vertexColors: true, roughness: .48, metalness: .26 }))
+      base.name = 'board-plinth'
+      base.raycast = () => {}
+      groundGroup.add(base)
+      const shade = options.lighting !== false && plinthShadow(map)
+      if (shade) {
+        ownGeometry(resources, shade.geometry)
+        ownMaterial(resources, shade.material)
+        ownTexture(resources, shade.texture)
+        groundGroup.add(shade.shadow)
+      }
+    }
+  }
   const rebuildSurroundings = () => {
     if (!surroundingsEnabled || disposed) return
     const next = createSurroundings(map, landscapeDetail, surroundingsModels, backdropStyle, darkness)
@@ -1207,8 +1369,9 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
   if (rocks.group.children.length) group.add(rocks.group)
   // Граница травы — поле, общее для пола стиля и травинок; без пакета стиля
   // пол остаётся по клеткам, и травинки тоже.
-  const groundBlend = options.graphicsStyle !== false && landscapeDetail !== 'minimal' ? createGroundBlend(map, (cell) => floorKeyForCell(map, cell), (key) => NATURAL_FLOORS.has(key)) : null
-  const grass = createGrassTufts(map, visiblePropsOnBoard(map), landscapeDetail, options.grassStyle ?? 'tufts', groundBlend)
+  const floorMap = options.graphicsStyle !== false && landscapeDetail !== 'minimal' ? paintedGround(map) : map
+  const groundBlend = options.graphicsStyle !== false && landscapeDetail !== 'minimal' ? createGroundBlend(floorMap, (cell) => floorKeyForCell(floorMap, cell), (key) => NATURAL_FLOORS.has(key)) : null
+  const grass = createGrassTufts(floorMap, visiblePropsOnBoard(map), landscapeDetail, options.grassStyle ?? 'tufts', groundBlend)
   if (grass) group.add(grass.group)
   let bridges = createBridgeRails(map, null, structuralAssets)
   if (bridges) group.add(bridges.group)
@@ -1249,6 +1412,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
   const edgeLayer = new THREE.Group()
   edgeLayer.name = 'edge-layer'
   const seeThrough = createSeeThrough()
+  const arenaDressing = mountArenaDressing(group, tacticalMap, seeThrough, options.onReady)
   const wallWindows = (root: THREE.Group) => {
     for (const name of ['cutaway-walls', 'wall-caps', 'wall-stone-courses']) {
       root.getObjectByName(name)?.traverse((object) => {
@@ -1273,7 +1437,11 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
   }
   let storyFrescoTexture: THREE.Texture | null = null
   const storyFrescoAbort = new AbortController()
-  let props = addProps(map, group, options.lighting !== false, options.pointLightShadows !== false, palette, null, darkness, seeThrough, landscapeDetail, storyFrescoTexture)
+  const buildProps = (assets: PropModelAssets | null) => addProps(
+    floorMap, group, options.lighting !== false, options.pointLightShadows !== false, palette,
+    assets, darkness, seeThrough, landscapeDetail, storyFrescoTexture, options.collectWalkBounds, options.fallingProps,
+  )
+  let props = buildProps(null)
   // Световые пятна на полу: огонь и окна (`board3d-light-pools`). Точечных
   // огней в сцене не больше восьми, а окна своего света не дают; пятна
   // досвечивают пол по тем же данным, что и 2D-доска. На «Экономном» их нет.
@@ -1283,6 +1451,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
   const contactShadows = options.lighting !== false && landscapeDetail !== 'minimal' ? createContactShadows3D(map) : null
   if (contactShadows) groundGroup.add(contactShadows.mesh)
   let propAssets: PropModelAssets | null = null
+  let propsReady = false
   const propAbort = new AbortController()
   // Пакет стиля нужен и полу, и предметам: один запрос на оба.
   const stylePack: Promise<GraphicsStylePack | null> = options.graphicsStyle !== false && typeof window !== 'undefined'
@@ -1290,7 +1459,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
     : Promise.resolve(null)
   const bridgeRoles = structuralBridgeRolesForMap(map)
   const edgeRoles = structuralEdgeRolesForMap(map)
-  const roofRoles = structuralRoofRolesForMap(map)
+  const roofRoles = roofs.structuralRoles
   const structuralRoles = [...new Set<StructuralRole>([...bridgeRoles, ...edgeRoles, ...roofRoles])]
   let resolvedStylePack = initialPack
   if (typeof window !== 'undefined') {
@@ -1301,7 +1470,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
         if (disposed) { texture.dispose(); return }
         storyFrescoTexture = texture
         resources.textures.add(texture)
-        const replacement = addProps(map, group, options.lighting !== false, options.pointLightShadows !== false, palette, propAssets, darkness, seeThrough, landscapeDetail, storyFrescoTexture)
+        const replacement = buildProps(propAssets)
         props.dispose()
         props = replacement
         options.onReady?.()
@@ -1310,11 +1479,11 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
     void stylePack.then(async (pack) => {
       resolvedStylePack = pack
       if (disposed) return null
-      return loadPropModelAssets([...visibleProps, ...structuralLoadProps(pack, structuralRoles), ...(surroundings ? surroundingsLoadProps() : [])], propAbort.signal, map.catalogRevision, pack)
+      return loadPropModelAssets([...visibleProps, ...structuralLoadProps(pack, structuralRoles), ...(surroundings ? surroundingsLoadProps() : [])], propAbort.signal, map.catalogRevision, pack, options.propTemplates)
     }).then((assets) => {
       if (!assets) return
       if (disposed) { assets.dispose(); return }
-      const replacement = addProps(map, group, options.lighting !== false, options.pointLightShadows !== false, palette, assets, darkness, seeThrough, landscapeDetail, storyFrescoTexture)
+      const replacement = buildProps(assets)
       if (surroundings) {
         const next: SurroundingsModels = { ...surroundingsModels }
         for (const [role, assetIds] of Object.entries(SURROUNDINGS_MODEL_ASSETS) as Array<[keyof typeof SURROUNDINGS_MODEL_ASSETS, readonly string[]]>) {
@@ -1361,8 +1530,12 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
         roofs = nextRoofs
         group.add(roofs.group)
       }
+    }).catch(() => {}).finally(() => {
+      if (disposed) return
+      // После ошибки остаётся встроенный реквизит. Замены в кадре уже не будет.
+      propsReady = true
       options.onReady?.()
-    }).catch(() => {})
+    })
   }
 
   let authoritativeArtLoaded = false
@@ -1426,7 +1599,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
     if (!cut.length || !layers.length) return
     if (!overlayFlat || overlayFlat.userData.keys !== cut.join(',')) {
       overlayFlat?.dispose()
-      overlayFlat = createTileGroundGeometry(map, { include: (_x, _y, cell) => !cut.includes(floorKeyForCell(map, cell) ?? '') })
+      overlayFlat = createTileGroundGeometry(floorMap, { include: (_x, _y, cell) => !cut.includes(floorKeyForCell(floorMap, cell) ?? '') })
       overlayFlat.userData.keys = cut.join(',')
     }
     for (const layer of layers) {
@@ -1447,6 +1620,9 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
           groundGroup.add(copy)
         }
         copy.geometry = floor.geometry
+        // Сетка и туман повторяют рельеф, включая видимый диапазон плиток.
+        copy.onBeforeRender = floor.onBeforeRender
+        copy.onAfterRender = floor.onAfterRender
       }
     }
   }
@@ -1454,7 +1630,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
   let groundOverlay: THREE.Mesh | null = null
   const paintGroundOverlay = () => {
     if (!styledFloors || disposed) return
-    const texture = paintTerrainCanvas(resources, map, canvasPalette, loadedTerrain, true)
+    const texture = paintTerrainCanvas(resources, map, canvasPalette, loadedTerrain, true, options.showGrid)
     if (!texture) return
     if (!groundOverlay) {
       const overlayMaterial = material(resources, '#ffffff', { transparent: true, depthWrite: false, roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }) as THREE.MeshStandardMaterial
@@ -1476,6 +1652,10 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
     overlayMaterial.needsUpdate = true
   }
   function removeStyledFloors() {
+    if (surroundingsModels.groundDetail?.road) {
+      delete surroundingsModels.groundDetail.road
+      rebuildSurroundings()
+    }
     styledFloors?.group.removeFromParent()
     styledFloors?.dispose()
     styledFloors = null
@@ -1511,11 +1691,17 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
   void stylePack.then((pack) => {
     if (!pack || disposed || typeof document === 'undefined') return
     const loader = new THREE.TextureLoader()
+    const loadFloor = (url: string, ready?: (texture: THREE.Texture) => void) =>
+      loadFloorSource(loader, options.floorSources, url, texture => {
+        if (disposed) return
+        ready?.(texture)
+        options.onReady?.()
+      })
     // Боковины уступов и края доски — фактурой пакета; прежние, однотонные,
     // остаются без пакета и на «Экономном». Готовая карта с архитектурой
     // правит только верх клеток, боковины ей не мешают.
     if (terrainSides && landscapeDetail !== 'minimal') {
-      const sides = buildStyledTerrainSides(map, pack, { loadTexture: (url) => loader.load(url, () => { if (!disposed) options.onReady?.() }) })
+      const sides = buildStyledTerrainSides(map, pack, { loadTexture: loadFloor })
       if (sides.keys.length) {
         styledSides = sides
         terrainSides.visible = false
@@ -1528,20 +1714,19 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
     const groundFloor = surroundingsEnabled && landscapeDetail !== 'minimal' ? surroundingsGroundFloor(map) : null
     const groundSpec = groundFloor ? pack.floors[groundFloor] : null
     if (groundSpec) {
-      const groundDetail = ownTexture(resources, loader.load(groundSpec.color, (texture) => {
-        if (disposed) return
-        surroundingsModels = { ...surroundingsModels, groundDetail: { texture, cells: groundSpec.cells } }
+      const groundDetail = ownTexture(resources, loadFloor(groundSpec.color, (texture) => {
+        surroundingsModels = { ...surroundingsModels, groundDetail: { texture, cells: groundSpec.cells, road: styledFloors?.road } }
         rebuildSurroundings()
-        options.onReady?.()
       }))
       groundDetail.wrapS = groundDetail.wrapT = THREE.RepeatWrapping
       groundDetail.colorSpace = THREE.SRGBColorSpace
       groundDetail.anisotropy = 8
     }
-    if (authoritativeArtLoaded) return
-    const built = buildStyledFloors(map, pack, {
+    if (landing || authoritativeArtLoaded) return
+    const built = buildStyledFloors(floorMap, pack, {
+      continuous: options.showGrid === false,
       parallax: options.floorParallax !== false,
-      loadTexture: (url, onLoad) => loader.load(url, (texture) => { onLoad?.(texture); if (!disposed) options.onReady?.() }),
+      loadTexture: loadFloor,
       relief: landscapeDetail === 'minimal' ? null : options.floorRelief ?? null,
       blend: groundBlend,
       onRelief: (key, geometry) => {
@@ -1553,7 +1738,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
         // тумана остаётся на всей карте.
         reliefKeys.add(key)
         const previous = ground.geometry
-        ground.geometry = createGroundGeometry(resources, map, palette, !groundTexture, (_x, _y, cell) => !reliefKeys.has(floorKeyForCell(map, cell) ?? ''))
+        ground.geometry = createGroundGeometry(resources, floorMap, palette, !groundTexture, (_x, _y, cell) => !reliefKeys.has(floorKeyForCell(floorMap, cell) ?? ''))
         // Общая сетка слоя сетки и тумана остаётся; прежний вырез — освобождается.
         if (previous !== groundGeometry) { resources.geometries.delete(previous); previous.dispose() }
         syncReliefOverlays()
@@ -1570,7 +1755,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
   loadTerrainTiles(map, (terrain) => {
     loadedTerrain = terrain
     paintGroundOverlay()
-    const texture = paintTerrainCanvas(resources, map, canvasPalette, terrain)
+    const texture = paintTerrainCanvas(resources, map, canvasPalette, terrain, false, options.showGrid)
     if (!texture) return
     if (authoritativeArtLoaded) {
       resources.textures.delete(texture)
@@ -1594,6 +1779,8 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
     if (disposed) return
     group.removeFromParent()
     disposed = true
+    landing?.dispose()
+    arenaDressing?.dispose()
     propAbort.abort()
     storyFrescoAbort.abort()
     props.dispose()
@@ -1631,9 +1818,10 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
   return {
     group,
     /** Вода рябит, лава течёт, море за краем катит волны, огонь дышит; на «Экономном» всё стоит. */
-    get animated() { return Boolean(waterMaterial || lavaMaterial || surroundings?.animated || props.lights.length || props.fire) && landscapeDetail !== 'minimal' },
+    get animated() { return Boolean(landing?.animated || waterMaterial || lavaMaterial || surroundings?.animated || props.lights.length || props.fire) && landscapeDetail !== 'minimal' },
     animate(nowMs: number) {
       if (landscapeDetail === 'minimal') return
+      landing?.animate(nowMs)
       const seconds = nowMs / 1000
       if (waterMaterial) waterMaterial.userData.time.value = seconds
       if (lavaMaterial) lavaMaterial.userData.time.value = seconds
@@ -1643,6 +1831,8 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
       props.fire?.animate(seconds)
     },
     getPropPickTargets: () => disposed ? [] : props.pickTargets,
+    get propsReady() { return propsReady },
+    updatePropVisibility: (camera: THREE.Camera) => { props.updateVisibility(camera); landing?.update(camera) },
     /** Тающая крона: середины фигурок в мире на этот кадр. */
     setSeeThroughTargets: (points: ReadonlyArray<{ x: number; y: number; z: number; radius?: number }>) => seeThrough.setTargets(points),
     setRoofMode: (mode: Board3DRoofMode) => roofs.setMode(mode),
@@ -1650,7 +1840,7 @@ export function createBoard3DScene(map: TacticalMap, options: Board3DOptions = {
     setBackdropStyle(next: BoardBackdropStyle) {
       if (backdropStyle === next || disposed) return
       backdropStyle = next
-      if (surroundings && surroundings.group.userData.biome !== 'rock') rebuildSurroundings()
+      if (surroundings) rebuildSurroundings()
     },
     dispose,
   }

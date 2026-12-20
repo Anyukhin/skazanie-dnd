@@ -371,8 +371,8 @@
             "name": "Волшебник"
           }
         ],
-        "monsters": "<sha256:b694ce8ebdce6bbfb70d0414de70c3c93994eacdb81b194ad5235a0fb7884d6e:333468>",
-        "maps": "<sha256:166bba6546046a8047749a0547a73113afaadff414c243ce8ec4dc76ceb7a052:58197>",
+        "monsters": "<sha256:820b24bb1bccd44d999eecef3833dcb8bfcd50eb18e73bcd019c5afd5d5a9283:333207>",
+        "maps": "<sha256:b9f7504e93bb8a50e192d2073ef305f9cd1a5828cdefadd23643c3348a72a295:141779>",
         "encounterThemes": [
           {
             "id": "generic",
@@ -15873,7 +15873,7 @@
       "status": 201,
       "body_norm": {
         "version": 1,
-        "state": "<sha256:be96849926d4bbd67e837258faef93de825eb35ca33b4f0da15556b40ba58c2e:338033>",
+        "state": "<sha256:323fc09d78edd0a5113f9adf0b6e3ef2df51f0e4f4a038b0df35a3b2bfb31913:381416>",
         "updatedAt": "<time>",
         "user": {
           "id": "<uuid>",
@@ -15954,8 +15954,8 @@
             "name": "Волшебник"
           }
         ],
-        "monsters": "<sha256:b694ce8ebdce6bbfb70d0414de70c3c93994eacdb81b194ad5235a0fb7884d6e:333468>",
-        "maps": "<sha256:166bba6546046a8047749a0547a73113afaadff414c243ce8ec4dc76ceb7a052:58197>",
+        "monsters": "<sha256:820b24bb1bccd44d999eecef3833dcb8bfcd50eb18e73bcd019c5afd5d5a9283:333207>",
+        "maps": "<sha256:b9f7504e93bb8a50e192d2073ef305f9cd1a5828cdefadd23643c3348a72a295:141779>",
         "encounterThemes": [
           {
             "id": "generic",
@@ -16951,7 +16951,7 @@
                     "status": "verified"
                   },
                   {
-                    "name": "Оборона",
+                    "name": "Защита",
                     "status": "partial"
                   },
                   {
@@ -16962,7 +16962,11 @@
                     "name": "Варианты приёмов",
                     "status": "heuristic"
                   }
-                ]
+                ],
+                "combat_point": {
+                  "x": 1.524,
+                  "z": 3.048
+                }
               },
               {
                 "id": "enemy",
@@ -16979,7 +16983,11 @@
                     "max": 1
                   }
                 },
-                "arsenal": []
+                "arsenal": [],
+                "combat_point": {
+                  "x": 3.048,
+                  "z": 3.048
+                }
               }
             ],
             "cells": [
@@ -17285,16 +17293,16 @@
             "gameEvents": [],
             "events": []
           },
-          "<sha256:c4e405101da8d4a7a88a5ab1bcb15d23678da3f45a3e676fa8d3aa9ce1f02f61:4072>",
-          "<sha256:01af1d24af1ce9c615e6e06c52bc11e33289ad1b2c1235789d83eab2da2c8b0e:6425>",
-          "<sha256:e96cb3c1a279b7e46c11782db25ab7940fce0de8bb1174bb102442ca8f881a64:5439>",
-          "<sha256:7e02c890db02a3155ef866e72fc253a60041caedfdc0b9a7537bc15a6e9a348c:4217>",
-          "<sha256:5e2da55c51b9f775d02fd26cfe7116b709fb38a6581c021ab5342ebaf98bd566:6439>",
-          "<sha256:c037092727bcc9f02d5ee46a2aba351ffb1240b03cf70331533028ee273800f0:4134>",
-          "<sha256:3baeffde65fa1be65d4bf17e674bbce80462e1205dfae15d337a098ec6656a36:4218>",
-          "<sha256:3e45646ab9b5b90f536433144df070071cc5fa321fa6db1426259e71693e6f9d:6443>",
-          "<sha256:a0867b004addd56d8d474ba693362e53228b3e28b011ad04a2033bc61b3d568b:6055>",
-          "<sha256:da114343787c08507dd0736c507037199773cd73fefa3efebac2d9c0491727a1:4112>"
+          "<sha256:8667a408a96daee4fc9337cb2fae4a8c94b5839ff1c399fff3ca5c464ccc56b1:4145>",
+          "<sha256:07ff970ab57ec25672f19fd162fd83a5b6bd072c537c2f9dc9b5f6f3190d1e43:6498>",
+          "<sha256:e07f17d3f473edecca094c13308784c94214afda41b6e3f2a3c5f5808e16555c:5512>",
+          "<sha256:f384ed89143bccb62c6eca2d485dbb2e400f526058022b5d6508cec29e9c2eea:4290>",
+          "<sha256:20dd68bf7050f6c519c628d8aa9a9e283ed7899654fe12f7b7607fca9b17906b:6512>",
+          "<sha256:0904270faa395453e87ca0c196ed55c30f4c865e59f193c92049010b282dc355:4207>",
+          "<sha256:10a5da8dc66b1c1fe86c82c3084ebe27f7c04d874418fbf688f3bdce75091190:4291>",
+          "<sha256:b734dd1743b4e95e50a1fb77c0b7faff5fb49757e86bdb93a754fbdf804cf1c0:6516>",
+          "<sha256:ff930320c697f0a477bfb431f9f44e9615f5d084bb17652fdf4c685efe5cd1fa:6128>",
+          "<sha256:c551d663fc5425701cab96ae40e763ca6861f66006b3a10fa1231bb6f80c0a31:4185>"
         ]
       },
       "wait_run": 0
@@ -17323,11 +17331,11 @@
         "scenario": "duel",
         "seed": 2,
         "frames": [
-          "<sha256:c037092727bcc9f02d5ee46a2aba351ffb1240b03cf70331533028ee273800f0:4134>",
-          "<sha256:3baeffde65fa1be65d4bf17e674bbce80462e1205dfae15d337a098ec6656a36:4218>",
-          "<sha256:3e45646ab9b5b90f536433144df070071cc5fa321fa6db1426259e71693e6f9d:6443>",
-          "<sha256:a0867b004addd56d8d474ba693362e53228b3e28b011ad04a2033bc61b3d568b:6055>",
-          "<sha256:da114343787c08507dd0736c507037199773cd73fefa3efebac2d9c0491727a1:4112>"
+          "<sha256:0904270faa395453e87ca0c196ed55c30f4c865e59f193c92049010b282dc355:4207>",
+          "<sha256:10a5da8dc66b1c1fe86c82c3084ebe27f7c04d874418fbf688f3bdce75091190:4291>",
+          "<sha256:b734dd1743b4e95e50a1fb77c0b7faff5fb49757e86bdb93a754fbdf804cf1c0:6516>",
+          "<sha256:ff930320c697f0a477bfb431f9f44e9615f5d084bb17652fdf4c685efe5cd1fa:6128>",
+          "<sha256:c551d663fc5425701cab96ae40e763ca6861f66006b3a10fa1231bb6f80c0a31:4185>"
         ]
       }
     },
@@ -17359,16 +17367,16 @@
         "scenario": "duel",
         "seed": 2,
         "frames": [
-          "<sha256:c4e405101da8d4a7a88a5ab1bcb15d23678da3f45a3e676fa8d3aa9ce1f02f61:4072>",
-          "<sha256:01af1d24af1ce9c615e6e06c52bc11e33289ad1b2c1235789d83eab2da2c8b0e:6425>",
-          "<sha256:e96cb3c1a279b7e46c11782db25ab7940fce0de8bb1174bb102442ca8f881a64:5439>",
-          "<sha256:7e02c890db02a3155ef866e72fc253a60041caedfdc0b9a7537bc15a6e9a348c:4217>",
-          "<sha256:5e2da55c51b9f775d02fd26cfe7116b709fb38a6581c021ab5342ebaf98bd566:6439>",
-          "<sha256:c037092727bcc9f02d5ee46a2aba351ffb1240b03cf70331533028ee273800f0:4134>",
-          "<sha256:3baeffde65fa1be65d4bf17e674bbce80462e1205dfae15d337a098ec6656a36:4218>",
-          "<sha256:3e45646ab9b5b90f536433144df070071cc5fa321fa6db1426259e71693e6f9d:6443>",
-          "<sha256:a0867b004addd56d8d474ba693362e53228b3e28b011ad04a2033bc61b3d568b:6055>",
-          "<sha256:da114343787c08507dd0736c507037199773cd73fefa3efebac2d9c0491727a1:4112>"
+          "<sha256:8667a408a96daee4fc9337cb2fae4a8c94b5839ff1c399fff3ca5c464ccc56b1:4145>",
+          "<sha256:07ff970ab57ec25672f19fd162fd83a5b6bd072c537c2f9dc9b5f6f3190d1e43:6498>",
+          "<sha256:e07f17d3f473edecca094c13308784c94214afda41b6e3f2a3c5f5808e16555c:5512>",
+          "<sha256:f384ed89143bccb62c6eca2d485dbb2e400f526058022b5d6508cec29e9c2eea:4290>",
+          "<sha256:20dd68bf7050f6c519c628d8aa9a9e283ed7899654fe12f7b7607fca9b17906b:6512>",
+          "<sha256:0904270faa395453e87ca0c196ed55c30f4c865e59f193c92049010b282dc355:4207>",
+          "<sha256:10a5da8dc66b1c1fe86c82c3084ebe27f7c04d874418fbf688f3bdce75091190:4291>",
+          "<sha256:b734dd1743b4e95e50a1fb77c0b7faff5fb49757e86bdb93a754fbdf804cf1c0:6516>",
+          "<sha256:ff930320c697f0a477bfb431f9f44e9615f5d084bb17652fdf4c685efe5cd1fa:6128>",
+          "<sha256:c551d663fc5425701cab96ae40e763ca6861f66006b3a10fa1231bb6f80c0a31:4185>"
         ]
       }
     },
@@ -17385,13 +17393,13 @@
         "scenario": "duel",
         "seed": 2,
         "frames": [
-          "<sha256:7e02c890db02a3155ef866e72fc253a60041caedfdc0b9a7537bc15a6e9a348c:4217>",
-          "<sha256:5e2da55c51b9f775d02fd26cfe7116b709fb38a6581c021ab5342ebaf98bd566:6439>",
-          "<sha256:c037092727bcc9f02d5ee46a2aba351ffb1240b03cf70331533028ee273800f0:4134>",
-          "<sha256:3baeffde65fa1be65d4bf17e674bbce80462e1205dfae15d337a098ec6656a36:4218>",
-          "<sha256:3e45646ab9b5b90f536433144df070071cc5fa321fa6db1426259e71693e6f9d:6443>",
-          "<sha256:a0867b004addd56d8d474ba693362e53228b3e28b011ad04a2033bc61b3d568b:6055>",
-          "<sha256:da114343787c08507dd0736c507037199773cd73fefa3efebac2d9c0491727a1:4112>"
+          "<sha256:f384ed89143bccb62c6eca2d485dbb2e400f526058022b5d6508cec29e9c2eea:4290>",
+          "<sha256:20dd68bf7050f6c519c628d8aa9a9e283ed7899654fe12f7b7607fca9b17906b:6512>",
+          "<sha256:0904270faa395453e87ca0c196ed55c30f4c865e59f193c92049010b282dc355:4207>",
+          "<sha256:10a5da8dc66b1c1fe86c82c3084ebe27f7c04d874418fbf688f3bdce75091190:4291>",
+          "<sha256:b734dd1743b4e95e50a1fb77c0b7faff5fb49757e86bdb93a754fbdf804cf1c0:6516>",
+          "<sha256:ff930320c697f0a477bfb431f9f44e9615f5d084bb17652fdf4c685efe5cd1fa:6128>",
+          "<sha256:c551d663fc5425701cab96ae40e763ca6861f66006b3a10fa1231bb6f80c0a31:4185>"
         ]
       }
     },
@@ -17446,7 +17454,7 @@
       "headers": {},
       "body": null,
       "status": 200,
-      "body_norm": "<sha256:73a6dfb5bccbd0f803324dc50fb7511d0ab1cab7bb13cbf4dd5248ef2775bc5d:83822>",
+      "body_norm": "<sha256:ba6a3e0f2a0a3694aa14e7ec41e6cf69e5ffdb44b6cc2d1448d3c2bdda5738ab:84624>",
       "headers_norm": {
         "content-disposition": "attachment; filename=\"combat-lab-report.json\""
       }
@@ -17512,7 +17520,7 @@
                     "status": "verified"
                   },
                   {
-                    "name": "Оборона",
+                    "name": "Защита",
                     "status": "partial"
                   },
                   {
@@ -17523,7 +17531,11 @@
                     "name": "Варианты приёмов",
                     "status": "heuristic"
                   }
-                ]
+                ],
+                "combat_point": {
+                  "x": 1.524,
+                  "z": 3.048
+                }
               },
               {
                 "id": "enemy",
@@ -17540,7 +17552,11 @@
                     "max": 1
                   }
                 },
-                "arsenal": []
+                "arsenal": [],
+                "combat_point": {
+                  "x": 3.048,
+                  "z": 3.048
+                }
               }
             ],
             "cells": [
@@ -17846,16 +17862,16 @@
             "gameEvents": [],
             "events": []
           },
-          "<sha256:c4e405101da8d4a7a88a5ab1bcb15d23678da3f45a3e676fa8d3aa9ce1f02f61:4072>",
-          "<sha256:01af1d24af1ce9c615e6e06c52bc11e33289ad1b2c1235789d83eab2da2c8b0e:6425>",
-          "<sha256:e96cb3c1a279b7e46c11782db25ab7940fce0de8bb1174bb102442ca8f881a64:5439>",
-          "<sha256:7e02c890db02a3155ef866e72fc253a60041caedfdc0b9a7537bc15a6e9a348c:4217>",
-          "<sha256:5e2da55c51b9f775d02fd26cfe7116b709fb38a6581c021ab5342ebaf98bd566:6439>",
-          "<sha256:c037092727bcc9f02d5ee46a2aba351ffb1240b03cf70331533028ee273800f0:4134>",
-          "<sha256:3baeffde65fa1be65d4bf17e674bbce80462e1205dfae15d337a098ec6656a36:4218>",
-          "<sha256:3e45646ab9b5b90f536433144df070071cc5fa321fa6db1426259e71693e6f9d:6443>",
-          "<sha256:a0867b004addd56d8d474ba693362e53228b3e28b011ad04a2033bc61b3d568b:6055>",
-          "<sha256:da114343787c08507dd0736c507037199773cd73fefa3efebac2d9c0491727a1:4112>"
+          "<sha256:8667a408a96daee4fc9337cb2fae4a8c94b5839ff1c399fff3ca5c464ccc56b1:4145>",
+          "<sha256:07ff970ab57ec25672f19fd162fd83a5b6bd072c537c2f9dc9b5f6f3190d1e43:6498>",
+          "<sha256:e07f17d3f473edecca094c13308784c94214afda41b6e3f2a3c5f5808e16555c:5512>",
+          "<sha256:f384ed89143bccb62c6eca2d485dbb2e400f526058022b5d6508cec29e9c2eea:4290>",
+          "<sha256:20dd68bf7050f6c519c628d8aa9a9e283ed7899654fe12f7b7607fca9b17906b:6512>",
+          "<sha256:0904270faa395453e87ca0c196ed55c30f4c865e59f193c92049010b282dc355:4207>",
+          "<sha256:10a5da8dc66b1c1fe86c82c3084ebe27f7c04d874418fbf688f3bdce75091190:4291>",
+          "<sha256:b734dd1743b4e95e50a1fb77c0b7faff5fb49757e86bdb93a754fbdf804cf1c0:6516>",
+          "<sha256:ff930320c697f0a477bfb431f9f44e9615f5d084bb17652fdf4c685efe5cd1fa:6128>",
+          "<sha256:c551d663fc5425701cab96ae40e763ca6861f66006b3a10fa1231bb6f80c0a31:4185>"
         ]
       }
     },
@@ -17945,10 +17961,10 @@
         "status": "passed",
         "scenario": "ranged",
         "seed": 5,
-        "frames": "<sha256:73267db5c504559f5eb0effadcd2070f43143451972886f63819510acdfb2fc0:113231>",
+        "frames": "<sha256:969a9f8c695761f52ea9afb4433a1f20ec92477a29960b0efcb82f8d5c9b7b53:115061>",
         "trace": {
-          "initial_state": "<sha256:774e0ee027303534a38ef3edc5657e0b2bb9f62bda3cd96aca5abf418632072d:32425>",
-          "final_state": "<canonical:c33c535e761b6eeb0b9de506d4cd2bb161a09890c11ca88f8907053f1545edd9>",
+          "initial_state": "<sha256:f19f7998314978f2a28a2c1643e890c05765ec7b1825739ecdbc310de3038177:32424>",
+          "final_state": "<canonical:66a1d141e151876e89e65ce0bf39e67ba056af0ee1930eafe14e4cad8a0a17fa>",
           "rolls": [
             {
               "min": 1,
@@ -18253,11 +18269,17 @@
         "scenario": "custom",
         "seed": 3,
         "frames": [
-          "<sha256:7b602f062a5edf0d27f5dc0ccbea3562addd91f7600e6255a5fb39485c80a69d:4317>",
-          "<sha256:ef98edc5f38620ec44590c0750251f4f00f5be5f82b92890527afc4ab77662bd:5806>",
-          "<sha256:57cd91eb8699e3a1a4ad8bd766b898d4a3406073edacd4c80a391e4f01772756:8205>",
-          "<sha256:0b573c69e73126d013e66ea6d2829a8310627ac19c9c81578af6337b718d4166:11699>",
-          "<sha256:5b507ebac3287d69b290a0a3417c736faffb42e985a92dbde70a5a760579d15d:5809>"
+          "<sha256:e61163d1010b3edaedbacdbfd5dfed37484646ebd88e7357c4f8810801c59fc7:4874>",
+          "<sha256:ab29c060fe8c0c29bbdaa392cef5f0922e9c511a65d1edd83f8dafc2a9b6b27b:6363>",
+          "<sha256:cf803c904fec506e861c31e44ac7d0a91155cdf91ea105a788cd3d5ff480371b:11635>",
+          "<sha256:8331915a475b76559c569f770c7082eb5a8a5a630f3f69a39bc4ac086392b53c:5929>",
+          "<sha256:0c31d208eccf084b564d9a08aa9eeb2cdfe7435b30f31e001d1732ac6bbacd45:5609>",
+          "<sha256:0e8feaa601555aa3db0cd662dcd69c5d2e8d2b0368c62d68a6eaf6694662d823:6049>",
+          "<sha256:f8246457bd56c841bdc7551f0e44f14ab9a09486b1678a4dc0f6ba8659827712:6599>",
+          "<sha256:93b0a02c5a04aca2cb0137e460ebd3128b95c0abe92e69d8ec2ae52b2312c225:11496>",
+          "<sha256:988c5ee35269f20b989be0e91fb57683801207847f0b00de2f45f674d6cfb0e8:5947>",
+          "<sha256:e405aedfb69da46e1966fc383500dd20da71fd351d6606791c3f6ef6696d8d19:12299>",
+          "<sha256:ad78747b3cefb656ea34afb04768f7eb49e472f9c5ebbb3a299f141d4dd8ecbb:6373>"
         ]
       },
       "wait_run": 2
@@ -18276,15 +18298,21 @@
         "scenario": "custom",
         "seed": 3,
         "frames": [
-          "<sha256:7b602f062a5edf0d27f5dc0ccbea3562addd91f7600e6255a5fb39485c80a69d:4317>",
-          "<sha256:ef98edc5f38620ec44590c0750251f4f00f5be5f82b92890527afc4ab77662bd:5806>",
-          "<sha256:57cd91eb8699e3a1a4ad8bd766b898d4a3406073edacd4c80a391e4f01772756:8205>",
-          "<sha256:0b573c69e73126d013e66ea6d2829a8310627ac19c9c81578af6337b718d4166:11699>",
-          "<sha256:5b507ebac3287d69b290a0a3417c736faffb42e985a92dbde70a5a760579d15d:5809>"
+          "<sha256:e61163d1010b3edaedbacdbfd5dfed37484646ebd88e7357c4f8810801c59fc7:4874>",
+          "<sha256:ab29c060fe8c0c29bbdaa392cef5f0922e9c511a65d1edd83f8dafc2a9b6b27b:6363>",
+          "<sha256:cf803c904fec506e861c31e44ac7d0a91155cdf91ea105a788cd3d5ff480371b:11635>",
+          "<sha256:8331915a475b76559c569f770c7082eb5a8a5a630f3f69a39bc4ac086392b53c:5929>",
+          "<sha256:0c31d208eccf084b564d9a08aa9eeb2cdfe7435b30f31e001d1732ac6bbacd45:5609>",
+          "<sha256:0e8feaa601555aa3db0cd662dcd69c5d2e8d2b0368c62d68a6eaf6694662d823:6049>",
+          "<sha256:f8246457bd56c841bdc7551f0e44f14ab9a09486b1678a4dc0f6ba8659827712:6599>",
+          "<sha256:93b0a02c5a04aca2cb0137e460ebd3128b95c0abe92e69d8ec2ae52b2312c225:11496>",
+          "<sha256:988c5ee35269f20b989be0e91fb57683801207847f0b00de2f45f674d6cfb0e8:5947>",
+          "<sha256:e405aedfb69da46e1966fc383500dd20da71fd351d6606791c3f6ef6696d8d19:12299>",
+          "<sha256:ad78747b3cefb656ea34afb04768f7eb49e472f9c5ebbb3a299f141d4dd8ecbb:6373>"
         ],
         "trace": {
-          "initial_state": "<sha256:1ef8aadfebc5b81da68c03c23993650f1b9ca3d21e0c7c65957d662bab88c3b0:51087>",
-          "final_state": "<canonical:29eef5e49e4a538d47ce06437b13c170215115b0b65d3596f74a6d98bd634240>",
+          "initial_state": "<sha256:c5c0c2fd8e1dba4d496114fd9fe8255a3aa44db30ff62ea376736ef079b75c1b:52114>",
+          "final_state": "<canonical:9d149a2ee2c5c0b49b873556b5e3deed994b8b338e877a02fc9dc22fe1e8d0a0>",
           "rolls": [
             {
               "min": 1,
@@ -18303,8 +18331,23 @@
             },
             {
               "min": 1,
+              "max": 6,
+              "value": 5
+            },
+            {
+              "min": 1,
+              "max": 20,
+              "value": 8
+            },
+            {
+              "min": 1,
+              "max": 20,
+              "value": 18
+            },
+            {
+              "min": 1,
               "max": 8,
-              "value": 7
+              "value": 6
             }
           ],
           "steps": [
@@ -18315,10 +18358,78 @@
                 "actor_id": "hero-1"
               },
               "before_version": 0,
-              "after_version": 7
+              "after_version": 9
             },
             {
               "step": 1,
+              "command": {
+                "command_type": "MoveActor",
+                "actor_id": "hero-1",
+                "server_authoritative": true,
+                "to": {
+                  "x": 6,
+                  "y": 0
+                }
+              },
+              "tactic": "Подойти к enemy-goblin-1, чтобы атаковать",
+              "before_version": 9,
+              "after_version": 10
+            },
+            {
+              "step": 2,
+              "command": {
+                "command_type": "UseCombatAction",
+                "action_id": "dash",
+                "actor_id": "hero-1",
+                "server_authoritative": true
+              },
+              "tactic": "Рывок — подходящая поддержанная тактика",
+              "before_version": 10,
+              "after_version": 11
+            },
+            {
+              "step": 3,
+              "command": {
+                "command_type": "MoveActor",
+                "actor_id": "hero-1",
+                "to": {
+                  "x": 8,
+                  "y": 4
+                },
+                "server_authoritative": true
+              },
+              "tactic": "Сблизиться с enemy-goblin-1 по доступному маршруту",
+              "before_version": 11,
+              "after_version": 12
+            },
+            {
+              "step": 4,
+              "command": {
+                "command_type": "EndTurn",
+                "actor_id": "hero-1",
+                "server_authoritative": true
+              },
+              "tactic": "Нет безопасной поддержанной команды; завершить ход",
+              "before_version": 12,
+              "after_version": 22
+            },
+            {
+              "step": 5,
+              "command": {
+                "command_type": "MoveActor",
+                "actor_id": "hero-1",
+                "to": {
+                  "x": 5,
+                  "y": 3
+                },
+                "server_authoritative": true
+              },
+              "tactic": "Подойти к enemy-goblin-1, чтобы атаковать",
+              "before_version": 22,
+              "after_version": 23
+            },
+            {
+              "step": 6,
               "command": {
                 "command_type": "MakeAttack",
                 "target_id": "enemy-goblin-1",
@@ -18327,8 +18438,8 @@
                 "server_authoritative": true
               },
               "tactic": "Атаковать enemy-goblin-1 доступным оружием",
-              "before_version": 7,
-              "after_version": 14
+              "before_version": 23,
+              "after_version": 30
             }
           ]
         }
@@ -18360,7 +18471,7 @@
         "status": "passed",
         "scenario": "opportunity-attack",
         "seed": 9,
-        "frames": "<sha256:395ad7c68b3529d4c14656567d4b979e26111601ee1d35bb3b908ecebec602bb:78092>"
+        "frames": "<sha256:2863a5d8d4d60280de1f89b7cbf8dbb8b2b6ae6cbff741b78012d386f8ac9c27:79705>"
       },
       "wait_run": 3
     },
@@ -18468,11 +18579,13 @@
         "scenario": "custom",
         "seed": 4,
         "frames": [
-          "<sha256:1213130aa69e2b723a6a6834a7b771ba01927dc12a35219188ec6ef1c4bfd3e9:4577>",
-          "<sha256:55179930ad4a363771d2a3db2d3e8ff8655023d7bf2354517ae5b725037df601:6066>",
-          "<sha256:70d2b43fc935e9459743f93b03cc9e85b7af92e5452886a721b1abbabe5ba3bc:8470>",
-          "<sha256:12a07cacf6789c70a3d0289a20bea8a758d969bccf5636f9e98af34adfcb1829:12708>",
-          "<sha256:c027d2b59803ceaececdca87c1006692ce7552aba70202598500ded2ad953f89:6069>"
+          "<sha256:feb494c9eee53bc9d131a48117d35a0e0957f698f8124a8680a253be61490465:5138>",
+          "<sha256:85e2c00c695c1b566b3b1e923517a9fc6b0b0011299869c47398f4651493ba40:6627>",
+          "<sha256:491704d2d56d0711b0c85737cb61db7071644fa5843cf4bb95a0e6594e2cd34d:7914>",
+          "<sha256:2793d0fa702bc3fca2a8fd16d52f93f76a83b92dbd7d9a1db03dee7f7822d939:11166>",
+          "<sha256:12bfb6903f79f4cb3c72539d4a7513215b6f4c9b62b1221a063e7c5ab243f03f:6469>",
+          "<sha256:469b6f44e2d4b18c2ddbe1f9b948a994e5b61f1aaf831386e90602d38ae8aadc:13276>",
+          "<sha256:66d21d1bf776b089d9836bf73574502f763e6adee5888943c497da89fdcf223f:6630>"
         ]
       },
       "wait_run": 4
@@ -18491,15 +18604,17 @@
         "scenario": "custom",
         "seed": 4,
         "frames": [
-          "<sha256:1213130aa69e2b723a6a6834a7b771ba01927dc12a35219188ec6ef1c4bfd3e9:4577>",
-          "<sha256:55179930ad4a363771d2a3db2d3e8ff8655023d7bf2354517ae5b725037df601:6066>",
-          "<sha256:70d2b43fc935e9459743f93b03cc9e85b7af92e5452886a721b1abbabe5ba3bc:8470>",
-          "<sha256:12a07cacf6789c70a3d0289a20bea8a758d969bccf5636f9e98af34adfcb1829:12708>",
-          "<sha256:c027d2b59803ceaececdca87c1006692ce7552aba70202598500ded2ad953f89:6069>"
+          "<sha256:feb494c9eee53bc9d131a48117d35a0e0957f698f8124a8680a253be61490465:5138>",
+          "<sha256:85e2c00c695c1b566b3b1e923517a9fc6b0b0011299869c47398f4651493ba40:6627>",
+          "<sha256:491704d2d56d0711b0c85737cb61db7071644fa5843cf4bb95a0e6594e2cd34d:7914>",
+          "<sha256:2793d0fa702bc3fca2a8fd16d52f93f76a83b92dbd7d9a1db03dee7f7822d939:11166>",
+          "<sha256:12bfb6903f79f4cb3c72539d4a7513215b6f4c9b62b1221a063e7c5ab243f03f:6469>",
+          "<sha256:469b6f44e2d4b18c2ddbe1f9b948a994e5b61f1aaf831386e90602d38ae8aadc:13276>",
+          "<sha256:66d21d1bf776b089d9836bf73574502f763e6adee5888943c497da89fdcf223f:6630>"
         ],
         "trace": {
-          "initial_state": "<sha256:7340f1318db17e4114dfd3bb6beb3eff288dde0d74d04726d7b05578213a6503:343459>",
-          "final_state": "<canonical:94ee5f916c78c44c3cd02dfb77cc6bfdf956f1c9bf81513db05be2be60a6e733>",
+          "initial_state": "<sha256:2ce3eb535ea9a4b6df9088db055ce7ed61c02db7d59b403108400a2772205c02:387870>",
+          "final_state": "<canonical:0cba91320ffa99fefaf67630e854874356c89d53b38600d2fb65c234f474fff3>",
           "rolls": [
             {
               "min": 1,
@@ -18513,8 +18628,8 @@
             },
             {
               "min": 1,
-              "max": 6,
-              "value": 4
+              "max": 20,
+              "value": 12
             },
             {
               "min": 1,
@@ -18553,8 +18668,13 @@
             },
             {
               "min": 1,
+              "max": 6,
+              "value": 4
+            },
+            {
+              "min": 1,
               "max": 20,
-              "value": 13
+              "value": 10
             }
           ],
           "steps": [
@@ -18565,10 +18685,23 @@
                 "actor_id": "hero-1"
               },
               "before_version": 0,
-              "after_version": 7
+              "after_version": 3
             },
             {
               "step": 1,
+              "command": {
+                "command_type": "UseCombatAction",
+                "actor_id": "hero-1",
+                "action_id": "cast:shield",
+                "server_authoritative": true,
+                "target_id": "enemy-goblin-1"
+              },
+              "tactic": "Отменить попавший удар реакцией «Щит»",
+              "before_version": 3,
+              "after_version": 12
+            },
+            {
+              "step": 2,
               "command": {
                 "command_type": "CastSpell",
                 "actor_id": "hero-1",
@@ -18576,13 +18709,17 @@
                 "server_authoritative": true,
                 "slot_level": 3,
                 "to": {
-                  "x": 4,
-                  "y": 3
+                  "x": 8,
+                  "y": 5
+                },
+                "combat_point": {
+                  "x": 12.192,
+                  "z": 7.62
                 }
               },
               "tactic": "Огненный шар поражает 1 противников без союзного огня",
-              "before_version": 7,
-              "after_version": 16
+              "before_version": 12,
+              "after_version": 21
             }
           ]
         }

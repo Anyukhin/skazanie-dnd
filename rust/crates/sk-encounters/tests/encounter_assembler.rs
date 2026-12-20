@@ -281,8 +281,7 @@ fn names_without_ordinal(proposal: &Value) -> Vec<String> {
 #[test]
 fn exports_srd_catalog_with_fixed_provenance() {
     let allowlist = ea::SRD_5_2_1_MONSTER_ALLOWLIST.as_object().expect("объект");
-    // 50 существ снято с JS; 51-е — гигантский крокодил (Р29), только для сценария.
-    assert_eq!(allowlist.len(), 51);
+    assert_eq!(allowlist.len(), 64);
     assert_eq!(ea::DND_SU_BESTIARY_SOURCE["url"], "https://dnd.su/bestiary/");
     assert_eq!(ea::SRD_5_2_1_SOURCE["version"], "5.2.1");
     assert_eq!(ea::SRD_5_2_1_SOURCE["encounter_budget_page"], 202);
@@ -293,10 +292,10 @@ fn exports_srd_catalog_with_fixed_provenance() {
             assert_eq!(allowlist[id]["initiative_bonus"], initiative, "{id}");
         }
     }
-    assert!(allowlist.values().all(|monster| monster["source_url"].as_str().is_some_and(|url| url.starts_with("https://dnd.su/bestiary/"))));
+    assert!(allowlist.values().all(|monster| monster["source_url"].as_str().is_some_and(|url| url.starts_with("https://dnd.su/bestiary/") || url.starts_with("https://next.dnd.su/bestiary/"))));
     assert!(allowlist.values().all(|monster| monster["action_profiles"].as_array().is_some_and(|profiles| !profiles.is_empty())));
-    // `boss-mechanics`: ни одна запись бестиария босса пока не объявляет.
-    assert!(allowlist.values().all(|monster| monster.get("spellcasting").is_none() && monster.get("legendary").is_none()));
+    assert!(allowlist.values().all(|monster| monster.get("legendary").is_none()));
+    assert_eq!(allowlist.values().filter(|monster| monster.get("spellcasting").is_some()).count(), 3);
 }
 
 #[test]
@@ -559,8 +558,7 @@ fn cult_theme_is_only_people() {
         assert!(!names.is_empty());
         assert!(names.iter().all(|name| ["Культист", "Фанатик культа", "Прислужник", "Разбойник", "Капитан разбойников"].contains(&name.as_str())), "{names:?}");
         let modern = assemble(&base_input(json!({ "theme": "cult", "difficulty": difficulty, "seed": format!("cult-{difficulty}") })));
-        let pattern = sk_core::re!(r"Бандит|Разбойник|Шпион|Главар|Капитан|Громил|Вожак|Атаман", "u");
-        assert!(array(&modern["enemies"]).iter().all(|enemy| sk_core::text::test(pattern, enemy["name"].as_str().unwrap_or(""))));
+        assert!(array(&modern["enemies"]).iter().all(|enemy| enemy["creature_type"] == "humanoid"), "{modern}");
     }
 }
 
@@ -635,4 +633,26 @@ fn giant_rat_of_2014_joins_vermin_crypt_and_cave() {
         assert_eq!(rat["size"], "small");
         assert_eq!(rat["image"], "/assets/enemies/giant-rat.png");
     }
+}
+
+#[test]
+fn same_budget_allows_both_solo_and_supported_enemies() {
+    let mut sizes = HashSet::new();
+    let mut profiles = HashSet::new();
+    let mut total = 0;
+    for seed in 0..64 {
+        let input = base_input(json!({ "theme": "cult", "seed": format!("watch-{seed}") }));
+        let proposal = assemble(&input);
+        assert_eq!(proposal["xp_budget"], 200);
+        assert_eq!(proposal["xp_spent"], 200);
+        let enemies = array(&proposal["enemies"]);
+        assert!(enemies.len() <= 8);
+        sizes.insert(enemies.len());
+        total += enemies.len();
+        for enemy in enemies {
+            profiles.insert(enemy["stat_block_id"].as_str().unwrap().to_string());
+        }
+    }
+    eprintln!("Группы культа: {sizes:?}, {profiles:?}, всего {total}");
+    assert!(sizes.len() > 1 && profiles.contains("srd_5_2_1:priest-acolyte"), "{sizes:?}, {profiles:?}, всего {total}");
 }

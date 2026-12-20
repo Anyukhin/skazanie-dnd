@@ -137,15 +137,15 @@
     },
     {
       "path": "data/dndsu-class-build-rules-1-12.json",
-      "sha256": "ee20a69d251ca5b9f1f636e6c0ef6ed9ff868445cd31dd327686f4ad6775530d",
-      "size_bytes": 10517,
+      "sha256": "49c7327015ac8037e6d7b3d8b7a12ee8ab62d6a86481807287fe8897c8d24a87",
+      "size_bytes": 10519,
       "source_id": "dndsu-compatibility-index",
       "rights_status": "review_required"
     },
     {
       "path": "data/dndsu-spell-mechanics-overrides.json",
-      "sha256": "e33f88c8327bccf410a6d9efc22a18bc42b6691d04afd13b086e1edeac83a7bf",
-      "size_bytes": 276659,
+      "sha256": "c90a336a9ecc8b29b0261a5e95d63ce355777a5ab71ff7d73fbbaea958e2aaf5",
+      "size_bytes": 445315,
       "source_id": "dndsu-compatibility-index",
       "rights_status": "review_required"
     },
@@ -159,19 +159,19 @@
     },
     {
       "path": "data/character-creation-policy-v1.json",
-      "sha256": "618a4b820a99ee7499bac6167c388169bfcb2e9666d2af0b186cc7b9f8f8afce",
-      "size_bytes": 1746,
+      "sha256": "977d6a318c68c7f3bf2393657153e54010ed2e755f90422be29083cb67b6d02e",
+      "size_bytes": 20095,
       "source_id": "srd-5.2.1",
       "rights_status": "project_license_required",
-      "notes": "Каталог видов и политики прибавок характеристик редакции 2024."
+      "notes": "Виды из PHB 2024 и дополнений Wizards of the Coast с указанием книги и ссылки D&D Beyond в source_book и source_url. Сохранены десять прежних идентификаторов. Прибавки характеристик задаёт предыстория."
     },
     {
       "path": "data/character-creation-dnd-5e-2014.json",
-      "sha256": "5eb73a9a344bc0b79c550e8e5603e27ee295ada01316f924f4bee462be99fb17",
-      "size_bytes": 20626,
+      "sha256": "34c80dfd6b33819564e7ce54e5c6288dfcf5443c2610e15340570855baf53c60",
+      "size_bytes": 74521,
       "source_id": "dndsu-5e14-core",
       "rights_status": "project_license_required",
-      "notes": "Структурированные механические факты рас, подрас, обязательных выборов и основных особенностей PHB 2014; полные тексты источника не включены."
+      "notes": "Поддержанные языки избранных врагов следопыта по PHB и MM 2014, механические сведения о расах и подрасах из PHB 2014 и дополнений Wizards of the Coast. Ссылки на dnd.su и D&D Beyond указаны в source_url, книги дополнений — в source_book. Полные тексты источников не включены."
     },
     {
       "path": "data/backgrounds-dnd-5e-2014.json",

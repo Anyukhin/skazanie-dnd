@@ -50,7 +50,7 @@ import { campaignStateForViewer } from '../server/viewer-projection.mjs'
 
 const source = (relative) => readFileSync(new URL(`../${relative}`, import.meta.url), 'utf8')
 const app = source('src/App.tsx')
-const styles = source('src/styles.css')
+const questMenu = source('src/dungeon-map-parts.tsx')
 
 const SEED = 'weather-seed'
 const BOW = { id: 'bow', name: 'Длинный лук', type: 'weapon', quantity: 1, equipped: true, combat: { kind: 'ranged', ability: 'dex', damage: '1d8', damageType: 'piercing', normalRange: 150 } }
@@ -748,15 +748,14 @@ test('индикатор доезжает и игроку, и ведущему �
   assert.deepEqual(admin.weather, player.weather)
 })
 
-test('шапка сцены показывает время и погоду, а таблицы неба у клиента нет', () => {
-  assert.match(app, /className=\{`scene-weather phase-\$\{weather\.phase\} sky-\$\{weather\.weather\}`\}/u)
-  assert.match(app, /weather=\{state\.weather_by_actor\?\.\[activePlayer\.id\] \?\? state\.weather\}/u)
-  assert.match(app, /<SceneWeather weather=\{weather\} \/>/u)
-  assert.match(styles, /\.scene-weather \{/u)
-  assert.match(styles, /\.scene-weather\.phase-night \{/u)
+test('погоду и её эффекты открывают в задачах, в шапке остаётся только боевой режим', () => {
+  assert.match(app, /<PartyQuestHud [^>]*weather=\{state\.weather_by_actor\?\.\[activePlayer\.id\] \?\? state\.weather\}/u)
+  assert.match(questMenu, /<details className="quest-weather">[\s\S]*?weather\.indicator[\s\S]*?weather\.effects\.map/u)
+  assert.doesNotMatch(app, /Свободная сцена|<SceneWeather/u)
+  assert.match(app, /combatActive && <span className="header-chip mode fight">[\s\S]*?Бой · раунд \{round\}/u)
   // Подписи и строку индикатора считает сервер. Появление русских названий
   // погоды в клиенте означало бы вторую таблицу, расходящуюся с броском.
   for (const label of ['Пасмурно', 'Гроза', 'Ясно']) {
-    assert.ok(!app.includes(`'${label}'`), `клиент завёл свою подпись погоды «${label}»`)
+    assert.ok(!questMenu.includes(`'${label}'`), `клиент завёл свою подпись погоды «${label}»`)
   }
 })

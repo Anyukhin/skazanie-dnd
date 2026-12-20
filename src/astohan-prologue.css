@@ -1,0 +1,96 @@
+html:has(.sk-prologue[open]) {overflow: hidden}
+dialog.sk-prologue::backdrop {background: #19120d}
+dialog.sk-prologue[open] {
+  position: fixed; inset: 0; box-sizing: border-box; margin: 0; padding: 0; border: 0; border-radius: 0;
+  width: 100%; height: 100%; max-width: none; max-height: none; overflow: hidden;
+  display: grid; grid-template-rows: auto auto minmax(0,1fr) auto; justify-items: center;
+  text-align: center; font: 500 17px/1.3 Alegreya,Georgia,serif; color: #fff3d8;
+  background: linear-gradient(to bottom,#110b07d9,transparent 28%,transparent 65%,#0d0906f2),
+    radial-gradient(ellipse 52% 82% at center,#130d08f2 4%,#19120dd9 49%,#160d0757 100%),
+    #19120d url(/assets/maps/world/skazanie/dragon-scar-v1.webp) center/cover no-repeat;
+  text-shadow: 0 2px 6px #100905;
+}
+.sk-prologue * {box-sizing: border-box}
+.sk-prologue .sp-top {width: 100%; padding: 12px clamp(14px,3vw,60px) 0; display: flex; align-items: center; justify-content: space-between; color: #efdbb8}
+.sk-prologue .sp-head {color: #dbad64; padding: 1vh 0 2vh}
+.sk-prologue h1 {font: 700 clamp(38px,4.7vw,80px)/1.14 'Cormorant SC',Georgia,serif; margin: 0 0 1.2vh; color: #ffe9b8; text-align: center; letter-spacing: 0; text-shadow: 0 3px 14px #150b04}
+.sk-prologue .sp-head svg {display: block; margin: auto}
+.sk-prologue .sp-window {min-height: 0; width: min(94%,29em); font-size: clamp(23px,min(2.15vw,3.8vh),40px); overflow: clip; mask-image: linear-gradient(transparent,#000 11%,#000 89%,transparent)}
+.sk-prologue .sp-tale {padding: 0 15px; will-change: transform}
+.sk-prologue p {margin: 0; padding: 0 0 1.05em; color: inherit; font: 500 1em/1.45 Alegreya,Georgia,serif; text-wrap: pretty}
+.sk-prologue p:first-child {color: #ffe2a4; font-weight: 600}
+.sk-prologue p:last-child {padding: 0}
+.sk-prologue .sp-foot {width: min(94%,660px); padding: 3vh 0 max(4vh,env(safe-area-inset-bottom))}
+.sk-prologue .sp-line {height: 1px; background: #a77c4866; margin: 0 auto 3vh; width: 96%}
+.sk-prologue .sp-line div {width: var(--read); position: relative; height: 100%; background: #dbad64}
+.sk-prologue .sp-line div:after {content: ''; position: absolute; right: -4px; top: -3px; width: 7px; height: 7px; transform: rotate(45deg); background: #ffdf96; box-shadow: 0 0 9px #ed9e3b}
+.sk-prologue .sp-actions {display: flex; justify-content: center; align-items: center; gap: 14px}
+.sk-prologue button {
+  --shape: polygon(0 6px,6px 0,calc(100% - 6px) 0,100% 6px,100% calc(100% - 6px),calc(100% - 6px) 100%,6px 100%,0 calc(100% - 6px));
+  display: inline-flex; position: relative; isolation: isolate; align-items: center; justify-content: center; gap: 7px;
+  min-height: 46px; padding: 4px 18px; font: 700 18px/1.18 Alegreya,Georgia,serif; letter-spacing: normal; cursor: pointer;
+  background: none; color: #f6e2bf; border: 0; box-shadow: none; border-radius: 0; text-transform: none;
+}
+.sk-prologue .sp-actions button {min-width: 155px}
+.sk-prologue button::before,.sk-prologue button::after {content: ''; position: absolute; inset: 0; z-index: -1; clip-path: var(--shape); background: linear-gradient(#c19961,#795433 60%,#b48a51)}
+.sk-prologue button::after {inset: 2px; background: linear-gradient(#372919,#21190f)}
+.sk-prologue .sp-skip {min-height: 40px; font-size: 16px}
+.sk-prologue .sp-done {color: #ffe7b0}
+.sk-prologue .sp-done::before {background: linear-gradient(#ffdf96,#bd853d,#eabc6c)}
+.sk-prologue .sp-done::after {background: linear-gradient(#87512c,#542914)}
+.sk-prologue button:hover {filter: brightness(1.23)}
+.sk-prologue :focus-visible {outline: 2px solid #ffdf96; outline-offset: 3px}
+.sk-prologue[data-reading=full] .sp-window {font-size: clamp(19px,2.95vh,28px); width: min(94%,34em); overflow: auto; overscroll-behavior: contain; mask-image: none; scrollbar-color: #dbad64 transparent}
+.sk-prologue[data-reading=full] .sp-window:focus-visible {outline: 1px dotted #dbad64}
+.sk-prologue[data-reading=full] .sp-line {visibility: hidden; margin-bottom: 0}
+@media (max-width: 740px) {
+  dialog.sk-prologue[open] {background-image: linear-gradient(to bottom,#110b07ae,#110b07b8 24%,#110b07cb 70%,#110b07e6),url(/assets/maps/world/skazanie/dragon-scar-v1.webp)}
+  .sk-prologue .sp-top {font-size: 15px}
+  .sk-prologue h1 {font-size: clamp(31px,9vw,46px)}
+  .sk-prologue .sp-head {padding: 3vh 0 2vh}
+  .sk-prologue .sp-window {font-size: clamp(20px,5.75vw,25px)}
+  .sk-prologue .sp-tale {padding: 0 7px}
+  .sk-prologue .sp-actions {display: grid; grid-template-columns: 1fr 1fr; gap: 10px}
+  .sk-prologue .sp-actions button {min-width: 0; padding: 4px; font-size: 17px}
+  .sk-prologue:not([data-reading=full]) .sp-done {grid-column: 1/-1}
+  .sk-prologue .sp-foot {padding: 2vh 0 max(2vh,env(safe-area-inset-bottom))}
+  .sk-prologue .sp-line {margin-bottom: 2vh}
+}
+@media (max-height: 520px) {
+  .sk-prologue .sp-head {padding: 0}
+  .sk-prologue .sp-head svg {display: none}
+  .sk-prologue h1 {font-size: 27px}
+  .sk-prologue .sp-foot {padding: 8px 0}
+  .sk-prologue .sp-line {margin-bottom: 8px}
+  .sk-prologue .sp-top {padding-top: 2px}
+  .sk-prologue .sp-window {font-size: 19px}
+}
+.sk-prologue .sp-scenes, .sk-prologue .sp-scenes > div, .sk-prologue .sp-scenes::after {
+  position: absolute; inset: 0; pointer-events: none;
+}
+.sk-prologue .sp-scenes > div { background: center/cover no-repeat; opacity: 0; transition: opacity 1.1s ease-in-out }
+.sk-prologue[data-shot="0"] .sp-scenes > :nth-child(1),
+.sk-prologue[data-shot="1"] .sp-scenes > :nth-child(2),
+.sk-prologue[data-shot="2"] .sp-scenes > :nth-child(3),
+.sk-prologue[data-shot="3"] .sp-scenes > :nth-child(4),
+.sk-prologue[data-shot="4"] .sp-scenes > :nth-child(5) { opacity: 1 }
+.sk-prologue .sp-scenes::after {
+  content: ""; background: linear-gradient(#100a05a8, transparent 20%, transparent 65%, #0c0805f0),
+    radial-gradient(ellipse 52% 82% at center, #110b06e5, #170d04a3 59%, #140d0542);
+}
+.sk-prologue .sp-top, .sk-prologue .sp-head, .sk-prologue .sp-window, .sk-prologue .sp-foot { position: relative }
+.sk-prologue .sp-voice { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.sk-prologue button[hidden],
+.sk-prologue:is([data-reading=full], [data-reading=end]) .sp-voice { display: none }
+@media (max-width: 500px) {
+  .sk-prologue .sp-top { gap: 4px; padding-inline: 5px }
+  .sk-prologue .sp-skip { font-size: 15px; padding-inline: 7px }
+}
+.sk-prologue:not([data-reading=full]) .sp-window { width: min(94%, 25em); mask-image: linear-gradient(transparent, #000 21%, #000 79%, transparent) }
+.sk-prologue:not([data-reading=full]) .sp-tale p { display: grid; align-content: center; min-height: min(48vh, 378px); padding: .65em 0; text-wrap: balance }
+@media (max-width:740px) {
+  .sk-prologue:not([data-reading=full]) .sp-tale p { min-height: 36vh }
+}
+@media (max-height:520px) {
+  .sk-prologue:not([data-reading=full]) .sp-tale p { min-height: 40vh }
+}

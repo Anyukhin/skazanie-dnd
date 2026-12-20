@@ -203,3 +203,57 @@ fn a_player_sees_marks_only_on_revealed_cells_of_the_current_map() {
     // Состояние без следов раздела не имеет.
     assert!(field(&meadow("grass"), true)["mechanics"].get("terrain_marks").is_none());
 }
+
+#[test]
+fn oil_ice_and_charge_respect_geometry_clock_and_reentry() {
+    use sk_rules::burning_surface::entry_events;
+    use sk_geometry::Point;
+    let mut map = meadow("stone");
+    for x in 14..=18 {
+        tmap::set_cell(&mut map, x, 10, &CellPatch { surface: Some("water"), ..CellPatch::default() }).unwrap();
+    }
+    tmap::set_cell(&mut map, 10, 10, &CellPatch { surface: Some("oil"), ..CellPatch::default() }).unwrap();
+    tmap::set_edge(&mut map, 15, 10, 16, 10, &EdgePatch { kind: Some("wall"), blocks_move: Some(true), ..EdgePatch::default() }).unwrap();
+    let mut state = field(&map, true);
+    let fire = mark_of(&state, "fireball", (10, 10), "fire").unwrap();
+    assert_eq!(cells(&fire,"burning_cells"), vec![(10,10)]);
+    let charge = mark_of(&state, "fireball", (11,10), "lightning").unwrap();
+    marks::apply_marked(&mut state, &marked(&charge));
+    assert_eq!(marks::surface_cells(&state,"charged"), [(10,14),(10,15)].into_iter().collect());
+    let path = [Point::new(14.,10.),Point::new(15.,10.)];
+    let entry = |s: &Value| entry_events(s, &json!({}), "mage", &path, None, "area-enter");
+    let result = entry(&state);
+    assert_eq!(result.len(), 1);
+    assert_eq!(result[0]["payload"]["recurring_damage_type"],"lightning");
+    state["mechanics"]["conditions"]["mage"] = json!([{"id":"surface-charge","duration":"rounds:2"}]);
+    assert!(entry(&state).is_empty());
+    let ice = mark_of(&state, "fireball", (11,10), "cold").unwrap();
+    marks::apply_marked(&mut state, &marked(&ice));
+    assert!(marks::surface_cells(&state,"ice").contains(&(10,14)));
+    assert!(sk_rules::geometry::terrain::movement_step_cost_for(&state,"mage",None).difficult_at(path[0]));
+    assert!(!marks::surface_cells(&state,"charged").contains(&(10,14)));
+    state["mechanics"]["combat"]["round"] = json!(6);
+    assert!(marks::surface_cells(&state,"ice").is_empty());
+    assert!(marks::surface_cells(&state,"charged").is_empty());
+}
+
+#[test]
+fn grease_ignites_and_ice_insulates_until_thawed() {
+    let mut map = meadow("stone");
+    tmap::set_cell(&mut map, 11, 10, &CellPatch { surface: Some("water"), ..CellPatch::default() }).unwrap();
+    let mut state = field(&map, true);
+    state["mechanics"]["active_effects"] = json!([{"spell_id":"grease","cells":[{"x":10,"y":10}]}]);
+    let ice = mark_of(&state, "fireball", (10, 10), "cold").unwrap();
+    marks::apply_marked(&mut state, &marked(&ice));
+    let insulated = mark_of(&state, "fireball", (10, 10), "lightning").unwrap();
+    assert!(!cells(&insulated, "cells").contains(&(11, 10)));
+    let fire = mark_of(&state, "fireball", (10, 10), "fire").unwrap();
+    assert_eq!(cells(&fire, "burning_cells"), vec![(10, 10)]);
+    marks::apply_marked(&mut state, &marked(&fire));
+    assert!(marks::surface_cells(&state, "ice").is_empty());
+    let charged = mark_of(&state, "fireball", (10, 10), "lightning").unwrap();
+    marks::apply_marked(&mut state, &marked(&charged));
+    assert!(marks::surface_cells(&state, "charged").contains(&(10, 11)));
+    state["mechanics"]["world_time"]["elapsed_minutes"] = json!(601);
+    assert!(marks::surface_cells(&state, "charged").is_empty());
+}

@@ -23,9 +23,9 @@
 //! - **Укрытие** (решение владельца Р18) — [`hiding_cover`]: есть ли рядом с
 //!   героем обстановка, стена или закрытая дверь, темнота, что закрыли бы его
 //!   от наблюдателей тайного действия, и где ближайшее такое место
-//!   ([`hiding_spot_text`]). Темнота — только по освещённости зоны клетки
-//!   карты (`lightLevel: dark`); ночь канона сцены и тёмное зрение не
-//!   учитываются.
+//!   ([`hiding_spot_text`]). Укрытие в тёмной зоне карты (`lightLevel: dark`)
+//!   в 2014 зависит от доступного в клетке магического света. Ночь канона
+//!   сцены и личное тёмное зрение наблюдателей здесь не учитываются.
 //! - **«Этого здесь нет»** — одна функция [`absence_text`] на человека, вещь,
 //!   адресата слов и укрытие; вид причины — [`Absence`]. Прежние тексты
 //!   держат эталоны и контракт, выравнивать их — следующая задача.
@@ -631,12 +631,6 @@ fn furnishing_cover(state: &Value, map: &sk_tactical::tactical_map::TacticalMap)
     by_cell
 }
 
-/// Клетка в тёмной зоне карты.
-fn dark_cell(map: &sk_tactical::tactical_map::TacticalMap, x: i64, y: i64) -> bool {
-    let Some(cell) = sk_tactical::tactical_map::cell_at(map, x, y) else { return false };
-    !cell.zone.is_empty() && map.zones.iter().any(|zone| zone.id == cell.zone && zone.light_level == "dark")
-}
-
 /// Что закрывает клетку `spot` от `watcher`; `None` — его взгляд её достаёт.
 fn screened_from(scene: &crate::tactical_geometry::Scene<'_>, covers: &std::collections::HashMap<(i64, i64), (String, bool)>, spot: (i64, i64), watcher: &Watcher) -> Option<CoverKind> {
     use crate::tactical_geometry as geometry;
@@ -725,7 +719,7 @@ pub fn hiding_cover(state: &Value, actor_id: &str) -> HidingCover {
     let covers = furnishing_cover(state, &map);
     let mut nearest: Option<HidingSpot> = None;
     for (spot, steps) in hiding_spots_within(state, &scene, &map, actor_id, (hero.x, hero.y), HIDING_HINT_STEPS) {
-        let cover = if dark_cell(&map, spot.0, spot.1) {
+        let cover = if crate::spells::illumination::dark_hiding_spot(&scene, sk_geometry::Point::new(spot.0 as f64, spot.1 as f64)) {
             Some(CoverKind::Darkness)
         } else {
             let screens: Vec<Option<CoverKind>> = watchers.iter().map(|watcher| screened_from(&scene, &covers, spot, watcher)).collect();

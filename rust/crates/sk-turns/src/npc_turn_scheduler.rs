@@ -17,12 +17,14 @@
 //! Ошибки, которые JS бросил бы наружу (отказ нормализации, `TypeError`
 //! движка), возвращаются как [`Halt`] / [`SchedulerError`].
 
+mod alarm;
+
 use std::cell::{OnceCell, RefCell};
 use std::future::Future;
 use std::pin::Pin;
 
 use serde_json::{json, Map, Value};
-use sk_combat_base::legendary_actions::{choose_legendary_action, is_boss_actor, legendary_profile_for, legendary_uses_spent, legendary_window_key, legendary_window_spent, LegendaryTarget};
+use sk_combat_base::legendary_actions::{choose_legendary_action_for, is_boss_actor, legendary_profile_for, legendary_uses_spent, legendary_window_key, legendary_window_spent, LegendaryTarget};
 use sk_combat_base::monster_actions::{monster_action_available, monster_attack_target_allowed, monster_multiattack_sequence_for, monster_multiattack_sequences};
 use sk_combat_content::combat_spells::{is_hostile_summon, is_party_summon, is_untargetable_summon, monster_combat_spell_for, monster_spell_uses_spent_in, monster_spellcasting_for};
 use sk_core::indexmap::IndexSet;
@@ -34,6 +36,7 @@ use sk_geometry::Point;
 use sk_rules::areas::shape::spell_targets_at;
 use sk_rules::combat::turn::initiative_group_ids;
 use sk_rules::combat::monsters::{legendary_after_other_turn, legendary_trajectory};
+use sk_rules::combat::observations::{concealed, observed_immunity, spell_effect, spell_ineffective, wound_band, SpellEffect};
 use sk_rules::combat::weapons::attack_profile_for;
 use sk_rules::constants::NPC_NO_TARGET_SKIP;
 use sk_rules::context::Context;
@@ -262,6 +265,7 @@ fn is_combat_capable(state: &Value, actor: &Value) -> bool {
         return false;
     }
     let id = id_of(actor);
+    if game::world_bystander(state, &id) { return false; }
     !type_is(path(Some(state), &["mechanics", "resting", &id, "reason"]), "knockout") && !condition_ids(state, &id).contains("unconscious")
 }
 
@@ -283,6 +287,16 @@ fn living_party(state: &Value) -> Vec<&Value> {
             && members.contains(&js::string(nullish(actor.get("ownerId"), actor.get("owner_id"))))
             && is_combat_capable(state, actor)
     }));
+    party
+}
+
+/// Скрытый герой остаётся в очереди и удерживает бой открытым, но его
+/// координат нет у противника при выборе цели, укрытия и направления атаки.
+fn detected_party(state: &Value) -> Vec<&Value> {
+    let mut party = living_party(state);
+    if game::uses_2014(state) {
+        party.retain(|member| !concealed(state, &id_of(member)));
+    }
     party
 }
 
@@ -345,6 +359,9 @@ fn attackable_targets_for<'a>(state: &'a Value, enemy: &Value) -> Vec<&'a Value>
     } else {
         targets.extend(living_enemies(state).into_iter().filter(|other| is_hostile_summon(Some(other))));
     }
+    if game::uses_2014(state) {
+        targets.retain(|target| !concealed(state, &id_of(target)));
+    }
     targets
 }
 
@@ -353,9 +370,7 @@ fn attackable_targets_for<'a>(state: &'a Value, enemy: &Value) -> Vec<&'a Value>
 /// `distanceFeetBetweenActors(state, leftId, rightId, leftPosition, rightPosition)`:
 /// `None` позиции — `null` в JS (площадь — по полям самой карточки).
 fn distance_between(state: &Value, left_id: &str, right_id: &str, left: Option<Point>, right: Option<Point>) -> f64 {
-    let left_anchor = point_of(left);
-    let right_anchor = point_of(right);
-    footprint_distance_feet(game::find_actor(state, left_id), game::find_actor(state, right_id), left_anchor.as_ref(), right_anchor.as_ref()).unwrap_or(f64::INFINITY)
+    sk_rules::geometry::footprint::distance_between_actor_positions(state, left_id, left, right_id, right).unwrap_or(f64::INFINITY)
 }
 
 /// `distanceFeetBetweenActors(state, leftId, rightId)` с позициями по умолчанию.
@@ -365,6 +380,9 @@ fn distance_default(state: &Value, left_id: &str, right_id: &str) -> f64 {
 
 /// `distanceFeetToPoint(state, actorId, position, point)`.
 fn distance_to_point(state: &Value, actor_id: &str, position: Option<Point>, point: Point) -> f64 {
+    if let Some(from) = position.filter(|_| game::combat_active(state)) {
+        return sk_rules::geometry::footprint::combat_distance_to_point(state, actor_id, from, point);
+    }
     let anchor = point_of(position);
     let target = json!([point_json(point)]);
     footprint_distance_feet(game::find_actor(state, actor_id), Some(&target), anchor.as_ref(), None).unwrap_or(f64::INFINITY)
@@ -519,7 +537,7 @@ fn in_attack_range(state: &Value, attacker_id: &str, target_id: &str, profile: &
     // Каноническая карта и её ссылка в снимке лежат в одном поле.
     // Пустой массив производных клеток сам по себе карту не отменяет.
     let legacy_no_map = range <= CELL_FEET && !js::truthy(get(scene, "map")) && list(get(scene, "cells")).is_empty();
-    distance >= CELL_FEET && distance <= range && (legacy_no_map || clear_between(state, attacker_id, target_id, Some(from), Some(target)))
+    distance > 0.0 && distance <= range && (legacy_no_map || clear_between(state, attacker_id, target_id, Some(from), Some(target)))
 }
 
 /// `averageDamage(expression, flat)`.
@@ -533,6 +551,21 @@ fn average_damage(expression: Option<&Value>, flat: Option<&Value>) -> f64 {
         return count * (sides + 1.0) / 2.0 + bonus;
     }
     max2(0.0, number_or(flat, 0.0))
+}
+
+/// Если основная часть удара уже не работает, сравниваем с альтернативами
+/// только оставшуюся добавку. Без отдельного типа она наследует основной.
+fn useful_attack_damage(state: &Value, actor: &str, target: &str, profile: &Value) -> Option<f64> {
+    if !observed_immunity(state, actor, target, profile.get("damage_type")) {
+        return Some(average_damage(profile.get("damage_expression"), profile.get("damage_amount")));
+    }
+    let extra = profile.get("on_hit");
+    let extra_type = get(extra, "damage_type").filter(|kind| js::truthy(Some(kind)))?;
+    if observed_immunity(state, actor, target, Some(extra_type)) {
+        return None;
+    }
+    let expression = get(extra, "damage_expression").filter(|value| js::truthy(Some(value)))?;
+    Some(average_damage(Some(expression), None))
 }
 
 /// `prefersRangedCombat(enemy)`.
@@ -554,21 +587,24 @@ fn keeps_distance(enemy: &Value) -> bool {
 fn adjacent_enemy_ally(state: &Value, enemy: &Value, target: &Value) -> bool {
     let target_id = id_of(target);
     let enemy_id = id_of(enemy);
-    living_enemies(state).iter().any(|ally| id_of(ally) != enemy_id && distance_default(state, &id_of(ally), &target_id) == CELL_FEET)
+    if has_trait(enemy, "pack-tactics") && !has_trait(enemy, "martial-advantage") {
+        return sk_rules::preview_attack::pack_tactics_for(state, &enemy_id, &target_id, actor_point(state, &target_id));
+    }
+    living_enemies(state).iter().any(|ally| id_of(ally) != enemy_id && distance_default(state, &id_of(ally), &target_id) <= CELL_FEET)
 }
 
 fn adjacent_party_member(state: &Value, enemy: &Value) -> bool {
     let enemy_id = id_of(enemy);
-    living_party(state).iter().any(|member| distance_default(state, &id_of(member), &enemy_id) == CELL_FEET)
+    detected_party(state).iter().any(|member| distance_default(state, &id_of(member), &enemy_id) <= CELL_FEET)
 }
 
 /// `meleeThreatWithinReach(state, enemy)`.
 fn melee_threat_within_reach(state: &Value, enemy: &Value) -> bool {
     let enemy_id = id_of(enemy);
-    living_party(state).iter().any(|member| {
+    detected_party(state).iter().any(|member| {
         let id = id_of(member);
         let feet = distance_default(state, &id, &enemy_id);
-        let speed = effective_speed_feet(state, member, &id) as f64;
+        let speed = if game::uses_2014(state) { 30.0 } else { effective_speed_feet(state, member, &id) as f64 };
         feet <= speed + CELL_FEET
     })
 }
@@ -592,7 +628,7 @@ fn ranged_threats<'a>(state: &'a Value, enemy: &Value) -> Result<Vec<&'a Value>,
     let enemy_id = id_of(enemy);
     let Some(from) = actor_point(state, &enemy_id) else { return Ok(Vec::new()) };
     let mut entries: Vec<(&Value, Option<Point>)> = Vec::new();
-    for hero in living_party(state) {
+    for hero in detected_party(state) {
         if ranged_profile_for(state, hero)?.is_some() && actor_point(state, &id_of(hero)).is_some() {
             entries.push((hero, actor_point(state, &id_of(hero))));
         }
@@ -730,6 +766,9 @@ fn plain_path(state: &Value, actor_id: &str, destination: Option<Point>) -> Opti
 }
 
 fn path_cost(state: &Value, actor_id: &str, path: &[Point]) -> f64 {
+    if game::combat_active(state) {
+        return sk_rules::geometry::walk::combat::planned_cost(state, actor_id, path).unwrap_or(f64::INFINITY);
+    }
     let cost = movement_step_cost_for(state, actor_id, None);
     path.iter().map(|step| cost.step_cost(*step)).sum()
 }
@@ -806,7 +845,7 @@ fn firing_position_for(state: &Value, enemy: &Value, target: &Value, profile: &V
     let range = number(profile.get("range_feet"));
     let position_score = |position: Point| -> Option<f64> {
         let distance = distance_between(state, &enemy_id, &target_id, Some(position), Some(target_at));
-        if distance < CELL_FEET || distance > range {
+        if distance <= 0.0 || distance > range {
             return None;
         }
         if !adjacent.iter().all(|(id, at)| distance_between(state, &enemy_id, id, Some(position), *at) <= CELL_FEET) {
@@ -873,7 +912,7 @@ fn bloodied_retreat_for(state: &Value, enemy: &Value) -> Result<Option<Point>, H
     let Some(from) = actor_point(state, &enemy_id) else { return Ok(None) };
     let budget_feet = remaining_movement_feet(state, &enemy_id);
     let mut heroes: Vec<(String, Point, Option<Value>)> = Vec::new();
-    for hero in living_party(state) {
+    for hero in detected_party(state) {
         let id = id_of(hero);
         let at = actor_point(state, &id);
         let profile = attack_profile_for(state, &id, None)?;
@@ -958,13 +997,65 @@ fn melee_reachable_this_turn(state: &Value, enemy: &Value, path: Option<&[Point]
     (affordable_path_prefix(state, &enemy_id, path, approach, remaining_movement_feet(state, &enemy_id)).0 as f64) >= approach
 }
 
+/// У крупной фигуры центр между клетками. У границы досягаемости
+/// целочисленная остановка может не дать удара даже на соседней клетке.
+fn precise_strike_approach(state: &Value, id: &str, target: &str, profile: &Value) -> Option<(Point, Value, f64)> {
+    use sk_rules::geometry::footprint::{combat_center, combat_radius};
+    use sk_rules::geometry::walk::combat::planned_cost_to;
+
+    let radius = combat_radius(state, id);
+    let other = combat_radius(state, target);
+    let range = range_or_cell(Some(profile)) / CELL_FEET;
+    if !game::combat_active(state) || radius + other == 0.0 || range != 1.0 {
+        return None;
+    }
+    let center = combat_center(state, target, actor_point(state, target)?);
+    let reach = radius + other + range;
+    let budget = remaining_movement_feet(state, id);
+    let distance = distance_default(state, id, target);
+    if budget <= 0.0 || distance > budget + range * CELL_FEET {
+        return None;
+    }
+    let mut best: Option<(Point, Value, f64)> = None;
+    let mut moved = state.clone();
+    let ax = center.x - radius;
+    let ay = center.y - radius;
+    for x in (ax - reach).floor() as i64..=(ax + reach).ceil() as i64 {
+        for y in (ay - reach).floor() as i64..=(ay + reach).ceil() as i64 {
+            let at = Point::new(x as f64, y as f64);
+            let dx = ax - at.x;
+            let dy = ay - at.y;
+            let length = sk_rules::geometry::walk::planar_length(dx, dy);
+            if length < reach || length > reach + 0.5_f64.sqrt() {
+                continue;
+            }
+            // Проекция на окружность удара с малым отступом внутрь.
+            let fraction = 1.0 - (reach - 1e-7) / length;
+            if (dx * fraction).abs().max((dy * fraction).abs()) >= 0.5 {
+                continue;
+            }
+            let point = json!({"x": (at.x + dx * fraction) * 1.524, "z": (at.y + dy * fraction) * 1.524});
+            let Some(path) = shortest_tactical_path(state, id, at, PathOptions::default()) else { continue };
+            let Some(cost) = planned_cost_to(state, id, &path, &point) else { continue };
+            if cost > budget || best.as_ref().is_some_and(|(_, _, old)| cost >= *old) {
+                continue;
+            }
+            moved["mechanics"]["positions"][id] = json!({"x":x, "y":y, "combat_point":point});
+            if in_attack_range(&moved, id, target, profile, Some(at)) {
+                best = Some((at, point, cost));
+            }
+        }
+    }
+    best
+}
+
 /// `footprintStrikePath(state, enemy, target, profiles)`: путь крупного тела к удару.
 fn footprint_strike_path(state: &Value, enemy: &Value, target: &Value, profiles: &[Value]) -> Option<Vec<Point>> {
     let enemy_id = id_of(enemy);
     let target_id = id_of(target);
     let side = footprint_size_for(Some(enemy));
     let target_at = actor_point(state, &target_id);
-    let target_at = target_at.filter(|_| side > 1)?;
+    let target_at = target_at.filter(|_| side > 1 || game::combat_active(state))?;
     let reaches = profiles.iter().filter(|profile| type_is(profile.get("kind"), "melee")).map(|profile| or_number(number(profile.get("range_feet")), CELL_FEET));
     let reach_feet = js::max_of(std::iter::once(CELL_FEET).chain(reaches));
     let range_cells = max2(1.0, (reach_feet / CELL_FEET).floor());
@@ -981,7 +1072,7 @@ fn footprint_strike_path(state: &Value, enemy: &Value, target: &Value, profiles:
             let anchor = Point::new(x, y);
             y += 1.0;
             let distance = distance_between(state, &enemy_id, &target_id, Some(anchor), Some(target_at));
-            if distance < CELL_FEET || distance > reach_feet {
+            if distance <= 0.0 || distance > reach_feet {
                 continue;
             }
             let Some(path) = shortest_tactical_path(state, &enemy_id, anchor, PathOptions { tactical_map: Some(map), step_cost: Some(step), ..PathOptions::default() }).filter(|path| !path.is_empty()) else {
@@ -1055,7 +1146,18 @@ pub fn target_candidates<'a>(state: &'a Value, enemy: &Value) -> Result<Vec<Cand
             }
         }
         if let Some(found) = &route {
-            if large && found.len() > 1 {
+            // Соседство по диагонали больше не гарантирует досягаемость.
+            // Если последний свободный шаг не даёт удара, ищем подход сбоку.
+            let short = found.len() >= 2 && target_at.is_some_and(|at| {
+                let last = found[found.len() - 2];
+                distance_between(state, &enemy_id, &target_id, Some(last), Some(at)) > CELL_FEET
+            });
+            let outside = found.len() == 1 && distance_default(state, &enemy_id, &target_id) > CELL_FEET;
+            if (short || outside) && profiles.iter().any(|profile| type_is(profile.get("kind"), "melee")) {
+                if let Some(strike) = footprint_strike_path(state, enemy, target, &profiles) {
+                    route = Some(strike);
+                }
+            } else if large && found.len() > 1 {
                 let stop = stop.get_or_init(|| StopBlocked::new(state, &enemy_id));
                 if found[..found.len() - 1].iter().all(|step| stop.blocked(*step)) {
                     if let Some(strike) = footprint_strike_path(state, enemy, target, &profiles) {
@@ -1074,15 +1176,18 @@ pub fn target_candidates<'a>(state: &'a Value, enemy: &Value) -> Result<Vec<Cand
         let support = adjacent_enemy_ally(state, enemy, target);
         let target_conditions = conditions_of(state, &target_id);
         for profile in &profiles {
-            if !monster_attack_target_allowed(Some(profile), target_conditions, Some(&enemy_id)) {
+            if !monster_attack_target_allowed(Some(profile), target_conditions, Some(&enemy_id))
+                || !sk_rules::combat::monster_grapple::attack_allowed(state, &enemy_id, &target_id, profile) {
                 continue;
             }
             let kind = profile_kind(Some(profile));
             let range = number(profile.get("range_feet"));
             let in_range = in_attack_range(state, &enemy_id, &target_id, profile, enemy_at);
-            let damage = average_damage(profile.get("damage_expression"), profile.get("damage_amount"));
-            let target_hp = max2(1.0, number_or(target.get("hp"), 1.0));
-            let target_armor = max2(0.0, number_or(target.get("armor"), 10.0));
+            let damage = useful_attack_damage(state, &enemy_id, &target_id, profile);
+            let classic = game::uses_2014(state);
+            // Сравниваем собственные атаки при одной опорной КД (как в
+            // prefers_ranged_combat), без знания КД и оставшихся хитов героя.
+            let target_armor = if classic { 15.0 } else { max2(0.0, number_or(target.get("armor"), 10.0)) };
             let on_hit_condition = path(Some(profile), &["on_hit", "condition"]);
             let control_value = if js::truthy(on_hit_condition) && !condition_ids(state, &target_id).contains(&js::string(on_hit_condition)) {
                 let priority = profile.get("tactical_priority");
@@ -1090,6 +1195,10 @@ pub fn target_candidates<'a>(state: &'a Value, enemy: &Value) -> Result<Vec<Cand
             } else {
                 0.0
             };
+            if control_value == 0.0 && damage.is_none() {
+                continue;
+            }
+            let damage = damage.unwrap_or_default();
             let pack_value = if support && pack_trait { 90.0 } else { 0.0 };
             let recharge_value = if number(profile.get("recharge")) > 0.0 { RECHARGE_READY_BONUS } else { 0.0 };
             let distance = match (enemy_at, target_at) {
@@ -1097,12 +1206,11 @@ pub fn target_candidates<'a>(state: &'a Value, enemy: &Value) -> Result<Vec<Cand
                 _ => f64::INFINITY,
             };
             let ranged = kind == Some("ranged");
-            let ranged_at_melee_penalty = if ranged && distance == CELL_FEET { 70.0 } else { 0.0 };
+            let ranged_at_melee_penalty = if ranged && distance <= CELL_FEET { 70.0 } else { 0.0 };
             let cover_level = if ranged { target_cover_level(state, &enemy_id, &target_id, enemy_at, target_at) } else { "none".to_string() };
             let cover_penalty = cover_target_penalty(&cover_level);
             let high_ground = if ranged { high_ground_bonus(state, enemy_at, target_at, &enemy_id, &target_id) } else { 0.0 };
-            let blocked_shot = ranged && distance >= CELL_FEET && distance <= range && !in_range;
-            let finishing_blow = damage >= target_hp && ranged_at_melee_penalty == 0.0;
+            let blocked_shot = ranged && distance > 0.0 && distance <= range && !in_range;
             let expected_damage = damage * hit_chance_for(profile, target_armor, ranged_at_melee_penalty != 0.0);
             let reachable_melee = !in_range && kind == Some("melee") && melee_reachable_this_turn(state, enemy, route.as_deref(), profile);
             let open = f64::from(u8::from(in_range && !blocked_shot)) * 1_000.0;
@@ -1112,10 +1220,20 @@ pub fn target_candidates<'a>(state: &'a Value, enemy: &Value) -> Result<Vec<Cand
             } else {
                 let wounded = if relentless {
                     max2(0.0, 800.0 - path_distance * 80.0)
-                } else if finishing_blow {
-                    260.0
+                } else if classic {
+                    match wound_band(target) {
+                        3 => 150.0,
+                        2 => 65.0,
+                        1 => 25.0,
+                        _ => 0.0,
+                    }
                 } else {
-                    js::round((1.0 - target_hp / max2(target_hp, number_or(target.get("maxHp"), target_hp))) * 100.0)
+                    let target_hp = max2(1.0, number_or(target.get("hp"), 1.0));
+                    if damage >= target_hp && ranged_at_melee_penalty == 0.0 {
+                        260.0
+                    } else {
+                        js::round((1.0 - target_hp / max2(target_hp, number_or(target.get("maxHp"), target_hp))) * 100.0)
+                    }
                 };
                 let armor_and_tactics = if relentless { 0.0 } else { max2(0.0, 22.0 - target_armor) * 4.0 + control_value + pack_value };
                 open + (if reachable_melee { reachable_melee_score(enemy) } else { 0.0 }) + has_path + min2(300.0, expected_damage * 24.0) + wounded + armor_and_tactics + recharge_value - path_distance * 3.0 - ranged_at_melee_penalty - cover_penalty
@@ -1157,6 +1275,18 @@ fn affordable_path_prefix(state: &Value, actor_id: &str, path: &[Point], maximum
             steps = index + 1;
         }
         index += 1;
+    }
+    if game::combat_active(state) {
+        while steps > 0 {
+            if !stop.blocked(path[steps - 1]) {
+                let price = path_cost(state, actor_id, &path[..steps]);
+                if price <= budget_feet {
+                    return (steps, price);
+                }
+            }
+            steps -= 1;
+        }
+        return (0, 0.0);
     }
     (steps, cost_feet)
 }
@@ -1233,7 +1363,6 @@ fn retreat_destination(state: &Value, enemy: &Value, target: &Value, range_feet:
     if !truthy_number(maximum_steps) {
         return None;
     }
-    let cost = movement_step_cost_for(state, &enemy_id, None);
     let stop = StopBlocked::new(state, &enemy_id);
     let fire = sk_rules::burning_surface::burning_cells(state);
     let mut best: Option<(f64, Point)> = None;
@@ -1249,7 +1378,7 @@ fn retreat_destination(state: &Value, enemy: &Value, target: &Value, range_feet:
         if path.is_empty() || path.len() as f64 > maximum_steps {
             continue;
         }
-        if path.iter().map(|step| cost.step_cost(*step)).sum::<f64>() > budget_feet {
+        if path_cost(state, &enemy_id, &path) > budget_feet {
             continue;
         }
         let Some(destination) = path.last().copied() else { continue };
@@ -1425,14 +1554,17 @@ fn thrown_flask_command_for(state: &Value, enemy: &Value, usable: &[Value], econ
     let from = from?;
     let enemy_id = id_of(enemy);
     let range_feet = max2(CELL_FEET, number_or(path(Some(flask), &["use", "range_feet"]), 20.0));
-    let heroes: Vec<(String, f64)> = living_party(state)
+    let heroes: Vec<(String, f64)> = detected_party(state)
         .into_iter()
         .filter_map(|hero| actor_point(state, &id_of(hero)).map(|at| (id_of(hero), at)))
         .map(|(id, at)| {
             let feet = distance_between(state, &enemy_id, &id, Some(from), Some(at));
             (id, feet, at)
         })
-        .filter(|(id, feet, at)| *feet >= CELL_FEET && *feet <= range_feet && has_clear_actor_trajectory(state, &enemy_id, id, Some(from), Some(*at), false))
+        .filter(|(id, feet, at)| {
+            *feet >= CELL_FEET && *feet <= range_feet && has_clear_actor_trajectory(state, &enemy_id, id, Some(from), Some(*at), false)
+                && !observed_immunity(state, &enemy_id, id, path(Some(flask), &["use", "damage_type"]))
+        })
         .map(|(id, feet, _)| (id, feet))
         .collect();
     let order = sorted_indices(heroes.len(), |left, right| or_else(heroes[left].1 - heroes[right].1, || compare_text(&heroes[left].0, &heroes[right].0)));
@@ -1460,17 +1592,17 @@ fn shared_spell_slot_available(state: &Value, enemy: &Value, spell: &Value) -> b
 }
 
 /// `availableMonsterSpells(state, enemy)`.
-fn available_monster_spells(state: &Value, enemy: &Value) -> Vec<Value> {
+fn available_monster_spells(state: &Value, enemy: &Value, action_type: &str) -> Vec<Value> {
     let Some(block) = monster_spellcasting_for(Some(enemy)) else { return Vec::new() };
     let conditions = condition_ids(state, &id_of(enemy));
     block
         .spells
         .iter()
-        .filter_map(|entry| monster_combat_spell_for(Some(enemy), Some(&Value::String(entry.id.clone())), None))
+        .filter_map(|entry| monster_combat_spell_for(Some(enemy), Some(&Value::String(entry.id.clone())), Some(state)))
         .filter(|spell| {
             let per_day = path(Some(spell), &["monsterSpell", "perDay"]);
             MechanicsSupport::parse(&js::string(spell.get("mechanicsSupport"))).is_some_and(MechanicsSupport::is_executable)
-                && type_is(spell.get("actionType"), "action")
+                && type_is(spell.get("actionType"), action_type)
                 && shared_spell_slot_available(state, enemy, spell)
                 && (!js::present(per_day) || (monster_spell_uses_spent_in(conditions.iter(), &js::s(spell.get("id"))) as f64) < number(per_day))
         })
@@ -1484,12 +1616,24 @@ fn spell_cast_command(enemy: &Value, spell: &Value, extra: (&str, Value)) -> Val
     if let Some(id) = spell.get("id") {
         command.insert("spell_id".into(), id.clone());
     }
+    if type_is(spell.get("id"), "command") {
+        command.insert("spell_option".into(), single("halt"));
+    }
+    if extra.0 == "target_ids" {
+        if let Some(first) = extra.1.get(0) {
+            command.insert("target_id".into(), first.clone());
+        }
+    }
+    if extra.0 == "to" {
+        let at = Point::from_value(Some(&extra.1));
+        command.insert("combat_point".into(), json!({"x":at.x * 1.524,"z":at.y * 1.524}));
+    }
     command.insert(extra.0.into(), extra.1);
     Value::Object(command)
 }
 
 fn npc_context(actor_id: &str) -> Context {
-    Context::from_json(&json!({ "serverAuthoritativeCombat": true, "isNpcScheduler": true, "allowedActorIds": [actor_id] }))
+    Context::from_json(&json!({ "serverAuthoritativeCombat": true, "isNpcScheduler": true, "metricCombat": true, "allowedActorIds": [actor_id] }))
 }
 
 fn validation_uuid() -> impl FnMut() -> String {
@@ -1508,7 +1652,12 @@ fn with_authority(command: &Value) -> Value {
 
 /// `validateSpellPlan(spell, extra)`: команда с кругом ячейки движка или `None`.
 fn validate_spell_plan(state: &NormalizedState, enemy: &Value, spell: &Value, extra: (&str, Value)) -> Result<Option<Value>, Halt> {
-    let command = spell_cast_command(enemy, spell, extra);
+    let mut command = spell_cast_command(enemy, spell, extra);
+    if let Some(target) = command.get("target_id").and_then(Value::as_str).filter(|_| js::truthy(spell.get("spellOptions"))) {
+        if let SpellEffect::Element(kind) = spell_effect(state, &id_of(enemy), target, spell) {
+            command["spell_option"] = kind.clone();
+        }
+    }
     let mut uuid = validation_uuid();
     match sk_rules::validate::validate_normalized(&with_authority(&command), state, &npc_context(&id_of(enemy)), &mut uuid) {
         Ok(normalized) => {
@@ -1534,13 +1683,95 @@ fn spell_level_value(command: &Value, spell: &Value) -> Value {
     js::num(number(nullish(command.get("slot_level"), spell.get("level"))))
 }
 
+/// Для лечения касанием ищем клетку, до которой хватает обычного движения.
+/// Не покидаем досягаемость противника и не идём по огню ради подхода.
+fn approach_for_healing(state: &NormalizedState, enemy: &Value, ally: &str, at: Point, spell: &Value) -> Result<Option<Vec<Value>>, Halt> {
+    let id = id_of(enemy);
+    let budget = remaining_movement_feet(state, &id);
+    let range = max2(CELL_FEET, number(spell.get("range")));
+    let Some(from) = actor_point(state, &id) else { return Ok(None) };
+    if budget < CELL_FEET || distance_between(state, &id, ally, Some(from), Some(at)) > budget + range {
+        return Ok(None);
+    }
+    let destinations = ranked_positions(state, enemy, budget, Some(at), |cell| {
+        let close = distance_between(state, &id, ally, Some(cell), Some(at)) <= range;
+        (close && clear_between(state, &id, ally, Some(cell), Some(at))).then_some(-chebyshev(from, cell))
+    }, None, false);
+    let threats = attackable_targets_for(state, enemy);
+    let fire = sk_rules::burning_surface::burning_cells(state);
+    for (_, destination) in destinations {
+        let Some(route) = affordable_route_to(state, enemy, destination, budget) else { continue };
+        let mut previous = from;
+        let unsafe_path = route.path.iter().any(|&to| {
+            let leaves_reach = threats.iter().any(|threat| {
+                let target = id_of(threat);
+                let location = actor_point(state, &target);
+                distance_between(state, &id, &target, Some(previous), location) <= CELL_FEET
+                    && distance_between(state, &id, &target, Some(to), location) > CELL_FEET
+            });
+            previous = to;
+            leaves_reach || sk_rules::burning_surface::anchor_in_fire(state, &fire, &id, to)
+        });
+        if unsafe_path {
+            continue;
+        }
+        let step = json!({ "command_type": "MoveActor", "actor_id": id, "to": point_json(destination) });
+        if !npc_command_valid(state, &step)? {
+            continue;
+        }
+        let moved = state_after_approach(state, &id, destination, None, route.cost_feet)?;
+        if let Some(cast) = validate_spell_plan(&moved, enemy, spell, ("target_id", single(ally)))? {
+            return Ok(Some(vec![step, cast]));
+        }
+    }
+    Ok(None)
+}
+
+/// Союзники упорядочены по тяжести ран. Недосягаемый или неподходящий
+/// для данного заклинания союзник не мешает оказать помощь следующему.
+fn healing_spell_for(state: &NormalizedState, enemy: &Value, spells: &[Value]) -> Result<Option<Vec<Value>>, Halt> {
+    if !spells.iter().any(|spell| type_is(spell.get("kind"), "healing")) {
+        return Ok(None);
+    }
+    let id = id_of(enemy);
+    let Some(from) = actor_point(state, &id) else { return Ok(None) };
+    let wounded: Vec<(String, Point, f64, f64)> = living_enemies(state)
+        .into_iter()
+        .filter(|ally| id_of(ally) != id && !is_hostile_summon(Some(ally)) && !js::is_true(enemy.get("hostile_to_all")) && (!game::uses_2014(state) || !concealed(state, &id_of(ally))))
+        .map(|ally| (id_of(ally), actor_point(state, &id_of(ally)), max2(0.0, number_or(ally.get("hp"), 0.0)), max2(1.0, number_or(ally.get("maxHp"), 1.0))))
+        .filter_map(|(ally_id, at, hp, maximum)| at.map(|at| (ally_id, at, hp, maximum)))
+        .filter(|(_, _, hp, maximum)| *hp > 0.0 && hp * 100.0 <= maximum * NPC_SPELL_HEAL_HP_PERCENT)
+        .collect();
+    let order = sorted_indices(wounded.len(), |left, right| {
+        let (l, r) = (&wounded[left], &wounded[right]);
+        or_else(l.2 / l.3 - r.2 / r.3, || compare_text(&l.0, &r.0))
+    });
+    for index in order {
+        let (ally_id, at, _, _) = &wounded[index];
+        for healing in spells.iter().filter(|spell| type_is(spell.get("kind"), "healing") && matches!(spell["target"].as_str(), Some("ally" | "creature"))) {
+            if distance_between(state, &id, ally_id, Some(from), Some(*at)) > max2(CELL_FEET, number(healing.get("range"))) || !clear_between(state, &id, ally_id, Some(from), Some(*at)) {
+                if game::uses_2014(state) && type_is(healing.get("actionType"), "action") {
+                    if let Some(plan) = approach_for_healing(state, enemy, ally_id, *at, healing)? {
+                        return Ok(Some(plan));
+                    }
+                }
+                continue;
+            }
+            if let Some(command) = validate_spell_plan(state, enemy, healing, ("target_id", Value::String(ally_id.clone())))? {
+                return Ok(Some(vec![command]));
+            }
+        }
+    }
+    Ok(None)
+}
+
 /// `monsterSpellPlanFor(state, enemy, candidate, economy)`: лечение союзника,
 /// контроль, область по двоим героям, урон по лучшей цели.
-fn monster_spell_plan_for(state: &NormalizedState, enemy: &Value, candidate: Option<&Candidate<'_>>, economy: Option<&Value>) -> Result<Option<Value>, Halt> {
+fn monster_spell_plan_for(state: &NormalizedState, enemy: &Value, candidate: Option<&Candidate<'_>>, economy: Option<&Value>) -> Result<Option<Vec<Value>>, Halt> {
     if js::is_false(get(economy, "action")) {
         return Ok(None);
     }
-    let spells = available_monster_spells(state, enemy);
+    let spells = available_monster_spells(state, enemy, "action");
     if spells.is_empty() {
         return Ok(None);
     }
@@ -1551,48 +1782,88 @@ fn monster_spell_plan_for(state: &NormalizedState, enemy: &Value, candidate: Opt
             Some(target_id) => (distance_between(state, &id, target_id, Some(from), Some(at)), clear_between(state, &id, target_id, Some(from), Some(at))),
             None => (distance_to_point(state, &id, Some(from), at), clear_to_point(state, &id, Some(from), at)),
         };
-        distance <= max2(CELL_FEET, number(spell.get("range"))) && (distance <= CELL_FEET || clear)
+        distance <= max2(CELL_FEET, number(spell.get("range"))) && (clear || (!game::uses_2014(state) && distance <= CELL_FEET))
     };
     let active_concentration = js::truthy(path(Some(state), &["mechanics", "concentration", &id]));
 
-    let wounded: Vec<(String, Point, f64, f64)> = living_enemies(state)
-        .into_iter()
-        .filter(|ally| id_of(ally) != id)
-        .map(|ally| (id_of(ally), actor_point(state, &id_of(ally)), max2(0.0, number_or(ally.get("hp"), 0.0)), max2(1.0, number_or(ally.get("maxHp"), 1.0))))
-        .filter_map(|(ally_id, at, hp, maximum)| at.map(|at| (ally_id, at, hp, maximum)))
-        .filter(|(_, _, hp, maximum)| *hp > 0.0 && hp * 100.0 <= maximum * NPC_SPELL_HEAL_HP_PERCENT)
-        .collect();
-    let order = sorted_indices(wounded.len(), |left, right| {
-        let (l, r) = (&wounded[left], &wounded[right]);
-        or_else(l.2 / l.3 - r.2 / r.3, || compare_text(&l.0, &r.0))
-    });
-    if let Some(wounded) = order.first().map(|index| &wounded[*index]) {
-        let healing = spells.iter().find(|spell| type_is(spell.get("kind"), "healing") && type_is(spell.get("target"), "ally") && in_range(spell, wounded.1, Some(&wounded.0)));
-        if let Some(healing) = healing {
-            if let Some(command) = validate_spell_plan(state, enemy, healing, ("target_id", Value::String(wounded.0.clone())))? {
-                return Ok(Some(command));
+    if let Some(command) = healing_spell_for(state, enemy, &spells)? {
+        return Ok(Some(command));
+    }
+
+    // Прислужник MM14 помогает сразу нескольким бойцам, когда лечить
+    // некого. Не прерываем уже поддерживаемое заклинание ради нового.
+    if game::uses_2014(state) && !active_concentration && !js::is_true(enemy.get("hostile_to_all")) {
+        if let Some(bless) = spells.iter().find(|spell| type_is(spell.get("id"), "bless")) {
+            let mut allies: Vec<String> = living_enemies(state).into_iter()
+                .filter(|ally| !is_hostile_summon(Some(ally)))
+                .map(id_of)
+                .filter(|ally| {
+                    !concealed(state, ally) && !game::has_condition(state, ally, "bless-d4")
+                        && (ally == &id || actor_point(state, ally).is_some_and(|at| in_range(bless, at, Some(ally))))
+                })
+                .collect();
+            allies.sort_by_key(|ally| ally == &id);
+            allies.truncate(js::safe_int(bless.get("maxTargets"), 1).max(1) as usize);
+            if allies.len() >= 2 {
+                if let Some(cast) = validate_spell_plan(state, enemy, bless, ("target_ids", json!(allies)))? {
+                    return Ok(Some(vec![cast]));
+                }
             }
         }
     }
 
-    let target_id = candidate.map(|candidate| id_of(candidate.actor)).unwrap_or_default();
-    let target_at = if target_id.is_empty() { None } else { actor_point(state, &target_id) };
-    let Some(target_at) = target_at.filter(|_| !target_id.is_empty()) else { return Ok(None) };
-    let target_conditions = condition_ids(state, &target_id);
-    for spell in &spells {
-        let conditions = list(spell.get("conditions"));
-        let control = type_is(spell.get("target"), "enemy")
-            && matches!(spell.get("conditions"), Some(Value::Array(items)) if !items.is_empty())
-            && conditions.iter().all(|condition| !target_conditions.contains(&js::string(Some(condition))))
-            && (!js::truthy(spell.get("concentration")) || !active_concentration)
-            && in_range(spell, target_at, Some(&target_id));
-        if !control {
-            continue;
+    // Лучший противник для оружия уже может быть под контролем или за
+    // преградой. Каждую следующую цель проверяет тот же валидатор команды.
+    let mut targets = attackable_targets_for(state, enemy);
+    targets.retain(|target| {
+        let conditions = condition_ids(state, &id_of(target));
+        !conditions.contains("hidden") && !conditions.contains("invisible")
+    });
+    if let Some(preferred) = candidate {
+        targets.sort_by_key(|target| id_of(target) != id_of(preferred.actor));
+    }
+    for target in &targets {
+        let target_id = id_of(target);
+        let Some(target_at) = actor_point(state, &target_id) else { continue };
+        let target_conditions = condition_ids(state, &target_id);
+        for spell in &spells {
+            let conditions = list(spell.get("conditions"));
+            // В редакции 2014 контроль может быть нацелен на любое существо.
+            // Здесь уже отобраны видимые противники, команду проверит движок.
+            let control_target = type_is(spell.get("target"), "enemy")
+                || (game::uses_2014(state) && type_is(spell.get("target"), "creature") && type_is(spell.get("kind"), "debuff"));
+            let control = control_target
+                && matches!(spell.get("conditions"), Some(Value::Array(items)) if !items.is_empty())
+                && matches!(spell_effect(state, &id, &target_id, spell), SpellEffect::Usual | SpellEffect::Element(_))
+                && conditions.iter().all(|condition| !target_conditions.contains(&js::string(Some(condition))))
+                && (!js::truthy(spell.get("concentration")) || !active_concentration)
+                && in_range(spell, target_at, Some(&target_id));
+            if !control {
+                continue;
+            }
+            let Some(command) = validate_spell_plan(state, enemy, spell, ("target_id", Value::String(target_id.clone())))? else { continue };
+            let targets = living_targets(state, &command, spell);
+            if targets.len() == 1 && id_of(&targets[0]) == target_id {
+                return Ok(Some(vec![command]));
+            }
         }
-        let Some(command) = validate_spell_plan(state, enemy, spell, ("target_id", Value::String(target_id.clone())))? else { continue };
-        let targets = living_targets(state, &command, spell);
-        if targets.len() == 1 && id_of(&targets[0]) == target_id {
-            return Ok(Some(command));
+    }
+
+    // «Приказ» не требует концентрации. Фанатик MM14 может продолжить
+    // «Удержание личности» и попытаться остановить второго героя.
+    if !game::uses_2014(state) || (active_concentration && targets.len() > 1) {
+        if let Some(command) = spells.iter().find(|spell| type_is(spell.get("id"), "command")) {
+            for target in &targets {
+                let target_id = id_of(target);
+                let Some(at) = actor_point(state, &target_id) else { continue };
+                if incapacitating_condition_for(state, &target_id).is_some() || condition_ids(state, &target_id).iter().any(|id| id.starts_with("command:"))
+                    || !in_range(command, at, Some(&target_id)) || spell_ineffective(state, &id, &target_id, command) {
+                    continue;
+                }
+                if let Some(cast) = validate_spell_plan(state, enemy, command, ("target_id", single(&target_id)))? {
+                    return Ok(Some(vec![cast]));
+                }
+            }
         }
     }
 
@@ -1614,18 +1885,24 @@ fn monster_spell_plan_for(state: &NormalizedState, enemy: &Value, candidate: Opt
         }
         centers.push(Center { at, priority, tie });
     };
-    for hero in living_party(state) {
-        if let Some(at) = actor_point(state, &id_of(hero)) {
-            add_center(at, 0, id_of(hero));
+    let area_spells: Vec<_> = spells.iter().filter(|spell| {
+        type_is(spell.get("target"), "point") && number(spell.get("radius")) > 0.0 && js::truthy(spell.get("damage"))
+            && (!js::truthy(spell.get("concentration")) || !active_concentration)
+    }).collect();
+    if targets.len() >= 2 && !area_spells.is_empty() {
+        for hero in &targets {
+            if let Some(at) = actor_point(state, &id_of(hero)) {
+                add_center(at, 0, id_of(hero));
+            }
         }
-    }
-    for cell in scene_cells(state) {
-        if type_is(cell.get("type"), "wall") || js::is_false(cell.get("revealed")) {
-            continue;
+        for cell in scene_cells(state) {
+            if type_is(cell.get("type"), "wall") || js::is_false(cell.get("revealed")) {
+                continue;
+            }
+            let x = cell.get("x");
+            let y = cell.get("y");
+            add_center(cell_point(cell), 1, format!("{},{}", js::string(x), js::string(y)));
         }
-        let x = cell.get("x");
-        let y = cell.get("y");
-        add_center(cell_point(cell), 1, format!("{},{}", js::string(x), js::string(y)));
     }
     struct AreaOption<'s> {
         spell: &'s Value,
@@ -1637,8 +1914,9 @@ fn monster_spell_plan_for(state: &NormalizedState, enemy: &Value, candidate: Opt
         command: Option<Value>,
     }
     let mut options: Vec<AreaOption<'_>> = Vec::new();
-    for spell in &spells {
-        if !type_is(spell.get("target"), "point") || !(number(spell.get("radius")) > 0.0) || !js::truthy(spell.get("damage")) || (js::truthy(spell.get("concentration")) && active_concentration) {
+    for spell in area_spells {
+        let eligible: IndexSet<_> = targets.iter().copied().map(id_of).filter(|target| !spell_ineffective(state, &id, target, spell)).collect();
+        if eligible.len() < 2 {
             continue;
         }
         let mut best: Option<AreaOption<'_>> = None;
@@ -1648,7 +1926,7 @@ fn monster_spell_plan_for(state: &NormalizedState, enemy: &Value, candidate: Opt
             }
             let command = spell_cast_command(enemy, spell, ("to", point_json(center.at)));
             let affected = living_targets(state, &command, spell);
-            let party_targets = affected.iter().filter(|target| !game::is_enemy_actor(state, &id_of(target))).count();
+            let party_targets = affected.iter().filter(|target| eligible.contains(&id_of(target))).count();
             let friendly_fire = affected.iter().any(|target| game::is_enemy_actor(state, &id_of(target)));
             if party_targets < 2 || friendly_fire {
                 continue;
@@ -1691,24 +1969,53 @@ fn monster_spell_plan_for(state: &NormalizedState, enemy: &Value, candidate: Opt
     }
     let order = area_order(&validated);
     if let Some(first) = order.first() {
-        return Ok(validated[*first].command.clone());
+        return Ok(validated[*first].command.clone().map(|cast| vec![cast]));
     }
 
-    let mut damaging: Vec<(&Value, Value, f64)> = Vec::new();
-    for spell in &spells {
-        if !type_is(spell.get("target"), "enemy") || !js::truthy(spell.get("damage")) || (js::truthy(spell.get("concentration")) && active_concentration) || !in_range(spell, target_at, Some(&target_id)) {
-            continue;
+    let mut control_only = None;
+    for target in targets {
+        let target_id = id_of(target);
+        let Some(target_at) = actor_point(state, &target_id) else { continue };
+        let mut damaging: Vec<(&Value, Value, f64, bool)> = Vec::new();
+        for spell in &spells {
+            if !matches!(spell["target"].as_str(), Some("enemy" | "creature")) || !js::truthy(spell.get("damage"))
+                || (js::truthy(spell.get("concentration")) && active_concentration) || !in_range(spell, target_at, Some(&target_id)) {
+                continue;
+            }
+            let effect = spell_effect(state, &id, &target_id, spell);
+            if effect == SpellEffect::Ineffective {
+                continue;
+            }
+            let Some(command) = validate_spell_plan(state, enemy, spell, ("target_id", Value::String(target_id.clone())))? else { continue };
+            let targets = living_targets(state, &command, spell);
+            if targets.len() != 1 || id_of(&targets[0]) != target_id {
+                continue;
+            }
+            if effect == SpellEffect::ControlOnly {
+                control_only.get_or_insert(command);
+                continue;
+            }
+            let score = spell_damage_estimate(Some(enemy), Some(spell), Some(&spell_level_value(&command, spell)));
+            let limited = js::truthy(spell.get("slotResource")) || js::present(path(Some(spell), &["monsterSpell", "perDay"]));
+            damaging.push((spell, command, score, limited));
         }
-        let Some(command) = validate_spell_plan(state, enemy, spell, ("target_id", Value::String(target_id.clone())))? else { continue };
-        let targets = living_targets(state, &command, spell);
-        if targets.len() != 1 || id_of(&targets[0]) != target_id {
-            continue;
+        // Для тяжело раненой цели сохраняем ресурс, если заговор
+        // даёт хотя бы половину среднего урона лучшего заклинания.
+        let wounded = if game::uses_2014(state) { wound_band(target) == 3 } else { number(target.get("hp")) <= number(target.get("maxHp")) * BLOODIED_RATIO };
+        let strongest = damaging.iter().map(|(_, _, score, _)| *score).fold(0.0, f64::max);
+        let conserve = wounded && damaging.iter().any(|(_, _, score, limited)| !limited && *score * 2.0 >= strongest);
+        if conserve {
+            damaging.retain(|(_, _, _, limited)| !limited);
         }
-        let score = spell_damage_estimate(Some(enemy), Some(spell), Some(&spell_level_value(&command, spell)));
-        damaging.push((spell, command, score));
+        let order = sorted_indices(damaging.len(), |left, right| {
+            let (l, r) = (&damaging[left], &damaging[right]);
+            or_else(r.2 - l.2, || or_else(f64::from(l.3) - f64::from(r.3), || compare_text(&js::s(l.0.get("id")), &js::s(r.0.get("id")))))
+        });
+        if let Some(index) = order.first() {
+            return Ok(Some(vec![damaging[*index].1.clone()]));
+        }
     }
-    let order = sorted_indices(damaging.len(), |left, right| or_else(damaging[right].2 - damaging[left].2, || compare_text(&js::s(damaging[left].0.get("id")), &js::s(damaging[right].0.get("id")))));
-    Ok(order.first().map(|index| damaging[*index].1.clone()))
+    Ok(control_only.map(|command| vec![command]))
 }
 
 // --- легендарные действия ------------------------------------------------------------
@@ -1745,13 +2052,18 @@ pub fn plan_legendary_action_normalized(state: &NormalizedState, boss_id: &str) 
     let from = actor_point(&state, boss_id);
     let Some(from) = from.filter(|_| remaining > 0.0) else { return Ok(None) };
     let scene = sk_rules::tactical_geometry::Scene::new(&state);
-    let targets: Vec<LegendaryTarget> = living_party(&state)
+    let targets: Vec<LegendaryTarget> = detected_party(&state)
         .into_iter()
         .filter_map(|hero| actor_point(&state, &id_of(hero)).map(|at| (id_of(hero), at)))
         .map(|(id, at)| LegendaryTarget { distance_feet: distance_between(&state, boss_id, &id, Some(from), Some(at)), id })
         .filter(|target| legendary_trajectory(&scene, boss_id, &target.id).is_some())
         .collect();
-    let chosen = choose_legendary_action(Some(boss), remaining, &targets, |marker| conditions.contains(marker));
+    let chosen = choose_legendary_action_for(profile, remaining, &targets, |marker| conditions.contains(marker), |action, target| {
+        // Спасбросок может сбить с ног независимо от нанесённого урона.
+        action.damage_expression.is_none()
+            || (action.kind == "save" && action.condition.as_ref().is_some_and(|id| !game::has_condition(&state, &target.id, id)))
+            || !observed_immunity(&state, boss_id, &target.id, Some(&single(&action.damage_type)))
+    });
     Ok(chosen.map(|chosen| json!({ "command_type": "UseLegendaryAction", "actor_id": boss_id, "legendary_action_id": chosen.action.id, "target_id": chosen.target_id })))
 }
 
@@ -1760,6 +2072,27 @@ pub fn plan_legendary_action_normalized(state: &NormalizedState, boss_id: &str) 
 /// `publicTacticFor(state, enemy, candidate, commands)`: причина выбора,
 /// видимая за столом (`{ tactic, target_id }`).
 pub fn public_tactic_for(state: &Value, enemy: &Value, candidate: Option<&Candidate<'_>>, commands: &[Value]) -> Option<Value> {
+    if let Some(tactic) = alarm::tactic(state, enemy, commands) {
+        return Some(json!({"tactic":tactic}));
+    }
+    // У области и помощи союзнику нет индивидуальной цели среди героев.
+    // Не выдаём за неё противника, выбранного для запасного удара.
+    if game::uses_2014(state) {
+        if commands.iter().any(|command| type_is(command.get("command_type"), "UseMonsterAction")) {
+            return Some(json!({"tactic":"накрывает область"}));
+        }
+        if let Some(cast) = commands.iter().find(|command| type_is(command.get("command_type"), "CastSpell")) {
+            if type_is(cast.get("spell_id"), "bless") {
+                return Some(json!({"tactic":"поддерживает союзников"}));
+            }
+            if cast.get("target_id").and_then(Value::as_str).is_some_and(|id| game::is_enemy_actor(state, id)) {
+                return Some(json!({"tactic":"выхаживает союзника"}));
+            }
+            if cast.get("to").is_some() {
+                return Some(json!({"tactic":"бьёт заклинанием по области"}));
+            }
+        }
+    }
     let candidate = candidate?;
     let target_id = id_of(candidate.actor);
     let profile = &candidate.profile;
@@ -1802,6 +2135,9 @@ pub fn public_tactic_for(state: &Value, enemy: &Value, candidate: Option<&Candid
     } else {
         "сокращает дистанцию"
     };
+    // В открытой тактике указываем фактическую цель враждебной магии.
+    // Идентификаторы союзников при лечении наружу дополнительно не передаём.
+    let target_id = spell_cast.and_then(|cast| cast.get("target_id")).and_then(Value::as_str).filter(|id| !game::is_enemy_actor(state, id)).unwrap_or(&target_id);
     Some(json!({ "tactic": tactic, "target_id": target_id }))
 }
 
@@ -1812,9 +2148,13 @@ fn monster_area_plan_for(state: &Value, enemy: &Value, candidate: Option<&Candid
         return Ok(None);
     }
     let actions: Vec<&Value> = list(enemy.get("special_actions")).iter().filter(|action| type_is(action.get("kind"), "save_area")).collect();
-    let origins: Vec<Point> = living_party(state).into_iter().filter_map(|target| actor_point(state, &id_of(target))).collect();
+    if actions.is_empty() {
+        return Ok(None);
+    }
+    let party = detected_party(state);
+    let origins: Vec<Point> = party.iter().filter_map(|target| actor_point(state, &id_of(target))).collect();
     let attack_value = match candidate {
-        Some(candidate) => average_damage(candidate.profile.get("damage_expression"), candidate.profile.get("damage_amount")) * multiattack_count(enemy) * 0.6,
+        Some(candidate) => useful_attack_damage(state, &id, &id_of(candidate.actor), &candidate.profile).unwrap_or_default() * multiattack_count(enemy) * 0.6,
         None => 0.0,
     };
     let mut best: Option<(f64, Option<Value>, Point)> = None;
@@ -1828,8 +2168,15 @@ fn monster_area_plan_for(state: &Value, enemy: &Value, candidate: Option<&Candid
             if preview.affected_ids.iter().any(|target| game::is_enemy_actor(state, target)) {
                 continue;
             }
-            let damage: f64 = list(preview.action.get("damage")).iter().fold(0.0, |sum, component| sum + average_damage(component.get("expression"), component.get("amount")));
-            let score = damage * preview.affected_ids.len() as f64;
+            let score: f64 = preview.affected_ids.iter()
+                .filter(|target| !game::uses_2014(state) || party.iter().any(|known| id_of(known) == **target))
+                .map(|target| list(preview.action.get("damage")).iter()
+                    .filter(|component| !observed_immunity(state, &id, target, component.get("type")))
+                    .map(|component| average_damage(component.get("expression"), component.get("amount"))).sum::<f64>())
+                .sum();
+            if game::uses_2014(state) && score <= 0.0 {
+                continue;
+            }
             if score >= attack_value && best.as_ref().is_none_or(|(best_score, _, _)| score > *best_score) {
                 best = Some((score, action.get("id").cloned(), *to));
             }
@@ -1886,9 +2233,7 @@ fn plan_npc_turn_candidate(state: &NormalizedState, enemy_id: &str, preferred: O
     }
     let stand_up = json!({ "command_type": "UseCombatAction", "actor_id": enemy_id, "action_id": "stand-up" });
     if own_conditions.iter().any(|condition| condition_id(condition) == "prone") {
-        let speed = effective_speed_feet(state, enemy, enemy_id) as f64;
-        let remaining = remaining_movement_feet(state, enemy_id);
-        if speed > 0.0 && remaining >= (speed / 2.0).ceil() && npc_command_valid(state, &stand_up)? {
+        if sk_rules::geometry::movement::stand_up_cost(state, enemy_id).is_ok() && npc_command_valid(state, &stand_up)? {
             return Ok(vec![stand_up]);
         }
     }
@@ -1910,16 +2255,28 @@ fn plan_npc_turn_candidate(state: &NormalizedState, enemy_id: &str, preferred: O
         declared
     };
     if js::is_false(get(economy, "action")) && (used_before_plan == 0.0 || used_before_plan >= attacks_allowed) {
+        // После двух атак переоцениваем захват по уже записанным событиям.
+        if used_before_plan == 2.0 && sk_rules::combat::monster_grapple::after_pincers(state, enemy_id) {
+            for target in attackable_targets_for(state, enemy) {
+                let id = id_of(target);
+                if condition_ids(state, &id).contains("paralyzed") {
+                    continue;
+                }
+                let use_action = json!({"command_type":"UseMonsterAction", "actor_id":enemy_id, "action_id":"tentacles", "target_id":id});
+                if npc_command_valid(state, &use_action)? {
+                    return Ok(vec![use_action, end()]);
+                }
+            }
+        }
         return Ok(vec![end()]);
     }
-    let candidates;
-    let candidate = match preferred {
-        Some(candidate) => Some(candidate),
-        None => {
-            candidates = target_candidates(state, enemy)?;
-            candidates.first()
+    if preferred.is_none() && used_before_plan == 0.0 && js::is_true(get(economy, "action")) {
+        if let Some(commands) = alarm::plan(state, enemy)? {
+            return Ok(commands);
         }
-    };
+    }
+    let candidates = if preferred.is_none() { target_candidates(state, enemy)? } else { Vec::new() };
+    let candidate = preferred.or_else(|| candidates.first());
     let usable = npc_usable_items(Some(enemy), &js::s(state.get("ruleset_id")));
     let bloodied_retreat = if should_retreat_bloodied(state, enemy)? { bloodied_retreat_for(state, enemy)? } else { None };
     let healing_sip = healing_potion_command_for(state, enemy, &usable, economy);
@@ -1929,31 +2286,41 @@ fn plan_npc_turn_candidate(state: &NormalizedState, enemy_id: &str, preferred: O
     if healing_uses_action {
         return Ok(vec![healing_sip.unwrap_or(Value::Null), end()]);
     }
-    let with_sip = |middle: Vec<Value>| {
-        let mut commands: Vec<Value> = healing_sip.iter().cloned().collect();
+    // «Лечащее слово» оставляет действие для обычной атаки. Одно бонусное
+    // действие делят лечение, зелье, яд и манёвры. Двойную магию не планируем.
+    let bonus_heal = if healing_sip.is_none() && bloodied_retreat.is_none() && !js::is_false(get(economy, "bonus_action")) && used_before_plan == 0.0 {
+        // Подход предусмотрен только для заклинания за основное действие.
+        healing_spell_for(state, enemy, &available_monster_spells(state, enemy, "bonus_action"))?.and_then(|mut commands| commands.pop())
+    } else {
+        None
+    };
+    let cast_bonus = bonus_heal.is_some();
+    let support = healing_sip.or(bonus_heal);
+    let with_support = |middle: Vec<Value>| {
+        let mut commands: Vec<Value> = support.iter().cloned().collect();
         commands.extend(middle);
         commands.push(end());
         commands
     };
     let area_plan = if bloodied_retreat.is_some() { None } else { monster_area_plan_for(state, enemy, candidate)? };
     if let Some(area) = area_plan {
-        return Ok(with_sip(vec![area]));
+        return Ok(with_support(vec![area]));
     }
-    let spell_plan = if bloodied_retreat.is_some() { None } else { monster_spell_plan_for(state, enemy, candidate, economy)? };
+    let spell_plan = if cast_bonus || bloodied_retreat.is_some() { None } else { monster_spell_plan_for(state, enemy, candidate, economy)? };
     if let Some(spell) = spell_plan {
-        return Ok(with_sip(vec![spell]));
+        return Ok(with_support(spell));
     }
     let enemy_at = actor_point(state, enemy_id);
     let Some(candidate) = candidate else {
         let flask = if bloodied_retreat.is_some() { None } else { thrown_flask_command_for(state, enemy, &usable, economy, enemy_at) };
-        return Ok(with_sip(flask.into_iter().collect()));
+        return Ok(with_support(flask.into_iter().collect()));
     };
     let target_id = id_of(candidate.actor);
     let profile = &candidate.profile;
     let range = number(profile.get("range_feet"));
     let ranged = profile_kind(Some(profile)) == Some("ranged");
     let target_at = actor_point(state, &target_id);
-    let adjacent = distance_between(state, enemy_id, &target_id, enemy_at, target_at) == CELL_FEET;
+    let adjacent = distance_between(state, enemy_id, &target_id, enemy_at, target_at) <= CELL_FEET;
     let mut commands: Vec<Value> = Vec::new();
     let mut movement_only_phase = false;
     let mut planned_movement_feet = 0.0;
@@ -1989,11 +2356,15 @@ fn plan_npc_turn_candidate(state: &NormalizedState, enemy_id: &str, preferred: O
             commands.extend(attack_commands(state, enemy, &target_id, profile));
         }
     } else if candidate.in_range && ranged && adjacent && has_trait(enemy, "nimble-escape") {
-        if let Some(retreat) = retreat_destination(state, enemy, candidate.actor, range, normal_range) {
-            commands.push(nimble_disengage());
-            commands.push(move_to(retreat, None));
-            commands.extend(attack_commands(state, enemy, &target_id, profile));
+        // Если бонусное действие или движение уже потрачено, стрельба
+        // вплотную с помехой всё ещё законна. Не теряем основное действие.
+        if !cast_bonus && !js::is_false(get(economy, "bonus_action")) {
+            if let Some(retreat) = retreat_destination(state, enemy, candidate.actor, range, normal_range) {
+                commands.push(nimble_disengage());
+                commands.push(move_to(retreat, None));
+            }
         }
+        commands.extend(attack_commands(state, enemy, &target_id, profile));
     } else if candidate.blocked_shot {
         if let Some(firing) = firing_position_for(state, enemy, candidate.actor, profile)? {
             planned_movement_feet = firing.cost_feet;
@@ -2009,15 +2380,51 @@ fn plan_npc_turn_candidate(state: &NormalizedState, enemy_id: &str, preferred: O
                 commands.push(move_to(route[steps - 1], None));
             }
         }
+    } else if let Some((at, point, cost)) = (!candidate.in_range && !ranged)
+        .then(|| precise_strike_approach(state, enemy_id, &target_id, profile)).flatten()
+    {
+        planned_movement_feet = cost;
+        planned_position = Some(at);
+        let mut movement = move_to(at, None);
+        movement["combat_point"] = point;
+        commands.push(movement);
+        commands.extend(attack_commands(state, enemy, &target_id, profile));
     } else if let Some(route) = candidate.path.as_ref().filter(|path| !candidate.in_range && !path.is_empty()) {
         let range_cells = max2(1.0, (range_or_cell(Some(profile)) / CELL_FEET).floor());
         let speed_feet = effective_speed_feet(state, enemy, enemy_id) as f64;
         let available_feet = remaining_movement_feet(state, enemy_id);
-        let aggressive_available = has_trait(enemy, "aggressive") && !js::is_false(get(economy, "bonus_action"));
+        let aggressive_available = !cast_bonus && has_trait(enemy, "aggressive") && !js::is_false(get(economy, "bonus_action"));
         let approach_steps = max2(0.0, route.len() as f64 - range_cells);
         let affordable = affordable_path_prefix(state, enemy_id, route, approach_steps, available_feet);
         let needs_aggressive = aggressive_available && (affordable.0 as f64) < approach_steps;
         let needs_dash = !needs_aggressive && (affordable.0 as f64) < approach_steps && !js::is_false(get(economy, "action")) && used_before_plan == 0.0 && thrown_flask_command_for(state, enemy, &usable, economy, enemy_at).is_none();
+        // Если на подход не хватает обычного движения, перед Рывком
+        // проверяем разрешённый выстрел из достижимой открытой позиции.
+        if needs_dash && !ranged && attacks_allowed <= 1.0 {
+            for shot in candidates.iter().filter(|c| profile_kind(Some(&c.profile)) == Some("ranged")) {
+                let target = id_of(shot.actor);
+                let mut plan = Vec::new();
+                let moved;
+                let origin = if shot.in_range {
+                    state
+                } else {
+                    let Some(place) = firing_position_for(state, enemy, shot.actor, &shot.profile)? else { continue };
+                    moved = state_after_approach(state, enemy_id, place.destination, None, place.cost_feet)?;
+                    plan.push(move_to(place.destination, Some("firing-position")));
+                    &moved
+                };
+                let at = actor_point(origin, enemy_id);
+                if target_cover_level(origin, enemy_id, &target, at, actor_point(origin, &target)) != "none"
+                    || !in_attack_range(origin, enemy_id, &target, &shot.profile, at) {
+                    continue;
+                }
+                let attacks = attack_commands(origin, enemy, &target, &shot.profile);
+                if attacks.len() == 1 && npc_command_valid(origin, &attacks[0])? {
+                    plan.extend(attacks);
+                    return Ok(with_support(plan));
+                }
+            }
+        }
         let reach = if needs_aggressive || needs_dash { affordable_path_prefix(state, enemy_id, route, approach_steps, available_feet + speed_feet) } else { affordable };
         let dashed = needs_dash && reach.0 > affordable.0;
         if dashed {
@@ -2033,7 +2440,7 @@ fn plan_npc_turn_candidate(state: &NormalizedState, enemy_id: &str, preferred: O
             (Some(destination), Some(target_at)) => distance_between(state, enemy_id, &target_id, Some(destination), Some(target_at)),
             _ => MAX_SAFE_INTEGER,
         };
-        if !dashed && distance_after >= CELL_FEET && distance_after <= range && clear_between(state, enemy_id, &target_id, destination, target_at) {
+        if !dashed && distance_after > 0.0 && distance_after <= range && clear_between(state, enemy_id, &target_id, destination, target_at) {
             commands.extend(attack_commands(state, enemy, &target_id, profile));
         }
     } else if candidate.in_range {
@@ -2045,21 +2452,34 @@ fn plan_npc_turn_candidate(state: &NormalizedState, enemy_id: &str, preferred: O
         commands.extend(attack_commands(state, enemy, &target_id, profile));
     }
     let attack_planned = commands.iter().any(|command| type_is(command.get("command_type"), "MakeAttack"));
+    // После обычного сближения конус может накрыть сразу нескольких героев.
+    // Заново оцениваем область с новой позиции, не меняя начатую мультиатаку
+    // и не добавляя второе действие к Рывку.
+    if game::uses_2014(state) && attack_planned && used_before_plan == 0.0 && !list(enemy.get("special_actions")).is_empty() {
+        if let Some(position) = planned_position.filter(|_| commands.len() == 2 && type_is(commands[0].get("command_type"), "MoveActor") && commands[0].get("monster_ability").is_none()) {
+            let moved = state_after_approach(state, enemy_id, position, commands.iter().find_map(|c| c.get("combat_point")), planned_movement_feet)?;
+            if let Some(area) = monster_area_plan_for(&moved, enemy, Some(candidate))? {
+                if npc_command_valid(&moved, &area)? {
+                    return Ok(with_support(vec![commands[0].clone(), area]));
+                }
+            }
+        }
+    }
     if !attack_planned && !movement_only_phase && planned_position.is_none() {
         if let Some(flask) = thrown_flask_command_for(state, enemy, &usable, economy, enemy_at) {
             commands.push(flask);
         }
     }
     let bonus_action_planned = commands.iter().any(|command| matches!(js::s(command.get("monster_ability")).as_str(), "nimble-escape" | "aggressive"));
-    let weapon_poison = if !bonus_action_planned && healing_sip.is_none() && attack_planned { weapon_poison_command_for(state, enemy, &usable, economy, profile) } else { None };
-    let bonus_equipment = if bonus_action_planned { None } else { healing_sip.clone().or(weapon_poison) };
+    let weapon_poison = if !bonus_action_planned && support.is_none() && attack_planned { weapon_poison_command_for(state, enemy, &usable, economy, profile) } else { None };
+    let bonus_equipment = if bonus_action_planned { None } else { support.clone().or(weapon_poison) };
     let has_bonus_equipment = bonus_equipment.is_some();
     if let Some(equipment) = bonus_equipment {
         commands.insert(0, equipment);
     }
     if attack_planned && !has_bonus_equipment && profile_kind(Some(profile)) == Some("melee") && attacks_allowed <= 1.0 && has_trait(enemy, "nimble-escape") && !js::is_false(get(economy, "bonus_action")) {
         let retreat_state = match planned_position {
-            Some(position) => Some(retreat_state_at(state, enemy_id, position, economy, planned_movement_feet)?),
+            Some(position) => Some(state_after_approach(state, enemy_id, position, commands.iter().find_map(|c| c.get("combat_point")), planned_movement_feet)?),
             None => None,
         };
         let retreat_state_ref = retreat_state.as_ref().unwrap_or(state);
@@ -2077,15 +2497,19 @@ fn plan_npc_turn_candidate(state: &NormalizedState, enemy_id: &str, preferred: O
     Ok(commands)
 }
 
-/// Состояние для хитрого отхода после подхода: существо уже стоит на
-/// клетке плана и потратило его движение.
-fn retreat_state_at(state: &Value, enemy_id: &str, position: Point, economy: Option<&Value>, planned_movement_feet: f64) -> Result<Value, Halt> {
-    let mut retreat = normalize_campaign_state(state)?;
-    let spent = max2(0.0, number_or(get(economy, "movement_spent"), 0.0)) + planned_movement_feet;
+/// Проверка следующей команды после подхода: существо уже стоит на клетке
+/// плана и потратило его движение. Сам путь впоследствии исполняет движок.
+fn state_after_approach(state: &NormalizedState, enemy_id: &str, position: Point, point: Option<&Value>, planned_movement_feet: f64) -> Result<NormalizedState, Halt> {
+    let mut retreat = (**state).clone();
+    // Как и у ActorMoved, целое списание хранится вместе с неиспользованной
+    // долей фута. Иначе нормализация сбросит дробную сумму к нулю.
+    let spent = number(movement_for_actor(state, enemy_id).get("movement_spent")) + planned_movement_feet;
     if let Some(mechanics) = retreat.get_mut("mechanics").and_then(Value::as_object_mut) {
         let positions = mechanics.entry("positions").or_insert_with(|| json!({}));
         if let Some(positions) = positions.as_object_mut() {
-            positions.insert(enemy_id.to_string(), point_json(position));
+            let mut entry = point_json(position);
+            if let Some(point) = point { entry["combat_point"] = point.clone(); }
+            positions.insert(enemy_id.to_string(), entry);
         }
     }
     if let Some(actor) = game::find_actor_mut(&mut retreat, enemy_id).and_then(Value::as_object_mut) {
@@ -2094,10 +2518,11 @@ fn retreat_state_at(state: &Value, enemy_id: &str, position: Point, economy: Opt
     }
     if let Some(economy) = retreat.pointer_mut("/mechanics/combat/action_economy").and_then(Value::as_object_mut) {
         let mut entry = economy.get(enemy_id).and_then(Value::as_object).cloned().unwrap_or_default();
-        entry.insert("movement_spent".into(), js::num(spent));
+        entry.insert("movement_spent".into(), js::num(spent.ceil()));
+        entry.insert("movement_rounding_credit".into(), js::num(spent.ceil() - spent));
         economy.insert(enemy_id.to_string(), Value::Object(entry));
     }
-    Ok(retreat)
+    NormalizedState::normalize_owned(retreat)
 }
 
 // --- цикл сервера --------------------------------------------------------------------
@@ -2353,7 +2778,7 @@ fn execute_at(options: &SchedulerOptions<'_>, commands: &[Value], key: &str, con
 /// `commitPlan(...)`: план через исполнителя, при столкновении со старым
 /// ключом — один повтор с экземпляром боя из журнала.
 fn commit_plan(options: &SchedulerOptions<'_>, loaded_version: i64, commands: &[Value], key: &str, recovery: Option<&Recovery<'_>>) -> Result<PlanCommit, SchedulerError> {
-    let context = json!({ "isAdmin": true, "isNpcScheduler": true, "serverAuthoritativeCombat": true, "actor_ids": [] });
+    let context = json!({ "isAdmin": true, "isNpcScheduler": true, "metricCombat": true, "serverAuthoritativeCombat": true, "actor_ids": [] });
     let mut used_key = key.to_string();
     let mut committed = execute_at(options, commands, &used_key, &context, loaded_version)?;
     if committed.replayed && committed.commit.state_version < loaded_version {
@@ -2407,7 +2832,8 @@ fn recover_npc_turn(
         let key = scheduler_key(options.campaign_id, state, &actor_id, &suffix, None);
         commit_plan(options, loaded_version, commands, &key, Some(&Recovery { state, actor_id: actor_id.clone(), suffix }))
     };
-    for (rank, candidate) in candidates.iter().enumerate().skip(1) {
+    let skip = usize::from(alarm::tactic(state, enemy, attempted).is_none());
+    for (rank, candidate) in candidates.iter().enumerate().skip(skip) {
         let commands = plan_npc_turn_candidate(state, &actor_id, Some(candidate))?;
         if !commands.iter().any(|command| !type_is(command.get("command_type"), "EndTurn")) || !tried.insert(js::stringify(&json!(commands))) {
             continue;

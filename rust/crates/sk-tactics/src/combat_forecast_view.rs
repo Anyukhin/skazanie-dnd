@@ -91,6 +91,7 @@ fn spread_any(value: &Value) -> Map<String, Value> {
 fn without_hidden_armor(mut shot: Map<String, Value>) -> Map<String, Value> {
     shot.insert("armor_class".into(), Value::Null);
     shot.insert("hit_chance".into(), Value::Null);
+    shot.shift_remove("power_attack_hit_chance");
     if js::truthy(shot.get("critical_on_hit")) {
         shot.insert("critical_chance".into(), Value::Null);
     }

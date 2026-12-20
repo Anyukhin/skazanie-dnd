@@ -102,12 +102,41 @@ fn adjacent_enemy_is_struck_first_with_the_equipped_weapon() {
 }
 
 #[test]
+fn spent_action_preserves_standing_and_walking_without_an_illegal_attack() {
+    let mut state = battle(vec![hero("fighter", json!({}))], vec![enemy("wolf", json!({}))],
+        json!({ "fighter": { "x": 1, "y": 1 }, "wolf": { "x": 5, "y": 1 } }));
+    state["mechanics"]["conditions"]["fighter"] = json!([{ "id": "prone" }]);
+    state["mechanics"]["combat"]["initiative"] = json!([{ "actor_id": "fighter" }, { "actor_id": "wolf" }]);
+    state["mechanics"]["combat"]["action_economy"]["fighter"] = json!({ "action": false, "attacks_used": 0, "movement_spent": 0 });
+    let original = state.clone();
+    let plan = plan_hero_turn(&state, "fighter").unwrap();
+    assert_eq!(command_types(&plan.commands), ["UseCombatAction", "MoveActor", "EndTurn"]);
+    assert_eq!(plan.commands[0]["action_id"], "stand-up");
+    assert_eq!(plan.commands[1]["to"], json!({ "x": 4, "y": 1 }));
+    assert_eq!(state, original);
+    state["mechanics"]["combat"]["action_economy"]["fighter"]["action"] = json!(true);
+    let plan = plan_hero_turn(&state, "fighter").unwrap();
+    assert_eq!(command_types(&plan.commands), ["UseCombatAction", "MoveActor", "MakeAttack", "EndTurn"]);
+}
+
+#[test]
 fn prone_hero_stands_up_before_attacking_and_pays_half_speed() {
     let mut state = battle(vec![hero("fighter", json!({}))], vec![enemy("adjacent-wolf", json!({}))], json!({ "fighter": { "x": 1, "y": 1 }, "adjacent-wolf": { "x": 1, "y": 2 } }));
     state["mechanics"]["conditions"]["fighter"] = json!([{ "id": "prone", "source_actor": "adjacent-wolf" }]);
     let plan = plan_hero_turn(&state, "fighter").expect("план");
     assert_eq!(command_types(&plan.commands), ["UseCombatAction", "MakeAttack", "EndTurn"]);
     assert_eq!(plan.commands[0]["action_id"], "stand-up");
+
+    state["ruleset_id"] = json!("dnd_5e_2014");
+    state["players"][0]["speed"] = json!(25);
+    for (credit, can_stand) in [(0.5, true), (0.49, false)] {
+        state["mechanics"]["combat"]["action_economy"]["fighter"] = json!({
+            "action":true,"reaction":true,"bonus_action":true,"movement_spent":13,"movement_rounding_credit":credit
+        });
+        let plan = plan_hero_turn(&state, "fighter").expect("план с точным остатком");
+        assert_eq!(plan.commands[0]["action_id"] == "stand-up", can_stand);
+        assert!(plan.commands.iter().all(|c| c["action_id"] != "drop-prone"));
+    }
 
     let mut distant = battle(vec![hero("fighter", json!({}))], vec![enemy("distant-wolf", json!({}))], json!({ "fighter": { "x": 1, "y": 1 }, "distant-wolf": { "x": 6, "y": 1 } }));
     distant["mechanics"]["conditions"]["fighter"] = json!([{ "id": "prone", "source_actor": "distant-wolf" }]);
@@ -183,6 +212,16 @@ fn plans_are_deterministic_and_always_end_the_turn() {
     ] {
         assert_eq!(plan_hero_turn(&state, "h").expect("план").commands.last().expect("конец")["command_type"], "EndTurn");
     }
+}
+
+#[test]
+fn tactics_never_accepts_an_ally_throw_and_identifies_the_open_window() {
+    let window = json!({"id":"throw:9:request","trigger":"throw-consent","actor_id":"rogue","source_actor_id":"fighter","action_ids":["accept-throw"]});
+    let plan = plan_hero_reaction(&json!({}), Some(&window));
+    assert_eq!(plan.commands.len(), 1);
+    assert_eq!(plan.commands[0]["action_id"], "decline-reaction");
+    assert_eq!(plan.commands[0]["actor_id"], "rogue");
+    assert_eq!(plan.commands[0]["reaction_window_id"], window["id"]);
 }
 
 #[test]

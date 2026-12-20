@@ -48,6 +48,27 @@ fn purchase_names_item_quantity_and_exact_total() {
 }
 
 #[test]
+fn basket_narration_uses_only_this_sale_and_its_settlement() {
+    let line = |actor: &str, command: &str, name: &str, price: i64| json!({
+        "event_type":"MerchantSaleCompleted", "command_id":command, "actor_id":actor,
+        "payload":{"merchant_id":"marten", "barter_version":1, "quantity":2, "total_price_cp":price, "item":{"name":name}}
+    });
+    let mut events = vec![
+        line("other", "sale", "Чужая вещь", 8),
+        line("hero", "previous", "Другая сделка", 10),
+        line("hero", "sale", "Паёк", 50),
+        line("hero", "sale", "Факел", 2),
+    ];
+    events[3]["payload"]["barter_payment_cp"] = json!(-52);
+    assert_eq!(merchant_narration(&events, &state()).as_deref(), Some("Мартен принимает товар: Паёк × 2, Факел × 2. Получено 5 см 2 мм."));
+    events.push(json!({"event_type":"MerchantPurchaseCompleted","payload":{
+        "merchant_id":"marten", "barter_version":1, "barter_payment_cp":-12,
+        "item":{"name":"Верёвка"}, "quantity":1, "total_price_cp":40
+    }}));
+    assert_eq!(merchant_narration(&events, &state()).as_deref(), Some("Мартен подтверждает покупку: Верёвка × 1. Списано 4 см."));
+}
+
+#[test]
 fn other_events_produce_no_merchant_narration() {
     let events = [json!({ "event_type": "ActorMoved" })];
     assert!(!has_merchant_event(&events));

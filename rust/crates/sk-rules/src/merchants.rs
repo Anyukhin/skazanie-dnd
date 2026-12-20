@@ -8,6 +8,11 @@
 //! проверки полей (`lifecycleObject`, `lifecycleId`, `lifecycleText`, …) —
 //! `normalize/scene.rs` (Р4).
 
+mod city;
+pub use city::{at_counter, check_counter};
+pub(crate) use city::opening_stock;
+pub use sk_economy::merchant_economy::stormberg::{check_stormberg_shops, stormberg_vendor, SHOPS_FILE};
+
 use serde_json::{json, Map, Value};
 use sk_core::js;
 use sk_core::RuleError;

@@ -79,6 +79,7 @@ export function resolvePhbCreation(source) {
     choices.fighting_style = style
   }
   const classResult = validateClassChoices(source.characterClass, choices, {
+    known_languages: [...species.languages, ...backgroundGrants.languages],
     skill_proficiencies: [...knownSkills, ...(feat?.benefits.skill_proficiencies ?? [])], tool_proficiencies: knownTools,
   })
   if (!classResult.ok) fail(classResult.errors.join('; '))

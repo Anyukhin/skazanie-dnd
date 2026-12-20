@@ -321,7 +321,18 @@ impl LegendaryChoice {
 /// ближайшая досягаемая (при равенстве — меньший id). Действию с зоной нужны
 /// хотя бы две цели в радиусе. `is_cooling_down` — есть ли метка перезарядки.
 pub fn choose_legendary_action(actor: Option<&Value>, remaining_uses: f64, targets: &[LegendaryTarget], is_cooling_down: impl Fn(&str) -> bool) -> Option<LegendaryChoice> {
-    let profile = legendary_profile_for(actor)?;
+    choose_legendary_action_for(legendary_profile_for(actor)?, remaining_uses, targets, is_cooling_down, |_, _| true)
+}
+
+/// Планировщик может исключать бесполезные пары «действие — цель».
+/// Проверка доступности и цена действия от наблюдений не зависят.
+pub fn choose_legendary_action_for(
+    profile: LegendaryProfile,
+    remaining_uses: f64,
+    targets: &[LegendaryTarget],
+    is_cooling_down: impl Fn(&str) -> bool,
+    useful: impl Fn(&LegendaryAction, &LegendaryTarget) -> bool,
+) -> Option<LegendaryChoice> {
     let available = non_negative_trunc(remaining_uses);
     if available <= 0.0 || targets.is_empty() {
         return None;
@@ -331,22 +342,16 @@ pub fn choose_legendary_action(actor: Option<&Value>, remaining_uses: f64, targe
         .into_iter()
         .filter(|action| action.cost as f64 <= available)
         .filter(|action| !is_cooling_down(&legendary_cooldown_marker(&action.id)))
-        .filter(|action| {
-            if action.radius_feet <= 0 {
-                return targets.iter().any(|target| target.distance_feet <= action.range_feet as f64);
-            }
-            targets.iter().filter(|target| target.distance_feet <= action.radius_feet as f64).count() >= 2
-        })
+        .filter(|action| action.radius_feet <= 0 || targets.iter().filter(|target| target.distance_feet <= action.radius_feet as f64).count() >= 2)
         .collect();
     affordable.sort_by(|left, right| right.cost.cmp(&left.cost).then_with(|| text::locale_compare(&left.id, &right.id)));
-    let action = affordable.into_iter().next()?;
-    let reach = if action.radius_feet > 0 { action.radius_feet } else { action.range_feet } as f64;
-    let mut reachable: Vec<&LegendaryTarget> = targets.iter().filter(|candidate| candidate.distance_feet <= reach).collect();
-    reachable.sort_by(|left, right| {
-        left.distance_feet.partial_cmp(&right.distance_feet).unwrap_or(std::cmp::Ordering::Equal).then_with(|| text::locale_compare(&left.id, &right.id))
-    });
-    let target = reachable.first()?;
-    Some(LegendaryChoice { target_id: target.id.clone(), action })
+    affordable.into_iter().find_map(|action| {
+        let reach = if action.radius_feet > 0 { action.radius_feet } else { action.range_feet } as f64;
+        let target = targets.iter().filter(|target| target.distance_feet <= reach && useful(&action, target)).min_by(|left, right| {
+            left.distance_feet.partial_cmp(&right.distance_feet).unwrap_or(std::cmp::Ordering::Equal).then_with(|| text::locale_compare(&left.id, &right.id))
+        })?;
+        Some(LegendaryChoice { target_id: target.id.clone(), action })
+    })
 }
 
 #[cfg(test)]

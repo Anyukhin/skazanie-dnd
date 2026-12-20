@@ -4,9 +4,9 @@
 //! - чистые функции часов хода: [`active_turn_actor_ids`],
 //!   [`turn_activity_key`], [`combat_turn_clock`], [`combat_turn_clock_for_state`];
 //! - [`CombatTurnCoordinator`] — после каждого коммита исполняет ходы NPC
-//!   ([`run_npc_turn_scheduler`]), выводит срок хода героя из durable
-//!   `TurnStarted` и по истечении коммитит авто-пропуск с устойчивым
-//!   идемпотентным ключом; ошибка ставит повтор с ограниченной
+//!   ([`run_npc_turn_scheduler`]), ждёт решения игрока без ограничения времени.
+//!   Для свободного места пропускает ход по сроку с устойчивым
+//!   идемпотентным ключом. Ошибка ставит повтор с ограниченной
 //!   экспоненциальной задержкой.
 //!
 //! Таймеры и `queueMicrotask` JS здесь — данные: хозяин рантайма
@@ -454,7 +454,8 @@ pub trait CoordinatorHost {
 /// Настройки `new CombatTurnCoordinator({ ... })` (числа — как пришли).
 #[derive(Debug, Clone)]
 pub struct CoordinatorSettings {
-    pub timeout_ms: Value,
+    /// Только для воспроизведения прежнего режима в тестах.
+    pub timeout_ms: Option<i64>,
     pub unclaimed_timeout_ms: Value,
     pub retry_base_delay_ms: Value,
     pub retry_max_delay_ms: Value,
@@ -464,7 +465,7 @@ pub struct CoordinatorSettings {
 impl Default for CoordinatorSettings {
     fn default() -> Self {
         Self {
-            timeout_ms: Value::from(DEFAULT_TURN_TIMEOUT_MS),
+            timeout_ms: None,
             unclaimed_timeout_ms: Value::from(DEFAULT_UNCLAIMED_TURN_TIMEOUT_MS),
             retry_base_delay_ms: Value::from(DEFAULT_RETRY_BASE_DELAY_MS),
             retry_max_delay_ms: Value::from(DEFAULT_RETRY_MAX_DELAY_MS),
@@ -499,7 +500,7 @@ pub struct CombatTurnCoordinator<'a> {
     rules_engine: &'a dyn NpcRulesEngine,
     npc_controller: Option<&'a dyn NpcController>,
     host: &'a dyn CoordinatorHost,
-    timeout_ms: i64,
+    timeout_ms: Option<i64>,
     unclaimed_timeout_ms: i64,
     retry_base_delay_ms: i64,
     retry_max_delay_ms: i64,
@@ -512,7 +513,7 @@ pub struct CombatTurnCoordinator<'a> {
 
 impl<'a> CombatTurnCoordinator<'a> {
     pub fn new(journal: &'a dyn NpcTurnJournal, rules_engine: &'a dyn NpcRulesEngine, npc_controller: Option<&'a dyn NpcController>, host: &'a dyn CoordinatorHost, settings: &CoordinatorSettings) -> Self {
-        let timeout_ms = positive_timeout(Some(&settings.timeout_ms));
+        let timeout_ms = settings.timeout_ms.filter(|ms| *ms > 0);
         let retry_base_delay_ms = positive_retry_delay(Some(&settings.retry_base_delay_ms), DEFAULT_RETRY_BASE_DELAY_MS);
         Self {
             journal,
@@ -520,7 +521,7 @@ impl<'a> CombatTurnCoordinator<'a> {
             npc_controller,
             host,
             timeout_ms,
-            unclaimed_timeout_ms: timeout_ms.min(positive_timeout(Some(&settings.unclaimed_timeout_ms))),
+            unclaimed_timeout_ms: timeout_ms.unwrap_or(i64::MAX).min(positive_timeout(Some(&settings.unclaimed_timeout_ms))),
             retry_base_delay_ms,
             retry_max_delay_ms: retry_base_delay_ms.max(positive_retry_delay(Some(&settings.retry_max_delay_ms), DEFAULT_RETRY_MAX_DELAY_MS)),
             retry_backoff_steps: positive_retry_steps(Some(&settings.retry_backoff_steps)),
@@ -539,6 +540,8 @@ impl<'a> CombatTurnCoordinator<'a> {
 
     /// `clockFor(campaignId)`: копия текущих часов кампании.
     pub fn clock_for(&self, campaign_id: &str) -> Option<Value> {
+        // Служебное ожидание свободного места в комнату не передаём.
+        self.timeout_ms?;
         self.entries.borrow().get(&normalized_campaign_id(campaign_id)).and_then(|entry| entry.clock.clone())
     }
 
@@ -753,7 +756,16 @@ impl<'a> CombatTurnCoordinator<'a> {
             };
             let turn_actor_ids = active_ids_normalized(&normalized);
             let unclaimed = !turn_actor_ids.is_empty() && self.host.is_seat_unclaimed(id, &loaded.state, &turn_actor_ids);
-            let timeout = if unclaimed { self.unclaimed_timeout_ms } else { self.timeout_ms };
+            let Some(timeout) = (if unclaimed { Some(self.unclaimed_timeout_ms) } else { self.timeout_ms }) else {
+                // Проверяем назначение заново и при срабатывании таймера пустого места.
+                // Разрыв SSE не лишает игрока ни хода, ни открытой реакции.
+                self.existing(id, |entry| {
+                    entry.clock = None;
+                    entry.activity_key = None;
+                    entry.retry_attempt = 0;
+                });
+                continue;
+            };
             let previous = self.existing(id, |entry| entry.clock.clone()).flatten();
             let base_options = ClockOptions { timeout_ms: Value::from(timeout), now: self.host.now(), previous_clock: previous.clone(), activity_at: None };
             let base_clock = clock_normalized(&normalized, &[], &base_options)?;

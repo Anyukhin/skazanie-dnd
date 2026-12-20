@@ -50,6 +50,20 @@ pub fn spell_area_created(state: &mut Value, event: &Event) {
     mechanics_mut(state).insert("active_effects".into(), Value::Array(effects));
 }
 
+pub fn spell_area_moved(state: &mut Value, event: &Event) {
+    let payload = &event.payload;
+    if payload["movement_version"] != 1 { return; }
+    let Some(effects) = mechanics_mut(state).get_mut("active_effects").and_then(Value::as_array_mut) else { return };
+    let Some(zone) = effects.iter_mut().find(|zone| zone["effect_id"] == payload["effect_id"] && zone["spell_id"] == payload["spell_id"]) else { return };
+    let Some(fields) = zone.as_object_mut() else { return };
+    for key in ["center", "combat_point", "grid_origin"] {
+        fields.shift_remove(key);
+        if let Some(value) = payload.get(key) { fields.insert(key.into(), value.clone()); }
+    }
+    if payload.get("grid_origin").is_some() { fields.insert("geometry_version".into(), json!(sk_geometry::circular_area_geometry::CIRCULAR_AREA_GEOMETRY_VERSION)); }
+    else { fields.shift_remove("geometry_version"); }
+}
+
 pub fn spell_area_triggered(state: &mut Value, event: &Event) {
     let triggered = s(event.payload.get("effect_id"));
     let actor = target_of(event);
@@ -59,13 +73,21 @@ pub fn spell_area_triggered(state: &mut Value, event: &Event) {
     let turn_key = s(event.payload.get("turn_key"));
     let effects: Vec<Value> = active_effects(state)
         .into_iter()
-        .map(|effect| {
+        .filter_map(|mut effect| {
             if effect_key(&effect) != triggered {
-                return effect;
+                return Some(effect);
+            }
+            // Снаряд разрушается при срабатывании, в том числе при успешном спасброске.
+            if effect["cordon_version"] == 1 {
+                let remaining = effect["arrows_remaining"].as_i64().unwrap_or(0) - 1;
+                if remaining <= 0 {
+                    return None;
+                }
+                effect["arrows_remaining"] = json!(remaining);
             }
             let mut turns = effect.get("triggered_turns").filter(|v| v.is_object()).cloned().unwrap_or_else(sk_core::js::obj);
             turns[actor.as_str()] = Value::String(turn_key.clone());
-            sk_core::js::spread(&effect, json!({ "triggered_turns": turns }))
+            Some(sk_core::js::spread(&effect, json!({ "triggered_turns": turns })))
         })
         .collect();
     mechanics_mut(state).insert("active_effects".into(), Value::Array(effects));
@@ -330,6 +352,12 @@ pub fn objective_updated(state: &mut Value, event: &Event) {
         return;
     }
     let objective = if truthy(event.payload.get("objective")) { s(event.payload.get("objective")) } else { String::new() };
+    if event.payload["schema_version"] == 2 && event.payload["update_hook"] == true {
+        if let Some(adventure) = state.get_mut("adventure").and_then(Value::as_object_mut) {
+            adventure.insert("currentHook".into(), Value::from(objective.clone()));
+        }
+        state["suggestions"] = Value::Array(Vec::new());
+    }
     state["scene"]["objective"] = Value::from(objective);
 }
 

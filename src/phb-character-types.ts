@@ -49,6 +49,11 @@ export interface PhbClassCatalogEntry extends PhbCatalogEntry {
 }
 
 export interface PhbSubclassCatalogEntry extends PhbCatalogEntry {
+  domain_spells?: Record<number, string[]>
+  expanded_spell_list?: Record<number, string[]>
+  genie_spells?: Record<string, string>
+  additional_armor_proficiencies?: string[]
+  additional_weapon_proficiencies?: string[]
   aliases?: string[]
   choices?: Record<string, { count?: number; kind?: string; options?: unknown[] }>
   features?: PhbCatalogEntry[]
@@ -82,6 +87,7 @@ export interface PhbCharacterOptionsProps {
   abilities: Partial<Record<PhbAbilityId, number>>
   knownSkillIds: string[]
   knownToolIds: string[]
+  knownLanguageIds?: string[]
   variantHuman: boolean
   featOnly?: boolean
   featContext?: Record<string, unknown>

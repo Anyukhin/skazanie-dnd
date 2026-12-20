@@ -114,7 +114,7 @@ async fn system_tick_clocks_and_turn_timeout_match_js_golden() {
     let raw = golden["exchanges"].as_array().cloned().expect("exchanges");
     let exchanges = kit::golden::parse(&golden);
     assert!(!exchanges.is_empty(), "эталон c17 пуст");
-    let options = Options { configure: Some(Box::new(|config| config.combat_turn_timeout_ms = 1_500.0)), live_streams: Some(Default::default()), ..Options::default() };
+    let options = Options { configure: Some(Box::new(|config| config.combat_turn_timeout_ms = Some(1_500))), live_streams: Some(Default::default()), ..Options::default() };
     let server = kit::TestServer::start_with(options).await;
     let mut clients: BTreeMap<String, Client> = BTreeMap::new();
     let mut answers: BTreeMap<usize, Value> = BTreeMap::new();

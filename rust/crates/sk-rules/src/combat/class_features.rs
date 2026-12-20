@@ -46,7 +46,7 @@ pub fn is_monk_bonus_attack_context(context: &Context) -> bool {
 
 /// `monkMartialArtsAttackProfile(actor)` (3192–3238): безоружный удар монаха.
 pub fn monk_martial_arts_attack_profile(actor: Option<&Value>) -> Result<Value, Halt> {
-    let level = js::safe_int(at(actor, "level"), 1).max(1);
+    let level = crate::tables::feature_level(actor, "monk").max(1);
     let die = if level >= 11 {
         8
     } else if level >= 5 {
@@ -185,7 +185,7 @@ pub fn bardic_inspiration_for(state: &Value, actor_id: &str) -> Option<BardicIns
 
 /// `bardicInspirationDieSides(bard)` (9642): к6, с 5-го к8, с 10-го к10, с 15-го к12.
 pub fn bardic_inspiration_die_sides(bard: Option<&Value>) -> i64 {
-    let level = js::safe_int(at(bard, "level"), 1);
+    let level = crate::tables::feature_level(bard, "bard");
     if level >= 15 {
         12
     } else if level >= 10 {
@@ -283,12 +283,15 @@ pub fn lay_on_hands_action_for(state: &Value, command: &mut Value, action: &Valu
 /// следопыта-Охотника, раз в ход по раненой цели.
 pub fn colossus_slayer_ready(state: &Value, actor: Option<&Value>, target: Option<&Value>) -> bool {
     let (Some(actor_value), Some(target)) = (actor, target) else { return false };
+    if actor_value["classLevels"].is_object() {
+        return crate::tables::class_level(actor_value, "ranger") >= 3 && colossus_slayer_ready(state, Some(&sk_ruleset::character_progression::class_view(actor_value, "ranger")), Some(target));
+    }
     let actor_key = game::actor_id(actor_value);
     if game::is_enemy_actor(state, &actor_key) || crate::tables::character_class_key(actor_value).as_deref() != Some("ranger") || js::safe_int(at(actor, "level"), 1) < 3 {
         return false;
     }
     let subclass = sk_combat_content::combat_actions::normalized_combat_subclass_for(actor).unwrap_or_default();
-    if !text::test(sk_core::re!(r"охотник|hunter", "iu"), &subclass) {
+    if !text::test(sk_core::re!(r"^(охотник|hunter)$", "iu"), &subclass) {
         return false;
     }
     if game::actor_hp(target) >= game::actor_max_hp(target) {
@@ -301,7 +304,7 @@ pub fn colossus_slayer_ready(state: &Value, actor: Option<&Value>, target: Optio
 
 /// `sneakAttackDiceCount(actor)` (9538): половина уровня вверх, 1–6 костей.
 pub fn sneak_attack_dice_count(actor: Option<&Value>) -> i64 {
-    let level = js::safe_int(at(actor, "level"), 1).clamp(1, 12);
+    let level = crate::tables::feature_level(actor, "rogue").clamp(1, 12);
     (level + 1) / 2
 }
 
@@ -313,9 +316,7 @@ pub fn sneak_attack_supporting_ally<'a>(state: &'a Value, attacker_id: &str, tar
     if attacker_is_enemy == target_is_enemy {
         return None;
     }
-    let target_at = game::actor_position(state, target_id)?;
-    let target = game::find_actor(state, target_id);
-    let target_anchor = json!({ "x": target_at.x, "y": target_at.y });
+    let target_at = crate::tactical_geometry::actor_point(state, target_id)?;
     game::list_actors(state).into_iter().find(|candidate| {
         let id = game::actor_id(candidate);
         if id.is_empty() || id == attacker_id || id == target_id {
@@ -328,10 +329,9 @@ pub fn sneak_attack_supporting_ally<'a>(state: &'a Value, attacker_id: &str, tar
         if !game::is_living_actor(candidate) || crate::core::incapacitating_condition_for(state, &id).is_some() {
             return false;
         }
-        let Some(at) = game::actor_position(state, &id) else { return false };
-        let anchor = json!({ "x": at.x, "y": at.y });
+        let Some(at) = crate::tactical_geometry::actor_point(state, &id) else { return false };
         // `null <= 5` в JS истинно: без площади союзник считается рядом.
-        sk_geometry::actor_footprint::footprint_distance_feet(Some(candidate), target, Some(&anchor), Some(&target_anchor)).is_none_or(|distance| distance <= 5.0)
+        crate::geometry::footprint::distance_between_actor_positions(state, &id, Some(at), target_id, Some(target_at)).is_none_or(|distance| distance <= 5.0)
     })
 }
 

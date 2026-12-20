@@ -115,6 +115,8 @@ async fn map_import_matches_js_golden() {
     assert!(!exchanges.is_empty(), "эталон c13 пуст");
     let open_check = raw["open_check"].clone();
     let open_before = open_check["before"].as_u64().expect("open_check.before") as usize;
+    // Окно привязано к последней версии после всех размещений NPC.
+    assert_eq!(open_check["state_version"], exchanges[open_before - 1].body_norm["state"]["state_version"]);
     let options = kit::Options { dice: Some(kit::dice::rules(json!({ "rules": [{ "value": 2 }] }))), ..kit::Options::default() };
     let server = kit::TestServer::start_with(options).await;
     let mut clients: BTreeMap<String, Client> = BTreeMap::new();

@@ -99,6 +99,9 @@ pub fn check_npc_social(v: &mut Validation<'_>) -> Step {
 
 /// Блок 27 (6706–6715): сборка героя.
 pub fn check_character_build(v: &mut Validation<'_>) -> Step {
+    if command_type(v) == "ScribeSpellScroll" {
+        return crate::spells::scroll::scribe_plan(v.state, &v.command).map(|_| ());
+    }
     if !CHARACTER_BUILD_COMMAND_TYPES.contains(&command_type(v).as_str()) {
         return Ok(());
     }
@@ -113,6 +116,10 @@ pub fn check_character_lifecycle(v: &mut Validation<'_>) -> Step {
     let kind = command_type(v);
     if !CHARACTER_LIFECYCLE_COMMAND_TYPES.contains(&kind.as_str()) {
         return Ok(());
+    }
+    if kind == "LevelUp" {
+        // Готовую правку героя в событие записывает исключительно сервер.
+        if let Some(fields) = v.command.as_object_mut() { fields.shift_remove("multiclass"); }
     }
     let context = v.context.json();
     let command = Some(&v.command);

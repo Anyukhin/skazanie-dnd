@@ -1,0 +1,33 @@
+.world-highlights button:hover,.world-highlights button:focus-visible {
+  outline:2px solid #ffe6aa;outline-offset:1px
+}
+.world-highlights > :is(span,button)::after {
+  content:"";position:absolute;top:100%;left:var(--pin-x);height:var(--pin-lift);border-left:1px solid #ffe4a3aa;pointer-events:none
+}
+#inspect-world{padding:0 10px;display:inline-flex;align-items:center;gap:6px}
+#world-inspection{
+  position:fixed;bottom:54px;left:50%;transform:translateX(-50%);z-index:3;
+  display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:6px;
+  max-width:min(94vw,700px);width:max-content;padding:6px 9px;
+  background:linear-gradient(#2c2015f5,#160f09f5);border-block:1px solid #cc9b5b;
+  box-shadow:0 3px 12px #110b077a
+}
+body.has-game-ribbon #world-inspection{bottom:calc(var(--field-ribbon-h,168px) + 12px)}
+#world-inspection button{padding:6px 11px;min-height:34px}
+#world-inspection output{max-width:min(80vw,360px);padding:0 6px;text-align:center;line-height:1.16;overflow-wrap:anywhere}
+#world-inspection :is(#approach-start,#approach-action){background:#654322;color:#fff4ce;border-color:#eac383}
+#world-inspection :is(#approach-start,#approach-action):hover{background:#855928}
+#world-inspection [aria-pressed=true]{border-bottom:3px solid #ffd691;padding-bottom:4px}
+@media(width<=1450px){header:has(#inspect-world:not([hidden])) #compass{display:none}}
+@media(width<=960px){#inspect-world{padding:0 8px}#inspect-world span{display:none}}
+@media(width<=650px){
+  #inspect-world{height:32px;width:32px;justify-content:center;padding:0}
+  #world-inspection{bottom:35px;font-size:15px;gap:4px;padding:5px}
+  #world-inspection button{padding-inline:7px}
+  #world-inspection output{flex-basis:100%}
+}
+@media(width<=390px){header nav:has(#inspect-world:not([hidden])){flex-wrap:wrap;justify-content:flex-end;max-width:96vw}}
+.world-highlights button svg{width:1em;height:1em;vertical-align:-.13em}
+@media(pointer:coarse){
+  .world-highlights button,#world-inspection button{min-height:42px}
+}

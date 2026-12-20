@@ -14,6 +14,37 @@ const build = await compileClientModules(['src/board3d-scene.ts', 'src/tactical-
 const [scene3d, mapClient, render] = build.modules
 const THREE = await import('three')
 
+test('при раскрытии карты пол получает прежнее изображение и независимые настройки текстуры', async () => {
+  const sources = new Map()
+  let requests = 0
+  const loader = { load(url, done) {
+    requests++
+    const texture = new THREE.Texture({ url })
+    texture.needsUpdate = true
+    queueMicrotask(() => done(texture))
+    return texture
+  } }
+  const ready = []
+  const load = url => scene3d.loadFloorSource(loader, sources, url, texture => ready.push(texture))
+  const first = load('stone')
+  await Promise.resolve()
+  const version = first.source.version
+  first.dispose()
+  const second = load('stone')
+  const other = load('sand')
+  assert.deepEqual(ready, [first])
+  await Promise.resolve()
+  assert.deepEqual(ready, [first, second, other])
+  assert.equal(requests, 2)
+  assert.equal(first.source, second.source)
+  assert.notEqual(first.source, other.source)
+  assert.equal(first.source.version, version)
+  second.repeat.set(3, 5)
+  assert.equal(first.repeat.x, 1)
+  second.dispose()
+  other.dispose()
+})
+
 function mapOf({ width = 4, height = 3, revealed = [], elevationAt = () => 0 } = {}) {
   const map = createTacticalMap({ width, height, seed: 'board3d-test', theme: 'building' })
   for (let y = 0; y < height; y += 1) {
@@ -81,6 +112,32 @@ test('нераскрытые клетки накрыты плитой туман
   open.dispose()
 })
 
+test('туман и подставка не показывают высоты и материалы скрытой комнаты', () => {
+  const plain = mapOf({ revealed: [{ x: 1, y: 1 }] })
+  const secret = mapOf({ revealed: [{ x: 1, y: 1 }], elevationAt: x => x === 1 ? 0 : -20 })
+  setCell(secret, 2, 1, { material: 'marble', passable: false })
+  const a = scene3d.createBoard3DScene(plain)
+  const b = scene3d.createBoard3DScene(secret)
+  const low = scene3d.createBoard3DScene(plain, { landscapeDetail: 'minimal' })
+  const walk = scene3d.createBoard3DScene(plain, { surroundings: false })
+  try {
+    for (const name of ['fog-cap', 'board-plinth']) {
+      const first = a.group.getObjectByName(name), second = b.group.getObjectByName(name)
+      assert.ok(first && second)
+      for (const attr of Object.keys(first.geometry.attributes)) {
+        assert.deepEqual(first.geometry.attributes[attr].array, second.geometry.attributes[attr].array, name + ' ' + attr)
+      }
+    }
+    const fog = a.group.getObjectByName('fog-cap')
+    assert.ok(fog.material.depthWrite && !fog.material.transparent && !fog.receiveShadow)
+    assert.ok(fog.material.map.image.data.every((byte, i) => i % 4 !== 3 || byte === 255))
+    for (const scene of [low, walk]) {
+      assert.ok(scene.group.getObjectByName('fog-cap'))
+      assert.equal(scene.group.getObjectByName('board-plinth'), undefined)
+    }
+  } finally { for (const scene of [a, b, low, walk]) scene.dispose() }
+})
+
 test('поверхность и обрывы используют высоту раскрытых клеток', () => {
   const map = mapOf({
     width: 3,
@@ -119,6 +176,20 @@ test('дверь и предмет получают основание по вы
   assert.ok(Math.abs(leaf.position.y - (1 + leaf.geometry.parameters.height / 2)) < 1e-6, 'дверь стоит на максимуме двух раскрытых сторон ребра')
   const prop = scene.group.getObjectByName('prop:raised-prop')
   assert.ok(Math.abs(prop.position.y + 0.4) < 1e-6, 'опора следует за видимой клеткой футпринта')
+  scene.dispose()
+})
+
+test('подвес, настил и обломки видны на своих местах после загрузки карты', () => {
+  const map = mapOf({ width: 3, height: 2, revealed: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 2, y: 0 }] })
+  addProp(map, { id: 'cargo', state: 'suspended', assetId: 'crate', x: .5, y: .5, footprint: [{ x: 0, y: 0 }] })
+  addProp(map, { id: 'deck', state: 'bridge-deck', assetId: 'woodpile', x: 1.5, y: 1, footprint: [{ x: 1, y: 0 }, { x: 1, y: 1 }] })
+  addProp(map, { id: 'spent', state: 'broken', assetId: 'rubble_heap', x: 2.5, y: .5, footprint: [{ x: 2, y: 0 }] })
+  const scene = scene3d.createBoard3DScene(map)
+  const model = id => scene.group.getObjectByName(`prop:${id}`)
+  assert.ok(model('cargo').position.y > 1.5)
+  const size = new THREE.Box3().setFromObject(model('deck')).getSize(new THREE.Vector3())
+  assert.ok(size.z > 1.95 && size.y < .15, JSON.stringify(size))
+  assert.equal(model('spent').userData.state, 'broken')
   scene.dispose()
 })
 
@@ -695,6 +766,36 @@ test('трава: изогнутые травинки, гуще у кромки 
   reduced.dispose()
 })
 
+test('дальние участки газона отсекаются, стык участков не теряет травинки, все партии освобождаются', () => {
+  const width = landscape.LANDSCAPE_CHUNK * 3
+  const map = terrainMap({ width, height: 2, cell: () => ({}) })
+  const built = landscape.createGrassTufts(map, [], 'reduced', 'carpet')
+  const blades = built.group.children.filter(mesh => mesh.name === 'landscape-grass-blades')
+  const disposed = new Set()
+  for (const mesh of blades) mesh.addEventListener('dispose', () => disposed.add(mesh))
+  try {
+    const cells = new Set()
+    const matrix = new THREE.Matrix4()
+    const camera = new THREE.OrthographicCamera(-3, 3, 2, -2, .1, 30)
+    camera.position.set(3, 0, 8)
+    camera.updateMatrixWorld()
+    const frustum = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+    for (const mesh of blades) {
+      for (let i = 0; i < mesh.count; i++) {
+        mesh.getMatrixAt(i, matrix)
+        const [x, , z] = matrix.elements.slice(12)
+        cells.add(Math.floor(x) + ',' + Math.floor(z))
+      }
+    }
+    assert.equal(cells.size, width * 2)
+    assert.equal(blades.filter(mesh => frustum.intersectsObject(mesh)).length, 1)
+    assert.ok(blades.length > 1)
+  } finally {
+    built.dispose()
+  }
+  assert.equal(disposed.size, blades.length)
+})
+
 test('геометрия пучка распределяет корни по площади, а не собирает звезду в центре', () => {
   const geometry = landscape.createGrassTuftGeometry()
   const position = geometry.getAttribute('position')
@@ -997,5 +1098,19 @@ test('крышка сундука (Д3) — отдельный узел вне �
     lid.traverse((object) => { if (object.isMesh) meshes += 1 })
     assert.ok(meshes > 0, 'крышка не слита в экземплярный меш')
     scene.dispose()
+  }
+})
+
+test('пламя на грузе появляется и гаснет по состоянию карты, скрытый груз не подсвечивается', () => {
+  for (const [state, expected] of [['', 0], ['burning-object', 1], ['burning-intact', 1], ['intact', 0]]) {
+    const map = mapOf({ revealed: [{ x: 1, y: 1 }] })
+    addProp(map, { id: 'load', assetId: 'crate', x: 1.5, y: 1.5, footprint: [{ x: 1, y: 1 }], state, destructible: true, hp: 10 })
+    addProp(map, { id: 'hidden', assetId: 'barrel', x: 2.5, y: 2.5, footprint: [{ x: 2, y: 2 }], state: 'burning-object', destructible: true, hp: 10 })
+    const scene = scene3d.createBoard3DScene(map, { lighting: true })
+    try {
+      assert.equal(objectsNamed(scene.group, 'fire-light').length, expected)
+      assert.ok(scene.getPropPickTargets().some(target => target.propId === 'load'))
+      assert.ok(!scene.getPropPickTargets().some(target => target.propId === 'hidden'))
+    } finally { scene.dispose() }
   }
 })

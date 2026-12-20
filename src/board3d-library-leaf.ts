@@ -4,7 +4,7 @@ import type { TacticalDoorState } from './types'
 /** Полотно на петле в локальных координатах дверного проёма. Доски выпилены
  * по внутренней дуге кладки. Ручки и накладки поворачиваются вместе с ними. */
 export function createLibraryLeaf(state: TacticalDoorState, east: boolean, spring: number, radius: number,
-  oak: THREE.Material, iron: THREE.Material, owned: Set<THREE.BufferGeometry>) {
+  oak: THREE.Material, iron: THREE.Material, owned: Set<THREE.BufferGeometry>, liveDoorId?: string) {
   const leaf = new THREE.Group()
   const width = .89
   const piece = (shape: THREE.BufferGeometry, material: THREE.Material, x: number, y: number, z: number) => {
@@ -45,11 +45,18 @@ export function createLibraryLeaf(state: TacticalDoorState, east: boolean, sprin
     piece(ring, iron, width * .29, .64, side * .054)
     if (state === 'locked') piece(new THREE.BoxGeometry(.068,.082,.026), iron, width * .29, .553, side * .053)
   }
-  if (state === 'open') {
-    // Левая кромка остаётся у косяка при вращении всего полотна на 90°.
-    const angle = east ? Math.PI / 2 : -Math.PI / 2
-    leaf.rotation.y = angle
-    leaf.position.set(-width / 2, 0, -Math.sin(angle) * width / 2)
-  }
-  return leaf
+  // Арка остаётся неподвижной, вся фурнитура вращается вместе с досками.
+  const frame = new THREE.Group()
+  const pivot = new THREE.Group()
+  if (liveDoorId) pivot.name = `door-swing:${liveDoorId}`
+  pivot.position.x = -width / 2
+  const swing = new THREE.Group()
+  swing.name = 'door-swing-leaf'
+  swing.userData = { animated: true, openYaw: east ? Math.PI / 2 : -Math.PI / 2 }
+  swing.rotation.y = state === 'open' ? swing.userData.openYaw : 0
+  leaf.position.x = width / 2
+  swing.add(leaf)
+  pivot.add(swing)
+  frame.add(pivot)
+  return frame
 }

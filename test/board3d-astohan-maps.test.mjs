@@ -46,6 +46,35 @@ test('модели походного стола, мастерской и ске
   } finally { library.dispose() }
 })
 
+test('карта и три донесения лежат только на целом столе совета и освобождаются вместе с ним', () => {
+  const map = mapClient.decodeTacticalMap(ASTOHAN.find((m) => m.locationId === 'astohan-stormberg'))
+  const prop = map.props.find((p) => p.id === 'war-table')
+  const library = props3d.createEnvironmentModels(boardRender.DEFAULT_BOARD_PALETTE)
+  let disposed = 0
+  try {
+    const table = library.create(prop)
+    const papers = table.getObjectByName('ares-council-papers')
+    assert.ok(papers?.getObjectByName('map-weight'))
+    assert.equal(papers.getObjectsByProperty('name', 'council-report').length, 3)
+    assert.equal(papers.getObjectsByProperty('name', 'wax-seal').length, 3)
+    table.updateMatrixWorld(true)
+    const top = new THREE.Box3().setFromObject(table.getObjectByName('table-top'), true)
+    const bounds = new THREE.Box3().setFromObject(papers, true)
+    assert.ok(bounds.min.x > top.min.x && bounds.max.x < top.max.x)
+    assert.ok(bounds.min.z > top.min.z && bounds.max.z < top.max.z)
+    assert.ok(bounds.min.y > top.max.y && bounds.max.y < top.max.y + .15)
+    assert.equal(papers.position.y, table.userData.surfaceHeight)
+    for (const patch of [{ id: 'another-table' }, { state: 'toppled' }, { state: 'broken' }]) {
+      assert.equal(library.create({ ...prop, ...patch }).getObjectByName('ares-council-papers'), undefined)
+    }
+    const paper = papers.getObjectByName('report-paper')
+    assert.equal(library.create(prop).getObjectByName('report-paper').material, paper.material)
+    paper.material.addEventListener('dispose', () => { disposed += 1 })
+    paper.geometry.addEventListener('dispose', () => { disposed += 1 })
+  } finally { library.dispose() }
+  assert.equal(disposed, 2)
+})
+
 test('круг клятв занимает отведённую поляну и остаётся низкой вымосткой', () => {
   const map = mapClient.decodeTacticalMap(ASTOHAN.find(m => m.locationId === 'astohan-cursed-woods'))
   const prop = map.props.find(p => p.id === 'astohan-cursed-woods:oath-ritual-circle')
@@ -353,5 +382,149 @@ test('3D: тюремные iron_cage остаются решёткой, а не 
     assert.ok(!object.getObjectByName('swift-cage-feed-cup'))
   } finally {
     models.dispose()
+  }
+})
+
+const { dressCloseUp } = await build.load('src/astohan-scenery/close-up.ts')
+
+test('отделка держится на раскрытой мебели Штормберга и не оставляет в воздухе предметов', async () => {
+  const { GLTFLoader } = await import('three/addons/loaders/GLTFLoader.js')
+  const map = revealedClientMap(ASTOHAN.find(m => m.locationId === 'astohan-stormberg'))
+  const assets = { catalog: { models: [] }, models: new Map() }
+  const style = new URL('../public/assets/styles/stylized/', import.meta.url)
+  const manifest = JSON.parse(readFileSync(new URL('manifest.json', style), 'utf8'))
+  for (const asset of ['table_royal', 'royal_throne', 'table_small', 'table_round']) {
+    const entry = manifest.props[asset][0]
+    const bytes = readFileSync(new URL(entry.url, style))
+    const { scene } = await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, '')
+    assets.models.set(entry.key, scene)
+    assets.catalog.models.push({ ...entry, assetIds: [asset] })
+  }
+  const library = props3d.createEnvironmentModels(boardRender.DEFAULT_BOARD_PALETTE, assets)
+  try {
+    map.layers.revealed.fill(0)
+    for (const id of ['war-table', 'throne', 'archive-desk', 'council-table']) {
+      const prop = map.props.find(p => p.id === id)
+      const model = library.create(prop)
+      const props = new Map([[id, prop]]), models = new Map([[id, model]])
+      const buildDetail = (patch = {}) => dressCloseUp({ ...map, ...patch }, props, models, null)
+      function reveal({ x, y }) {
+        const i = y * map.width + x
+        map.layers.revealed[i >> 3] |= 1 << (i & 7)
+      }
+      for (const point of prop.footprint.slice(1)) reveal(point)
+      assert.equal(buildDetail(), undefined, id + ' в тумане')
+      reveal(prop.footprint[0])
+      assert.equal(buildDetail({ seed: 'import' }), undefined)
+      assert.equal(buildDetail({ levelIndex: 1 }), undefined)
+      for (const patch of [{ state: 'burned' }, { state: 'toppled' }, { rotation: prop.rotation + 90 }]) {
+        props.set(id, { ...prop, ...patch })
+        assert.equal(buildDetail(), undefined, id + ' после изменения')
+      }
+      props.set(id, prop)
+      const decoration = buildDetail()
+      assert.ok(decoration, id)
+      const bounds = new THREE.Box3().setFromObject(decoration.group)
+      assert.ok(bounds.min.y >= -.01 && bounds.max.y > .3, id)
+      for (const axis of ['x', 'z']) {
+        const coordinates = prop.footprint.map(c => axis === 'x' ? c.x : c.y)
+        assert.ok(bounds.min[axis] >= Math.min(...coordinates) && bounds.max[axis] <= Math.max(...coordinates) + 1, id)
+      }
+      const instances = []
+      decoration.group.traverse(o => { if (o.isInstancedMesh) instances.push(o) })
+      const disposed = new Set()
+      for (const mesh of instances) mesh.addEventListener('dispose', () => disposed.add(mesh))
+      decoration.dispose()
+      assert.equal(disposed.size, instances.length)
+      map.layers.revealed.fill(0)
+    }
+  } finally { library.dispose() }
+})
+
+test('позолота колонны остаётся на открытой опоре и не меняет её габариты выбора', () => {
+  const map = revealedClientMap(ASTOHAN.find(m => m.locationId === 'astohan-stormberg'))
+  const prop = map.props.find(p => p.id === 'gallery-pillar-0')
+  const model = new THREE.Group()
+  model.position.set(prop.x, 0, prop.y)
+  const build = (p) => dressCloseUp(map, new Map([[p.id, p]]), new Map([[p.id, model]]), null)
+  const { x, y } = prop.footprint[0]
+  map.layers.revealed.fill(0)
+  assert.equal(build(prop), undefined)
+  const index = y * map.width + x
+  map.layers.revealed[index >> 3] |= 1 << (index & 7)
+  assert.equal(build({ ...prop, state: 'broken' }), undefined)
+  assert.equal(build({ ...prop, footprint: [{ x: x + 1, y }] }), undefined)
+  const details = build(prop)
+  assert.ok(details)
+  const upper = details.group.getObjectByName('authored-upper-tier')
+  const base = details.group.children.find(child => child !== upper)
+  const bounds = new THREE.Box3().setFromObject(base)
+  assert.ok(bounds.max.y > .3 && bounds.max.y < .5)
+  assert.ok(new THREE.Box3().setFromObject(upper).max.y > 3)
+  assert.equal(model.children.length, 0)
+  assert.equal(model.visible, true)
+  details.dispose()
+})
+
+test('верхняя отделка не пересекает срез, а крепи оставляют ход вдоль штольни', () => {
+  for (const [id, from, direction, length] of [
+    ['stormberg'], ['smugglers-cave', [58.5, 1, 28.5], [-1, 0, 0], 9],
+    ['vulkanis-brazier', [60.5, 1, 53], [0, 0, -1], 6],
+  ]) {
+    const map = revealedClientMap(ASTOHAN.find(m => m.locationId === 'astohan-' + id))
+    const build = () => dressCloseUp(map, new Map(), new Map(), null)
+    const details = build()
+    assert.ok(details, id)
+    const upper = details.group.getObjectByName('authored-upper-tier')
+    details.update(new THREE.PerspectiveCamera())
+    assert.equal(upper.visible, true)
+    assert.ok(new THREE.Box3().setFromObject(upper).max.y > 1.8)
+    if (from) {
+      const ray = new THREE.Raycaster(new THREE.Vector3(...from), new THREE.Vector3(...direction), 0, length)
+      assert.equal(ray.intersectObject(details.group).length, 0, id)
+      const posts = details.group.children.find(child => child !== upper)
+      assert.ok(posts?.isInstancedMesh && posts.count > 0, id)
+      assert.ok(new THREE.Box3().setFromObject(posts).max.y > 1.8, id)
+    }
+    details.update(new THREE.OrthographicCamera())
+    assert.equal(upper.visible, false)
+    details.dispose()
+    map.layers.revealed.fill(0)
+    assert.equal(build(), undefined)
+  }
+})
+test('Ковёр и окна галереи не зависят от состояния стола', () => {
+  const map = mapClient.decodeTacticalMap(ASTOHAN.find(m => m.locationId === 'astohan-stormberg'))
+  const library = props3d.createEnvironmentModels(boardRender.DEFAULT_BOARD_PALETTE)
+  const table = map.props.find(p => p.id === 'war-table')
+  try {
+    for (const state of ['', 'toppled', 'burned', 'broken']) {
+      table.state = state
+      const root = new THREE.Group()
+      assert.equal(library.dressGallery(root, map).name, 'gallery-windows')
+      assert.ok(root.getObjectByName('council-carpet'))
+    }
+  } finally { library.dispose() }
+})
+
+test('Штормберг: створки соединяются у середины, распахиваются к противоположным косякам, кабинет независим', () => {
+  const map = revealedClientMap(ASTOHAN.find(m => m.locationId === 'astohan-stormberg'))
+  for (const state of ['open', 'closed']) {
+    for (const door of map.doors) if (door.id.startsWith('ares-gallery-entrance-')) door.state = state
+    const scene = scene3d.createBoard3DScene(map)
+    try {
+      scene.group.updateMatrixWorld(true)
+      const bounds = id => new THREE.Box3().setFromObject(scene.group.getObjectByName('door-swing:ares-' + id))
+      const west = bounds('gallery-entrance-west'), east = bounds('gallery-entrance-east')
+      if (state === 'closed') {
+        assert.ok(Math.abs(west.max.x - 12) < .02 && Math.abs(east.min.x - 12) < .02)
+        assert.ok(west.max.z < 14.1 && east.max.z < 14.1)
+      } else {
+        assert.ok(west.max.x < 11.2 && east.min.x > 12.8)
+        assert.ok(west.max.z > 14.8 && east.max.z > 14.8)
+      }
+      const study = bounds('west-study')
+      assert.ok(study.min.z < 8.15 && study.max.z > 8.85 && study.max.x - study.min.x < .15)
+    } finally { scene.dispose() }
   }
 })

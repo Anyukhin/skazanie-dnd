@@ -44,7 +44,11 @@ pub fn check_monster_action(v: &mut Validation<'_>) -> Step {
     if !game::combat_active(v.state) {
         return Err(rule("Приём требует начатого боя", "COMBAT_NOT_ACTIVE"));
     }
-    preview_monster_action(v.state, &js::string(v.command.get("actor_id")), v.command.get("action_id"), v.command.get("to"))?;
+    if v.command["action_id"] == "tentacles" {
+        crate::combat::monster_grapple::tentacles(v.state, &v.command)?;
+    } else {
+        preview_monster_action(v.state, &js::string(v.command.get("actor_id")), v.command.get("action_id"), v.command.get("to"))?;
+    }
     Ok(())
 }
 
@@ -63,8 +67,14 @@ pub fn check_make_attack(v: &mut Validation<'_>) -> Step {
     let state = v.state;
     let command = &v.command;
     let actor_id = js::s(command.get("actor_id"));
+    if command.get("resident_id").is_some() {
+        let profile = crate::resolve::world_weapon::validate(state, command)?;
+        let actor = game::player_actor(state, &actor_id).expect("проверенный герой");
+        return check_weapon_inventory(actor, command.get("item_id"), Some(profile), false);
+    }
     let target_value = target_for(command);
     let target_id = js::s(Some(&target_value));
+    crate::resolve::spell::scout::barrier(state,&actor_id,crate::tactical_geometry::actor_point(state,&target_id))?;
     let actor = game::find_actor(state, &actor_id);
     let target = game::find_actor(state, &target_id);
     let authoritative_combat = js::truthy(command.get("server_authoritative"))
@@ -96,16 +106,18 @@ pub fn check_make_attack(v: &mut Validation<'_>) -> Step {
     if js::truthy(item_id) && selected_item_profile.is_none() {
         return Err(rule("Выбранный режим или характеристика оружия недоступны", "INVALID_WEAPON_PROFILE"));
     }
+    crate::combat::power_attack::validate(state, actor, command, selected_item_profile.as_ref())?;
     let attack_profile = match &selected_item_profile {
         Some(profile) => profile.clone(),
         None => trusted_attack_profile(state, Some(actor), command.get("action_id"))?,
     };
     let target_conditions = game::conditions(state, &js::string(Some(&target_value)));
-    if !sk_combat_base::monster_actions::monster_attack_target_allowed(Some(&attack_profile), target_conditions, Some(&actor_id)) {
+    if !sk_combat_base::monster_actions::monster_attack_target_allowed(Some(&attack_profile), target_conditions, Some(&actor_id))
+        || !crate::combat::monster_grapple::attack_allowed(state, &actor_id, &target_id, &attack_profile) {
         return Err(rule("Цель не соответствует условиям выбранного приёма", "MONSTER_ACTION_TARGET_CONDITION"));
     }
     if js::truthy(command.get("sneak_attack")) {
-        if crate::tables::character_class_key(actor).as_deref() != Some("rogue") {
+        if crate::tables::class_level(actor, "rogue") < 1 {
             return Err(rule("Коварная атака доступна только плуту", "SNEAK_ATTACK_CLASS_REQUIRED"));
         }
         let Some(selected) = &selected_item_profile else {
@@ -146,6 +158,10 @@ pub fn check_make_attack(v: &mut Validation<'_>) -> Step {
             return Err(rule(message, if reason == "weapon-lost" { "NPC_WEAPON_UNAVAILABLE" } else { "NPC_AMMUNITION_SPENT" }));
         }
     }
+    check_weapon_inventory(actor, item_id, selected_item_profile, actor_is_enemy)
+}
+
+fn check_weapon_inventory(actor: &Value, item_id: Option<&Value>, selected_item_profile: Option<Value>, actor_is_enemy: bool) -> Step {
     // Пустой колчан героя закрывает выстрел до броска и до расхода хода.
     if !actor_is_enemy && selected_item_profile.as_ref().is_some_and(|profile| js::truthy(profile.get("ammunition"))) {
         if let Some(supply) = hero_ammunition_supply(Some(actor), selected_item_profile.as_ref()) {
@@ -205,16 +221,19 @@ pub fn check_make_area_attack(v: &mut Validation<'_>) -> Step {
         return Err(rule("Метательный предмет недоступен", "INVALID_THROWABLE"));
     }
     let to = v.command.get("to");
+    if v.command.get("combat_point").is_some() && (!game::combat_active(v.state) || crate::areas::aim::point(&v.command).is_none()) {
+        return Err(rule("Точка броска не соответствует позиции на поле боя", "INVALID_COMBAT_POINT"));
+    }
     let x = js::number(at(to, "x"));
     let y = js::number(at(to, "y"));
     let safe = |value: f64| value.is_finite() && value.fract() == 0.0 && value.abs() <= 9_007_199_254_740_991.0;
     if !safe(x) || !safe(y) {
-        return Err(rule("Нужна клетка броска", "INVALID_DESTINATION"));
+        return Err(rule("Выберите точку броска", "INVALID_DESTINATION"));
     }
     let cells = crate::tactical_geometry::tactical_cell_map(v.state);
     let cell = cells.get(&crate::tactical_geometry::key(x, y));
     if cell.is_none_or(|cell| js::is_false(cell.get("revealed")) || cell.get("type").and_then(Value::as_str) == Some("wall")) {
-        return Err(rule("В эту клетку нельзя бросить предмет", "INVALID_DESTINATION"));
+        return Err(rule("Сюда нельзя бросить предмет", "INVALID_DESTINATION"));
     }
     Ok(())
 }

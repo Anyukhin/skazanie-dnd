@@ -101,3 +101,53 @@
 .combat-lab-journal li { font-size: var(--fs-sm); line-height: 1.65; margin: 5px 0; overflow-wrap: anywhere; }
 @media (max-width: 1000px) { .combat-lab-layout { grid-template-columns: 1fr; } .combat-lab-journal { max-height: 380px; border-left: 0; padding: 0; } .combat-lab-page { padding: 16px; } }
 @media (max-width: 800px) { .combat-lab-workspace { grid-template-columns: 1fr; gap: 8px; } .combat-lab-thresholds { grid-template-columns: repeat(2, 1fr); } }
+
+/* Редактор учебного героя из песочницы. */
+.lab-roster-reset, .lab-book-top, .lab-book-tools, .lab-book-count, .lab-book-bottom {
+  display: flex; align-items: center; gap: 10px; justify-content: space-between;
+}
+.lab-roster-reset, .lab-place-hint, .lab-book-count { color: var(--gold-bright); font-size: var(--fs-sm); }
+.lab-roster-reset { margin-bottom: 12px; }
+.lab-roster-reset button { flex-shrink: 0; }
+.lab-sandbox .combat-lab-placement-list li { flex-wrap: wrap; }
+.lab-sandbox .combat-lab-placement-list li button:first-child { flex-basis: 145px; overflow-wrap: anywhere; }
+.lab-sandbox .combat-lab-placement-list li .lab-book-open { color: var(--gold-bright); padding-inline: 8px; }
+.lab-setup-book {
+  box-sizing: border-box; margin: auto; width: min(940px, 96vw); max-width: 96vw;
+  max-height: 94dvh; padding: clamp(12px, 2vw, 24px); color: #f2e7d4;
+  background: #211b17; border: 1px solid #806444; box-shadow: 0 16px 70px #000b;
+}
+.lab-setup-book::backdrop { background: #080605c9; }
+.lab-setup-book[open] { display: flex; flex-direction: column; gap: 12px; }
+.lab-book-top img { width: 58px; height: 58px; object-fit: contain; }
+.lab-book-top label:first-of-type, .lab-book-tools label:first-child { flex: 1; }
+.lab-book-tools label:last-child { flex-basis: 36%; }
+.lab-book-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 236px), 1fr));
+  min-height: 100px; max-height: 45dvh; overflow-y: auto; overscroll-behavior: contain; gap: 6px; padding: 5px;
+}
+.combat-lab-page .lab-book-grid button:not(.board-cell) {
+  justify-content: start; text-align: left; min-width: 0; overflow-wrap: anywhere; padding: 8px;
+}
+.combat-lab-page .lab-book-grid button[aria-disabled=true] { opacity: .63; cursor: help; }
+.combat-lab-page .lab-book-grid button[aria-pressed=true] { box-shadow: inset 3px 0 #dec083; }
+.lab-book-grid button > svg { margin-left: auto; flex-shrink: 0; }
+.lab-book-grid small { display: block; color: #cfc2ae; margin-top: 3px; }
+.lab-book-hint { margin: 0; min-height: 2.8em; max-height: 6em; overflow-y: auto; font-size: var(--fs-sm); line-height: 1.4; }
+.lab-book-bottom { flex-wrap: wrap; justify-content: start; }
+.lab-book-bottom button:last-child { margin-left: auto; }
+@media (max-width: 520px) {
+  .lab-book-top img { display: none; }
+  .lab-book-tools label:last-child { flex-basis: 45%; }
+  .lab-book-count, .lab-book-bottom { flex-wrap: wrap; gap: 6px; }
+  .combat-lab-page .lab-book-bottom button:not(.board-cell) { padding: 8px; }
+}
+
+.combat-lab-page .combat-lab-placement-list .lab-hero-owner {
+  display: flex; align-items: center; flex: 1 0 100%; gap: 12px; margin-bottom: 6px;
+}
+.lab-hero-owner select { flex: 1; }
+.lab-place-hint, .lab-place-hint form { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.lab-place-hint { margin: 10px 0; justify-content: space-between; }
+.lab-place-hint form { align-items: end; }
+.combat-lab-page .lab-place-hint input[type=number] { width: 102px; }

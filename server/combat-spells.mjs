@@ -39,13 +39,15 @@ function timedConditionForDnd2014(spell) {
 }
 const SPELLS = Object.freeze(payload.spells.map((spell) => {
   const mechanicsOverride = SPELL_OVERRIDES[spell.id]
+  // Уточнение только для 2014 года не открывает профиль в других редакциях.
+  const commonOverride = mechanicsOverride && (!('mechanics2014' in mechanicsOverride) || 'kind' in mechanicsOverride)
   const mechanicsSupport = mechanicsOverride?.mechanicsSupport
-    ?? (mechanicsOverride ? 'partial' : 'heuristic')
+    ?? (commonOverride ? 'partial' : 'heuristic')
   return Object.freeze({
     ...spell,
     ...(mechanicsOverride ?? {}),
     description: spell.description,
-    mechanicsAccuracy: mechanicsOverride?.mechanicsAccuracy ?? (mechanicsOverride ? 'verified-dndsu' : 'heuristic'),
+    mechanicsAccuracy: mechanicsOverride?.mechanicsAccuracy ?? (commonOverride ? 'verified-dndsu' : 'heuristic'),
     mechanicsSupport,
     ...((mechanicsOverride?.supportNote || mechanicsSupport === 'partial' || mechanicsSupport === 'ruling-only') ? { supportNote: mechanicsOverride?.supportNote ?? (mechanicsSupport === 'partial' ? DEFAULT_PARTIAL_NOTE : DEFAULT_RULING_NOTE) } : {}),
   })
@@ -77,11 +79,6 @@ const spellForRuleset = (spell, rulesetId) => {
     conditionDurationSecondsOutsideCombat: 6,
     supportNote: 'D&D 2014: сопротивление дробящему, колющему и рубящему урону атак оружием до конца следующего хода заклинателя.',
   }
-  if (spell.id === 'hex') return timedConditionForDnd2014({
-    ...spell,
-    spellOptions: ['str', 'dex', 'con', 'int', 'wis', 'cha'],
-    supportNote: 'D&D 2014: выбранная характеристика получает помеху только на проверки; спасброски не меняются. Попадания заклинателя добавляют 1к6 некротического урона. Перенос после падения цели до 0 хитов и взаимодействие со «Снятием проклятия» ещё не исполняются.',
-  })
   if (spell.id !== 'resistance') return timedConditionForDnd2014(spell)
   return {
     ...spell,

@@ -131,3 +131,25 @@ test('пламя 3D: два слоя на любое число клеток, п
   assert.equal(small.cellCount, 2)
   small.dispose()
 })
+
+test('разряд и лёд исчезают в свой срок, обычная земля сохраняет след', () => {
+  const mixed = { ...frost, round: 2, cells: [
+    { ...cell(1, 1), surface: 'charged' }, { ...cell(2, 1), surface: 'ice' }, cell(3, 1),
+  ] }
+  const kinds = clock => marks.terrainMarkCells([mixed], clock).map(c => c.kind)
+  assert.deepEqual(kinds(inCombat(3)), ['charged', 'ice', 'frost'])
+  assert.deepEqual(kinds(inCombat(4)), ['ice', 'frost'])
+  assert.deepEqual(kinds(inCombat(5)), ['frost'])
+  assert.deepEqual(kinds(atPeace(601)), ['frost'])
+})
+
+test('рисунок масла, льда и разряда различается и остаётся видимым без анимации', () => {
+  const tones = new Set()
+  for (const kind of ['oil', 'ice', 'charged']) {
+    const context = fakeContext()
+    marks.createTerrainMarksRenderer([{ kind, x: 2, y: 1, seed: .4, burning: false }], { reducedMotion: true })(context, { cellSize: 44 })
+    assert.ok(context.calls.stroke > 0)
+    tones.add([...context.calls.colors][0])
+  }
+  assert.equal(tones.size, 3)
+})

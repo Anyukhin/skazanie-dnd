@@ -737,3 +737,20 @@ fn write_dump() {
         let _ = std::fs::write(path, DUMP.lock().expect("выгрузка").join("\n"));
     }
 }
+
+#[test]
+fn final_blow_at_turn_limit_closes_combat_but_cannot_grant_an_extra_attack() {
+    let mut battle = FIXTURE.runs[16].clone();
+    assert_eq!(battle["campaign"], "AUTONOMY-30");
+    let turns = battle["o"][0]["ok"]["turns"].as_array().unwrap();
+    assert_eq!(turns.last().unwrap()["commands"], json!(["EndCombat"]));
+    let limit = turns.len() - 1;
+    battle["steps"][0]["maxTurns"] = json!(limit);
+    let exact = run_case(&battle);
+    assert_eq!(exact.outcomes[0]["ok"]["turns"], battle["o"][0]["ok"]["turns"]);
+    assert_eq!(exact.outcomes[1]["ok"]["turns"], json!([]));
+    battle["steps"][0]["maxTurns"] = json!(limit - 1);
+    let short = run_case(&battle);
+    assert_eq!(short.outcomes[0]["message"], format!("Autonomous combat exceeded {} turns", limit - 1));
+    assert!(short.outcomes[1]["ok"]["turns"].as_array().is_some_and(|turns| !turns.is_empty()));
+}

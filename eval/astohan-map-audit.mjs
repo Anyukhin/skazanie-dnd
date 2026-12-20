@@ -70,7 +70,12 @@ async function preparePage(page, guest, baseUrl, view) {
   await page.command('Network.setCookie', { name, value: value.join('='), url: baseUrl })
   await page.command('Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: 1, mobile: false })
   await page.command('Page.addScriptToEvaluateOnNewDocument', { source: `
-    localStorage.setItem('skazanie-board-view', ${JSON.stringify(view)});
+    if (${JSON.stringify(view)} === '2d') {
+      const context = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function(type, ...args) {
+        return this.classList.contains('board3d-canvas') && type === 'webgl2' ? null : context.call(this, type, ...args);
+      };
+    }
     localStorage.setItem('skazanie-3d-fps', 'true');
     window.renderFaults = [];
     window.addEventListener('error', event => { if (event.message) window.renderFaults.push(event.message) });

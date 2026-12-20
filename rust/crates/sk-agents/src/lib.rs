@@ -31,6 +31,7 @@ pub mod creative_director;
 pub mod director_agent;
 pub mod free_action_adjudication;
 pub mod free_action_outcomes;
+pub mod grounded_knowledge;
 pub mod hero_hooks;
 pub mod hostile_words;
 // Живая речь рассказчика без модели (Rust-only, включает сервер).
@@ -44,6 +45,8 @@ mod narration_recollection;
 pub mod narrator;
 pub mod npc_controller;
 pub mod npc_social_controller;
+pub mod world_dialogue;
+pub mod subjective_memory;
 pub mod player_request_router;
 pub mod question_answers;
 pub mod scene_architect;

@@ -51,3 +51,47 @@ fn tempest_domain_spells_by_level() {
     let tempest_option = option["subclass_options"].as_array().and_then(|options| options.iter().find(|entry| entry["id"] == json!("tempest"))).cloned();
     assert_eq!(tempest_option.map(|entry| entry["domain_spells"]["always_prepared"].clone()), Some(json!(true)));
 }
+
+#[test]
+fn supplements_keep_first_level_choices_separate_from_phb_grants() {
+    for (class, count, skills) in [
+        ("cleric", 7, ["history", "religion"]),
+        ("sorcerer", 6, ["arcana", "persuasion"]),
+        ("warlock", 6, ["arcana", "history"]),
+    ] {
+        assert_eq!(m::additional_subclasses(class).count(), count);
+        for entry in m::additional_subclasses(class) {
+            let result = m::class_benefits_for(Some(&json!(class)), Some(&json!({"skills":skills, "subclass":entry["label"]})), None);
+            assert_eq!(result["ok"], true, "{result}");
+            assert_eq!(result["subclass"]["id"], entry["id"]);
+            assert_eq!(result["subclass"]["features"], json!([]));
+            assert_eq!(result["domain_spell_ids"].is_array(), class == "cleric");
+            assert_eq!(result["expanded_spell_list"]["1"].is_array(), class == "warlock");
+            if class == "cleric" {
+                assert_eq!(result["domain_spell_ids"].as_array().unwrap().len(), 2);
+                assert_eq!(result["domain_spells_count_against_prepared_limit"], false);
+            }
+            assert!(sk_ruleset::catalog_policy::SUBCLASSES.contains(&entry["id"].as_str().unwrap()));
+        }
+    }
+}
+
+#[test]
+fn ranger_import_limits_races_and_unknown_languages() {
+    let check = |kind: &str, races: &[&str], language: &str, known: &[&str]| {
+        let choices = serde_json::json!({
+            "skills": ["survival", "perception", "stealth"], "natural_explorer": "forest",
+            "favored_enemy": { "type": kind, "races": races, "language": language }
+        });
+        sk_ruleset::character_creation_class_options::validate_class_choices(
+            Some(&serde_json::json!("ranger")), Some(&choices), Some(&serde_json::json!({ "known_languages": known })),
+        )["ok"] == true
+    };
+    assert!(check("humanoids", &["orc", "goblin"], "orc", &[]));
+    assert!(!check("humanoids", &["камни", "столы"], "orc", &[]));
+    assert!(!check("humanoids", &["orc", "goblin"], "celestial", &[]));
+    assert!(!check("humanoids", &["orc", "goblin"], "orc", &["orc"]));
+    assert!(!check("beasts", &[], "celestial", &[]));
+    assert!(check("beasts", &[], "", &[]));
+    assert!(check("dragons", &[], "", &["draconic"]));
+}

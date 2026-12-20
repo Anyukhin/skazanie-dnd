@@ -39,6 +39,7 @@ import {
 
 import { itemCountLabel } from './app-shared'
 import { itemImageFor } from './item-images'
+import { LootItemButton } from './LootItemButton'
 import {
   LOOT_ITEM_TYPE_LABELS,
   LOOT_KIND_LABELS,
@@ -55,6 +56,7 @@ import {
   vanishedLootFrom,
 } from './loot-panel-rules.mjs'
 import type { LootGhost, LootPick, LootTakeState } from './loot-panel-rules.mjs'
+import { useSaleMarks } from './SaleMarksProvider'
 import type { BattleEvent, Enemy, LootContainerCard, LootItemCard, Player } from './types'
 import type { CommandOutcome } from './useGameSession'
 
@@ -177,7 +179,7 @@ export function LootCellMarker({ container, ghost, fallen, selected, onSelect }:
 /** Кнопка «Взять» одной формой: и у живого контейнера, и у опустевшего. */
 function LootTakeButton({ state, suffix = '', onTake }: { state: LootTakeState; suffix?: string; onTake?: () => void }) {
   return <button
-    className={`loot-take tone-${state.tone}`}
+    className={`game-action is-primary is-compact loot-take tone-${state.tone}`}
     type="button"
     disabled={state.disabled}
     title={state.title}
@@ -187,7 +189,7 @@ function LootTakeButton({ state, suffix = '', onTake }: { state: LootTakeState; 
 
 function LootItemArtwork({ item }: { item: LootItemCard }) {
   const image = itemImageFor({ catalog_id: item.catalog_id, type: item.type, image: item.image })
-  return <span className={`loot-item-art${image ? '' : ' neutral'}`} aria-hidden="true">
+  return <span data-rarity={item.rarity} className={`loot-item-art item-rarity-art${image ? '' : ' neutral'}`} aria-hidden="true">
     {image ? <img src={image} alt="" /> : <Boxes size={15} />}
   </span>
 }
@@ -226,6 +228,7 @@ export function LootPanel({
   // Что отряд собирается вынести и кому. Обе величины живут только в браузере:
   // авторитетно решает сервер, здесь они лишь собирают набор до отправки.
   const [picks, setPicks] = useState<LootPickMap>({})
+  const sale = useSaleMarks()
   const [recipientId, setRecipientId] = useState('')
   // Отказ сервера показывается на той карточке, где нажали, и не трогает выбор:
   // «взять» либо прошло целиком, либо не прошло вовсе.
@@ -247,10 +250,7 @@ export function LootPanel({
     const bounded = Math.max(0, Math.min(item.quantity, Math.floor(Number(quantity) || 0)))
     setPicks((current) => ({ ...current, [lootPickKey(containerId, item.item_instance_id)]: bounded }))
   }
-  const togglePick = (containerId: string, item: LootItemCard) => {
-    const key = lootPickKey(containerId, item.item_instance_id)
-    setPicks((current) => ({ ...current, [key]: current[key] > 0 ? 0 : item.quantity }))
-  }
+  const submitting = useRef(false)
   const selectWhole = (container: LootContainerCard, everything: boolean) => {
     setPicks((current) => ({
       ...current,
@@ -260,13 +260,20 @@ export function LootPanel({
       ])),
     }))
   }
-  const take = async (container: LootContainerCard, chosen: readonly LootPick[]) => {
+  const take = async (container: LootContainerCard, chosen: readonly LootPick[], forSale = false) => {
     const lines = chosen.map((pick) => ({ item_instance_id: pick.item.item_instance_id, quantity: pick.quantity }))
-    if (!lines.length) return
+    if (!lines.length || submitting.current) return
     // Набор уезжает одной командой: сервер возьмёт его целиком или откажет
     // целиком, и частично взятого набора не существует.
-    const outcome = await onLoot(container.id, lines, combatActive ? undefined : recipientId || undefined)
+    submitting.current = true
+    let outcome: CommandOutcome
+    try {
+      outcome = await onLoot(container.id, lines, combatActive ? undefined : recipientId || undefined)
+    } catch {
+      outcome = {ok:false,error:'Ответ не получен. Проверьте содержимое перед повтором.'}
+    } finally { submitting.current = false }
     if (outcome.ok) {
+      if (forSale) sale?.picked(outcome.lootInventory, chosen)
       setRefusals((current) => {
         if (!current[container.id]) return current
         const next = { ...current }
@@ -306,7 +313,7 @@ export function LootPanel({
       // видимости у панели нет.
       const cell = lootCellLabel(container)
       const distanceFeet = lootDistanceFeet(container)
-      const button = lootTakeButtonState({
+      const takeState = {
         canAct,
         busy,
         narrating,
@@ -315,9 +322,17 @@ export function LootPanel({
         reachFeet,
         actionCost: container.action_cost ?? actionCost,
         actionSpent,
-        overloaded: forecast.overloaded,
-        chosenCount: chosen.length,
-      })
+      }
+      const button = lootTakeButtonState({...takeState,overloaded:forecast.overloaded,chosenCount:chosen.length})
+      function takeOne(item:LootItemCard) {
+        const one=[{item,quantity:1}]
+        const check = lootTakeButtonState({...takeState,overloaded:lootWeightForecast(recipient,lootPickedWeight(one)).overloaded,chosenCount:1})
+        if (check.disabled) {
+          setRefusals(prev=>({...prev,[container.id]:check.title}))
+          return
+        }
+        void take(container,one)
+      }
       // Выбор запирается только тем, что мешает нажать вообще: очередь, занятость
       // и недосягаемость. «Ничего не отмечено» и «не унесёт» запирать нельзя —
       // именно набор и правят, чтобы выйти из этих двух состояний.
@@ -350,11 +365,11 @@ export function LootPanel({
         {container.can_inspect && <>
           <ul className="loot-items">
             {picked.map(({ item, quantity }) => <li key={item.item_instance_id} className={quantity > 0 ? 'picked' : ''}>
-              <button
-                type="button"
-                disabled={picksLocked}
+              <LootItemButton
+                disabled={picksLocked} available={item.quantity} quantity={quantity}
                 title={[item.description || item.name, item.requires_attunement ? 'Требует настройки' : '', lootPriceLabel(item.base_price_cp)].filter(Boolean).join(' · ')}
-                onClick={() => togglePick(container.id, item)}
+                select={n=>setPick(container.id,item,n)}
+                takeOne={()=>takeOne(item)}
               >
                 <LootItemArtwork item={item} />
                 <span className="loot-item-info">
@@ -367,7 +382,7 @@ export function LootPanel({
                   </small>
                 </span>
                 {item.rarity ? <i className={`rarity ${item.rarity.replace(/\s+/gu, '-')}`}>{item.rarity}</i> : null}
-              </button>
+              </LootItemButton>
               {item.quantity > 1 && <input
                 type="number"
                 min={0}
@@ -405,11 +420,15 @@ export function LootPanel({
             </select>
           </label>}
           {container.can_inspect && <button
+            className="game-action is-compact"
             type="button"
             disabled={picksLocked || !(container.items ?? []).length}
             title={everythingChosen ? 'Снять весь выбор' : 'Отметить всё содержимое'}
             onClick={() => selectWhole(container, !everythingChosen)}
           >{everythingChosen ? 'Снять выбор' : 'Выбрать всё'}</button>}
+          {sale && recipient?.id === actorId && container.can_inspect && <button type="button"
+            className="game-action is-compact" disabled={button.disabled} title={button.title}
+            onClick={() => void take(container, chosen, true)}>Взять на продажу</button>}
           <LootTakeButton
             state={button}
             suffix={button.tone === 'ready' || button.tone === 'action' ? ` · ${chosenWeight} фнт` : ''}

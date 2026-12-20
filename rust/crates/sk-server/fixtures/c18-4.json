@@ -10412,9 +10412,9 @@
           "theme": "beasts",
           "difficulty": "medium"
         },
-        "state_version": 78,
+        "state_version": 84,
         "admin_commands": 0,
-        "state.state_version": 78,
+        "state.state_version": 84,
         "state.adventure.chapter": 1,
         "state.scene.location": "Курган",
         "state.scene.objective": "Продолжить квест «Решить, куда идти»",
@@ -10478,7 +10478,7 @@
       "status": 200,
       "body_norm": {
         "version": 2,
-        "state.state_version": 78,
+        "state.state_version": 84,
         "state.agentInteraction": null,
         "state.messages[].id": [],
         "state.messages[].speaker": [],
@@ -10517,9 +10517,9 @@
           "theme": "beasts",
           "difficulty": "medium"
         },
-        "state_version": 78,
+        "state_version": 84,
         "admin_commands": 0,
-        "state.state_version": 78,
+        "state.state_version": 84,
         "state.adventure.chapter": 1,
         "state.scene.location": "Курган",
         "state.scene.objective": "Продолжить квест «Решить, куда идти»",
@@ -12333,8 +12333,8 @@
           "Рассказчик"
         ],
         "state.messages[].text": [
-          "<encounter-end>: исход подтверждён.",
-          "Исход встречи подтверждён сервером: исход подтверждён. Встреча завершилась: исход подтверждён. Отряд обсуждает: Продолжить путь."
+          "<encounter-end>: отряд оторвался от преследователей.",
+          "Исход встречи подтверждён сервером: отряд оторвался от преследователей. Встреча завершилась: отряд оторвался от преследователей. Отряд обсуждает: Продолжить путь."
         ]
       },
       "pick": [

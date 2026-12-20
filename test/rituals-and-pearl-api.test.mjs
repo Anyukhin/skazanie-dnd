@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { createCampaignState, materializeCatalogItem, scenarioLocationId } from './kit/fixtures.mjs'
+import { createCampaignState, materializeCatalogItem, scenarioLocationId, serverCall } from './kit/fixtures.mjs'
 import { addPlayer, createCampaign, expectStatus, sendCommand, setupAdmin, startTestServer } from './kit/http.mjs'
 import { readJournal } from './kit/journal.mjs'
 import { runnerTimeout } from './shared-runner-timeout.mjs'
@@ -36,6 +36,19 @@ async function setup(t, code, players) {
   const room = async () => { const body = expectStatus(await admin.get(`/api/rooms/${code}`)); return body.state ?? body }
   return { server, admin, clients, say, room, state }
 }
+
+test('карточки волшебника 2014 объясняют ритуал без ячейки и возврат жемчужины', async () => {
+  const { spells } = await serverCall('characterChoiceOptions', { characterClass: 'wizard', level: 3 }, 'dnd_5e_2014')
+  for (const id of ['detect-magic', 'comprehend-languages', 'identify']) {
+    const spell = spells.find((card) => card.id === id)
+    assert.equal(spell?.ritual, true, id)
+    assert.match(spell.supportNote, /ритуал.*без (?:расхода )?ячейки/iu, id)
+    if (id === 'identify') {
+      assert.match(spell.supportNote, /жемчужин.*100 зм.*не расходуется/iu)
+      assert.match(spell.supportNote, /11 минут/u)
+    }
+  }
+})
 
 test('волшебник покупает жемчужину в Штормберге, «Опознание» её не тратит, ритуал не тратит ячейку и идёт на 10 минут дольше', { timeout: runnerTimeout(180_000) }, async (t) => {
   const code = 'RITUAL-PEARL'
@@ -74,6 +87,10 @@ test('волшебник покупает жемчужину в Штормбер
   const before = slots(owned, WIZARD)
   const identify = await say(WIZARD, 'Творю Опознание над кольцом защиты', 'identify-1')
   assert.ok(types(identify).includes('SpellCast'), `${identify.narration} ${JSON.stringify(types(identify))}`)
+  const identification = ofType(identify, 'SpellCast')[0]
+  assert.equal(identification.visibility, 'specific_player')
+  assert.equal(identification.payload.identification.subject, 'item')
+  assert.equal(identification.payload.identification.item.id, 'mira-ring')
   assert.ok(!types(identify).includes('ItemConsumed'), JSON.stringify(types(identify)))
   assert.match(String(identify.narration), /«Кольцо защиты» — магическая вещь/u)
   const identified = await room()

@@ -1,4 +1,4 @@
-import type { Player } from './types'
+import type { CatalogPolicy, Player } from './types'
 import { DND_CLASS_OPTIONS, playerClassKey, subclassOptionsFor } from './combat-actions'
 import { classSkillRulesFor, featureChoiceGroupsFor } from './character-progression'
 import { fallbackCombatSpells, spellSelectionRules } from './combat-spells'
@@ -40,6 +40,40 @@ export type RandomAdvancementCommand =
 
 type Random = () => number
 
+// Только для старых комнат 2014 без серверных списков. Сохраняем сделанные
+// вручную выборы. В новых комнатах генератор получает те же списки, что редактор.
+const PHB_SUBCLASSES = new Set([
+  'barbarian-put-berserka', 'barbarian-put-totemnogo-voina',
+  'bard-kollegiya-doblesti', 'bard-kollegiya-znaniy',
+  'cleric-domen-buri', 'cleric-domen-voyny', 'cleric-domen-zhizni', 'cleric-domen-znaniy',
+  'cleric-domen-obmana', 'cleric-domen-prirody', 'cleric-domen-sveta',
+  'druid-krug-zemli', 'druid-krug-luny',
+  'fighter-master-boevyh-iskusstv', 'fighter-misticheskiy-rytsar', 'fighter-chempion',
+  'monk-put-otkrytoy-ladoni', 'monk-put-teni', 'monk-put-chetyreh-stihiy',
+  'paladin-klyatva-predannosti', 'paladin-klyatva-drevnih', 'paladin-klyatva-mesti',
+  'ranger-ohotnik', 'ranger-povelitel-zverey',
+  'rogue-vor', 'rogue-ubiytsa', 'rogue-misticheskiy-lovkach',
+  'sorcerer-nasledie-drakoney-krovi', 'sorcerer-dikaya-magiya',
+  'warlock-arhifeya', 'warlock-ischadie', 'warlock-velikiy-drevniy',
+  'wizard-shkola-voploscheniya', 'wizard-shkola-vyzova', 'wizard-shkola-illyuzii', 'wizard-shkola-nekromantii',
+  'wizard-shkola-ograzhdeniya', 'wizard-shkola-ocharovaniya', 'wizard-shkola-preobrazovaniya', 'wizard-shkola-proritsaniya',
+])
+
+const PHB_FEATURES = new Set([
+  'fighting-style-defense', 'fighting-style-dueling', 'fighting-style-great-weapon', 'fighting-style-protection',
+  'fighting-style-two-weapon', 'fighting-style-archery',
+  'trip-attack', 'menacing-attack', 'disarming-attack', 'distracting-strike', 'goading-attack', 'lunging-attack',
+  'maneuvering-attack', 'pushing-attack', 'sweeping-attack', 'precision-attack', 'feinting-attack', 'rally', 'parry', 'riposte', 'evasive-footwork',
+  'careful-spell', 'distant-spell', 'empowered-spell', 'extended-spell', 'heightened-spell', 'quickened-spell', 'subtle-spell', 'twinned-spell',
+  'agonizing-blast', 'repelling-blast', 'eldritch-spear', 'armor-of-shadows', 'beguiling-influence', 'devils-sight',
+  'pact-tome', 'pact-blade', 'pact-chain',
+])
+
+const PHB_SPELL_CLASS: Record<string, string> = {
+  bard: 'бард', cleric: 'жрец', druid: 'друид', paladin: 'паладин', ranger: 'следопыт',
+  sorcerer: 'чародей', warlock: 'колдун', wizard: 'волшебник',
+}
+
 function shuffled<T>(list: readonly T[], random: Random): T[] {
   const copy = [...list]
   for (let index = copy.length - 1; index > 0; index -= 1) {
@@ -69,13 +103,14 @@ function abilityScoreChoice(player: Player, classKey: string): string[] | null {
 }
 
 /** Выборы текущего уровня: подкласс, навыки, умения класса, улучшение характеристик. */
-function choicesCommand(player: Player, random: Random): RandomAdvancementCommand | null {
+function choicesCommand(player: Player, random: Random, legacyPhb: boolean, policy?: CatalogPolicy): RandomAdvancementCommand | null {
   const classKey = playerClassKey(player) ?? ''
   const level = Math.max(1, Number(player.level) || 1)
   const classOption = DND_CLASS_OPTIONS.find((entry) => entry.key === classKey)
   let subclass = String(player.subclass ?? '')
-  if (!subclass && classOption && level >= classOption.subclassLevel) {
-    subclass = shuffled(subclassOptionsFor(player), random)[0]?.name ?? ''
+  if (!subclass && classOption && level >= (player.subclassCatalogVersion === 'phb-2024-v1' ? 3 : classOption.subclassLevel)) {
+    const options = subclassOptionsFor(player, policy).filter((entry) => !legacyPhb || PHB_SUBCLASSES.has(entry.id))
+    subclass = shuffled(options, random)[0]?.name ?? ''
   }
   const candidate: Player = { ...player, subclass: subclass || undefined }
 
@@ -89,9 +124,10 @@ function choicesCommand(player: Player, random: Random): RandomAdvancementComman
   if (skillRule) skills = skills.slice(0, skillRule.choiceCount)
 
   const current = new Set(player.selectedFeatureIds ?? [])
-  const features = featureChoiceGroupsFor(candidate).flatMap((group) => {
+  const features = featureChoiceGroupsFor(candidate, policy).flatMap((group) => {
     const kept = group.options.filter((option) => current.has(option.id)).slice(0, group.choiceCount)
-    const fresh = shuffled(group.options.filter((option) => !kept.includes(option) && (option.minimumLevel ?? 1) <= level), random)
+    const fresh = shuffled(group.options.filter((option) => !kept.includes(option)
+      && (option.minimumLevel ?? 1) <= level && (!legacyPhb || PHB_FEATURES.has(option.id))), random)
     const chosen = new Set([...kept, ...fresh].slice(0, group.choiceCount).map((option) => option.id))
     // Порядок каталога — как у сервера (`normalized_selected_feature_ids`).
     return group.options.filter((option) => chosen.has(option.id)).map((option) => option.id)
@@ -121,11 +157,25 @@ function choicesCommand(player: Player, random: Random): RandomAdvancementComman
  * (`verified`, затем `partial`): случайный заклинатель не должен получить
  * книгу из одних заблокированных карточек.
  */
-function spellsCommand(player: Player, rulesetId: string, random: Random): RandomAdvancementCommand | null {
-  const rules = spellSelectionRules(player)
+function spellsCommand(player: Player, rulesetId: string, random: Random, policy?: CatalogPolicy): RandomAdvancementCommand | null {
+  const rules = spellSelectionRules(player, rulesetId)
   if (!rules) return null
-  const available = fallbackCombatSpells(player, rulesetId)
+  const existing = new Set([...(player.knownSpellIds ?? []), ...(player.preparedSpellIds ?? [])])
+  const expanded = player.creationBenefits?.expanded_spells
+  const available = fallbackCombatSpells(player, rulesetId, policy).filter((spell) => {
+    // Уровень Тайн магии может одновременно открыть обычный заговор барда.
+    // Случайные Тайны выбираем из заклинаний с кругом, а уже взятые сохраняем.
+    if (policy) return !rules.secrets || spell.level > 0 || existing.has(spell.id) || policy.class_spell_ids.bard?.includes(spell.id)
+    if (rulesetId !== 'dnd_5e_2014' || existing.has(spell.id) || rules.schools) return true
+    // У некоторых заклинаний самой PHB список классов расширен поздними
+    // книгами. В исходных данных такие классы идут с пометкой «(TCE)».
+    const { sourceBooks, sourceClasses } = spell
+    return sourceBooks?.some((book) => book.toLowerCase() === "player's handbook")
+      && (sourceClasses?.includes(PHB_SPELL_CLASS[rules.classKey]) || (Array.isArray(expanded) && expanded.includes(spell.id))
+        || (spell.level > 0 && rules.secrets?.pending.some((cap) => spell.level <= cap)))
+  })
   const byId = new Map(available.map((spell) => [spell.id, spell]))
+  const bardSpell = (id: string) => policy ? policy.class_spell_ids.bard?.includes(id) : byId.get(id)?.sourceClasses?.includes('бард')
   const rank = (id: string) => {
     const support = byId.get(id)?.mechanicsSupport
     return support === 'verified' ? 0 : support === 'partial' ? 1 : 2
@@ -136,6 +186,10 @@ function spellsCommand(player: Player, rulesetId: string, random: Random): Rando
   const levelOf = (id: string) => byId.get(id)?.level ?? 0
 
   const cantrips = known.filter((id) => levelOf(id) === 0).slice(0, rules.cantrips)
+  if (rules.classKey === 'rogue' && !cantrips.includes('mage-hand')) {
+    if (!byId.has('mage-hand')) throw new Error('В каталоге нет обязательного заговора «Волшебная рука». Откройте создание героя заново.')
+    cantrips.push('mage-hand')
+  }
   const nextCantrips = [...cantrips, ...pick(available.filter((spell) => spell.level === 0 && !cantrips.includes(spell.id)).map((spell) => spell.id), rules.cantrips - cantrips.length)]
 
   // Тайный арканум колдуна (6-й круг) — не известное заклинание.
@@ -150,7 +204,24 @@ function spellsCommand(player: Player, rulesetId: string, random: Random): Rando
   const pickLeveled = (pool: string[], count: number) => shuffled(pool, random)
     .sort((left, right) => Number(rank(left) === 2) - Number(rank(right) === 2) || levelOf(right) - levelOf(left) || rank(left) - rank(right))
     .slice(0, Math.max(0, count))
-  const nextLeveled = [...keptLeveled, ...pickLeveled(leveledPool.filter((id) => !keptLeveled.includes(id)), knownTarget - keptLeveled.length)]
+  const inSchool = (id: string) => !rules.schools || rules.schools.includes(byId.get(id)?.school ?? '')
+  let free = (rules.unrestricted ?? 0) - keptLeveled.filter((id) => !inSchool(id)).length
+  const ordered = pickLeveled(leveledPool.filter((id) => !keptLeveled.includes(id)), leveledPool.length)
+  const nextLeveled = [...keptLeveled]
+  for (const cap of rules.secrets?.pending ?? []) {
+    if (nextLeveled.length >= knownTarget) break
+    const secret = ordered.find((id) => !nextLeveled.includes(id) && levelOf(id) <= cap && !bardSpell(id) && rank(id) < 2)
+    if (secret) nextLeveled.push(secret)
+  }
+  for (const id of ordered) {
+    if (nextLeveled.length >= knownTarget) break
+    if (rules.secrets && !bardSpell(id)) continue
+    if (!inSchool(id)) {
+      if (free <= 0) continue
+      free -= 1
+    }
+    nextLeveled.push(id)
+  }
   const nextKnown = [...nextCantrips, ...nextLeveled]
 
   const preparePool = rules.mode === 'prepared' ? leveledPool : rules.mode === 'spellbook' ? nextLeveled : []
@@ -167,10 +238,10 @@ function spellsCommand(player: Player, rulesetId: string, random: Random): Rando
  * строится по свежему листу, поэтому повтор после сбоя продолжает с того
  * места, где подготовка остановилась.
  */
-export function nextRandomAdvancementCommand(player: Player, targetLevel: number, rulesetId = 'srd_5_2_1', random: Random = Math.random): RandomAdvancementCommand | null {
-  const choices = choicesCommand(player, random)
+export function nextRandomAdvancementCommand(player: Player, targetLevel: number, rulesetId = 'srd_5_2_1', random: Random = Math.random, policy?: CatalogPolicy): RandomAdvancementCommand | null {
+  const choices = choicesCommand(player, random, !policy && rulesetId === 'dnd_5e_2014', policy)
   if (choices) return choices
-  const spells = spellsCommand(player, rulesetId, random)
+  const spells = spellsCommand(player, rulesetId, random, policy)
   if (spells) return spells
   const level = Math.max(1, Number(player.level) || 1)
   if (player.characterSetupStage === 'leveling' && level < targetLevel) return { command_type: 'LevelUp', actor_id: player.id, expected_level: level }

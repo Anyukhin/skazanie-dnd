@@ -3,8 +3,8 @@
 //!
 //! Событие применяется к состоянию той же JSON-формы, что в JS. Порядок, как в
 //! JS: замена состояния (`LegacyStateImported`, `CampaignRewound`) до
-//! `switch`; ветка события по таблице меток (`table.rs`, 190 меток), а у
-//! событий Rust без метки JS — своя (`free_action.rs`); общие
+//! `switch`; ветка события по общей таблице меток (`table.rs`) либо
+//! отдельному обработчику Rust (например, `free_action.rs`); общие
 //! шаги — память карты сцены, реестры-выводы из журнала (`registries.rs`),
 //! версия состояния и тактический ход.
 //!
@@ -54,7 +54,7 @@ fn handler(event_type: &str) -> Option<Handler> {
 
 /// Метки `switch` JS в порядке `case` (190).
 pub fn js_reducer_labels() -> impl Iterator<Item = &'static str> {
-    table::BRANCHES.iter().map(|(label, _)| *label)
+    table::BRANCHES.iter().map(|(label, _)| *label).filter(|label| !table::RUST_ONLY_LABELS.contains(label))
 }
 
 /// Типы событий, чьи ветки ещё не перенесены (метки `switch` и замена
@@ -85,22 +85,96 @@ pub fn apply_event(state: &mut Value, event: &Event) {
 /// каждом событии. Отказ перенесённого реестра (где JS бросает) сообщается и
 /// обрывает общие шаги после него.
 pub fn apply_event_checked(state: &mut Value, event: &Event) -> Reduced {
+    crate::witnesses::reduce(state, event);
     if let Some(replaced) = world::replace_state(state, event) {
         return replaced;
     }
+    if matches!(event.event_type.as_str(), "MerchantPurchaseCompleted" | "MerchantSaleCompleted" | "MerchantBargainResolved") {
+        let opening = &event.payload["merchant_opening"];
+        let shop = &opening["merchant"];
+        if opening["version"] == 1 && shop["id"].is_string() && shop["id"] == event.payload["merchant_id"] {
+            let merchants = sk_core::js::array_mut(state, "merchants");
+            if !merchants.iter().any(|entry| entry["id"] == shop["id"]) {
+                merchants.push(shop.clone());
+            }
+        }
+    }
+    crate::bestiary::observe(state, event);
+    let burning = scene::burning_objects(state,event);
     let branch = match handler(&event.event_type) {
         Some(apply) => apply(state, event),
+        None if matches!(event.event_type.as_str(), crate::spells::illusions::CREATED | crate::spells::illusions::CHANGED | crate::spells::illusions::EXAMINED) => {
+            crate::spells::illusions::apply(state, event);
+            Ok(())
+        }
         // События Rust без метки JS: своя ветка, если она есть.
+        None if matches!(event.event_type.as_str(), "WorldConversationRecorded" | "MemoryDescriptionStarted" | "MemoryDescriptionEnded" | "MemoryModified" | "MemoryRestored") => {
+            crate::spells::modify_memory::apply(state, event);
+            Ok(())
+        }
+        None if event.event_type == "ResidentDamaged" => { crate::geometry::stormberg::residents::vitals::apply(state,event); Ok(()) }
+        None if matches!(event.event_type.as_str(), crate::resolve::world_assault::START | crate::resolve::world_assault::FINISH) => {
+            crate::resolve::world_assault::apply(state, event);
+            Ok(())
+        }
+        None if matches!(event.event_type.as_str(), crate::resolve::road_fight::START | crate::resolve::road_fight::FINISH) => crate::resolve::road_fight::apply(state, event),
+        None if event.event_type == crate::resolve::road_events::EVENT => {
+            crate::resolve::road_events::apply(state, event);
+            Ok(())
+        }
+        None if event.event_type == crate::resolve::city_jobs::EVENT => {
+            crate::resolve::city_jobs::apply(state, event);
+            Ok(())
+        }
+        None if event.event_type == crate::resolve::alarm::EVENT => crate::resolve::alarm::apply(state, event),
+        None if matches!(event.event_type.as_str(), crate::resolve::bandit_camp::ENTER | crate::resolve::bandit_camp::LEAVE) => crate::resolve::bandit_camp::apply(state, event),
+        None if event.event_type == crate::resolve::spell::minds::EVENT => { crate::resolve::spell::minds::apply(state,event); Ok(()) }
+        None if event.event_type == crate::resolve::fountain::EVENT => {
+            crate::resolve::fountain::apply(state, event);
+            Ok(())
+        }
+        None if matches!(event.event_type.as_str(), crate::resolve::errands::EVENT | crate::resolve::errands::ENTRY_EVENT) => {
+            crate::resolve::errands::apply(state, event);
+            Ok(())
+        }
+        None if event.event_type == "CrownCustodyChanged" => turns::crown_custody_changed(state, event),
+        None if event.event_type == sk_society::law_and_order::JUSTICE_EVENT => {
+            if event.payload["schema_version"] == 1
+                && event.payload["policy_id"] == sk_society::law_and_order::JUSTICE_POLICY_ID
+                && event.payload["actor_id"].as_str() == event.actor_id.as_deref()
+                && event.payload["success"] == true
+                && matches!(event.payload["resolution"].as_str(), Some("fine" | "bribe"))
+            {
+                social::set_hero_currency(state, event);
+            }
+            Ok(())
+        }
+        None if event.event_type == "ActorWalkAdjusted" => scene::actor_walk_adjusted(state, event),
         None if event.event_type == crate::terrain_marks::EVENT_TYPE => {
             crate::terrain_marks::apply_marked(state, event);
             Ok(())
         }
+        None if crate::bestiary::private_event(&event.event_type) => crate::bestiary::apply(state, event),
         None if event.event_type == crate::custom_images::EVENT_TYPE => {
             crate::custom_images::apply_set(state, event);
             Ok(())
         }
+        None if event.event_type == crate::scenario_map::EVENT_TYPE => {
+            crate::scenario_map::apply_revealed(state, event);
+            Ok(())
+        }
         None => free_action::handler(&event.event_type).map_or(Ok(()), |apply| apply(state, event)),
     };
+    match event.event_type.as_str() {
+        "TurnStarted" if state["world_assault"].is_object() => crate::resolve::world_assault::spend_opening(state, event),
+        "EncounterCreated" if state["road_fight"].is_object() => crate::resolve::road_fight::restore_enemy_points(state),
+        "ActorMoved" | "NpcMoved" => crate::geometry::walk::center_obstructed(state, false),
+        "DoorStateChanged" | "DoorBarricaded" => crate::geometry::walk::center_obstructed(state, true),
+        _ => {}
+    }
+    if !burning.is_empty() { scene::finish_object_fires(state,&burning)?; }
+    crate::resolve::seating::apply(state, event);
+    crate::resolve::world_turns::apply(state, event);
     crate::scene_maps::remember_current_scene_map(state);
     let event_json = serde_json::to_value(event).unwrap_or(Value::Null);
     if let Err(error) = registries::apply_registries(state, &event_json) {
@@ -118,6 +192,7 @@ pub fn apply_event_checked(state: &mut Value, event: &Event) -> Reduced {
         .unwrap_or_else(|| sk_core::game::state_version(state) + 1);
     state["state_version"] = Value::from(next_version);
     crate::turn_economy::synchronize_tactical_turn(state);
+    crate::geometry::stormberg::residents::conversation::apply(state, event);
     branch
 }
 
@@ -157,8 +232,13 @@ mod tests {
     fn table_has_every_js_label_once() {
         let labels: Vec<&str> = js_reducer_labels().collect();
         assert_eq!(labels.len(), 190);
-        let unique: std::collections::HashSet<&str> = labels.iter().copied().collect();
-        assert_eq!(unique.len(), labels.len(), "метки не повторяются");
+        let all: std::collections::HashSet<&str> = table::BRANCHES.iter().map(|(label, _)| *label).collect();
+        assert_eq!(all.len(), table::BRANCHES.len(), "метки общей таблицы не повторяются");
+        assert_eq!(all.len(), labels.len() + table::RUST_ONLY_LABELS.len());
+        for &label in table::RUST_ONLY_LABELS {
+            assert!(handler(label).is_some(), "нет обработчика Rust для {label}");
+            assert!(!labels.contains(&label), "{label} попал в контракт JS");
+        }
         assert!(labels.contains(&"MerchantEconomyClockAdvanced"));
         for kind in unported_event_types() {
             assert!(labels.contains(&kind) || matches!(kind, "LegacyStateImported" | "CampaignRewound"), "{kind} — метка JS");

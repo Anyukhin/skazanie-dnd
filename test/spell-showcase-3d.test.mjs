@@ -48,7 +48,8 @@ test('у пяти образцовых заклинаний свой эффек�
     const effect = board3d.createSpellEffect3D(cue(spellId), actors, board)
     assert.ok(effect, spellId)
     assert.equal(effect.group.userData.showcase, spellId)
-    assert.notEqual(effect.group.userData.astohanPrimary, true, `${spellId}: без слоя штампов`)
+    assert.equal(effect.group.userData.astohanPrimary === true, spellId === 'magic-missile',
+      `${spellId}: у объёмных стрел нет второго залпа на полу`)
     assert.ok(Array.isArray(effect.group.userData.lights), `${spellId}: контракт света`)
     effect.dispose()
   }

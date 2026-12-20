@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Compass, Map, MapPin, Navigation, Sparkles, X } from 'lucide-react'
 import type { GameState, WorldMapLocation } from './types'
-import { KIND_LABELS, currentWorldLocation, neighboringDestinations, travelProposalText, type TravelDestination } from './world-travel'
-import { CombatIcon } from './CombatIcon'
+import { ARRIVAL_WARNING, KIND_LABELS, currentWorldLocation, neighboringDestinations, travelProposalText, type TravelDestination } from './world-travel'
+import { FateDialog } from './FateDialog'
 import { sceneChapter } from './scene-chapter'
 
 /**
@@ -31,50 +31,43 @@ export function LeaveLocationPicker({ state, busy, onTravel, onNarratorDecides, 
   onTravel: (action: string) => void
   /** Прежний путь — уйти, не называя места. */
   onNarratorDecides: () => void
-  onOpenWorldMap: () => void
+  onOpenWorldMap?: () => void
   onClose: () => void
 }) {
   const current = currentWorldLocation(state)
   const destinations = travelDestinationsFor(state)
   const from = state.scene.location || state.scene.title
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose() }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
-  const choose = (destination: TravelDestination) => {
-    if (!current || busy) return
-    onTravel(travelProposalText(current, destination.location, destination.routeNames))
-  }
-  return <section className="leave-location-picker" role="dialog" aria-label="Куда отправиться">
-    <header>
-      <CombatIcon id="group-vote" kind="action" size={16} compact />
-      <span><small>Решение группы</small><strong>Куда отправиться из «{from}»?</strong></span>
-      <button type="button" className="icon-button" onClick={onClose} aria-label="Закрыть выбор пути"><X size={15} /></button>
-    </header>
+  const [picked, setPicked] = useState(destinations[0]?.location.id)
+  const selected = destinations.find(destination => destination.location.id === picked)
+  return <FateDialog scene="road" title="Куда отправиться" onCancel={onClose}>
+    <h1>Куда отправиться?</h1>
+    <p>Сейчас отряд в локации «{from}».</p>
     {destinations.length > 0
-      ? <ul className="leave-location-destinations">
-        {destinations.map((destination) => <li key={destination.location.id}>
-          <button type="button" disabled={busy} onClick={() => choose(destination)} title={`Путь: ${destination.routeNames.join(' → ')}`}>
-            <DestinationIcon kind={destination.location.kind} />
-            <span>
-              <strong>{destination.location.name}</strong>
-              <small>{KIND_LABELS[destination.location.kind]} · ≈ {destination.days} дн. · опасность {destination.danger}{destination.location.visited ? ' · посещено' : ''}</small>
-            </span>
+      ? <ul className="fate-roads">
+        {destinations.map(({ location, danger }) => <li key={location.id}>
+          <button type="button" disabled={busy} aria-pressed={selected?.location.id === location.id}
+            onClick={() => setPicked(location.id)}>
+            <DestinationIcon kind={location.kind} />
+            <span>{location.name}<small>{KIND_LABELS[location.kind]}{location.visited ? ' · посещено' : ''}</small></span>
+            <small>Опасность {danger}</small>
           </button>
         </li>)}
       </ul>
-      : <p className="leave-location-empty">Из этого места ещё не известно ни одной дороги. Рассказчик найдёт путь сам.</p>}
+      : <p>Из этого места ещё не известно ни одной дороги. Путь может выбрать Рассказчик.</p>}
+    <p>{ARRIVAL_WARNING}</p>
     <footer>
-      <button type="button" className="leave-location-narrator" disabled={busy} onClick={onNarratorDecides}>
-        <Sparkles size={15} /><span><strong>Куда глаза глядят</strong><small>Пусть Рассказчик решит, что за поворотом</small></span>
-      </button>
-      {state.worldMap && <button type="button" className="leave-location-world-map" disabled={busy} onClick={onOpenWorldMap}>
-        <Map size={15} /><span><strong>Глобальная карта</strong><small>Выбрать путь на карте мира</small></span>
+      {destinations.length > 0 && <button className="game-action is-primary" disabled={busy || !current || !selected}
+        onClick={() => { if (!busy && current && selected) onTravel(travelProposalText(current, selected.location, selected.routeNames)) }}>
+        <Compass size={17} />Предложить путь отряду
       </button>}
+      <button className="fate-quiet" onClick={onClose}>Остаться</button>
     </footer>
-    <small className="leave-location-note">Переход начнётся после решения группы: за одного героя оно принимается сразу.</small>
-  </section>
+    <small>Группа решает вместе. Если вы один, путь начнётся сразу.</small>
+    <footer>
+      <button className="game-action" disabled={busy} onClick={onNarratorDecides}><Sparkles size={16} />Пусть решит Рассказчик</button>
+      {state.worldMap && onOpenWorldMap && <button className="game-action" disabled={busy} onClick={onOpenWorldMap}><Map size={16} />Глобальная карта</button>}
+    </footer>
+  </FateDialog>
 }
 
 function DestinationIcon({ kind }: { kind: WorldMapLocation['kind'] }) {
@@ -90,6 +83,7 @@ export type SceneTransitionNotice = {
   title: string
   location: string
   from: string
+  minutes?: number
   kind?: WorldMapLocation['kind']
 }
 
@@ -104,8 +98,12 @@ export function sceneTransitionNotice(previous: GameState | null, next: GameStat
   if (!previousKey || !nextKey || previousKey === nextKey) return null
   const location = next.worldMap?.locations.find((candidate) => candidate.id === next.scene.location_id)
     ?? next.worldMap?.locations.find((candidate) => candidate.name === next.scene.location)
+  const travel = next.autonomy?.travel_history?.at(-1)
+  const minutes = travel && travel.travel_id !== previous.autonomy?.travel_history?.at(-1)?.travel_id
+    && travel.from === previous.scene.location && travel.to === next.scene.location ? travel.duration_minutes : undefined
   return {
     key: `${next.sessionCode}:${nextKey}:${next.adventure?.chapter ?? 0}`,
+    minutes,
     chapter: next.adventure?.chapter ?? 0,
     title: next.scene.title,
     location: next.scene.location,
@@ -132,6 +130,6 @@ export function SceneTransitionBanner({ notice, onClose }: { notice: SceneTransi
     <small>{chapter > 0 ? `Глава ${chapter} · ` : ''}Новая локация{notice.kind ? ` · ${KIND_LABELS[notice.kind]}` : ''}</small>
     <strong>{notice.location}</strong>
     {subtitle && subtitle !== notice.location && <em>{subtitle}</em>}
-    <span><MapPin size={13} />из «{notice.from}»</span>
+    <span><MapPin size={13} />из «{notice.from}»{notice.minutes != null && ` · ${notice.minutes} мин. в пути`}</span>
   </section>
 }

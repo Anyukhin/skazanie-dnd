@@ -371,6 +371,18 @@ fn build_enemies(validated: &Validated, variant: &Variant, counts: &[usize], pro
     Ok(enemies)
 }
 
+/// Подмога использует те же листы и снаряжение, что и исходная встреча.
+pub fn reinforcements(ruleset: &str, id: &str, forbidden: &[String], seed: &str, count: usize) -> Result<Vec<Value>, AssembleFailure> {
+    let variant = parse_variant(ruleset, &json!({"creatures":[{"id":id}]}), forbidden, f64::MAX);
+    let creature = &variant.creatures[0];
+    if !creature.available || count > ENCOUNTER_ASSEMBLER_LIMITS.maximum_creatures {
+        return Err(failure("Подмога недоступна для этой встречи", "ENCOUNTER_REINFORCEMENTS_UNAVAILABLE"));
+    }
+    let hash = sk_core::hash::sha256_hex(seed.as_bytes());
+    let build = if ruleset == "dnd_5e_2014" { classic_enemy } else { srd_enemy };
+    (0..count).map(|i| build(creature, i, i + 1, &hash, seed)).collect()
+}
+
 fn srd_enemy(creature: &Creature, index: usize, ordinal: usize, proposal_hash: &str, proposal_id: &str) -> Result<Value, AssembleFailure> {
     // `enemy_from` ждёт `&'static str` из allowlist: id берётся из самой записи.
     let id = super::SRD_5_2_1_MONSTER_ALLOWLIST.as_object().and_then(|map| map.get_key_value(creature.id.as_str())).map(|(key, _)| key.as_str()).unwrap_or("");

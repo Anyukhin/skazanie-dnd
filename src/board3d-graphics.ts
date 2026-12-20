@@ -5,6 +5,7 @@ import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js'
+import { FullScreenQuad } from 'three/addons/postprocessing/Pass.js'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { isFoliageMaterial } from './board3d-cutout'
 
@@ -16,10 +17,10 @@ import { isFoliageMaterial } from './board3d-cutout'
 /** Свет сцены. Полусфера слабее солнца, иначе тени тонут в заливке. */
 export const BOARD3D_LIGHTING = {
   exposure: 1,
-  hemisphere: { sky: '#c4d6e5', ground: '#69554b', intensity: 1.12 },
-  sun: { color: '#ffe4c5', intensity: 2.85, shadowRadius: 3, normalBias: .02, bias: -.0004 },
+  hemisphere: { sky: '#99c4ff', ground: '#906b5d', intensity: 1.24 },
+  sun: { color: '#ffebc4', intensity: 4.25, shadowRadius: 2, normalBias: .014, bias: -.00023 },
   /** Отражения окружения дают металлу и коже GLB-моделей объём. */
-  environmentIntensity: .28,
+  environmentIntensity: .15,
   /** Доля рисунка-подложки при линейном смешивании; на экране равна прежним 34 %. */
   linearArtOverlayOpacity: .14,
   /** Множитель яркости вспышек эффектов: эффект задаёт 0..6, доска переводит в канделы. */
@@ -31,6 +32,49 @@ export const BOARD3D_LIGHTING = {
  * Координаты мировые (клетка — 1), `distance` — радиус действия в клетках.
  */
 export type BoardEffectLight = { x: number; y: number; z: number; color: string; intensity: number; distance: number }
+
+/**
+ * Небольшая контактная тень под подошвой. У всех участников одна сетка
+ * с плавным спадом альфы. Она уже кольца выбора и остаётся внутри его
+ * габаритов, поэтому не меняет область щелчка по фигурке.
+ */
+export function createFigureContacts() {
+  const shape = new THREE.RingGeometry(0, .33, 24, 5).rotateX(-Math.PI / 2)
+  const points = shape.attributes.position
+  const color = new THREE.BufferAttribute(new Float32Array(points.count * 4), 4)
+  for (let i = 0; i < color.count; i++) {
+    const r = Math.hypot(points.getX(i), points.getZ(i))
+    color.setXYZW(i, 1, 1, 1, .6 * (1 - THREE.MathUtils.smoothstep(r, .085, .33)))
+  }
+  shape.setAttribute('color', color)
+  const material = new THREE.MeshBasicMaterial({
+    color: '#110d19', vertexColors: true, transparent: true, depthWrite: false,
+    polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -4,
+  })
+  const grounded = new WeakMap<THREE.Object3D, boolean>()
+  return {
+    create(side: number) {
+      const shade = new THREE.Mesh(shape, material)
+      shade.name = 'figure-contact'
+      shade.position.y = .032
+      shade.scale.set(side, 1, side * .76)
+      shade.renderOrder = 5
+      shade.raycast = () => {}
+      return shade
+    },
+    visible(model: THREE.Object3D & { profile: string }, kind: string, conditions?: readonly { id: string }[]) {
+      if (!model.visible || kind === 'summon' || model.profile === 'ghost-maid'
+        || conditions?.some(({ id }) => ['invisible', 'magic-flight', 'fly', 'flying', 'levitate', 'levitating'].includes(id))) return false
+      if (!grounded.has(model)) {
+        let floating = false
+        model.traverse(part => { if (part.userData.floating === true) floating = true })
+        grounded.set(model, !floating)
+      }
+      return grounded.get(model) === true
+    },
+    dispose() { shape.dispose(); material.dispose() },
+  }
+}
 
 /** Не больше двух вспышек; мусор из эффекта отбрасывается, а не ломает кадр. */
 export function boardEffectLights(value: unknown): BoardEffectLight[] {
@@ -95,7 +139,7 @@ export function boardDarkness(map: { width: number; height: number; zones: Reado
  * заливке). Заливка там слабее и нейтральнее, огни сохраняют спад.
  */
 export const BOARD3D_DUNGEON_TONE = {
-  moon: '#8ea6dc', sky: '#8aa4d8', ground: '#3b4763', moonBoost: .6, fillBoost: 2.9, exposureBoost: .6, warmth: -.03,
+  moon: '#78bcff', sky: '#759edb', ground: '#334769', moonBoost: .6, fillBoost: 2.9, exposureBoost: .6, warmth: -.065,
   built: {
     moon: '#90aad0', sky: '#53769f', ground: '#141b25', moonBoost: .6, fillBoost: 1.5, exposureBoost: .1, warmth: -.12,
     backdrop: ['#141d24', '#05080a'] as [string, string],
@@ -134,9 +178,9 @@ export function lightingForDarkness(darkness: number, natural = 1) {
   }
   return {
     sun: BOARD3D_LIGHTING.sun.intensity * (1 - .94 * d) * (1 + tone.moonBoost * cool),
-    sunColor: new THREE.Color(BOARD3D_LIGHTING.sun.color).lerp(new THREE.Color(tone.moon), cool).getStyle(),
+    sunColor: new THREE.Color(BOARD3D_LIGHTING.sun.color).lerp(new THREE.Color(tone.moon), 1 - (1 - cool) ** 2).getStyle(),
     hemisphere: BOARD3D_LIGHTING.hemisphere.intensity * (1 - .8 * d) * (1 + tone.fillBoost * cool),
-    hemisphereSky: new THREE.Color(BOARD3D_LIGHTING.hemisphere.sky).lerp(new THREE.Color('#7f8fae'), d).lerp(new THREE.Color(tone.sky), cool).getStyle(),
+    hemisphereSky: new THREE.Color(BOARD3D_LIGHTING.hemisphere.sky).lerp(new THREE.Color('#689be7'), d).lerp(new THREE.Color(tone.sky), cool).getStyle(),
     hemisphereGround: new THREE.Color(BOARD3D_LIGHTING.hemisphere.ground).lerp(new THREE.Color(tone.ground), cool).getStyle(),
     environment: BOARD3D_LIGHTING.environmentIntensity * (1 - .75 * d),
     exposure: BOARD3D_LIGHTING.exposure * (1 + .12 * d) * (1 + tone.exposureBoost * cool),
@@ -194,7 +238,7 @@ export function fireFlicker(seconds: number, seed: number): number {
  * Цветокоррекция диорамы: чуть больше насыщенности и контраста, тёплый сдвиг
  * и мягкая виньетка. Работает после тонмаппинга, в цветах экрана.
  */
-export const BOARD3D_GRADE = { saturation: 1.14, contrast: 1.07, warmth: .025, vignette: .32 }
+export const BOARD3D_GRADE = { saturation: 1.08, contrast: 1.12, warmth: .018, vignette: .25 }
 
 const GradeShader = {
   name: 'BoardGradeShader',
@@ -212,10 +256,13 @@ varying vec2 vUv;
 void main() {
   vec4 color = texture2D(tDiffuse, vUv);
   float luma = dot(color.rgb, vec3(.2126, .7152, .0722));
-  vec3 graded = mix(vec3(luma), color.rgb, saturation);
-  graded = (graded - .5) * contrast + .5;
-  graded.r *= 1. + warmth; graded.b *= 1. - warmth;
-  float edge = smoothstep(.42, .95, distance(vUv, vec2(.5)));
+  float shadow = 1. - smoothstep(.02, .44, luma);
+  float shine = smoothstep(.42, .94, luma);
+  vec3 graded = mix(vec3(luma), color.rgb, saturation - .12 * shadow);
+  graded *= 1. + (contrast - 1.) * (2. * luma - .73) * (1. - shine);
+  graded *= vec3(1. + warmth, 1., 1. - warmth);
+  graded += shadow * vec3(.024, .044, .079) + shine * vec3(.028, .009, -.012);
+  float edge = smoothstep(.32, .78, distance(vUv, vec2(.5)));
   graded *= 1. - vignette * edge;
   gl_FragColor = vec4(clamp(graded, 0., 1.), color.a);
 }`,
@@ -360,7 +407,7 @@ export function fitSunShadow(sun: THREE.DirectionalLight, bounds: BoardBounds): 
   const halfDiagonal = Math.hypot(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ) / 2 + 2
   const height = Math.max(4, bounds.maxY - bounds.minY + 4)
   sun.target.position.set(centerX, centerY, centerZ)
-  const direction = new THREE.Vector3(-.85, 1, .55).normalize()
+  const direction = new THREE.Vector3(-1.06, 1, -.82).normalize()
   sun.position.copy(sun.target.position).addScaledVector(direction, halfDiagonal + height + 20)
   const camera = sun.shadow.camera
   camera.left = -halfDiagonal
@@ -374,6 +421,10 @@ export function fitSunShadow(sun: THREE.DirectionalLight, bounds: BoardBounds): 
   sun.updateMatrixWorld()
 }
 
+function excludedFromOcclusion(material: THREE.Material) {
+  return (material.transparent && !material.depthWrite) || isFoliageMaterial(material)
+}
+
 /**
  * GTAO по умолчанию учитывает все сетки. Полупрозрачные слои без записи
  * глубины — подсветка клеток, кольца под фигурками, вспышки заклинаний —
@@ -383,32 +434,66 @@ export function fitSunShadow(sun: THREE.DirectionalLight, bounds: BoardBounds): 
  * Стволы, мебель и стены затенение сохраняют.
  */
 class BoardGTAOPass extends GTAOPass {
+  moving = false
+  private readonly colourCopy = new FullScreenQuad(this.copyMaterial)
   private hiddenOverlays: THREE.Object3D[] = []
   private readonly resolutionScale: number
+  private readonly colour: RenderPass
+  private readonly colourTarget: THREE.WebGLRenderTarget
 
   constructor(scene: THREE.Scene, camera: THREE.Camera, width: number, height: number, resolutionScale = 1) {
     super(scene, camera, Math.max(1, Math.round(width * resolutionScale)), Math.max(1, Math.round(height * resolutionScale)))
     this.resolutionScale = resolutionScale
+    // Сглаживание нужно на краях моделей. Дальше GTAO читает уже готовый
+    // цвет сцены, а полноэкранные фильтры работают с одним отсчётом на пиксель.
+    this.colour = new RenderPass(scene, camera)
+    this.colourTarget = new THREE.WebGLRenderTarget(width, height, { type: THREE.HalfFloatType, samples: 4, resolveDepthBuffer: false })
   }
 
   override setSize(width: number, height: number): void {
+    this.colourTarget.setSize(width, height)
     super.setSize(Math.max(1, Math.round(width * this.resolutionScale)), Math.max(1, Math.round(height * this.resolutionScale)))
   }
 
-  override render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget, deltaTime: number, maskActive: boolean): void {
+  override dispose(): void {
+    this.colourCopy.dispose()
+    this.colourTarget.dispose()
+    this.colour.dispose()
+    // В three r186 эти два материала пропущены в GTAOPass.dispose.
+    this.gtaoMaterial.dispose()
+    this.blendMaterial.dispose()
+    super.dispose()
+  }
+
+  override render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, _readBuffer: THREE.WebGLRenderTarget, deltaTime: number, maskActive: boolean): void {
+    this.colour.render(renderer, writeBuffer, this.colourTarget, deltaTime, maskActive)
+    if (this.moving) {
+      // Пока камера движется, пропускаем второй проход всей геометрии для
+      // затенения стыков. Сглаживание, свет и цвет остаются теми же.
+      this.copyMaterial.uniforms.tDiffuse.value = this.colourTarget.texture
+      this.copyMaterial.blending = THREE.NoBlending
+      renderer.setRenderTarget(writeBuffer)
+      this.colourCopy.render(renderer)
+      return
+    }
     this.scene.traverseVisible((object) => {
       // Спрайт (ореол огня) — картинка, а не поверхность: в проходе нормалей он
       // был бы сплошным квадратом и затенял пол вокруг огня.
       if ((object as THREE.Sprite).isSprite) { this.hiddenOverlays.push(object); return }
       const mesh = object as THREE.Mesh
       if (!mesh.isMesh) return
-      const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material]
-      if (materials.every((material) => (material.transparent && !material.depthWrite) || isFoliageMaterial(material))) this.hiddenOverlays.push(mesh)
+      const { material } = mesh
+      if (Array.isArray(material) ? material.every(excludedFromOcclusion) : excludedFromOcclusion(material)) this.hiddenOverlays.push(mesh)
     })
     for (const object of this.hiddenOverlays) object.visible = false
+    // В проходе нормалей меняется только видимость. Матрицы уже посчитаны
+    // при рисовании цвета в этом же кадре.
+    const autoUpdate = this.scene.matrixWorldAutoUpdate
+    this.scene.matrixWorldAutoUpdate = false
     try {
-      super.render(renderer, writeBuffer, readBuffer, deltaTime, maskActive)
+      super.render(renderer, writeBuffer, this.colourTarget, deltaTime, maskActive)
     } finally {
+      this.scene.matrixWorldAutoUpdate = autoUpdate
       for (const object of this.hiddenOverlays) object.visible = true
       this.hiddenOverlays.length = 0
     }
@@ -417,11 +502,16 @@ class BoardGTAOPass extends GTAOPass {
 
 /**
  * Конвейер кадра. Без постобработки — обычный `renderer.render`. С ней —
- * EffectComposer с MSAA-целью: RenderPass → GTAO → Bloom → OutputPass, где
+ * EffectComposer со сглаживанием сцены: RenderPass → GTAO → Bloom → OutputPass, где
  * последний делает тонмаппинг и перевод в sRGB. UI-слой (прицел) рисуется
  * отдельной сценой поверх готового кадра, чтобы его цвета не тонмапились.
  */
 export function createBoardRenderPipeline(renderer: THREE.WebGLRenderer, scene: THREE.Scene, uiScene: THREE.Scene, camera: THREE.Camera) {
+  // Карты теней строятся из положения света. Поворот и зум камеры их не
+  // меняют. Three сбрасывает needsUpdate сразу после первого прохода сцены,
+  // поэтому проход нормалей GTAO не рисует те же тени во второй раз.
+  renderer.shadowMap.autoUpdate = false
+  renderer.shadowMap.needsUpdate = true
   let composer: EffectComposer | null = null
   let gtao: BoardGTAOPass | null = null
   let bloom: UnrealBloomPass | null = null
@@ -435,9 +525,9 @@ export function createBoardRenderPipeline(renderer: THREE.WebGLRenderer, scene: 
 
   const disposeComposer = () => {
     if (!composer) return
+    bloom?.materialHighPassFilter.dispose()
     for (const pass of composer.passes) pass.dispose()
-    composer.renderTarget1.dispose()
-    composer.renderTarget2.dispose()
+    composer.dispose()
     composer = null
     gtao = null
     bloom = null
@@ -458,12 +548,12 @@ export function createBoardRenderPipeline(renderer: THREE.WebGLRenderer, scene: 
     disposeComposer()
     if (!settings.ambientOcclusion && !settings.bloom && !settings.tiltShift) return
     const pixelRatio = renderer.getPixelRatio()
-    // MSAA-цель сохраняет сглаживание, которое иначе даёт сам холст.
-    const target = new THREE.WebGLRenderTarget(width * pixelRatio, height * pixelRatio, { type: THREE.HalfFloatType, samples: 4 })
+    const target = new THREE.WebGLRenderTarget(width * pixelRatio, height * pixelRatio, {
+      type: THREE.HalfFloatType, samples: settings.ambientOcclusion ? 0 : 4, depthBuffer: !settings.ambientOcclusion,
+    })
     composer = new EffectComposer(renderer, target)
     composer.setPixelRatio(pixelRatio)
     composer.setSize(width, height)
-    composer.addPass(new RenderPass(scene, camera))
     if (settings.ambientOcclusion) {
       const scale = Math.min(1, Math.max(.25, settings.ambientOcclusionScale ?? 1))
       gtao = new BoardGTAOPass(scene, camera, width * pixelRatio, height * pixelRatio, scale)
@@ -476,7 +566,7 @@ export function createBoardRenderPipeline(renderer: THREE.WebGLRenderer, scene: 
       gtao.blendIntensity = .85
       if (clipBox) gtao.setSceneClipBox(clipBox)
       composer.addPass(gtao)
-    }
+    } else composer.addPass(new RenderPass(scene, camera))
     if (settings.bloom) {
       // Порог выше яркости освещённого пола: светятся огонь, вспышки и
       // аддитивные эффекты заклинаний, а не светлые камни.
@@ -495,6 +585,12 @@ export function createBoardRenderPipeline(renderer: THREE.WebGLRenderer, scene: 
   }
 
   return {
+    setCamera(next: THREE.Camera) {
+      if (camera === next) return
+      camera = next
+      // GTAO запоминает тип проекции в шейдере при создании прохода.
+      build()
+    },
     configure(next: Board3DPostProcessing) {
       const same = next.ambientOcclusion === settings.ambientOcclusion && next.bloom === settings.bloom
         && (next.ambientOcclusionScale ?? 1) === (settings.ambientOcclusionScale ?? 1) && Boolean(next.tiltShift) === Boolean(settings.tiltShift)
@@ -510,8 +606,7 @@ export function createBoardRenderPipeline(renderer: THREE.WebGLRenderer, scene: 
       composer.setSize(width, height)
       updateTiltShift()
     },
-    /** Смена DPR требует новой цели: EffectComposer не пересчитывает samples. */
-    refresh() { build() },
+    invalidateShadows() { renderer.shadowMap.needsUpdate = true },
     setSceneBounds(bounds: BoardBounds) {
       clipBox = new THREE.Box3(new THREE.Vector3(bounds.minX - 1, bounds.minY - 1, bounds.minZ - 1), new THREE.Vector3(bounds.maxX + 1, bounds.maxY + 3, bounds.maxZ + 1))
       gtao?.setSceneClipBox(clipBox)
@@ -529,8 +624,9 @@ export function createBoardRenderPipeline(renderer: THREE.WebGLRenderer, scene: 
       tiltStrength = next
       updateTiltShift()
     },
-    render() {
+    render(moving = false) {
       renderer.info.reset()
+      if (gtao) gtao.moving = moving
       if (composer) composer.render()
       else renderer.render(scene, camera)
       if (uiScene.children.length) {

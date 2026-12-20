@@ -13,8 +13,8 @@
 //!   `NpcBribeOffered`): отвергнутая взятка и сумма уже отданных ему монет;
 //! - летопись поступков `world_deeds.deeds`: нападение на него (он — `subject`
 //!   записи `violence`), кража у него или при нём, побои у него на глазах (он
-//!   среди `witness_ids`);
-//! - розыск отряда в крае, где идёт разговор (`law_and_order::wanted_level_here`),
+//!   среди `witness_ids`), замеченные шулерство и щедрый дар;
+//! - розыск героя и прежние общие дела в крае (`law_and_order::wanted_level_for_actor`),
 //!   — только у стража и законопослушного NPC.
 //!
 //! Граница знания (AGENTS.md §5): NPC помнит только то, что случилось с ним
@@ -58,6 +58,10 @@ pub enum RememberedKind {
     ViolenceWitnessed,
     /// Отряд в розыске там, где он живёт (страж и законопослушный NPC).
     Wanted,
+    /// Шулерство за игрой, замеченное при этом NPC.
+    CheatingWitnessed,
+    /// Щедрый дар при этом NPC. Получатель в летописи не указан.
+    GenerosityWitnessed,
 }
 
 impl RememberedKind {
@@ -74,6 +78,8 @@ impl RememberedKind {
             Self::Threatened => "threatened",
             Self::ViolenceWitnessed => "violence_witnessed",
             Self::Wanted => "wanted",
+            Self::CheatingWitnessed => "cheating_witnessed",
+            Self::GenerosityWitnessed => "generosity_witnessed",
         }
     }
 }
@@ -169,6 +175,8 @@ pub fn npc_memory_of_hero(state: &Value, npc_id: &str, hero_id: &str) -> NpcMemo
             "violence" | "murder" | "cruelty" if witnessed => RememberedKind::ViolenceWitnessed,
             "theft" if victim && witnessed => RememberedKind::Robbed,
             "theft" if witnessed => RememberedKind::TheftWitnessed,
+            "cheating" if witnessed => RememberedKind::CheatingWitnessed,
+            "generosity" if witnessed => RememberedKind::GenerosityWitnessed,
             _ => continue,
         };
         push(&mut found, kind, subject, place);
@@ -213,7 +221,7 @@ pub fn npc_memory_of_hero(state: &Value, npc_id: &str, hero_id: &str) -> NpcMemo
 
     // Розыск — публичное: его знает страж и законопослушный житель края.
     if let Some(profile) = profile.filter(|profile| is_law_abiding(profile)) {
-        let level = sk_society::law_and_order::wanted_level_here(state);
+        let level = sk_society::law_and_order::wanted_level_for_actor(state, hero_id);
         if level > 0 {
             memory.wanted_level = level;
             memory.guard = is_guard(profile);
@@ -221,6 +229,11 @@ pub fn npc_memory_of_hero(state: &Value, npc_id: &str, hero_id: &str) -> NpcMemo
         }
     }
 
+    // История насилия, свидетели и розыск остаются. Принятое извинение
+    // снимает только личную обиду Ареса и только до следующего поступка.
+    if npc_id == sk_scenario::protected_npcs::ARES_ID && crate::court::reconciled(state, hero_id) {
+        found.retain(|entry| !matches!(entry.kind, RememberedKind::Assaulted | RememberedKind::Insulted));
+    }
     found.sort_by_key(|entry| entry.kind);
     memory.remembered = found;
     memory
@@ -286,6 +299,8 @@ pub fn memory_brief_entries(state: &Value, npc_id: &str, hero_id: &str) -> Vec<V
                     (with_place(format!("Ты видел, как {hero} тянул(а) руки к чужому{what}"), &entry.place), "не доверяет, требует объясниться")
                 }
                 RememberedKind::ViolenceWitnessed => (with_place(format!("Ты видел, как {hero} поднял(а) руку на человека"), &entry.place), "держится настороже"),
+                RememberedKind::CheatingWitnessed => (with_place(format!("При тебе за игрой попался на шулерстве герой по имени {hero}"), &entry.place), "сомневается в честности игры"),
+                RememberedKind::GenerosityWitnessed => (with_place(format!("Ты помнишь щедрый дар от героя по имени {hero}"), &entry.place), "расположен выслушать"),
                 RememberedKind::LieExposed => (format!("{hero} тебе солгал(а), и ты это понял"), "не верит на слово"),
                 RememberedKind::BribeRefused => (format!("{hero} пытался(лась) тебя подкупить, ты отказал"), "оскорблён"),
                 RememberedKind::Insulted => (format!("{hero} оскорбил(а) тебя в лицо"), "оскорблён, держится холодно, ждёт извинения"),
@@ -339,6 +354,8 @@ pub fn fallback_memory_line(state: &Value, npc_id: &str, hero_id: &str, earlier_
         RememberedKind::ThreatFailed => format!("{name} не отводит взгляда: «Твои угрозы я помню. Я не боюсь — хочешь договориться, говори по-хорошему.»"),
         RememberedKind::Threatened => format!("{name} держится настороже: твою угрозу здесь помнят."),
         RememberedKind::ViolenceWitnessed => format!("{name} держится поодаль: «Помню, как ты распускаешь руки.»"),
+        RememberedKind::CheatingWitnessed => format!("{name} прищуривается: «Ещё сыграть хочешь? После той твоей уловки кости выбираю я.»"),
+        RememberedKind::GenerosityWitnessed => format!("{name} улыбается: «Помню твой щедрый подарок. Что у тебя за дело?»"),
         RememberedKind::Wanted if memory.guard => format!("{name} кладёт руку на оружие: «Вас ищет стража. Говорить будем коротко, а с повинной ступайте к капитану.»"),
         RememberedKind::Wanted => format!("{name} косится настороженно: о вас уже говорят как о тех, кого ищет стража."),
     };

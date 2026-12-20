@@ -11,6 +11,10 @@
 import type { BoardContext2D, BoardScene } from './board-render'
 import type { BoardPoint, SpellAnimationCue } from './combat-animation'
 import type { SpellMotif } from './spell-motifs'
+import { clamp01, clipLight, glint, glowSpot, noise, paintPath, ribbon, smoothstep } from './spell-light-2d'
+import { drawFlightWings } from './spell-wings-2d'
+import { drawComet, drawShatteredIce } from './spell-flights-2d'
+import { drawLightningArc } from './lightning-line-2d'
 import { familyBeat, spellFamilyOf, type ElementMotion, type SpellFamily } from './spell-families'
 import {
   hasAuthoredSpellLook, pointCenter, projectileEndpoints, projectileVolley, spellBurstCells, spellChannelTargetIds, systemPrefersReducedMotion,
@@ -19,16 +23,7 @@ import {
 } from './spell-effects'
 
 const TAU = Math.PI * 2
-const clamp01 = (value: number) => Math.max(0, Math.min(1, value))
-const smoothstep = (from: number, to: number, value: number) => {
-  const t = clamp01((value - from) / (to - from))
-  return t * t * (3 - 2 * t)
-}
 const easeOut = (value: number) => 1 - (1 - clamp01(value)) ** 3
-const noise = (seed: number) => {
-  const value = Math.sin(seed * 127.1 + 311.7) * 43758.5453
-  return value - Math.floor(value)
-}
 const signed = (seed: number) => noise(seed) * 2 - 1
 const bell = (value: number, at: number, width: number) => Math.exp(-(((value - at) / width) ** 2))
 
@@ -51,7 +46,6 @@ const byDetail = <T>(detail: SpellEffectDetail, full: T, reduced: T, minimal: T)
 // Свет: пятна, кольца, штрихи
 // ---------------------------------------------------------------------------
 
-/** Мягкое пятно: три слоя убывающего радиуса складываются в свечение. */
 function glow(paint: Paint, at: BoardPoint, radius: number, color: string, alpha: number) {
   if (alpha < .02 || radius < .5) return
   // Широкая вспышка светом ядра выбеливает клетку: снаружи — цвет тела,
@@ -61,14 +55,7 @@ function glow(paint: Paint, at: BoardPoint, radius: number, color: string, alpha
     glow(paint, at, paint.cell * .16, color, alpha)
     return
   }
-  const { context } = paint
-  context.fillStyle = color
-  for (const [scale, weight] of [[1, .16], [.62, .3], [.32, .7]] as const) {
-    context.globalAlpha = clamp01(alpha * weight)
-    context.beginPath()
-    context.arc(at.x, at.y, radius * scale, 0, TAU)
-    context.fill()
-  }
+  glowSpot(paint.context, at, radius, color, alpha)
 }
 
 function ring(paint: Paint, at: BoardPoint, radius: number, width: number, color: string, alpha: number, from = 0, to = TAU) {
@@ -140,6 +127,10 @@ export function drawMotif(paint: MotifPaint, at: BoardPoint, t: number, span = p
   const beat = Math.sin(t * TAU) ** 2
   const length = (.46 + .036 * power) * (count >= 6 ? .78 : count === 1 ? 1.38 : 1)
   const size = span * length * (.54 + .46 * open - .32 * close)
+  // В плотных венцах ореолы соседних элементов уже перекрываются.
+  const full = paint.detail === 'full'
+  if (full && count < 7) glowSpot(context, at, span * 1.42, palette.halo, .31 * alpha)
+  const lights: BoardPoint[] = []
   context.beginPath()
   for (let i = 0; i < count; i++) {
     const side = i % 2 ? 1 : -1
@@ -195,6 +186,7 @@ export function drawMotif(paint: MotifPaint, at: BoardPoint, t: number, span = p
     const y = at.y + (Math.sin(angle) * radius * (movement === 'rise' || movement === 'fall' ? .57 : 1) + offset) * span
     const sx = size * (wing ? -side * 1.34 : 1), sy = size * stretch
     const c = Math.cos(turn), s = Math.sin(turn)
+    if (full) lights.push({ x, y })
     for (const path of strokes[shape]) {
       for (let j = 0; j < path.length; j += 2) {
         const px = x + path[j] * sx * c - path[j + 1] * sy * s
@@ -204,16 +196,18 @@ export function drawMotif(paint: MotifPaint, at: BoardPoint, t: number, span = p
       }
     }
   }
-  if (paint.detail === 'full') {
-    context.globalAlpha = .24 * alpha
-    context.strokeStyle = palette.halo
-    context.lineWidth = Math.max(2, cell * .09)
-    context.stroke()
+  if (shape !== 'wave' && shape !== 'spiral' && shape !== 'rune') paintPath(context, palette.halo, alpha * .24)
+  if (full) paintPath(context, palette.halo, .17 * alpha, cell * .094)
+  paintPath(context, palette.body, .8 * alpha, cell * (.023 + .0015 * power))
+  if (!full) return
+  for (const light of lights) glowSpot(context, light, .61 * size, palette.halo, .44 * alpha)
+  context.beginPath()
+  for (const [index, light] of lights.entries()) {
+    const angle = t * TAU + index * 2.4
+    const point = { x: light.x + Math.cos(angle) * size * .41, y: light.y + Math.sin(angle) * size * .36 }
+    glint(context, point, size * (.06 + .12 * Math.sin(angle) ** 4), angle * .4)
   }
-  context.globalAlpha = .74 * alpha
-  context.lineWidth = Math.max(1, cell * (.029 + .0018 * power))
-  context.strokeStyle = palette.body
-  context.stroke()
+  paintPath(context, '#fff3d4', .87 * alpha)
 }
 
 /** Место частицы стихии: огонь всплывает, холод оседает, молния скачет, яд стелется. */
@@ -324,6 +318,12 @@ function drawBolt(paint: Paint, cue: Kind<'projectile'>, actors: readonly SpellE
     }
     if (t < launch) glow(paint, start, cell * .22 * smoothstep(0, launch, t), family.palette.body, .8)
     const k = clamp01((t - launch) / (arrival - launch))
+    if (cue.spellId === 'ice-knife') {
+      const age = (t - arrival) / (1 - arrival)
+      if (age < 0) drawComet(paint, at, k, miss ? smoothstep(.7, 1, k) : 0, index, 'frost')
+      else if (!miss) drawShatteredIce(paint, end, age, hit)
+      return
+    }
     if (t >= launch && k < 1) {
       const fade = miss ? 1 - smoothstep(.8, 1, k) : 1
       const tail = Array.from({ length: 8 }, (_, piece) => at(Math.max(0, k - piece * .045)))
@@ -371,17 +371,12 @@ function drawRay(paint: Paint, cue: Kind<'beam'>, actors: readonly SpellEffectAc
     const hold = 1 - smoothstep(.72, .88, t)
     if (grow <= 0) { glow(paint, from, cell * .25 * smoothstep(0, start, t), family.palette.body, .7); return }
     const reach = lerp(from, to, grow)
-    // Жгут: ломаный у молнии, ровный и дышащий у остальных.
-    const pieces = family.motion === 'jitter' ? 9 : 2
-    const path = Array.from({ length: pieces + 1 }, (_, piece) => {
-      const point = lerp(from, reach, piece / pieces)
-      if (family.motion === 'jitter' && piece > 0 && piece < pieces) {
-        const swap = Math.floor(t * 30)
-        point.x += signed(piece * 7 + swap) * cell * .14
-        point.y += signed(piece * 3 + swap * 5) * cell * .14
-      }
-      return point
-    })
+    if (family.element === 'lightning') {
+      drawLightningArc(paint, from, reach, t, hold, index, grow === 1 && !miss, Boolean(cue.chain))
+      if (!cue.chain && grow === 1 && !miss) drawMotif(paint, to, (t - start - .08) / (1 - start - .08))
+      return
+    }
+    const path = [from, reach]
     const breathe = 1 + .2 * Math.sin(t * 60 + index)
     polyline(paint, path, cell * .12 * breathe, family.palette.body, .7 * hold)
     polyline(paint, path, cell * .04, family.palette.core, .95 * hold)
@@ -566,19 +561,20 @@ function drawChannelForm(paint: Paint, cue: Kind<'channel'>, actors: readonly Sp
   const casterCenter = caster && visiblePoint(paint.scene, caster) ? centerOf(paint, caster, caster) : null
   if (family.form === 'teleport') {
     if (targetOutcomeIsMiss(cue, cue.targetId)) return
-    const to = cue.position && visiblePoint(paint.scene, cue.position) ? pointCenter(cue.position, cell, paint.scene) : null
-    const from = cue.from ? visiblePoint(paint.scene, cue.from) ? pointCenter(cue.from, cell, paint.scene) : null : casterCenter
+    const to = cue.position ? visiblePoint(paint.scene, cue.position) ? pointCenter(cue.position, cell, paint.scene) : null : casterCenter
+    if ((cue.from && !visiblePoint(paint.scene, cue.from)) || !to) return
+    const from = cue.from ? pointCenter(cue.from, cell, paint.scene) : null
     if (from) {
       drawMotif(paint, from, to ? t / .53 : t)
-      const fold = smoothstep(.1, .45, t)
+      const fold = smoothstep(.22, .42, t)
       ring(paint, from, cell * (.8 - .7 * fold), cell * .06, family.palette.body, (1 - smoothstep(.45, .55, t)) * .9)
-      glow(paint, from, cell * .4 * bell(t, .45, .06), family.palette.core, 1)
+      glow(paint, from, cell * .58 * bell(t, .4, .07), family.palette.core, .88)
     }
     if (to) {
-      drawMotif(paint, to, (t - .24) / .76)
-      const open = smoothstep(.45, .7, t)
+      drawMotif(paint, to, from ? (t - .47) / .53 : t)
+      const open = smoothstep(from ? .46 : .08, .68, t)
       ring(paint, to, cell * (.1 + .7 * open), cell * .06, family.palette.body, open * paint.fade)
-      glow(paint, to, cell * .45 * bell(t, .5, .08), family.palette.core, 1)
+      glow(paint, to, cell * .62 * bell(t, from ? .784 : .72, .08), family.palette.core, .93)
       burstOfMotes(paint, to, byDetail(detail, 10, 6, 3), (t - .48) / .5, cell * .6, 1, 3)
       glow(paint, to, cell * .4, family.palette.residue, .35 * open * paint.fade)
     }
@@ -591,6 +587,10 @@ function drawChannelForm(paint: Paint, cue: Kind<'channel'>, actors: readonly Sp
     const delay = index * .04
     const local = t - delay
     const fade = paint.fade
+    if (cue.spellId === 'fly') {
+      drawFlightWings(paint, at, local / (1 - delay))
+      return
+    }
     drawMotif(paint, at, local / (1 - delay), cell, source ? Math.atan2(at.y - source.y, at.x - source.x) : undefined)
     switch (family.form) {
       case 'touch': case 'strike': {
@@ -638,15 +638,16 @@ function drawChannelForm(paint: Paint, cue: Kind<'channel'>, actors: readonly Sp
         break
       }
       case 'empower': {
-        // Усиление: две спирали частиц поднимаются вокруг цели, у ног кольцо,
-        // над головой всплывают шевроны «вверх».
-        ring(paint, at, cell * .46, cell * .05, family.palette.body, .7 * smoothstep(.15, .3, local) * fade)
-        for (let chevron = 0; chevron < 2; chevron += 1) {
-          const k = clamp01((local - .25 - chevron * .12) / .45)
-          if (k <= 0 || k >= 1) continue
-          const y = at.y - cell * (.15 + .45 * easeOut(k))
-          const w = cell * (.2 - .04 * chevron)
-          polyline(paint, [{ x: at.x - w, y: y + w * .6 }, { x: at.x, y }, { x: at.x + w, y: y + w * .6 }], cell * .045, family.palette.core, Math.sin(Math.PI * k) * fade)
+        const open = smoothstep(.05, .34, local)
+        ring(paint, at, cell * .46, cell * .029, family.palette.body, .7 * open * fade)
+        for (const side of [-1, 1]) {
+          ribbon(paint, u => {
+            const angle = local * 6 + u * 4.3
+            return {
+              x: at.x + side * (.72 - .21 * u) * Math.cos(angle) * cell,
+              y: at.y + cell * (.54 - u * open * 1.47 + side * Math.sin(angle) * .19),
+            }
+          }, u => Math.sin(Math.PI * u) * cell * .034, family.palette.body, .66 * open * fade)
         }
         const count = byDetail(detail, 14, 9, 5)
         for (let grain = 0; grain < count; grain += 1) {
@@ -758,13 +759,32 @@ export function drawFamilySpellLook2D(
   if (!family) return false
   const still = cue.motion === 'reduced' || (input.reducedMotion ?? systemPrefersReducedMotion())
   // Без движения показываем кадр удара: форма читается без анимации.
-  const t = still ? family.form === 'teleport' ? .64 : .5 : familyBeat(clamp01(Number(input.progress) || 0))
+  const progress = clamp01(Number(input.progress) || 0)
+  const t = family.form === 'teleport' ? (still ? .74 : progress) : (still ? .5 : familyBeat(progress))
   if (!still && (t <= 0 || t >= 1)) return true
   const paint: Paint = { context, scene, family, cell: scene.cellSize, t, detail, fade: still ? 1 : 1 - smoothstep(.84, 1, t) }
   context.save()
   context.setLineDash([])
   context.lineCap = 'round'
   context.globalCompositeOperation = 'lighter'
+  if (cue.kind !== 'burst') {
+    // Учитываем только получателей этой реплики. Поле с тысячами клеток
+    // не нужно обходить целиком ради короткого росчерка.
+    const ids = new Set(cue.kind === 'aura' ? [] : cue.targetIds)
+    if (cue.actorId) ids.add(cue.actorId)
+    if (cue.kind === 'channel' && cue.targetId) ids.add(cue.targetId)
+    if (cue.kind === 'projectile') for (const id of cue.projectileTargetIds ?? []) ids.add(id)
+    const points = actors.filter(actor => ids.has(actor.id)).map(actor => centerOf(paint, actor, actor))
+    if (cue.kind !== 'aura') {
+      const ends = cue.kind === 'beam' ? cue.points ?? [] : [cue.kind === 'channel' ? cue.position : cue.to]
+      for (const point of [cue.from, ...ends]) if (point) points.push(pointCenter(point, paint.cell))
+    }
+    if (points.length) {
+      const xs = points.map(p => p.x), ys = points.map(p => p.y)
+      const pad = cue.kind === 'aura' ? Math.max(5, (Number(cue.radiusFeet) || 10) / 5 + 1) : 2.6
+      clipLight(paint, { x: Math.min(...xs), y: Math.min(...ys) }, { x: Math.max(...xs), y: Math.max(...ys) }, pad)
+    }
+  }
   if (cue.kind === 'projectile') drawBolt(paint, cue, actors)
   else if (cue.kind === 'beam') drawRay(paint, cue, actors)
   else if (cue.kind === 'aura') drawAura(paint, cue, actors)

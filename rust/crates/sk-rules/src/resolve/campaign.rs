@@ -47,6 +47,13 @@ fn draft_event(command: &Value, draft: &Value) -> Value {
 pub fn resolve_quest_decision(r: &mut Resolve<'_>) -> Flow {
     let drafts = sk_memory::party_decision::quest_decision_events(&r.command, &r.state, &r.context.json()).map_err(quest_decision_halt)?;
     for draft in drafts {
+        // Пока отряд голосовал, корона могла лишиться представителя.
+        // Тогда погашаем голосование, не обещая невыполнимого поручения.
+        if draft["event_type"] == "QuestAccepted" && draft["payload"]["quest_id"] == sk_social::court::CROWN_REPORT
+            && sk_social::court::report_refusal(&r.state, "").is_some()
+        {
+            continue;
+        }
         r.events.push(draft_event(&r.command, &draft));
     }
     Ok(())
@@ -183,6 +190,15 @@ pub fn npc_social(r: &mut Resolve<'_>) -> Flow {
     let mut added = Vec::new();
     for social in sk_social::npc_social::npc_social_events(&r.command, &r.state) {
         let mut event = draft_event(&r.command, &social);
+        if event["event_type"] == "NpcConversationRecorded" && sk_core::game::uses_2014(&r.state) {
+            let conversation = &mut event["payload"]["conversation"];
+            conversation["recorded_at_minutes"] = json!(crate::world_clock::world_time_seconds(&r.state) / 60.);
+            if crate::spells::modify_memory::is_recollection(&r.state, conversation) {
+                conversation["subjective_recollection"] = Value::Bool(true);
+                conversation["visibility"] = json!("specific_player");
+                event["visibility"] = json!("specific_player");
+            }
+        }
         if let Some(event_id) = social.get("event_id").filter(|value| js::truthy(Some(value))) {
             event["event_id"] = event_id.clone();
         }

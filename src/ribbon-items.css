@@ -1,0 +1,36 @@
+dialog.ribbon-item-choice {
+  width: min(390px, calc(100vw - 32px));
+  max-height: calc(100dvh - 40px);
+  margin: auto;
+  padding: 20px;
+  border: 1px solid #876439;
+  border-radius: 5px;
+  background: #1c1813;
+  color: #eadfcf;
+  box-shadow: inset 0 0 0 3px #100e0b, 0 15px 48px #000b;
+  font: var(--fs-sm)/1.4 var(--f-serif);
+  color-scheme: dark;
+}
+.ribbon-item-choice::backdrop { background: #0706048a }
+.ribbon-item-choice form { display: grid; gap: 12px }
+.ribbon-item-choice strong { font: 700 var(--fs-xl)/1.2 var(--f-display) }
+.ribbon-item-choice small { color: #d3b88c }
+.ribbon-item-choice p { margin: 0 }
+.ribbon-item-choice label, .ribbon-item-choice form > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+.ribbon-item-choice :is(select, input) {
+  min-width: 0;
+  max-width: 68%;
+  padding: 7px;
+  border: 1px solid #705638;
+  border-radius: 3px;
+  background: #120f0c;
+  color: inherit;
+  font: inherit;
+}
+.ribbon-item-choice form > div:last-child { justify-content: flex-end; margin-top: 5px }

@@ -1,0 +1,36 @@
+dialog.crown-hearing {
+  width: min(620px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  padding: clamp(16px, 3vw, 32px);
+  overflow: auto;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid #aa8553;
+  border-radius: 0;
+  box-shadow: inset 0 0 0 3px var(--well), inset 0 0 0 4px var(--frame), 0 20px 90px #000;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.crown-hearing::backdrop { background: rgb(5 4 4 / 86%); backdrop-filter: blur(7px); }
+@media (prefers-reduced-motion: no-preference) {
+  .crown-hearing[open]::backdrop { animation: crown-night .45s ease-out; }
+  .crown-hearing[open] { animation: crown-night .42s .17s ease-out backwards; }
+  @keyframes crown-night { from { opacity: 0; } to { opacity: 1; } }
+}
+.crown-hearing header { display: flex; align-items: center; gap: 9px; color: var(--acc); }
+.crown-hearing h1 { margin: 10px 0 4px; font: 700 clamp(24px, 4vw, 34px)/1.12 var(--f-display); }
+.crown-hearing p { margin: 10px 0; }
+.crown-hearing .crown-story, .crown-hearing blockquote { font: calc(17px * var(--hud-text-scale, 1))/1.4 var(--f-serif); margin: 12px 0; }
+.crown-hearing .crown-survivors, .crown-hearing small { color: var(--text2); }
+.crown-hearing .crown-check, .crown-hearing label { color: var(--acc); }
+.crown-hearing fieldset { display: grid; gap: 8px; margin: 16px 0 0; border: 0; padding: 0; min-width: 0; }
+.crown-hearing blockquote { background: #e8d6b3; color: #2c2015; border-left: 3px solid #b78a54; padding: 10px 14px; }
+.crown-hearing textarea { min-width: 0; padding: 10px; min-height: 72px; resize: vertical; font: inherit; background: var(--well); color: var(--text); border: 1px solid var(--frame); border-radius: 5px; }
+.crown-hearing .crown-replies { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-bottom: 5px; }
+.crown-hearing .crown-replies button { border: 0; padding: 2px 0; background: transparent; color: var(--acc); text-decoration: underline; text-underline-offset: 3px; }
+.crown-hearing .game-action { justify-content: center; white-space: normal; height: auto; min-height: 38px; }
+.crown-hearing .agent-interaction { grid-template-columns: minmax(0, 1fr); max-height: none; }
+.crown-hearing footer { display: flex; justify-content: flex-end; margin-top: 16px; }
+.crown-hearing [role=alert] { color: var(--enemy); }
+.crown-reopen { position: fixed; top: 15%; left: 50%; transform: translateX(-50%); z-index: 80; }

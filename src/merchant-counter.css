@@ -1,0 +1,170 @@
+/* Прилавок и сумка прокручиваются отдельно от условий сделки. */
+.merchant-modal.merchant-counter {
+  --gold: var(--acc2, #f1ca88);
+  --quiet: var(--text2, #dac29e);
+  --rule: #84623e70;
+  padding-inline: clamp(10px, 2vw, 36px);
+  font: calc(17px * var(--hud-text-scale, 1))/1.28 var(--f-ui, system-ui);
+  color: var(--text, #f9ecd4);
+  background: linear-gradient(#180f0bea, #100d0ae8), url('/assets/styles/stylized/floors/story-v1-wood/color.png') center / 700px;
+}
+.merchant-counter .merchant-location span,
+.merchant-counter .merchant-exchange h2 { display:flex; align-items:center; gap:7px; }
+.merchant-counter .merchant-layout {
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(295px,31%) minmax(0,1fr);
+  gap:clamp(8px,1vw,20px);
+  min-height:365px;
+}
+.merchant-counter :is(.merchant-side,.merchant-exchange,.merchant-receipt) {
+  background:linear-gradient(115deg,#231e18db,#171310d9);
+  border:1px solid var(--rule);
+  box-shadow:none;
+  min-height:0;
+}
+.merchant-counter .merchant-party {
+  grid-template-columns:auto minmax(0,1fr) fit-content(36%);
+  gap:10px;
+  padding:12px;
+  background:none;
+}
+.merchant-counter .merchant-avatar { width:46px; }
+.merchant-counter .merchant-party h2 { font-size:clamp(19px,1.55vw,27px); }
+.merchant-counter .merchant-balance b { font-size:17px; }
+.merchant-counter button.merchant-row {
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr) fit-content(32%);
+  gap:12px;
+  justify-content:stretch;
+  width:100%;
+  padding:8px;
+  background:none;
+  border:none;
+  border-bottom:1px solid var(--rule);
+  text-align:left;
+  color:inherit;
+}
+.merchant-counter .merchant-row b { color:var(--gold); text-align:right; }
+.merchant-counter .merchant-row h3 { margin-bottom:4px; }
+.merchant-counter button.merchant-row[aria-pressed=true],
+.merchant-counter .merchant-item[data-chosen=true] {
+  background:linear-gradient(90deg,#6f4528aa,#49341c88);
+  box-shadow:inset 3px 0 var(--gold);
+  clip-path:none;
+}
+.merchant-counter :is(.merchant-exchange,.merchant-receipt) {
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+  padding:clamp(12px,1.5vw,26px);
+  overflow:auto;
+  scrollbar-width:thin;
+  overscroll-behavior:contain;
+}
+.merchant-counter .merchant-receipt > .merchant-item-art {
+  position:relative;
+  flex:1 0 102px;
+  max-height:300px;
+  width:100%;
+  aspect-ratio:auto;
+  background:none;
+  box-shadow:none;
+}
+.merchant-counter .merchant-receipt > .merchant-item-art img {
+  position:absolute;
+  inset:0;
+  mask-image:radial-gradient(closest-side,#000 64%,transparent 100%);
+}
+.merchant-counter .merchant-receipt > :is(h3,small,strong) { text-align:center; }
+.merchant-counter .merchant-receipt > h3 { font-size:clamp(24px,2vw,33px); }
+.merchant-counter .merchant-receipt > strong { color:var(--gold); font-weight:500; }
+.merchant-counter .merchant-receipt-total { margin-top:auto; }
+.merchant-counter .merchant-quote-summary,
+.merchant-counter .merchant-forecast { display:grid; gap:6px; margin-block:10px; }
+.merchant-counter .merchant-quote-summary span,
+.merchant-counter .merchant-forecast div {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:baseline;
+  justify-content:space-between;
+  gap:6px;
+}
+.merchant-counter .merchant-forecast {
+  padding-top:10px;
+  border-top:1px solid var(--rule);
+  font-size:.94em;
+  color:var(--quiet);
+}
+.merchant-counter .merchant-forecast b { color:var(--gold); font-weight:500; }
+.merchant-counter .merchant-receipt .merchant-item-actions { display:grid; grid-template-columns:1fr; gap:10px; }
+.merchant-counter .merchant-receipt .merchant-item-actions > button { width:100%; max-width:none; font-size:1em; }
+.merchant-counter .merchant-quantity { display:flex; align-items:center; gap:4px; justify-content:center; }
+.merchant-counter .merchant-quantity input { width:70px; }
+.merchant-counter .merchant-exchange h2 { justify-content:center; font-size:clamp(21px,1.8vw,30px); }
+.merchant-counter .merchant-tray p { margin-block:10px; color:var(--quiet); }
+.merchant-counter .merchant-tray button { display:grid; }
+.merchant-counter .merchant-settle span:empty { display:none; }
+.merchant-counter .merchant-stepper button { padding:6px; }
+.merchant-counter .merchant-item summary > b { max-width:90px; }
+@media (max-height:790px) {
+  .merchant-counter .merchant-top { padding-block:6px; }
+  .merchant-counter .merchant-address { padding-block:5px; }
+  .merchant-counter .merchant-conditions { padding-bottom:7px; }
+  .merchant-counter :is(.merchant-receipt,.merchant-exchange) { gap:6px; padding:12px; }
+  .merchant-counter .merchant-row .merchant-item-art { width:44px; }
+}
+@media (max-width:1180px) {
+  .merchant-counter .merchant-location span { display:none; }
+  .merchant-counter .merchant-layout .merchant-party { grid-template-columns:auto 1fr; }
+  .merchant-counter .merchant-layout .merchant-balance { display:flex; align-items:center; gap:6px; grid-column:1/-1; justify-self:start; max-width:none; }
+  .merchant-counter .merchant-layout .merchant-balance small:last-child { display:none; }
+}
+@media (max-width:960px) {
+  .merchant-counter .merchant-layout { grid-template-columns:minmax(0,1fr); min-height:350px; }
+  .merchant-counter .merchant-layout > [data-active=false] { display:none; }
+  .merchant-counter .merchant-mobile button { padding-inline:8px; }
+  .merchant-counter .merchant-layout .merchant-party { grid-template-columns:auto 1fr fit-content(36%); }
+  .merchant-counter .merchant-layout .merchant-balance { grid-column:auto; display:block; justify-self:end; }
+  .merchant-counter .merchant-trays { display:block; flex:1; min-height:120px; max-height:none; }
+  .merchant-counter .merchant-settle { grid-template-columns:1fr; }
+  .merchant-counter .merchant-settle button { min-height:40px; }
+  .merchant-counter .merchant-tray h3 { font-size:19px; }
+  .merchant-counter .merchant-tabs { flex-wrap:wrap; }
+}
+/* Цена под именем оставляет место для счётчика даже у длинных названий. */
+.merchant-counter .merchant-side .merchant-item summary {
+  grid-template-columns:auto minmax(0,1fr);
+  gap:2px 9px;
+}
+.merchant-counter .merchant-side summary .merchant-item-art { grid-row:1/3; }
+.merchant-counter .merchant-side .merchant-item summary > b {
+  grid-column:2;
+  max-width:none;
+  text-align:left;
+  font-size:.94em;
+}
+@media (max-width:365px) {
+  .merchant-counter .merchant-top:has(.merchant-tabs button:nth-child(3)) { grid-template-columns:1fr; }
+  .merchant-counter .merchant-top .merchant-tabs,
+  .merchant-counter .merchant-top .merchant-tools { justify-content:center; gap:8px; }
+  .merchant-counter .merchant-mobile button { padding-inline:4px; font-size:15px; }
+}
+
+.merchant-counter .merchant-sale { padding-inline:clamp(4px,2vw,24px); }
+.merchant-sale > p { margin-block:8px; color:var(--quiet); }
+.merchant-sale-line {
+  display:grid; align-items:center; gap:12px; padding-block:10px;
+  grid-template-columns:48px minmax(0,1fr) auto minmax(90px,auto) auto;
+  border-bottom:1px solid var(--rule);
+}
+.merchant-sale-line .merchant-item-art { width:48px; }
+.merchant-sale-line input { width:64px; text-align:center; }
+.merchant-sale-line b { text-align:right; }
+.merchant-sale .merchant-settle { margin:18px auto 0; max-width:440px; }
+@media (max-width:740px) {
+  .merchant-counter .merchant-address:has(button + button) { flex-wrap:wrap; }
+  .merchant-sale-line { grid-template-columns:40px 1fr auto; gap:6px; }
+  .merchant-sale-line .merchant-item-art { width:40px; }
+  .merchant-sale-line > button { grid-area:1/3; }
+  .merchant-sale-line .merchant-stepper { grid-column:1/3; justify-content:start; }
+}

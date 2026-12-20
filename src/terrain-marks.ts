@@ -7,7 +7,7 @@
  * земле: выжженная земля, иней, лужа кислоты. Слой один для 2D-доски и для
  * покрытия пола в 3D; объёмное пламя горящей травы — `board3d-terrain-marks.ts`.
  *
- * Иней, кислота и молния — косметика: правил у них нет. Горящая трава с
+ * Вода временно замерзает или проводит ток. Горящая трава с
  * 2026-12-04 поджигает вошедших в бою — правило дома «как в BG3»
  * (`rust/crates/sk-rules/src/burning_surface.rs`); клиент только предупреждает
  * о ней в предпросмотре хода (`moveFireSteps`).
@@ -15,7 +15,7 @@
 
 import type { BoardContext2D, BoardEffectRenderer } from './board-render'
 
-export type TerrainMarkKind = 'scorch' | 'frost' | 'acid'
+export type TerrainMarkKind = 'scorch' | 'frost' | 'acid' | 'ice' | 'charged' | 'oil'
 
 export type TerrainMark = {
   id: string
@@ -23,7 +23,7 @@ export type TerrainMark = {
   location_id?: string
   damage_type?: string
   spell_id?: string | null
-  cells?: ReadonlyArray<{ x: number; y: number }>
+  cells?: ReadonlyArray<{ x: number; y: number; surface?: string }>
   burning_cells?: ReadonlyArray<{ x: number; y: number }>
   round?: number | null
   minute?: number | null
@@ -77,8 +77,14 @@ export function terrainMarkCells(
       if (!Number.isFinite(cell.x) || !Number.isFinite(cell.y)) continue
       const key = `${cell.x},${cell.y}`
       byCell.delete(key)
+      const surface = cell.surface
+      if (surface === 'thawed') continue
+      const water = surface === 'ice' || surface === 'charged'
+      if (water && (clock.minute >= (mark.minute ?? 0) + 1
+        || (clock.combatActive && typeof mark.round === 'number'
+          && (clock.round < mark.round || clock.round > mark.round + (surface === 'ice' ? 2 : 1))))) continue
       byCell.set(key, {
-        x: cell.x, y: cell.y, kind: mark.kind as TerrainMarkKind, burning: alight.has(key),
+        x: cell.x, y: cell.y, kind: water ? surface : mark.kind as TerrainMarkKind, burning: alight.has(key),
         seed: terrainNoise(cell.x * 31.7 + cell.y * 17.3 + 5.1),
       })
     }
@@ -277,7 +283,36 @@ export function createTerrainMarksRenderer(
     const time = options.reducedMotion ? 0 : (options.now?.() ?? 0) / 1000
     for (const cell of cells) {
       const flicker = options.reducedMotion ? .5 : .5 + .5 * Math.sin(time * 7 + cell.seed * 40)
-      if (cell.kind === 'frost') drawFrost(context, cell, size)
+      if (cell.kind === 'oil') {
+        const cx = (cell.x + .5) * size, cy = (cell.y + .5) * size
+        context.fillStyle = '#171122'
+        for (const blot of blots(cell.seed, 6, .62, .5, .76)) {
+          softDisc(context, cx + blot.dx * size, cy + blot.dy * size, blot.radius * size, blot.alpha)
+        }
+        context.globalAlpha = .68
+        context.lineWidth = Math.max(1, size * .023)
+        context.strokeStyle = '#a998cd'
+        context.beginPath()
+        context.arc(cx, cy, size * .25, 3.2, 4.7)
+        context.stroke()
+      }
+      else if (cell.kind === 'charged' || cell.kind === 'ice') {
+        const frozen = cell.kind === 'ice'
+        const cx = (cell.x + .5) * size, cy = (cell.y + .5) * size
+        context.fillStyle = frozen ? '#9cdbf3' : '#3857dc'
+        softDisc(context, cx, cy, size * .72, frozen ? .88 : .46)
+        if (frozen) drawFrost(context, cell, size)
+        context.beginPath()
+        context.moveTo(cx - size * .43, cy + size * .23)
+        context.lineTo(cx + size * .04, cy - size * .09)
+        context.lineTo(cx - size * .06, cy + size * .09)
+        context.lineTo(cx + size * .43, cy - size * .27)
+        context.globalAlpha = frozen ? .45 : .76 + .24 * flicker
+        context.strokeStyle = frozen ? '#225071' : '#d7fcff'
+        context.lineWidth = Math.max(1, size * (frozen ? .015 : .045))
+        context.stroke()
+      }
+      else if (cell.kind === 'frost') drawFrost(context, cell, size)
       else if (cell.kind === 'acid') drawAcid(context, cell, size)
       else drawScorch(context, cell, size, flicker)
     }

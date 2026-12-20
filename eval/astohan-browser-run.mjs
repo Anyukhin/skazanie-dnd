@@ -98,7 +98,12 @@ async function preparePage(page, view, seat) {
   await page.command('Network.enable')
   await page.command('Emulation.setDeviceMetricsOverride', { ...viewport, deviceScaleFactor: 1, mobile: false })
   await page.command('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
-    localStorage.setItem('skazanie-board-view', ${JSON.stringify(view)});
+    if (${JSON.stringify(view)} === '2d') {
+      const context = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function(type, ...args) {
+        return this.classList.contains('board3d-canvas') && type === 'webgl2' ? null : context.call(this, type, ...args);
+      };
+    }
     localStorage.setItem('skazanie-3d-fps', 'true');
     window.astohanShaderLogs = [];
     if (typeof WebGL2RenderingContext === 'undefined') return;
@@ -125,6 +130,9 @@ async function preparePage(page, view, seat) {
 
 async function register(page, seat) {
   await page.waitForSelector('.auth-card form', { timeoutMs })
+  if (await page.evaluate(() => Boolean(document.querySelector('.opening-sigil[open]')))) {
+    await page.click('.opening-sigil .is-next')
+  }
   if (seat === 'owner') await byText(page, '.auth-tabs button', 'Создать аккаунт')
   await page.type('.auth-card input[placeholder="Как к вам обращаться"]', seat === 'owner' ? 'Ведущий стенда' : 'Второй игрок стенда')
   await page.type('.auth-card input[type=email]', `browser-${seat}@astohan.test`)
@@ -133,10 +141,10 @@ async function register(page, seat) {
 }
 
 async function createCampaign(page) {
-  await byText(page, '.campaign-start-wizard', 'Создать полностью новую кампанию')
+  await byText(page, '.campaign-start-wizard', 'Создать кампанию')
   await byText(page, 'button.world-template-card', 'Асстоханские равнины')
   await page.type('.world-creator input[placeholder="Создастся автоматически"]', code)
-  await byText(page, '.campaign-wizard-actions .primary', 'Продолжить')
+  await byText(page, '.campaign-wizard-actions .primary', 'К героям')
   await byText(page, '.slot-count-picker button', '2 игрока')
   const level = '.slot-creator select'
   if (await page.evaluate(selector => document.querySelector(selector).value, level) !== '7') {
@@ -146,16 +154,17 @@ async function createCampaign(page) {
     await press(page, 'Enter')
   }
   assert.equal(await page.evaluate(selector => document.querySelector(selector).value, level), '7')
-  await byText(page, '.campaign-wizard-actions .primary', 'Продолжить')
+  await byText(page, '.campaign-wizard-actions .primary', 'К прологу')
   await byText(page, '.campaign-wizard-actions .primary', 'Создать мир')
 }
 
 async function chooseBuild(page, id, name) {
   const recipe = recipes.find(build => build.id === id)
   assert.ok(recipe)
+  await byText(page, '.creation-presets summary', 'Готовый герой')
   await byText(page, '[aria-label="Готовые листы первой партии"] button', recipe.label)
   await page.type('.hero-wizard input[aria-label="Имя героя"]', name)
-  await byText(page, '.hero-wizard footer button.primary', 'Создать героя')
+  await byText(page, '.hero-wizard footer .hw-submit', 'Создать героя')
   await page.waitFor(() => !document.querySelector('.hero-wizard') || Boolean(document.querySelector('.hero-wizard footer [role="alert"]')?.textContent?.trim()),
     { timeoutMs, label: 'готовый лист принят' })
   const error = await page.evaluate(() => document.querySelector('.hero-wizard footer [role="alert"]')?.textContent?.trim())
@@ -232,7 +241,7 @@ async function displaySlice(page) {
     }))
     return { view, actors, status, cells2d, canvas: board ? { width: board.width, height: board.height, ...board.dataset } : null,
       initiative,
-      panels: [...document.querySelectorAll('.player-hud, .map-turn-banner, .scene-who-card, .server-column .messages, .pending-check-overlay, .agent-interaction')]
+      panels: [...document.querySelectorAll('.player-hud, .map-turn-banner, .server-column .messages, .pending-check-overlay, .agent-interaction')]
         .map(node => node.innerText.trim().slice(-340)).filter(Boolean) }
   })
 }
@@ -262,7 +271,7 @@ async function receipt(id, title, players) {
       }, { args: [source.location], timeoutMs, label: 'фигурки загружены на текущей карте' })
     }
     const browser = await displaySlice(page)
-    const overlaps = await textOverlaps(page, ['.player-hud', '.scene-who-card', '.map-turn-banner', '.initiative-ribbon', '.pending-check-overlay', '.agent-interaction'])
+    const overlaps = await textOverlaps(page, ['.player-hud', '.map-turn-banner', '.initiative-ribbon', '.pending-check-overlay', '.agent-interaction'])
     const photo = resolve(output, `${id}-${seat}.png`)
     await page.screenshot(photo, { fullPage: false })
     step.seats.push({ seat, source, browser, overlaps, screenshot: photo })
@@ -292,7 +301,8 @@ async function receipt(id, title, players) {
 async function openNpc(page, name) {
   await page.command('Page.bringToFront')
   await dismissLevelCelebration(page)
-  await byText(page, '.scene-who-row', name)
+  await byText(page, '.neutral-token', name)
+  await byText(page, '.npc-menu-primary', 'Заговорить')
   await page.waitForSelector('.npc-dialog [type=submit]', { timeoutMs: actionTimeoutMs })
 }
 

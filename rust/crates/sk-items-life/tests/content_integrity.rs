@@ -294,14 +294,14 @@ fn real_project_report_matches_js() {
     assert_eq!(integrity["compatibility_catalogs"]["classes"], 12);
     assert_eq!(
         integrity["character_creation_catalogs"]["dnd_5e_2014"],
-        json!({ "species_options": 15, "backgrounds": 13, "classes_with_starter_equipment": 12, "species_choice_groups": 10, "starter_choice_groups": 37, "bonus_source": "species" })
+        json!({ "species_options": 73, "backgrounds": 13, "classes_with_starter_equipment": 12, "species_choice_groups": 99, "starter_choice_groups": 37, "bonus_source": "species" })
     );
+    assert_eq!(integrity["character_creation_catalogs"]["srd_5_2_1"]["species_options"], 40);
     assert_eq!(integrity["character_creation_catalogs"]["srd_5_2_1"]["bonus_source"], "background");
-    assert_eq!(integrity["item_catalog"], json!({ "entries": 146, "shop_entries": 51 }));
+    assert_eq!(integrity["item_catalog"], json!({ "entries": 150, "shop_entries": 55 }));
     let category = |id: &str| integrity["coverage"].as_array().expect("покрытие").iter().find(|entry| entry["id"] == id).cloned().expect("категория");
-    assert_eq!(category("equipment")["count"], 146);
-    // 50 существ снято с JS; 51-е — гигантский крокодил (Р29).
-    assert_eq!(category("monsters")["count"], 51);
+    assert_eq!(category("equipment")["count"], 150);
+    assert_eq!(category("monsters")["count"], 64);
     assert_eq!(category("feats")["coverage"], "missing");
 
     // Гейт выпуска закрыт, пока права и обязательное покрытие не решены.

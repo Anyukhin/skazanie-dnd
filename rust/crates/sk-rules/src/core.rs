@@ -311,6 +311,9 @@ pub fn event_from(command: &Value, event_type: &str, payload: Option<Value>, tar
         map.insert("battle_log_path_version".into(), Value::from(MOVE_BATTLE_LOG_PATH_VERSION));
         versioned = Value::Object(map);
     }
+    if event_type == "DamageApplied" {
+        crate::combat::observations::mark_observable_hit(command, &mut versioned);
+    }
     let mut payload_rule_ids: Vec<&str> = Vec::new();
     if js::truthy(field(&original, "resistance_cantrip_reduction")) || js::truthy(field(&original, "aura_of_life_source")) {
         payload_rule_ids.push(rule_ids::RESISTANCE);
@@ -386,6 +389,9 @@ pub fn npc_world_events_from(command: &Value, drafts: &Value) -> Vec<Value> {
 /// `heroDiedEventFrom(command, payload, targets)`: `HeroDied` второй схемы.
 pub fn hero_died_event_from(command: &Value, payload: Option<Value>, targets: Option<&Value>) -> Value {
     let mut event = event_from(command, "HeroDied", payload, targets);
+    if command.get("ruleset_id").and_then(Value::as_str) == Some("dnd_5e_2014") {
+        event["payload"]["death_clock_version"] = json!(1);
+    }
     event["event_schema_version"] = Value::from(2);
     event
 }
@@ -538,13 +544,14 @@ pub fn condition_uses_effect_identity(condition: &str, payload: Option<&Value>) 
         return false;
     }
     condition == "longstrider"
+        || condition == "witch-bolt-link" && js::safe_int(field("continuation_version"), 0) == 1
         || condition.starts_with("protected-from-energy:")
         || crate::constants::SOURCE_SCOPED_BOOLEAN_CONDITIONS.contains(&condition)
         || js::present(field("repeat_save_timing"))
         || js::is_true(field("repeat_save_on_damage"))
         || js::present(field("escape_check_ability"))
         || js::present(field("start_turn_save"))
-        || field("spell_id").and_then(Value::as_str) == Some("vitriolic-sphere") && field("recurring_damage_timing").and_then(Value::as_str) == Some("turn-end")
+        || matches!(field("spell_id").and_then(Value::as_str), Some("vitriolic-sphere" | "melf-s-acid-arrow")) && field("recurring_damage_timing").and_then(Value::as_str) == Some("turn-end")
 }
 
 /// `castingTimeMinutes(castingTime)`: минуты накладывания по первому числу с

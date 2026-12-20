@@ -29,7 +29,7 @@ use sk_agents::scene_architect::PlanRequest;
 use sk_core::{hash, js, text};
 use sk_director::director_scene_transition::{assert_director_transition_result, build_director_transition_commands, resolved_party_decision_reference, DirectorTransitionError, DirectorTransitionInput};
 use sk_orchestrator::game_orchestrator::HandleInput;
-use sk_scenario::party_exit_intent::{abandonable_quest, classify_party_decision};
+use sk_scenario::party_exit_intent::classify_party_decision;
 use sk_store::executor::{AuthoritativeExecutor, DerivedRequest, Producer};
 
 use crate::core::{blocking, GameCore};
@@ -120,11 +120,10 @@ pub fn execute_party_decision_tool(args: &Value, effects: &mut Value, state: &Va
         if destination_location_id.is_empty() {
             destination_location_id = known_destination_for_options(state, &options).unwrap_or_default();
         }
-        let in_scenario = sk_scenario::campaign_scenario::campaign_scenario(state)
-            .and_then(|scenario| scenario["locations"].as_array())
-            .is_some_and(|places| places.iter().any(|place| place["location_id"] == destination_location_id));
-        if in_scenario {
-            options.retain(|option| !classify_party_decision(&js::s(option.get("label"))).abandons_quest);
+        // Голос за путь не может одновременно закрывать задание.
+        options.retain(|option| !classify_party_decision(&js::s(option.get("label"))).abandons_quest);
+        if options.len() < 2 {
+            return json!({ "error": "Для решения нужны хотя бы два варианта" });
         }
     }
     let title = {
@@ -193,16 +192,77 @@ fn recorded_world_destination(state: &Value, decision: &Value) -> Option<String>
         .or_else(|| known_destination_for_options(state, decision["options"].as_array()?))
 }
 
-/// Из серверной карточки выбирается только переход по карте мира.
-fn pending_world_travel(state: &Value) -> Option<&Value> {
-    let decision = state.get("agentInteraction")?;
-    if decision["status"] != "resolved" || decision["type"] != "vote"
-        || decision["id"].as_str().is_some_and(|id| id.starts_with("autonomy-"))
-        || ["questAcceptance", "questAbandonment", "scenarioTreaty", "scenarioLine"].iter().any(|field| decision.get(field).is_some())
-        || recorded_world_destination(state, decision).is_none() {
+fn is_exit_vote(decision: &Value) -> bool {
+    decision["type"] == "vote"
+        && !decision["id"].as_str().is_some_and(|id| id.starts_with("autonomy-"))
+        && !["questAcceptance", "questAbandonment", "scenarioTreaty", "scenarioLine", "scenarioHostility", "crownTrial", "levelTransition"]
+            .iter().any(|field| decision.get(field).is_some())
+}
+
+fn selected_move(decision: &Value, option_id: &Value) -> Option<sk_scenario::party_exit_intent::PartyDecision> {
+    if !is_exit_vote(decision) || !option_id.is_string() {
         return None;
     }
-    Some(decision)
+    let option = decision["options"].as_array()?.iter().find(|option| &option["id"] == option_id)?;
+    // У перехода пешком вариант и назначение заданы движком. Подпись
+    // кнопки нужна игроку и не должна определять вид подтверждённого шага.
+    if decision["worldTravel"]["schemaVersion"] == 1 {
+        return (option_id == "accept").then(|| sk_scenario::party_exit_intent::PartyDecision {
+            kind: "move", destination_hint: String::new(), abandons_quest: false,
+        });
+    }
+    let choice = classify_party_decision(option["label"].as_str()?);
+    (choice.kind == "move").then_some(choice)
+}
+
+fn travel_block_reason(code: &str) -> Option<&'static str> {
+    match code {
+        "SCENE_ADVANCE_DURING_COMBAT" => Some("travel_combat"),
+        "GUARD_ENCOUNTER_BLOCKS_SCENE" => Some("travel_guards"),
+        "LEVEL_RETURN_REQUIRED" => Some("travel_return_required"),
+        "WORLD_DEPARTURE_REQUIRED" => Some("travel_departure_required"),
+        "CITY_JUSTICE_PENDING" => Some("travel_guards"),
+        "QUEST_CONFIRMATION_REQUIRED" => Some("travel_quest_confirmation"),
+        _ => None,
+    }
+}
+
+pub(crate) fn separate_quest_decision() -> Failure {
+    policy_error("Сначала предложите отказаться от задания в журнале. После подтверждения отрядом выберите путь заново.", "QUEST_CONFIRMATION_REQUIRED")
+}
+
+fn travel_closed(interaction_id: &Value, option_id: &Value, reason: &str) -> Value {
+    json!({
+        "event_type": "PartyDecisionConsumed", "visibility": "party",
+        "payload": { "interaction_id": interaction_id, "resolved_option_id": option_id, "reason": reason },
+    })
+}
+
+/// Бой начался после первого голоса. Последний голос сохраняется вместе
+/// с отменой движения, поэтому в журнале нет зависшего решения.
+pub(crate) fn cancel_blocked_travel_vote(state: &Value, result: &Value, events: &mut Vec<Value>) {
+    let decision = &state["agentInteraction"];
+    let option_id = &result["resolvedOptionId"];
+    let Some(choice) = selected_move(decision, option_id) else { return };
+    if choice.abandons_quest {
+        events.push(travel_closed(&decision["id"], option_id, "travel_quest_confirmation"));
+    } else if let Some(reason) = sk_rules::validate::assert_scene_change_available(state).err().and_then(|error| travel_block_reason(&error.code)) {
+        events.push(travel_closed(&decision["id"], option_id, reason));
+    }
+}
+
+/// В старом сохранении бой мог уже закончиться, пока застрявшее решение
+/// всё ещё ждало исполнения. Такой переход нельзя применять при загрузке.
+fn interrupted_travel(core: &GameCore, campaign_id: &str, state: &Value) -> Result<Option<&'static str>, Failure> {
+    if let Err(error) = sk_rules::validate::assert_scene_change_available(state) {
+        return Ok(travel_block_reason(&error.code));
+    }
+    let events = core.events.get_events_since_last(campaign_id, "PartyDecisionOpened")?;
+    Ok(events.iter().find_map(|event| match event["event_type"].as_str()? {
+        "CombatStarted" | "CombatEnded" => Some("travel_combat"),
+        "GuardEncounterStarted" | "GuardEncounterResolved" => Some("travel_guards"),
+        _ => None,
+    }))
 }
 
 fn close_travel(core: &Rc<GameCore>, campaign_id: &str, decision: &Value, reason: &str) -> Result<(), Failure> {
@@ -210,13 +270,11 @@ fn close_travel(core: &Rc<GameCore>, campaign_id: &str, decision: &Value, reason
     let option_id = &decision["resolvedOptionId"];
     let key = format!("party-travel-close:{}", js::s(Some(interaction_id)));
     let derive = |state: &Value, _: &sk_store::Loaded| -> Result<Vec<Value>, sk_core::RuleError> {
-        let Some(current) = pending_world_travel(state).filter(|current| &current["id"] == interaction_id && &current["resolvedOptionId"] == option_id) else {
+        let current = &state["agentInteraction"];
+        if current["status"] != "resolved" || &current["id"] != interaction_id || &current["resolvedOptionId"] != option_id {
             return Ok(Vec::new());
-        };
-        Ok(vec![json!({
-            "event_type": "PartyDecisionConsumed", "visibility": "party",
-            "payload": { "interaction_id": current["id"], "resolved_option_id": current["resolvedOptionId"], "reason": reason },
-        })])
+        }
+        Ok(vec![travel_closed(interaction_id, option_id, reason)])
     };
     let journal = HookedJournal(&core.events);
     let request = DerivedRequest { campaign_id, idempotency_key: &key, events: None, derive_events: Some(&derive), producer: Some(Producer::PartyDecision), derived_from: Vec::new(), metadata: Value::Null, derive_metadata: None };
@@ -228,8 +286,24 @@ fn close_travel(core: &Rc<GameCore>, campaign_id: &str, decision: &Value, reason
 
 /// Завершить записанное решение после последнего голоса или перезапуска.
 pub async fn settle_world_travel(core: &Rc<GameCore>, app: &Arc<AppState>, campaign_id: &str, state: &Value) -> Result<bool, Failure> {
-    let Some(decision) = pending_world_travel(state) else { return Ok(false) };
+    let decision = &state["agentInteraction"];
+    if decision["status"] != "resolved" || !is_exit_vote(decision) {
+        return Ok(false);
+    }
     let option_id = &decision["resolvedOptionId"];
+    if let Some(choice) = selected_move(decision, option_id) {
+        if choice.abandons_quest {
+            close_travel(core, campaign_id, decision, "travel_quest_confirmation")?;
+            return Ok(true);
+        }
+        if let Some(reason) = interrupted_travel(core, campaign_id, state)? {
+            close_travel(core, campaign_id, decision, reason)?;
+            return Ok(true);
+        }
+    }
+    if recorded_world_destination(state, decision).is_none() {
+        return Ok(false);
+    }
     let Some(option) = decision["options"].as_array().into_iter().flatten().find(|option| &option["id"] == option_id) else {
         close_travel(core, campaign_id, decision, "travel_invalid_choice")?;
         return Ok(true);
@@ -253,8 +327,13 @@ pub async fn settle_world_travel(core: &Rc<GameCore>, app: &Arc<AppState>, campa
     }
     let label = js::s(option.get("label"));
     let action = format!("[РЕШЕНИЕ ГРУППЫ] {label}");
-    let Some(mut resolution) = resolve_party_decision(Some(&json!(action)), state)
-        .filter(|resolution| resolution["type"] == "scene_request") else {
+    let intent = if decision["worldTravel"]["schemaVersion"] == 1 {
+        sk_memory::party_decision::unanimously_approved(decision, "accept")
+            .then(|| json!({"type":"scene_request","decision":label,"destinationHint":"","abandonsQuest":false}))
+    } else {
+        resolve_party_decision(Some(&json!(action)), state)
+    };
+    let Some(mut resolution) = intent.filter(|resolution| resolution["type"] == "scene_request") else {
         close_travel(core, campaign_id, decision, "travel_stayed")?;
         return Ok(true);
     };
@@ -295,6 +374,7 @@ pub async fn settle_world_travel(core: &Rc<GameCore>, app: &Arc<AppState>, campa
             close_travel(core, campaign_id, decision, "travel_route_unavailable")?;
             Ok(true)
         }
+        Err(failure) if failure.code.as_deref().and_then(travel_block_reason).is_some() => Ok(true),
         Err(failure) => Err(failure),
     }
 }
@@ -394,7 +474,16 @@ pub async fn execute_director_scene_transition(input: TransitionInput<'_>) -> Re
                     input.user, input.action, input.idempotency_key, &commit, input.resolution).await;
             }
         }
-        execute_director_scene_transition_once(input, party_decision).await
+        let core = input.core;
+        let campaign_id = input.campaign_id;
+        let reference = json!({ "id": party_decision["interaction_id"], "resolvedOptionId": party_decision["resolved_option_id"] });
+        let result = execute_director_scene_transition_once(input, party_decision).await;
+        // Пока планировали сцену, мог начаться бой. Это относится и к
+        // автоматическому голосу соло-игрока, и к старому ручному продолжению.
+        if let Some(reason) = result.as_ref().err().and_then(|error| error.code.as_deref()).and_then(travel_block_reason) {
+            close_travel(core, campaign_id, &reference, reason)?;
+        }
+        result
     }
     .await;
     // Ход отпустил очередь: без ожидающих ключ уходит из карты.
@@ -439,6 +528,11 @@ async fn execute_director_scene_transition_once(input: TransitionInput<'_>, part
     let TransitionInput { core, app, services, campaign_id, room_state, user, actor_id, action, idempotency_key, resolution } = input;
     let authoritative = latest_campaign_state(core, campaign_id, Some(&room_state))?;
     let planning_state = sk_rules::normalize::normalize_campaign_state(&authoritative)?;
+    sk_rules::validate::assert_scene_change_available(&planning_state)?;
+    if js::is_true(resolution.get("abandonsQuest"))
+        || selected_move(&planning_state["agentInteraction"], &party_decision["resolved_option_id"]).is_some_and(|choice| choice.abandons_quest) {
+        return Err(separate_quest_decision());
+    }
     let decision = js::s(resolution.get("decision"));
     let canonical_decision_action = format!("[РЕШЕНИЕ ГРУППЫ] {}", text::head(&text::squash_spaces(&decision), 500));
     let request = PlanRequest {
@@ -486,9 +580,6 @@ async fn execute_director_scene_transition_once(input: TransitionInput<'_>, part
         ("destination", get(planned.get("sceneArgs"), "location").cloned()),
     ]);
     let scene_summary = sk_narration::scene_summary::scene_summary_for(Some(&summary_options)).map_err(|error| Failure::new(error.0, None))?;
-    // Какое задание закрывает отказ, решает сервер той же функцией, которой он
-    // собирал подпись варианта.
-    let abandon_quest = if resolution.get("abandonsQuest") == Some(&Value::Bool(true)) { abandonable_quest(&planning_state).map(|quest| json!({ "id": quest.id, "title": quest.title })) } else { None };
     let scene_args = match planned.get("sceneArgs") {
         Some(args) if !scene_summary.is_empty() => Some(js::spread(args, json!({ "scene_summary": scene_summary }))),
         Some(args) => Some(args.clone()),
@@ -504,7 +595,7 @@ async fn execute_director_scene_transition_once(input: TransitionInput<'_>, part
         scene_args: scene_args.as_ref(),
         shop_intent: planned.get("shopIntent"),
         party_decision: Some(&party_decision),
-        abandon_quest: abandon_quest.as_ref(),
+        abandon_quest: None,
     })
     .map_err(transition_failure)?;
     let allowed = allowed_actor_ids(app, user, campaign_id).await?;
@@ -635,12 +726,7 @@ pub async fn execute_solo_party_exit(input: SoloExitInput<'_>) -> Result<Option<
     let Some(interaction) = effects.get("interaction").filter(|value| js::truthy(Some(value))).cloned() else { return Ok(None) };
     let options = interaction.get("options").and_then(Value::as_array).cloned().unwrap_or_default();
     // Вариант опознаётся тем же словарём, которым он был составлен, а не позицией.
-    let classified: Vec<(Value, sk_scenario::party_exit_intent::PartyDecision)> = options.iter().map(|option| (option.clone(), classify_party_decision(&js::s(option.get("label"))))).collect();
-    let wants_abandon = classify_party_decision(action).abandons_quest;
-    let chosen = (if wants_abandon { classified.iter().find(|(_, kind)| kind.kind == "move" && kind.abandons_quest) } else { None })
-        .or_else(|| classified.iter().find(|(_, kind)| kind.kind == "move" && !kind.abandons_quest))
-        .or_else(|| classified.iter().find(|(_, kind)| kind.kind == "move"));
-    let Some((chosen, _)) = chosen.cloned() else { return Ok(None) };
+    let Some(chosen) = options.iter().find(|option| classify_party_decision(&js::s(option.get("label"))).kind == "move").cloned() else { return Ok(None) };
     let chosen_id = js::s(chosen.get("id"));
 
     // Отказ записать решение не должен ронять ход: стол увидит обычную карточку.
@@ -658,6 +744,7 @@ pub async fn execute_solo_party_exit(input: SoloExitInput<'_>) -> Result<Option<
                 if js::truthy(state.get("agentInteraction")) {
                     return Ok(Vec::new());
                 }
+                sk_rules::validate::assert_scene_change_available(state)?;
                 let eligible = crate::access::party_hero_ids(state);
                 let snapshot = crate::access::party_voter_snapshot_with(&memberships, campaign_id, state, &eligible);
                 let mut decision_options = Map::new();
@@ -713,6 +800,19 @@ pub async fn execute_solo_party_exit(input: SoloExitInput<'_>) -> Result<Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hostility_never_routes_the_party_even_with_a_destination() {
+        let state = json!({ "agentInteraction": {
+            "id": "hostility", "status": "resolved", "type": "vote", "resolvedOptionId": "accept",
+            "scenarioHostility": { "schemaVersion": 1, "actorId": "boren", "npcId": "astohan-ares" },
+            "destinationLocationId": "astohan-mirror-lake", "options": [{ "id": "accept", "label": "Идём к озеру" }]
+        }});
+        let decision = &state["agentInteraction"];
+        assert!(!is_exit_vote(decision));
+        assert!(selected_move(decision, &decision["resolvedOptionId"]).is_none());
+        assert!(sk_agents::scene_architect::interpret_resolved_party_decision(Some(&json!("[РЕШЕНИЕ ГРУППЫ] Идём к озеру")), &state).is_none());
+    }
 
     #[test]
     fn party_decision_tool_like_js() {

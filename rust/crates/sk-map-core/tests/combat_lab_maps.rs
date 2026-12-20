@@ -19,7 +19,7 @@ fn catalog_matches_js() {
     assert_eq!(FIXTURE["version"], COMBAT_LAB_MAPS_VERSION);
     assert_eq!(COMBAT_LAB_MAPS_VERSION, "skazanie:combat-lab-maps-v1");
     let expected = array(&FIXTURE["maps"]);
-    assert_eq!(COMBAT_LAB_MAPS.len(), expected.len());
+    assert_eq!(expected.len(), 7, "все исходные арены сверяем с эталоном JS");
     for (actual, expected) in COMBAT_LAB_MAPS.iter().zip(expected) {
         assert_same(actual, expected, expected["id"].as_str().unwrap_or(""));
     }
@@ -39,7 +39,7 @@ fn lookup_by_loose_id_matches_js() {
 #[test]
 fn library_lists_the_arenas_in_order() {
     let ids: Vec<&str> = COMBAT_LAB_MAPS.iter().filter_map(|map| map["id"].as_str()).collect();
-    assert_eq!(ids, ["open-courtyard", "ruined-hall", "marsh-crossing", "pillar-chamber", "forest-clearing", "cavern-bridge", "watchtower-terrace"]);
+    assert_eq!(ids, ["open-courtyard", "ruined-hall", "marsh-crossing", "pillar-chamber", "forest-clearing", "cavern-bridge", "watchtower-terrace", "salt-wharf", "sunken-cloister", "alder-ford", "guild-vault"]);
     assert_eq!(combat_lab_map_catalog(), combat_lab_map_catalog(), "одинаковый seed должен давать одинаковый каталог");
 }
 
@@ -100,5 +100,60 @@ fn cavern_bridge_ledges_are_overwritten_by_obstacle_walls() {
         assert_eq!(west.kind, t::EdgeKind::Wall);
         let east = t::edge_between(&map, 7, y, 8, y).expect("ребро").expect("стена");
         assert_eq!(east.kind, t::EdgeKind::Wall);
+    }
+}
+
+#[test]
+fn authored_routes_fit_every_creature_size() {
+    for arena in &COMBAT_LAB_MAPS[7..] {
+        let map = restore(&arena["map"]);
+        let start = map.spawn_points.iter().find(|p| p.role == "enemy").expect("старт противника");
+        for side in 1..=4 {
+            let mut queue = vec![(start.x, start.y)];
+            let mut visited = HashSet::new();
+            while let Some((x,y)) = queue.pop() {
+                if visited.contains(&(x,y)) || !(x..x+side).all(|cx| (y..y+side).all(|cy| t::cell_passable(&map,cx,cy))) {
+                    continue;
+                }
+                visited.insert((x,y));
+                queue.extend([(x-1,y),(x+1,y),(x,y-1),(x,y+1)]);
+            }
+            if side == 1 {
+                assert_eq!(visited.len(), t::cells(&map).filter(|c| c.passable).count(), "{}: изолированный карман", arena["id"]);
+            }
+            let can_engage = map.spawn_points.iter().filter(|p| p.role == "party").any(|p| {
+                visited.iter().any(|&(x,y)| (x-1..=x+side).contains(&p.x) && (y-1..=y+side).contains(&p.y))
+            });
+            assert!(can_engage, "{}: нет пути для существа {side}×{side}", arena["id"]);
+        }
+    }
+}
+
+#[test]
+fn scenery_matches_cover_and_deep_water_has_no_sight_wall() {
+    for arena in &COMBAT_LAB_MAPS[7..] {
+        let map = restore(&arena["map"]);
+        let id = &arena["id"];
+        assert!(map.props.iter().any(|p| p.blocks_sight), "{id}: негде скрыться");
+        assert!(map.edges().any(|e| !e.blocks_sight && e.cover == t::Cover::Half), "{id}: нет низкого укрытия");
+        assert!(t::cells(&map).any(|c| c.passable && c.move_cost == 2), "{id}: нет трудной местности");
+        for prop in &map.props {
+            let (x,y) = (prop.x.floor() as i64, prop.y.floor() as i64);
+            assert_eq!(t::cell_passable(&map,x,y), !prop.blocks_move, "{id}: {}",prop.id);
+            if !prop.blocks_move { continue; }
+            for (nx,ny) in [(x+1,y),(x-1,y),(x,y-1),(x,y+1)] {
+                if t::cell_passable(&map,nx,ny) {
+                    let edge = t::edge_between(&map,x,y,nx,ny).unwrap().expect("ребро укрытия");
+                    assert_eq!((edge.blocks_move,edge.blocks_sight,edge.cover),(true,prop.blocks_sight,prop.cover),"{id}: {}",prop.id);
+                }
+            }
+        }
+        for c in t::cells(&map).filter(|c| c.surface == "water" && !c.passable) {
+            for (nx,ny) in [(c.x+1,c.y),(c.x-1,c.y),(c.x,c.y-1),(c.x,c.y+1)] {
+                if t::cell_passable(&map,nx,ny) {
+                    assert!(t::edge_between(&map,c.x,c.y,nx,ny).unwrap().is_none(), "{id}: стена на воде");
+                }
+            }
+        }
     }
 }

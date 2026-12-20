@@ -56,6 +56,7 @@ test('горящая трава: герой входит в огонь, втор
   }
   const { map, cells } = await tacticalMap({ width: 16, height: 9, locationId: 'burning-meadow', fill: { passable: true, revealed: true, material: 'grass' } }).build()
   const pouch = await materializeCatalogItem('srd_5_2_1:component-pouch', { id: 'caster-component-pouch', quantity: 1 })
+  const dagger = await materializeCatalogItem('srd_5_2_1:dagger', { id: 'scout-dagger', quantity: 1 })
   const initial = {
     sessionCode: CODE, campaign: 'Горящий луг', partyMemberIds: ['caster', 'scout'], activePlayerId: 'caster',
     ruleset_id: 'dnd_5e_2014', ruleset_version: '2014.1.0', enabled_house_rules: ['skazanie:2014-preview-legacy-catalogs-v1'],
@@ -63,7 +64,7 @@ test('горящая трава: герой входит в огонь, втор
       id, name: id, character: id, characterClass: 'wizard', level: 5,
       hp: 40, maxHp: 40, armor: 14, speed: 30, proficiency: 3,
       abilities: { str: 10, dex: 10, con: 14, int: 18, wis: 10, cha: 10 },
-      inventory: id === 'caster' ? [pouch] : [],
+      inventory: id === 'caster' ? [pouch] : [dagger],
       x: id === 'caster' ? 1 : 2, y: id === 'caster' ? 4 : 7,
       knownSpellIds: id === 'caster' ? ['fireball'] : [],
       preparedSpellIds: id === 'caster' ? ['fireball'] : [],
@@ -120,6 +121,19 @@ test('горящая трава: герой входит в огонь, втор
   assertStatus(seen, 200, log)
   assert.equal(burningOf(seen.body.state, 'scout').length, 1, JSON.stringify(seen.body.state.mechanics.conditions))
 
+  // Обмакнуть можно только своё оружие, только возле открытого огня.
+  const scoutView = await request(baseUrl, `/api/rooms/${CODE}`, { cookie: cookies.scout })
+  assert.deepEqual(scoutView.body.state.mechanics.weapon_dip, { actor_id: 'scout', modes: ['dip_fire'] })
+  assert.equal(seen.body.state.mechanics.weapon_dip, undefined)
+  const dip = { command_type: 'UseItem', actor_id: 'scout', item_id: dagger.id, use_mode: 'dip_fire' }
+  assertStatus(await command(baseUrl, cookies.caster, 'dip-foreign', dip), 403, log)
+  const dipped = await command(baseUrl, cookies.scout, 'dip-scout', dip)
+  assertStatus(dipped, 200, log)
+  const coating = dipped.body.mechanics.find(event => event.event_type === 'ConditionAdded' && event.payload.condition === 'weapon-coated:' + dagger.id)
+  assert.equal(coating?.payload.rider_damage_type, 'fire')
+  assert.equal((await command(baseUrl, cookies.scout, 'dip-scout', dip)).body.idempotent_replay, true)
+  assertStatus(await command(baseUrl, cookies.scout, 'dip-scout', { ...dip, use_mode: 'dip_poison' }), 409, log)
+
   // Конец хода разведчика: ход налётчика начинается в огне — загорается и горит сразу.
   const ended = await command(baseUrl, cookies.scout, 'burning-scout-end', { command_type: 'EndTurn', actor_id: 'scout' })
   assertStatus(ended, 200, log)
@@ -144,6 +158,7 @@ test('горящая трава: герой входит в огонь, втор
   assertStatus(relogin, 200, log)
   const after = await request(baseUrl, `/api/rooms/${CODE}`, { cookie: sessionCookie(relogin) })
   assert.equal(burningOf(after.body.state, 'scout').length, 1)
+  assert.ok(after.body.state.mechanics.conditions.scout.some(entry => entry.id === 'weapon-coated:' + dagger.id))
   await server.stop()
   const audit = await auditStorage(server)
   assert.deepEqual(audit.blockers, [], JSON.stringify(audit.blockers).slice(0, 800))

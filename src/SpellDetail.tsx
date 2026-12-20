@@ -1,9 +1,12 @@
 import type { ReactNode } from 'react'
-import type { SpellComponents } from './types'
-import { CombatIcon } from './CombatIcon'
+import type { CombatSpell, SpellComponents } from './types'
+import { SpellCard, type SpellCardContext } from './SpellCard'
+import { hudMeasurements } from './world-combat-measures'
 import { damageTypeLabel } from './app-shared'
 import { conditionPresentation } from './tactical-ui'
 import { beginnerComponentDetails, beginnerSpellGuide, readableSpellText, spellTextExplanations } from './spell-explanations'
+
+const { describeDistances } = hudMeasurements(true)
 
 export type SpellbookSpell = {
   id: string
@@ -34,6 +37,12 @@ export type SpellbookSpell = {
   upcast?: string | null
   upcastText?: string | null
   sourceUrl?: string | null
+  spellcastingAbility?: CombatSpell['spellcastingAbility']
+  slotResource?: string
+  slotLevel?: number
+  fallbackSlotResource?: string
+  innateSpell?: boolean
+  innateCastLevel?: number
   prepared?: boolean
   mechanicsSupport?: string | null
   supportNote?: string | null
@@ -197,7 +206,7 @@ export function spellUpcastText(spell: SpellbookSpell): string | null {
   return sourceSentences.length ? sourceSentences.join(' ') : null
 }
 
-export type SpellDetailProps = {
+export type SpellDetailProps = SpellCardContext & {
   spell: SpellbookSpell
   details?: string | null
   onClose?: () => void
@@ -213,11 +222,12 @@ export function spellDescriptionParagraphs(spell: Pick<SpellbookSpell, 'descript
   return text.split(/\r?\n\s*\r?\n/u).map((paragraph) => readableSpellText(paragraph.trim())).filter(Boolean)
 }
 
-export function SpellDetail({ spell, details, onClose, onSelect, selectLabel = 'Выбрать заклинание', selectionDisabled = false, blockedReason, children }: SpellDetailProps) {
+export function SpellDetail({ spell, hero, ruleset, slotLevel, details, onClose, onSelect, selectLabel = 'Выбрать заклинание', selectionDisabled: disabled = false, blockedReason, children }: SpellDetailProps) {
   const componentAvailability = spell.componentAvailability
   const availabilityReason = blockedReason ?? (componentAvailability?.available === false ? componentAvailability.reason : null)
   const supportNote = spell.supportNote?.replace(/\*\*/gu, '').trim() || null
   const runtimeUnsupported = spell.mechanicsSupport === 'heuristic' || spell.mechanicsSupport === 'ruling-only'
+  const selectionDisabled = disabled || runtimeUnsupported
   const runtimeUnavailableReason = runtimeUnsupported
     ? supportNote ?? (spell.mechanicsSupport === 'ruling-only'
       ? 'Правило доступно только как оговорка ведущего; серверный эффект не заявлен.'
@@ -249,65 +259,64 @@ export function SpellDetail({ spell, details, onClose, onSelect, selectLabel = '
     ['Книга источника', listLabel(spell.sourceBooks)],
   ]
   return <article className="spell-detail" aria-label={`Подробности: ${spell.name}`}>
-    <header className="spell-detail-header">
-      <CombatIcon id={spell.id} kind="spell" hint={`${spell.name} ${spell.school ?? ''} ${spell.damageType ?? ''}`} size={88} priority />
-      <div>
-        <h2>{spell.name}</h2>
-        {spell.englishName && <p>{spell.englishName}</p>}
-      </div>
-      {onClose && <button type="button" className="spell-detail-close" onClick={onClose} aria-label="Закрыть подробности">Закрыть</button>}
-    </header>
-    <dl className="spell-detail-facts">
-      {factRows.map(([label, value]) => <div key={label} className={['Классы', 'Подклассы', 'Книга источника'].includes(label) ? 'spell-detail-fact-wide' : undefined}><dt>{label}</dt><dd>{value}</dd></div>)}
-    </dl>
-    {spell.sourceClasses?.some((label) => label.includes('(TCE)')) && <p>Пометка TCE обозначает расширенный список заклинаний класса из книги Таши.</p>}
-    <section className="spell-detail-section" aria-labelledby={`spell-components-${spell.id}`}>
-      <h3 id={`spell-components-${spell.id}`}>Компоненты</h3>
-      {componentDetails.map((line) => <p key={line}>{line}</p>)}
-    </section>
-    <section className="spell-detail-section" aria-labelledby={`spell-description-${spell.id}`}>
-      <h3 id={`spell-description-${spell.id}`}>Описание</h3>
-      <div className="spell-detail-description">
-        {descriptionParagraphs.map((paragraph) => <p key={paragraph}>{paragraph}</p>)}
-      </div>
-    </section>
-    <section className="spell-detail-section spell-detail-guide" aria-labelledby={`spell-guide-${spell.id}`}>
-      <h3 id={`spell-guide-${spell.id}`}>Как применять это заклинание</h3>
-      <dl className="spell-detail-explanations">
-        {beginnerGuide.map(({ label, text }) => <div key={label}><dt>{label}</dt><dd>{text}</dd></div>)}
-      </dl>
-    </section>
-    {explanations.length > 0 && <section className="spell-detail-section spell-detail-terms" aria-labelledby={`spell-terms-${spell.id}`}>
-      <h3 id={`spell-terms-${spell.id}`}>Что означают слова и числа в описании</h3>
-      <dl className="spell-detail-explanations">
-        {explanations.map(({ label, text }) => <div key={label}><dt>{label}</dt><dd>{text}</dd></div>)}
-      </dl>
-    </section>}
-    <section className="spell-detail-section" aria-labelledby={`spell-runtime-${spell.id}`}>
-      <h3 id={`spell-runtime-${spell.id}`}>Эффект в игре</h3>
-      {runtimeUnavailableReason
-        ? <p className="spell-detail-runtime-unavailable">{runtimeUnavailableReason}</p>
-        : runtimeRows.length
-          ? <dl className="spell-detail-runtime">{runtimeRows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{readableSpellText(value)}</dd></div>)}</dl>
-          : <p>Характеристики эффекта пока не указаны.</p>}
-    </section>
-    <section className="spell-detail-section" aria-labelledby={`spell-upcast-${spell.id}`}>
-      <h3 id={`spell-upcast-${spell.id}`}>Повышение уровня</h3>
-      <p className="spell-detail-upcast">{spell.higherLevels === null
-        ? spell.level === 0
-          ? 'Заговор не использует ячейки. Если его эффект растёт с уровнем героя, это указано в описании.'
-          : 'Усиление ячейкой более высокого круга не предусмотрено.'
-        : upcast ? readableSpellText(upcast) : 'Отдельные сведения о повышении уровня отсутствуют в каталоге.'}</p>
-    </section>
-    {(availabilityReason || supportNote) && <section className="spell-detail-section spell-detail-status" aria-label="Ограничения применения">
-      {availabilityReason && <p role="status"><strong>Сейчас недоступно для применения:</strong> {availabilityReason}</p>}
-      {supportNote && !runtimeUnsupported && <p><strong>Особенности применения:</strong> {supportNote}</p>}
-      <p>Подробности карточки доступны для чтения.</p>
+    {onClose && <button type="button" className="spell-detail-close game-action is-compact" onClick={onClose} aria-label="Закрыть подробности">Закрыть</button>}
+    <SpellCard spell={spell} hero={hero} ruleset={ruleset} slotLevel={slotLevel} expanded />
+    {(availabilityReason || runtimeUnsupported || (supportNote && spell.mechanicsSupport === 'partial')) && <section className="spell-detail-section spell-detail-status" aria-label="Ограничения применения">
+      {availabilityReason && <p role="status"><strong>Сейчас недоступно для применения:</strong> {describeDistances(availabilityReason)}</p>}
+      {supportNote && spell.mechanicsSupport === 'partial' && <p><strong>Особенности применения:</strong> {describeDistances(supportNote)}</p>}
+      {runtimeUnsupported && <p>Подробности карточки доступны для чтения.</p>}
     </section>}
     {children}
     <footer className="spell-detail-footer">
       {sourceUrl ? <a href={sourceUrl} target="_blank" rel="noreferrer">Источник каталога</a> : <span>Источник не указан в каталоге</span>}
-      {onSelect && <button type="button" onClick={() => onSelect(spell)} disabled={selectionDisabled}>{selectLabel}</button>}
+      {onSelect && <button className="game-action is-primary" type="button" onClick={() => onSelect(spell)} disabled={selectionDisabled}>{selectLabel}</button>}
     </footer>
+    <details>
+      <summary>Полное описание и правила{spell.englishName ? ' · ' + spell.englishName : ''}</summary>
+      {supportNote && !runtimeUnsupported && spell.mechanicsSupport !== 'partial' &&
+        <section className="spell-detail-section"><h3>Особенности применения</h3><p>{describeDistances(supportNote)}</p></section>}
+      <dl className="spell-detail-facts">
+        {factRows.map(([label, value]) => <div key={label} className={['Классы', 'Подклассы', 'Книга источника'].includes(label) ? 'spell-detail-fact-wide' : undefined}><dt>{label}</dt><dd>{describeDistances(value)}</dd></div>)}
+      </dl>
+      {spell.sourceClasses?.some((label) => label.includes('(TCE)')) && <p>Пометка TCE обозначает расширенный список заклинаний класса из книги Таши.</p>}
+      <section className="spell-detail-section" aria-labelledby={`spell-components-${spell.id}`}>
+        <h3 id={`spell-components-${spell.id}`}>Компоненты</h3>
+        {componentDetails.map((line) => <p key={line}>{describeDistances(line)}</p>)}
+      </section>
+      <section className="spell-detail-section" aria-labelledby={`spell-description-${spell.id}`}>
+        <h3 id={`spell-description-${spell.id}`}>Описание</h3>
+        <div className="spell-detail-description">
+          {descriptionParagraphs.map((paragraph) => <p key={paragraph}>{describeDistances(paragraph)}</p>)}
+        </div>
+      </section>
+      <section className="spell-detail-section spell-detail-guide" aria-labelledby={`spell-guide-${spell.id}`}>
+        <h3 id={`spell-guide-${spell.id}`}>Как применять это заклинание</h3>
+        <dl className="spell-detail-explanations">
+          {beginnerGuide.map(({ label, text }) => <div key={label}><dt>{label}</dt><dd>{describeDistances(text)}</dd></div>)}
+        </dl>
+      </section>
+      {explanations.length > 0 && <section className="spell-detail-section spell-detail-terms" aria-labelledby={`spell-terms-${spell.id}`}>
+        <h3 id={`spell-terms-${spell.id}`}>Что означают слова и числа в описании</h3>
+        <dl className="spell-detail-explanations">
+          {explanations.map(({ label, text }) => <div key={label}><dt>{label}</dt><dd>{text}</dd></div>)}
+        </dl>
+      </section>}
+      <section className="spell-detail-section" aria-labelledby={`spell-runtime-${spell.id}`}>
+        <h3 id={`spell-runtime-${spell.id}`}>Эффект в игре</h3>
+        {runtimeUnavailableReason
+          ? <p className="spell-detail-runtime-unavailable">{describeDistances(runtimeUnavailableReason)}</p>
+          : runtimeRows.length
+            ? <dl className="spell-detail-runtime">{runtimeRows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{describeDistances(readableSpellText(value))}</dd></div>)}</dl>
+            : <p>Характеристики эффекта пока не указаны.</p>}
+      </section>
+      <section className="spell-detail-section" aria-labelledby={`spell-upcast-${spell.id}`}>
+        <h3 id={`spell-upcast-${spell.id}`}>Повышение уровня</h3>
+        <p className="spell-detail-upcast">{spell.higherLevels === null
+          ? spell.level === 0
+            ? 'Заговор не использует ячейки. Если его эффект растёт с уровнем героя, это указано в описании.'
+            : 'Усиление ячейкой более высокого круга не предусмотрено.'
+          : upcast ? describeDistances(readableSpellText(upcast)) : 'Отдельные сведения о повышении уровня отсутствуют в каталоге.'}</p>
+      </section>
+    </details>
   </article>
 }

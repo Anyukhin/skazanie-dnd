@@ -83,6 +83,11 @@ test('authored Ares map enforces walls, table occupancy, routes around props, AC
   const authored = await authoredLocationMapFor('astohan-stormberg')
   assert.ok(authored, 'для HTTP movement test нужен опубликованный Ares map')
   const map = await readMap(authored.map)
+  const gallery = map.cells.filter(c => c.zone === 'gallery')
+  const visibleGallery = state => {
+    const revealed = new Set(state.scene.cells.filter(c => c.revealed).map(c => `${c.x},${c.y}`))
+    return gallery.filter(c => revealed.has(`${c.x},${c.y}`)).length
+  }
   assert.deepEqual([map.width, map.height], [24, 18])
   assert.equal(map.cellAt(6, 4)?.passable ?? false, false)
   assert.ok(map.props.some((prop) => prop.id === 'war-table' && prop.footprint.some((cell) => cell.x === 11 && cell.y === 8)))
@@ -103,6 +108,8 @@ test('authored Ares map enforces walls, table occupancy, routes around props, AC
   assert.equal(created.body.state.scene.map.tilesetId, 'authored-tactical:astohan-stormberg:v1')
   const initial = await owner.get(`/api/rooms/${SESSION}`)
   assert.equal(initial.status, 200, initial.text)
+  assert.equal(visibleGallery(created.body.state), gallery.length)
+  assert.equal(visibleGallery(initial.body.state), gallery.length)
   assert.deepEqual(statePosition(initial, 'map-hero-1') && [statePosition(initial, 'map-hero-1').x, statePosition(initial, 'map-hero-1').y], [9, 9])
   assert.deepEqual(statePosition(initial, 'map-hero-2') && [statePosition(initial, 'map-hero-2').x, statePosition(initial, 'map-hero-2').y], [8, 9])
 
@@ -137,16 +144,33 @@ test('authored Ares map enforces walls, table occupancy, routes around props, AC
   assert.equal(closedStudy.status, 400, closedStudy.text)
   const approachDoor = await move(owner, 'ares-approach-door', 'map-hero-1', { x: 7, y: 8 })
   assert.equal(approachDoor.status, 200, approachDoor.text)
-  const opened = await owner.post(`/api/campaigns/${SESSION}/commands`, {
-    idempotency_key: 'ares-open-study', message: 'Открыть дверь кабинета',
-    command: { command_type: 'OperateDoor', actor_id: 'map-hero-1', door_id: 'ares-west-study', intent: 'open' },
-  }, { idempotencyKey: 'ares-open-study' })
+  const operate = (key, intent) => owner.post(`/api/campaigns/${SESSION}/commands`, {
+    idempotency_key: key, message: 'Дверь кабинета',
+    command: { command_type: 'OperateDoor', actor_id: 'map-hero-1', door_id: 'ares-west-study', intent },
+  }, { idempotencyKey: key })
+  const opened = await operate('ares-open-study', 'open')
   assert.equal(opened.status, 200, opened.text)
   const enteredStudy = await move(owner, 'ares-enter-study', 'map-hero-1', { x: 5, y: 8 })
   assert.equal(enteredStudy.status, 200, enteredStudy.text)
+  assert.ok(visibleGallery(enteredStudy.body.authoritative_state) < gallery.length, 'из кабинета дальний конец галереи не виден')
+  const checkHall = async () => {
+    const inHall = (await guest.get(`/api/rooms/${SESSION}`)).body.state
+    assert.equal(visibleGallery(inHall), gallery.length, 'второй герой остался в зале')
+    assert.ok(!inHall.scene.map.zones.some(zone => zone.id === 'archive'))
+  }
+  await checkHall()
+  const inside = await move(owner, 'ares-study-back', 'map-hero-1', { x: 6, y: 8 })
+  assert.equal(inside.status, 200, inside.text)
+  const closed = await operate('ares-close-study', 'close')
+  assert.equal(closed.status, 200, closed.text)
+  assert.ok(visibleGallery(closed.body.authoritative_state) < gallery.length)
+  await checkHall()
+  const reopened = await operate('ares-reopen-study', 'open')
+  assert.equal(reopened.status, 200, reopened.text)
 
   const aroundTable = await move(owner, 'ares-move-around-table', 'map-hero-1', { x: 14, y: 7 })
   assert.equal(aroundTable.status, 200, aroundTable.text)
+  assert.equal(visibleGallery(aroundTable.body.authoritative_state), gallery.length)
   const aroundTableActor = aroundTable.body.authoritative_state.players.find((player) => player.id === 'map-hero-1')
   assert.deepEqual([aroundTableActor.x, aroundTableActor.y], [14, 7])
   const aroundTableEvent = aroundTable.body.mechanics.find((event) => event.event_type === 'ActorMoved' && event.actor_id === 'map-hero-1')
@@ -182,6 +206,7 @@ test('authored Ares map enforces walls, table occupancy, routes around props, AC
   const afterRestart = await owner.get(`/api/rooms/${SESSION}`)
   assert.equal(afterRestart.status, 200, afterRestart.text)
   assert.equal(afterRestart.body.version, versionBeforeRestart)
+  assert.equal(visibleGallery(afterRestart.body.state), gallery.length)
   assert.deepEqual(afterRestart.body.state.scene.map, mapBeforeRestart)
   assert.deepEqual([statePosition(afterRestart, 'map-hero-1').x, statePosition(afterRestart, 'map-hero-1').y], [10, 9])
   assert.equal(server.output().includes('skazanie_session='), false, 'тестовый лог не должен содержать cookies')

@@ -15,7 +15,8 @@ import { Backpack, Globe2, Map as MapIcon, ScrollText, Users } from 'lucide-reac
 export type MobilePane = 'scene' | 'chronicle'
 type MobileView = 'room' | 'world-map' | 'characters' | 'inventory'
 
-export function MobileTabBar({ view, pane, messageCount, onScene, onChronicle, onNavigate }: {
+export function MobileTabBar({ showWorldMap, view, pane, messageCount, onScene, onChronicle, onNavigate }: {
+  showWorldMap: boolean
   view: string
   pane: MobilePane
   /** Длина ленты комнаты: счётчик на «Хронике» — сколько строк пришло, пока игрок смотрел карту. */
@@ -43,6 +44,6 @@ export function MobileTabBar({ view, pane, messageCount, onScene, onChronicle, o
     {tab(chronicleOpen, 'Хроника', <ScrollText size={22} strokeWidth={1.7} />, onChronicle, unread)}
     {tab(view === 'inventory', 'Герой', <Backpack size={22} strokeWidth={1.7} />, () => onNavigate('inventory'))}
     {tab(view === 'characters', 'Отряд', <Users size={22} strokeWidth={1.7} />, () => onNavigate('characters'))}
-    {tab(view === 'world-map', 'Мир', <Globe2 size={22} strokeWidth={1.7} />, () => onNavigate('world-map'))}
+    {showWorldMap && tab(view === 'world-map', 'Мир', <Globe2 size={22} strokeWidth={1.7} />, () => onNavigate('world-map'))}
   </nav>
 }

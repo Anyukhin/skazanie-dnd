@@ -1,6 +1,6 @@
 //! Слова нападения на мирное сюжетное лицо (решения владельца Р11, Р12):
-//! «бью короля» в Штормберге — `AssaultNpc`, а не бой, хотя у Ареса есть
-//! боевой лист; противник сюжета с листом (Ломар) по-прежнему зовёт бой.
+//! «бью Ивару» в Штормберге — AssaultNpc, а заявка против Ареса или
+//! Ломара передаётся правилам открытия боя.
 //! После нападения при свидетелях ведущий говорит о розыске — по состоянию
 //! после события, а не по словам.
 
@@ -65,13 +65,16 @@ fn kind_of(state: &Value, id: &str) -> HostileTargetKind {
 }
 
 #[test]
-fn words_against_the_king_read_as_an_assault_and_against_a_story_foe_as_a_fight() {
+fn words_against_the_king_and_a_story_foe_request_a_fight() {
     let state = stormberg(&["astohan-ares", "astohan-ivara", "astohan-lomar"], false);
-    assert_eq!(kind_of(&state, "astohan-ares"), HostileTargetKind::Peaceful, "король — мирное лицо");
+    assert_eq!(kind_of(&state, "astohan-ares"), HostileTargetKind::Fighter);
     assert_eq!(kind_of(&state, "astohan-ivara"), HostileTargetKind::Peaceful);
     assert_eq!(kind_of(&state, "astohan-lomar"), HostileTargetKind::Fighter, "Ломар дерётся");
     let context = hostile_context(&state, "hero");
-    assert_eq!(hostile_words_reading("Бью короля Ареса по лицу", &context), Some(HostileReading::Assault { npc_id: "astohan-ares".into() }));
+    for words in ["Бью короля Ареса по лицу", "Хочу убить короля Ареса", "Я хочу напасть на короля Ареса"] {
+        assert_eq!(hostile_words_reading(words, &context), Some(HostileReading::Fight { npc_id: "astohan-ares".into() }));
+    }
+    assert_eq!(hostile_words_reading("Бью Ивару", &context), Some(HostileReading::Assault { npc_id: "astohan-ivara".into() }));
     assert_eq!(hostile_words_reading("Начинаю драку с Ломаром", &context), Some(HostileReading::Fight { npc_id: "astohan-lomar".into() }));
     // Вольная кампания того же мира: у короля обычный лист — и бой.
     let free = stormberg(&["astohan-ares"], true);
@@ -81,7 +84,7 @@ fn words_against_the_king_read_as_an_assault_and_against_a_story_foe_as_a_fight(
 #[test]
 fn the_game_master_names_the_wanted_list_after_a_witnessed_assault() {
     let before = stormberg(&["astohan-ares", "astohan-ivara"], false);
-    let command = json!({ "command_type": "AssaultNpc", "command_id": "assault-ares", "actor_id": "hero", "npc_id": "astohan-ares" });
+    let command = json!({ "command_type": "AssaultNpc", "command_id": "assault-ivara", "actor_id": "hero", "npc_id": "astohan-ivara" });
     let mut dice = ServiceDice::new(DiceService::deterministic(Tens, "words"));
     let mut uuid = sequence_uuids("words");
     let Ok(Outcome::Committed(resolved)) = api::resolve_command(&command, &before, &mut dice, &Context::from_json(&json!({ "allowedActorIds": ["hero"] })), &mut uuid) else {
@@ -93,10 +96,11 @@ fn the_game_master_names_the_wanted_list_after_a_witnessed_assault() {
     }).collect();
     let after = replay_events(&before, &events).expect("replay");
     let text = assault_narration("Борен", &before, &after, &events);
-    assert!(text.contains("Отряд в розыске"), "{text}");
+    assert!(text.contains("Борен теперь в розыске"), "{text}");
+    assert!(!text.contains("Отряд в розыске") && !text.contains("за отрядом"), "{text}");
     assert!(text.contains("боя не выходит"), "не бой: {text}");
     // С глазу на глаз розыска нет — и слов о нём тоже.
-    let alone = stormberg(&["astohan-ares"], false);
+    let alone = stormberg(&["astohan-ivara"], false);
     let mut dice = ServiceDice::new(DiceService::deterministic(Tens, "words"));
     let mut uuid = sequence_uuids("words-alone");
     let Ok(Outcome::Committed(resolved)) = api::resolve_command(&command, &alone, &mut dice, &Context::from_json(&json!({ "allowedActorIds": ["hero"] })), &mut uuid) else {
@@ -107,5 +111,5 @@ fn the_game_master_names_the_wanted_list_after_a_witnessed_assault() {
         event
     }).collect();
     let after = replay_events(&alone, &events).expect("replay");
-    assert!(!assault_narration("Борен", &alone, &after, &events).contains("Отряд в розыске"));
+    assert!(!assault_narration("Борен", &alone, &after, &events).contains("в розыске"));
 }

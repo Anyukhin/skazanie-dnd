@@ -1665,6 +1665,7 @@ dependencies = [
  "sk-memory",
  "sk-npc-world",
  "sk-ruleset",
+ "sk-social",
  "sk-society",
  "sk-store",
  "thiserror",
@@ -2006,7 +2007,9 @@ dependencies = [
  "sk-encounters",
  "sk-geometry",
  "sk-items",
+ "sk-map-core",
  "sk-memory",
+ "sk-narration-base",
  "sk-npc-world",
  "sk-rules",
  "sk-ruleset",
@@ -2118,11 +2121,13 @@ name = "sk-server"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "base64",
  "flate2",
  "futures-util",
  "hyper",
  "hyper-util",
  "indexmap",
+ "libc",
  "mimalloc",
  "regex",
  "serde",
@@ -2170,10 +2175,12 @@ dependencies = [
  "sk-world-life",
  "sk-world-story",
  "sk-world-time",
+ "subtle",
  "tempfile",
  "tokio",
  "tower",
  "uuid",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

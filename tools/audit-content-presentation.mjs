@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { resolve } from 'node:path'
 import { ITEM_CATALOG } from '../server/item-catalog.mjs'
 import { canonicalCombatSpellFor, spellCatalogInfo } from '../server/combat-spells.mjs'
-import { SRD_5_2_1_MONSTER_ALLOWLIST } from '../server/encounter-assembler.mjs'
+import { readSrdMonsters } from '../server/content-integrity.mjs'
 import { loadDndsu2014Content } from '../server/dndsu-2014-content.mjs'
 import { monsterCatalogEntry } from '../server/combat-lab-monsters.mjs'
 import { resolveItemImagePath } from './build-item-manifest.mjs'
@@ -48,7 +48,7 @@ export async function auditContentPresentation() {
   }
   const spells = SPELLS.map(spell => canonicalCombatSpellFor(spell.id))
   const items = Object.values(ITEM_CATALOG)
-  const monsters = Object.entries(SRD_5_2_1_MONSTER_ALLOWLIST).map(([id, record]) => ({ id, ...record }))
+  const monsters = Object.entries(readSrdMonsters()).map(([id, record]) => ({ id, ...record }))
   const catalogs = {
     spells: { ...inspect(spells, 'spell', { description: spell => spell.description, image: spell => `/assets/ui/action-icons/${spell.id}.png` }), levels: '0–6', mechanics: spellCatalogInfo() },
     runtime_items: { ...inspect(items, 'item', { description: item => item.description, image: resolveItemImagePath }), mechanics: countStatuses(items, 'mechanics_status'), ruleset_id: 'srd_5_2_1' },

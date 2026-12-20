@@ -83,7 +83,12 @@ fn hero_far_from_a_cornered_giant_walks_towards_its_body() {
 
 #[test]
 fn hero_next_to_the_giant_attacks_as_before() {
+    // В (3, 2) до границы круглого тела (√5 − 1) × 5 футов, больше пяти.
     let (kind, command) = step_of(&giant_battle((3, 2), &[], None));
+    assert_eq!(kind, "MoveActor", "{command}");
+    assert_eq!(command["to"], json!({ "x": 3, "y": 1 }));
+    // Напротив центра до границы ровно пять футов.
+    let (kind, command) = step_of(&giant_battle((3, 1), &[], None));
     assert_eq!(kind, "MakeAttack", "{command}");
     assert_eq!(command["target_id"], json!("giant"));
 }
@@ -112,4 +117,18 @@ fn hero_without_dash_need_does_not_waste_the_action() {
     let crowd = [("ally-a", 3, 12)];
     let (kind, command) = step_of(&giant_battle((3, 13), &crowd, None));
     assert_eq!(kind, "MoveActor", "{command}");
+}
+
+#[test]
+fn turn_plan_stops_before_an_ally_at_the_movement_limit() {
+    // Последняя клетка в пределах 30 футов занята. На проход и выход
+    // за спину союзника движения не хватает.
+    let mut state = giant_battle((3, 13), &[("ally", 3, 7)], None);
+    state["enemies"][0]["footprint"]["size"] = json!(1);
+    state["enemies"][0]["size"] = json!("medium");
+    state["mechanics"]["positions"]["giant"] = json!({"x":3, "y":4});
+    let plan = sk_tactics::party_tactics::plan_hero_turn(&state, "runner").expect("ход");
+    assert_eq!(plan.commands[0]["command_type"], "MoveActor");
+    assert_eq!(plan.commands[0]["to"], json!({ "x": 3, "y": 8 }));
+    assert_eq!(plan.commands[1]["command_type"], "EndTurn");
 }

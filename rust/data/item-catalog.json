@@ -9874,6 +9874,280 @@
   "enemy_loadout_eligible": false,
   "corpse_loot_eligible": true
  },
+ "srd_5_2_1:material-platinum-ring-50gp": {
+  "catalog_id": "srd_5_2_1:material-platinum-ring-50gp",
+  "source_url": "https://www.dnd.su/spells/220-warding-bond/",
+  "source_urls": [
+   "https://www.dnd.su/spells/220-warding-bond/"
+  ],
+  "source_version": "D&D 5e 2014 spell card · dnd.su",
+  "secondary_source_url": "https://www.dndbeyond.com/sources/dnd/basic-rules-2014/spellcasting",
+  "license": "ORIGINAL-PARAPHRASE",
+  "attribution": "Краткая формулировка материального компонента — самостоятельный парафраз карточки заклинания D&D 5e 2014; источник: dnd.su.",
+  "display_name": "Платиновое кольцо",
+  "name": "Платиновое кольцо",
+  "manifest_section": "spell-material",
+  "description": "Для «Охраняющей связи» заклинатель и цель должны носить по платиновому кольцу стоимостью не менее 50 зм каждое. Кольца не расходуются.",
+  "category": "material-component",
+  "type": "other",
+  "price_cp": 5000,
+  "base_price_cp": 5000,
+  "weight": 0,
+  "lifecycle": {
+   "equippable": true,
+   "equip_slot": "ring-platinum",
+   "transferable": true,
+   "stackable": false
+  },
+  "equip": {
+   "slot": "ring-platinum"
+  },
+  "combat": null,
+  "use": null,
+  "attunement": {
+   "required": false
+  },
+  "charges": null,
+  "recharge": null,
+  "crafting": {
+   "implemented": false,
+   "hooks": []
+  },
+  "material_component": {
+   "kind": "platinum-ring",
+   "value_cp": 5000,
+   "spell_ids": [
+    "warding-bond"
+   ]
+  },
+  "mechanics_status": "partial",
+  "limitation": "Кольцо должно оставаться надетым. В рюкзаке оно не поддерживает связь.",
+  "availability": {
+   "shop": true,
+   "loot": false,
+   "magic_loot": false,
+   "crafting": false
+  },
+  "source_page": 1,
+  "provenance": {
+   "source_url": "https://www.dnd.su/spells/220-warding-bond/",
+   "source_urls": [
+    "https://www.dnd.su/spells/220-warding-bond/"
+   ],
+   "source_version": "D&D 5e 2014 spell card · dnd.su",
+   "secondary_source_url": "https://www.dndbeyond.com/sources/dnd/basic-rules-2014/spellcasting",
+   "license": "ORIGINAL-PARAPHRASE",
+   "attribution": "Краткая формулировка материального компонента — самостоятельный парафраз карточки заклинания D&D 5e 2014; источник: dnd.su.",
+   "source_ref": "dndsu:spell:warding-bond",
+   "source_page": 1
+  },
+  "enemy_loadout_eligible": false,
+  "corpse_loot_eligible": true
+ },
+ "srd_5_2_1:material-familiar-incense": {
+  "catalog_id": "srd_5_2_1:material-familiar-incense",
+  "source_url": "https://www.dnd.su/spells/248-find-familiar/",
+  "source_urls": [
+   "https://www.dnd.su/spells/248-find-familiar/"
+  ],
+  "source_version": "D&D 5e 2014 spell card · dnd.su",
+  "secondary_source_url": "https://www.dndbeyond.com/sources/dnd/basic-rules-2014/spellcasting",
+  "license": "ORIGINAL-PARAPHRASE",
+  "attribution": "Краткая формулировка материального компонента — самостоятельный парафраз карточки заклинания D&D 5e 2014; источник: dnd.su.",
+  "display_name": "Смесь для призыва фамильяра",
+  "name": "Смесь для призыва фамильяра",
+  "manifest_section": "spell-material",
+  "description": "Уголь, благовония и травы для одного сотворения «Поиска фамильяра».",
+  "category": "material-component",
+  "type": "other",
+  "price_cp": 1000,
+  "base_price_cp": 1000,
+  "weight": 0,
+  "lifecycle": {
+   "equippable": false,
+   "equip_slot": null,
+   "transferable": true,
+   "stackable": false
+  },
+  "equip": null,
+  "combat": null,
+  "use": null,
+  "attunement": {
+   "required": false
+  },
+  "charges": null,
+  "recharge": null,
+  "crafting": {
+   "implemented": false,
+   "hooks": []
+  },
+  "material_component": {
+   "kind": "incense",
+   "value_cp": 1000,
+   "spell_ids": [
+    "find-familiar"
+   ]
+  },
+  "mechanics_status": "partial",
+  "limitation": "Наличие настоящего компонента проверяется по каталогу экземпляра; расходование порции выполняет обработчик заклинания после успешной проверки.",
+  "availability": {
+   "shop": true,
+   "loot": false,
+   "magic_loot": false,
+   "crafting": false
+  },
+  "source_page": 1,
+  "provenance": {
+   "source_url": "https://www.dnd.su/spells/248-find-familiar/",
+   "source_urls": [
+    "https://www.dnd.su/spells/248-find-familiar/"
+   ],
+   "source_version": "D&D 5e 2014 spell card · dnd.su",
+   "secondary_source_url": "https://www.dndbeyond.com/sources/dnd/basic-rules-2014/spellcasting",
+   "license": "ORIGINAL-PARAPHRASE",
+   "attribution": "Краткая формулировка материального компонента — самостоятельный парафраз карточки заклинания D&D 5e 2014; источник: dnd.su.",
+   "source_ref": "dndsu:spell:find-familiar",
+   "source_page": 1
+  },
+  "enemy_loadout_eligible": false,
+  "corpse_loot_eligible": true
+ },
+ "srd_5_2_1:material-magic-mouth-10gp": {
+  "catalog_id": "srd_5_2_1:material-magic-mouth-10gp",
+  "source_url": "https://www.dnd.su/spells/28-magic-mouth/",
+  "source_urls": [
+   "https://www.dnd.su/spells/28-magic-mouth/"
+  ],
+  "source_version": "D&D 5e 2014 spell card · dnd.su",
+  "secondary_source_url": "https://www.dndbeyond.com/sources/dnd/basic-rules-2014/spellcasting",
+  "license": "ORIGINAL-PARAPHRASE",
+  "attribution": "Краткая формулировка материального компонента — самостоятельный парафраз карточки заклинания D&D 5e 2014; источник: dnd.su.",
+  "display_name": "Соты и нефритовая пыль",
+  "name": "Соты и нефритовая пыль",
+  "manifest_section": "spell-material",
+  "description": "Порция медовых сот с тонко растёртым нефритом для одних «Волшебных уст».",
+  "category": "material-component",
+  "type": "other",
+  "price_cp": 1000,
+  "base_price_cp": 1000,
+  "weight": 0,
+  "lifecycle": {
+   "equippable": false,
+   "equip_slot": null,
+   "transferable": true,
+   "stackable": false
+  },
+  "equip": null,
+  "combat": null,
+  "use": null,
+  "attunement": {
+   "required": false
+  },
+  "charges": null,
+  "recharge": null,
+  "crafting": {
+   "implemented": false,
+   "hooks": []
+  },
+  "material_component": {
+   "kind": "magic-mouth-10gp",
+   "value_cp": 1000,
+   "spell_ids": [
+    "magic-mouth"
+   ]
+  },
+  "mechanics_status": "partial",
+  "limitation": "Наличие настоящего компонента проверяется по каталогу экземпляра; расходование порции выполняет обработчик заклинания после успешной проверки.",
+  "availability": {
+   "shop": true,
+   "loot": false,
+   "magic_loot": false,
+   "crafting": false
+  },
+  "source_page": 1,
+  "provenance": {
+   "source_url": "https://www.dnd.su/spells/28-magic-mouth/",
+   "source_urls": [
+    "https://www.dnd.su/spells/28-magic-mouth/"
+   ],
+   "source_version": "D&D 5e 2014 spell card · dnd.su",
+   "secondary_source_url": "https://www.dndbeyond.com/sources/dnd/basic-rules-2014/spellcasting",
+   "license": "ORIGINAL-PARAPHRASE",
+   "attribution": "Краткая формулировка материального компонента — самостоятельный парафраз карточки заклинания D&D 5e 2014; источник: dnd.su.",
+   "source_ref": "dndsu:spell:magic-mouth",
+   "source_page": 1
+  },
+  "enemy_loadout_eligible": false,
+  "corpse_loot_eligible": true
+ },
+ "srd_5_2_1:material-ivory-statuette-1500gp": {
+  "catalog_id": "srd_5_2_1:material-ivory-statuette-1500gp",
+  "source_url": "https://www.dnd.su/spells/265-contingency/",
+  "source_urls": [
+   "https://www.dnd.su/spells/265-contingency/"
+  ],
+  "source_version": "D&D 5e 2014 spell card · dnd.su",
+  "secondary_source_url": "https://www.dndbeyond.com/sources/dnd/basic-rules-2014/spellcasting",
+  "license": "ORIGINAL-PARAPHRASE",
+  "attribution": "Краткая формулировка материального компонента — самостоятельный парафраз карточки заклинания D&D 5e 2014; источник: dnd.su.",
+  "display_name": "Портретная статуэтка",
+  "name": "Портретная статуэтка",
+  "manifest_section": "spell-material",
+  "description": "Для «Предосторожности» мастер вырезает из слоновой кости фигурку заказчика и украшает её самоцветами.",
+  "category": "material-component",
+  "type": "other",
+  "price_cp": 150000,
+  "base_price_cp": 150000,
+  "weight": 0,
+  "lifecycle": {
+   "equippable": false,
+   "equip_slot": null,
+   "transferable": true,
+   "stackable": false
+  },
+  "equip": null,
+  "combat": null,
+  "use": null,
+  "attunement": {
+   "required": false
+  },
+  "charges": null,
+  "recharge": null,
+  "crafting": {
+   "implemented": false,
+   "hooks": []
+  },
+  "material_component": {
+   "kind": "ivory-statuette",
+   "value_cp": 150000,
+   "spell_ids": [
+    "contingency"
+   ]
+  },
+  "mechanics_status": "partial",
+  "limitation": "Подходит только тому, чей облик запечатлён при покупке. Статуэтку нужно носить с собой.",
+  "availability": {
+   "shop": true,
+   "loot": false,
+   "magic_loot": false,
+   "crafting": false
+  },
+  "source_page": 1,
+  "provenance": {
+   "source_url": "https://www.dnd.su/spells/265-contingency/",
+   "source_urls": [
+    "https://www.dnd.su/spells/265-contingency/"
+   ],
+   "source_version": "D&D 5e 2014 spell card · dnd.su",
+   "secondary_source_url": "https://www.dndbeyond.com/sources/dnd/basic-rules-2014/spellcasting",
+   "license": "ORIGINAL-PARAPHRASE",
+   "attribution": "Краткая формулировка материального компонента — самостоятельный парафраз карточки заклинания D&D 5e 2014; источник: dnd.su.",
+   "source_ref": "dndsu:spell:contingency",
+   "source_page": 1
+  },
+  "enemy_loadout_eligible": false,
+  "corpse_loot_eligible": true
+ },
  "srd_5_2_1:longsword-plus-1": {
   "catalog_id": "srd_5_2_1:longsword-plus-1",
   "source_url": "https://media.dndbeyond.com/compendium-images/srd/5.2/SRD_CC_v5.2.1.pdf",

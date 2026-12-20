@@ -27,4 +27,5 @@ pub mod scene_hazard_narration;
 pub mod scene_hazards;
 pub mod spell_acceptance_audit;
 pub mod spell_override_audit;
+pub mod subclasses_2024;
 pub mod wild_shape;

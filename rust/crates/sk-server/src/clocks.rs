@@ -6,8 +6,8 @@
 //!   общий драйвер [`nudge_world_clocks`] с пределом оборотов молвы
 //!   [`WORLD_RUMOR_BURST_LIMIT`];
 //! - **координатор хода боя** (433–468): один `CombatTurnCoordinator` на
-//!   ядро — автоход NPC после коммита, `turn_clock` комнаты, автопропуск хода
-//!   по сроку (`DND_COMBAT_TURN_TIMEOUT_MS`), удержание автохода маршрутом
+//!   ядро — автоход NPC после коммита, пропуск хода свободного места,
+//!   ожидание решения игрока без срока, удержание автохода маршрутом
 //!   `/commands` ([`hold_combat`]);
 //! - **координатор последствий** (373–396, 3353–3364): асинхронный прогон
 //!   стадий `sk_society::post_commit_coordinator::STAGES` с памятью
@@ -806,7 +806,7 @@ fn turns(core: &Rc<GameCore>) -> Option<Rc<TurnRuntime>> {
     let rules: &'static WeakRules = Box::leak(Box::new(WeakRules(Arc::downgrade(&set.rules))));
     let controller: &'static WeakController = Box::leak(Box::new(WeakController(Rc::downgrade(&set))));
     let host: &'static TurnHost = Box::leak(Box::new(TurnHost { core: Rc::downgrade(core), timers: RefCell::new(HashMap::new()), next_timer: Cell::new(0) }));
-    let settings = CoordinatorSettings { timeout_ms: js::num(app.config.combat_turn_timeout_ms), ..CoordinatorSettings::default() };
+    let settings = CoordinatorSettings { timeout_ms: app.config.combat_turn_timeout_ms, ..CoordinatorSettings::default() };
     let coordinator = CombatTurnCoordinator::new(journal, rules, Some(controller), host, &settings);
     let built = Rc::new(TurnRuntime { coordinator, host });
     Some(TURNS.with(|slot| slot.get_or_init(|| built).clone()))
@@ -862,7 +862,7 @@ pub fn hold_combat(core: &Rc<GameCore>, campaign_id: &str) -> Option<CombatHold>
 
 /// Хук «проекция записана» (2830–2836): толчок координатора боя и часов мира
 /// (рассылку ставит С9 своим хуком раньше этого).
-fn clocks_hook(core: Rc<GameCore>, campaign_id: String, _room: Room) -> LocalFuture<()> {
+fn clocks_hook(core: Rc<GameCore>, campaign_id: String, _room: Rc<Room>) -> LocalFuture<()> {
     Box::pin(async move {
         nudge_combat(&core, &campaign_id);
         nudge_world_clocks(&core, &campaign_id);

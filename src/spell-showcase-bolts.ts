@@ -17,8 +17,8 @@
  * - «Лечащее слово» — кольца-волны летят от губ заклинателя к цели, короткая
  *   тёплая вспышка и рябь по полу, пылинки оседают вниз (у «Лечения ран» —
  *   спирали вверх от касания);
- * - «Туманный шаг» — фигура рассыпается клубами тумана и серебряными искрами,
- *   туман тянется нитью по дуге и собирается в фигуру на месте прибытия;
+ * - «Туманный шаг» — вихрь скрывает фигуру, серебряные искры указывают
+ *   направление, второй вихрь раскрывается на месте прибытия;
  * - «Духовное оружие» — булава из светящихся звеньев собирается из спирали
  *   света над местом призыва, делает замах от заклинателя и парит.
  *
@@ -27,6 +27,8 @@
  */
 
 import * as THREE from 'three'
+import { createMistyStep } from './spell-showcase-mist'
+import { spellProjectileTiming } from './astohan-combat-motion'
 import { beamPoints, effectLightRig, visiblePath, visualPoint } from './board3d-spell-effects'
 import { terrainHeightAt } from './board3d-terrain'
 import { projectileEndpoints } from './spell-effects'
@@ -160,8 +162,7 @@ function createFireBolt(cue: ProjectileCue, actors: readonly Actor[], map: Tacti
 
   const entries = shots.map((shot) => ({
     ...shot,
-    launch: .05 + shot.index * .05,
-    arrival: .45 + shot.index * .05,
+    ...spellProjectileTiming('fire-bolt', shot.index),
     arc: shot.outcome === 'miss' ? .2 : .34,
     seed: noise(shot.index * 7.3 + 1) * 40,
     // Тлеющая точка — на полу перед целью (со стороны заклинателя), фигурка её не закрывает.
@@ -382,8 +383,7 @@ function createGuidingBolt(cue: ProjectileCue, actors: readonly Actor[], map: Ta
 
   const entries = shots.map((shot) => ({
     ...shot,
-    launch: .06 + shot.index * .05,
-    arrival: .32 + shot.index * .05,
+    ...spellProjectileTiming('guiding-bolt', shot.index),
     seed: noise(shot.index * 5.9 + 2) * 6.28,
     mark: marked.indexOf(shot),
     // Промах уходит дальше за цель и гаснет в воздухе, а не в полу.
@@ -1072,201 +1072,6 @@ function createHealingWord(cue: ChannelCue, actors: readonly Actor[], map: Tacti
       else if (say > .05 && mouth) lights.add(mouth, '#ffe2a0', 1 * say, 3)
       if (bloom > 0 && bloom < 1) lights.add(chest, '#ffe8b0', .6 + 2.4 * flare, 3.5)
       else if (warm > .05) lights.add(chest, '#ffe8b0', .8 * warm, 3)
-    },
-    dispose() { dispose(group) },
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Туманный шаг
-// ---------------------------------------------------------------------------
-
-function createMistyStep(cue: ChannelCue, actors: readonly Actor[], map: TacticalMap): Effect | null {
-  if (cue.channelType !== 'teleport') return null
-  if (cue.from && !visible(map, cue.from)) return null
-  const actor = actorFor(actors, cue.actorId)
-  const arrivalPoint = cue.position ?? actor
-  if (!arrivalPoint || !visible(map, arrivalPoint)) return null
-  // Без точки ухода — только сбор тумана на месте прибытия.
-  const departurePoint = cue.from ?? null
-  const detail = detailOf(cue)
-  const { track, material, dispose } = resources()
-  const group = new THREE.Group()
-  const lights = effectLightRig(group, detail)
-  const to = visualPoint(map, arrivalPoint, null, .03)
-  const from = departurePoint ? visualPoint(map, departurePoint, null, .03) : null
-  group.userData.departs = Boolean(from)
-  const forward = new THREE.Vector3(1, 0, 0)
-  if (from) {
-    forward.subVectors(to, from).setY(0)
-    if (forward.lengthSq() < 1e-6) forward.set(1, 0, 0)
-    forward.normalize()
-  }
-  const distance = from ? from.distanceTo(to) : 0
-  const lift = .55 + .08 * distance
-  const puffCount = byDetail(detail, 10, 7, 4)
-  const showThread = departurePoint && visiblePath(map, departurePoint, arrivalPoint)
-  const threadPuffs = showThread ? byDetail(detail, 14, 9, 5) : 0
-  const segments = showThread ? byDetail(detail, 10, 7, 5) : 0
-  const sparkCount = byDetail(detail, 12, 8, 4)
-  const level = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2)
-
-  const mistMaterial = material(additive(glow('#aab3d8', .9), .16))
-  const mistCoreMaterial = material(additive(glow('#c4cae6', 1), .26))
-  const threadMaterial = material(additive(glow('#e6ecff', 1.6), .85))
-  const sparkMaterial = material(additive(glow('#f4f6ff', 2.2), 1))
-  const flashMaterial = material(additive(glow('#c8d0f6', .9), .34))
-  const ringMaterial = material(additive(glow('#c9d2f4', 1.2), .5))
-  const floorMaterial = material(additive(glow('#9aa6d4', 1), .45, { vertexColors: true }))
-  const ball = track(new THREE.SphereGeometry(1, byDetail(detail, 12, 9, 7), 7))
-  // Клуб тумана — два вложенных шара: светлее внутри, мягкий край снаружи.
-  const mist = batch(group, ball, mistMaterial, puffCount * 2 + threadPuffs)
-  const mistCore = batch(group, ball, mistCoreMaterial, puffCount * 2 + threadPuffs)
-  const placeMist = (index: number, at: THREE.Vector3, sx: number, sy: number, sz: number, brightness: number) => {
-    mist.place(index, at, sx * 1.35, sy * 1.35, sz * 1.35, brightness)
-    mistCore.place(index, at, sx * .6, sy * .6, sz * .6, brightness)
-  }
-  const hideMist = (index: number) => { mist.hide(index); mistCore.hide(index) }
-  const thread = segments ? batch(group, track(rodGeometry(1, 5)), threadMaterial, segments) : null
-  const sparks = batch(group, track(new THREE.OctahedronGeometry(1, 0)), sparkMaterial, sparkCount * 2)
-  const flashes = batch(group, ball, flashMaterial, 2)
-  const rings = batch(group, track(new THREE.TorusGeometry(1, .03, 6, byDetail(detail, 36, 26, 16))), ringMaterial, 2)
-  const floor = batch(group, track(softDiscGeometry(byDetail(detail, 14, 10, 8))), floorMaterial, 2)
-
-  /** Точка дуги нити тумана: от груди в точке ухода к груди в точке прибытия. */
-  const arc = (u: number, out: THREE.Vector3) => {
-    if (!from) return out.copy(to).setY(to.y + .8)
-    out.lerpVectors(from, to, u)
-    out.y += .8 + Math.sin(Math.PI * u) * lift
-    return out
-  }
-  /** Клуб тумана вокруг фигуры: k-й из puffCount, разлёт spread, подъём rise. */
-  const puff = (centre: THREE.Vector3, k: number, spread: number, rise: number, out: THREE.Vector3) => {
-    const angle = k * 2.39 + noise(k * 1.3)
-    const height = .2 + 1.2 * (k + .5) / puffCount
-    return out.set(
-      centre.x + Math.cos(angle) * (.16 + spread),
-      centre.y + height + rise,
-      centre.z + Math.sin(angle) * (.16 + spread),
-    )
-  }
-
-  return {
-    group,
-    update(progressValue) {
-      const progress = clamp01(progressValue)
-      lights.clear()
-      group.visible = progress > 0 && progress < 1
-      // Уход: фигура рассыпается клубами тумана, они тянутся к цели прыжка.
-      for (let k = 0; k < puffCount; k += 1) {
-        const index = k
-        if (!from) { hideMist(index); continue }
-        const t = (progress - .01 - .04 * noise(k * 3.1)) / .42
-        if (t > 0 && t < 1) {
-          puff(from, k, .55 * easeOutCubic(t), .25 * t, pointA).addScaledVector(forward, .45 * t * t)
-          const size = .12 + .22 * t
-          placeMist(index, pointA, size, size * 1.15, size, Math.sin(Math.PI * Math.min(1, t * 1.6 + .1)) ** .7)
-          continue
-        }
-        // Остаток: редкие клочья медленно поднимаются над местом ухода.
-        const w = (progress - .6 - .05 * noise(k * 2.2)) / .37
-        if (k % 2 === 0 && w > 0 && w < 1 && progress < .985) {
-          puff(from, k, .45 + .15 * w, .2 + .35 * w, pointA)
-          placeMist(index, pointA, .18 + .1 * w, .2 + .1 * w, .18 + .1 * w, .45 * Math.sin(Math.PI * w))
-        } else hideMist(index)
-      }
-      // Прибытие: клубы сходятся из воздуха в фигуру.
-      for (let k = 0; k < puffCount; k += 1) {
-        const index = puffCount + k
-        const start = from ? .42 : .06
-        const t = (progress - start - .04 * noise(k * 4.7)) / (from ? .32 : .45)
-        if (t > 0 && t < 1) {
-          const gather = easeOutCubic(t)
-          puff(to, k, .75 * (1 - gather), .35 * (1 - gather), pointA)
-          if (from) pointA.addScaledVector(forward, -.4 * (1 - gather))
-          const size = .3 - .16 * gather
-          placeMist(index, pointA, size, size * 1.15, size, Math.sin(Math.PI * Math.min(1, t * 1.2 + .05)) ** .6)
-          continue
-        }
-        const w = (progress - .76 - .05 * noise(k * 1.9)) / .23
-        if (k % 2 === 1 && w > 0 && w < 1 && progress < .985) {
-          puff(to, k, .35 + .2 * w, .3 * w, pointA)
-          placeMist(index, pointA, .15 + .08 * w, .17 + .08 * w, .15 + .08 * w, .45 * Math.sin(Math.PI * w))
-        } else hideMist(index)
-      }
-      // Нить: клубы бегут по дуге от места ухода к месту прибытия.
-      for (let k = 0; k < threadPuffs; k += 1) {
-        const index = puffCount * 2 + k
-        const u = (progress - .08 - k * .022) / .36
-        if (u <= 0 || u >= 1) { hideMist(index); continue }
-        arc(u * u * (3 - 2 * u), pointA)
-        pointA.y += .08 * signed(k * 7.3)
-        pointA.addScaledVector(forward, .05 * signed(k * 3.9))
-        const size = .1 + .05 * noise(k * 5.1)
-        placeMist(index, pointA, size, size, size, .9 * Math.sin(Math.PI * u) ** .5)
-      }
-      // Серебряная нить вдоль дуги: голова бежит вперёд, хвост догоняет.
-      if (thread) {
-        const head = clamp01((progress - .08) / .32)
-        const tail = clamp01((progress - .34) / .4)
-        for (let s = 0; s < segments; s += 1) {
-          const a = Math.max(tail, s / segments)
-          const b = Math.min(head, (s + 1) / segments)
-          if (b - a < .002) { thread.hide(s); continue }
-          thread.stretch(s, arc(a, pointB), arc(b, pointC), .014, .5 + .5 * Math.sin(Math.PI * (a + b) / 2))
-        }
-      }
-      // Искры: разлёт от фигуры при уходе, сбор при прибытии, редкое мерцание в остатке.
-      for (let k = 0; k < sparkCount; k += 1) {
-        const angle = k * 2.1 + noise(k) * 1.4
-        const height = .25 + 1.15 * noise(k * 6.7)
-        const out = (progress - .02 - .05 * noise(k * 1.1)) / .3
-        if (from && out > 0 && out < 1) {
-          const reach = .2 + 1.05 * easeOutCubic(out)
-          pointA.set(from.x + Math.cos(angle) * reach, from.y + height + .3 * out, from.z + Math.sin(angle) * reach)
-          sparks.place(k, pointA, .035 * (1 - .5 * out), undefined, undefined, 1 - out)
-        } else sparks.hide(k)
-        const inward = (progress - (from ? .44 : .3) - .06 * noise(k * 2.9)) / .24
-        const twinkle = (progress - .8 - .1 * noise(k * 4.4)) / .12
-        if (inward > 0 && inward < 1) {
-          const reach = .2 + .95 * (1 - easeOutCubic(inward))
-          pointA.set(to.x + Math.cos(angle) * reach, to.y + height, to.z + Math.sin(angle) * reach)
-          sparks.place(sparkCount + k, pointA, .035, undefined, undefined, .4 + .6 * inward)
-        } else if (twinkle > 0 && twinkle < 1 && progress < .985) {
-          pointA.set(to.x + Math.cos(angle) * .35, to.y + height + .3 * twinkle, to.z + Math.sin(angle) * .35)
-          sparks.place(sparkCount + k, pointA, .028, undefined, undefined, Math.sin(Math.PI * twinkle))
-        } else sparks.hide(sparkCount + k)
-      }
-      // Хлопок на месте ухода и вспышка сбора на месте прибытия.
-      const pop = from ? clamp01(progress / .2) : 0
-      if (pop > 0 && pop < 1) flashes.place(0, pointA.copy(from!).setY(from!.y + .8), .25 + .2 * pop, .4 + .25 * pop, .25 + .2 * pop, (1 - pop) ** 1.5)
-      else flashes.hide(0)
-      const land = (progress - (from ? .62 : .5)) / .2
-      const landGlow = Math.sin(Math.PI / 2 * Math.min(1, land * 3 + .2)) * (1 - land)
-      if (land > 0 && land < 1) flashes.place(1, pointA.copy(to).setY(to.y + .8), .24 - .06 * land, .38 - .08 * land, .24 - .06 * land, landGlow)
-      else flashes.hide(1)
-      // Кольца по полу: при уходе и при прибытии.
-      const ringOut = from ? (progress - .04) / .4 : -1
-      if (ringOut > 0 && ringOut < 1) {
-        const radius = .3 + .8 * easeOutCubic(ringOut)
-        rings.place(0, pointA.copy(from!).setY(from!.y + .04), radius, radius, radius, (1 - ringOut) ** 1.6, level)
-      } else rings.hide(0)
-      const ringIn = (progress - (from ? .63 : .52)) / .32
-      if (ringIn > 0 && ringIn < 1) {
-        const radius = .3 + .75 * easeOutCubic(ringIn)
-        rings.place(1, pointA.copy(to).setY(to.y + .04), radius, radius, radius, (1 - ringIn) ** 1.6, level)
-      } else rings.hide(1)
-      const leftBehind = from ? smoothstep(0, .08, progress) * (1 - smoothstep(.75, .98, progress)) : 0
-      if (leftBehind > .02) floor.place(0, from!, .55, 1, .55, .7 * leftBehind)
-      else floor.hide(0)
-      const settled = smoothstep(from ? .5 : .35, from ? .7 : .55, progress) * (1 - smoothstep(.88, .99, progress))
-      if (settled > .02) floor.place(1, to, .6, 1, .6, .8 * settled)
-      else floor.hide(1)
-      mist.commit(); mistCore.commit(); thread?.commit(); sparks.commit(); flashes.commit(); rings.commit(); floor.commit()
-      if (pop > 0 && pop < 1) lights.add(lightA.copy(from!).setY(from!.y + .8), '#cfd6ff', 2.6 * (1 - pop), 3.5)
-      else if (thread && progress > .08 && progress < .5) lights.add(arc(clamp01((progress - .08) / .32), lightA), '#dfe5ff', 1.4, 3)
-      if (land > 0 && land < 1) lights.add(lightB.copy(to).setY(to.y + .8), '#cfd6ff', .6 + 2.2 * landGlow, 3.5)
-      else if (settled > .05) lights.add(lightB.copy(to).setY(to.y + .6), '#cfd6ff', .7 * settled, 3)
     },
     dispose() { dispose(group) },
   }

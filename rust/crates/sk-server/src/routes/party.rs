@@ -29,7 +29,7 @@ use sk_memory::party_decision::{resolve_party_abstain, resolve_party_roll, resol
 use sk_store::executor::{AuthoritativeExecutor, DerivedRequest, Producer};
 use sk_store::{CommitResult, LoadOptions};
 
-use crate::access::{access_denied_before_reconcile, campaign_membership, can_access_room, can_use_hero, party_hero_ids, party_voter_snapshot_with, require_user, viewer_state_for};
+use crate::access::{access_denied_before_reconcile, campaign_membership, can_access_room, can_use_hero, party_hero_ids, require_user, unanimous_voter_snapshot_with, viewer_state_for};
 use crate::core::{blocking, GameCore};
 use crate::dispatch::{Matcher, Route, RouteCtx, RouteFuture};
 use crate::error::{ApiError, Failure};
@@ -54,8 +54,8 @@ pub fn routes() -> Vec<Route> {
 const QUEST_CONFLICTS: &[&str] = &["IDEMPOTENCY_CONFLICT", "PARTY_DECISION_CONFLICT", "WORLD_QUEST_CLOSED", "WORLD_QUEST_ALREADY_ACCEPTED", "CAMPAIGN_NOT_ACTIVE", "QUEST_DECISION_DURING_COMBAT"];
 /// Коды 409 голоса (4369).
 const VOTE_CONFLICTS: &[&str] = &["STATE_VERSION_CONFLICT", "PARTY_DECISION_CONFLICT", "PARTY_DECISION_CLOSED", "PARTY_DECISION_ABSTAINED", "IDEMPOTENCY_CONFLICT"];
-/// Коды 409 общего броска (4421): без `IDEMPOTENCY_CONFLICT`.
-const ROLL_CONFLICTS: &[&str] = &["STATE_VERSION_CONFLICT", "PARTY_DECISION_CONFLICT", "PARTY_DECISION_CLOSED", "PARTY_DECISION_ABSTAINED"];
+/// Повтор допустим только для броска того же героя по тому же решению.
+const ROLL_CONFLICTS: &[&str] = &["STATE_VERSION_CONFLICT", "PARTY_DECISION_CONFLICT", "PARTY_DECISION_CLOSED", "PARTY_DECISION_ABSTAINED", "IDEMPOTENCY_CONFLICT"];
 const FORBIDDEN: &[&str] = &["ACTOR_FORBIDDEN"];
 
 const NO_ACCESS: &str = "Нет доступа к этой кампании";
@@ -130,6 +130,7 @@ async fn admit(ctx: &mut RouteCtx, user: Value) -> Result<Admitted, Caught> {
     if room.state.is_none() {
         return Err(ApiError::new(StatusCode::NOT_FOUND, "Кампания не найдена").into());
     }
+    let user = super::table::actor_user(user, room.state.as_ref());
     let accounts = state.accounts.clone();
     let checked_user = user.clone();
     if !blocking(move || can_access_room(&accounts, Some(&checked_user), &room)).await?? {
@@ -209,16 +210,7 @@ fn quest_failure(error: QuestDecisionRequestError) -> Failure {
 }
 
 fn open_quest_decision(core: &Rc<GameCore>, campaign_id: &str, user: &Value, body: &Value, key: Option<&Value>, action: &str, memberships: &[Value]) -> Result<Value, Failure> {
-    let snapshot = |state: &Value| -> Value {
-        let eligible = party_hero_ids(state);
-        let voters = party_voter_snapshot_with(memberships, campaign_id, state, &eligible);
-        let mut snapshot = Map::new();
-        snapshot.insert("eligibleHeroIds".into(), js::strings_value(eligible));
-        if let Value::Object(voters) = voters {
-            snapshot.extend(voters);
-        }
-        Value::Object(snapshot)
-    };
+    let snapshot = |state: &Value| unanimous_voter_snapshot_with(memberships, campaign_id, state);
     {
         let journal = HookedJournal(&core.events);
         let executor = AuthoritativeExecutor::new(&journal);
@@ -239,8 +231,8 @@ fn open_quest_decision(core: &Rc<GameCore>, campaign_id: &str, user: &Value, bod
 
 // --- POST /api/campaigns/:id/party-decisions/:decision/votes ----------------
 
-/// Голос или воздержание героя (4313–4373). Кворум — по подключённым героям
-/// отряда (живые потоки), без них — по `online` героев; события
+/// Голос или воздержание героя (4313–4373). Кворум по снимку при открытии,
+/// для старых решений без состава учитываем подключённых героев. События
 /// пересобираются против свежего состояния. Ключ сверяется с записанным
 /// голосом и после коммита: чужой коммит под тем же ключом — 409.
 fn party_vote(ctx: &mut RouteCtx) -> RouteFuture<'_> {
@@ -302,7 +294,9 @@ async fn cast_vote(core: &Rc<GameCore>, app: &std::sync::Arc<crate::state::AppSt
             let derive = |state: &Value, _loaded: &sk_store::Loaded| -> Result<Vec<Value>, sk_core::RuleError> {
                 assert_snapshot_voter(state)?;
                 let resolved = if abstain { resolve_party_abstain(state, &input) } else { resolve_party_vote(state, &input) }.map_err(party_rule)?;
-                Ok(resolved.get("events").and_then(Value::as_array).cloned().unwrap_or_default())
+                let mut events = resolved.get("events").and_then(Value::as_array).cloned().unwrap_or_default();
+                crate::director_transition::cancel_blocked_travel_vote(state, &resolved, &mut events);
+                Ok(events)
             };
             let journal = HookedJournal(&core.events);
             let executor = AuthoritativeExecutor::new(&journal);
@@ -322,11 +316,21 @@ async fn cast_vote(core: &Rc<GameCore>, app: &std::sync::Arc<crate::state::AppSt
         return Err(Failure::new("Ключ уже использован для другого голоса", Some("IDEMPOTENCY_CONFLICT")));
     }
     assert_snapshot_voter(&committed.state).map_err(Failure::from)?;
+    // Удерживаем таймер до конца первого хода NPC так же, как при AttackNpc.
+    // Повтор старого голоса не должен продвинуть уже идущий бой.
+    let hostility = !committed.duplicate && sk_memory::party_decision::scenario_hostility_approved(&committed.state["agentInteraction"]);
+    let _hold = if hostility { crate::clocks::hold_combat(core, campaign_id) } else { None };
     let projected = projection::persist_authoritative_projection(core, campaign_id, &committed.state, &committed.events, None, PersistOptions::default())?;
     let mut latest = match projection::reconcile_campaign_projection(core, campaign_id)?.or(projected) {
         Some(room) => room,
         None => room::get_room(core, campaign_id)?,
     };
+    if hostility && core.events.get_events(campaign_id, committed.state_version, None)?.iter().any(|event| event["event_type"] == "CombatStarted") {
+        crate::clocks::settle_combat_continuation(core, campaign_id, true).await?;
+        if let Some(projected) = projection::reconcile_campaign_projection(core, campaign_id)? {
+            latest = projected;
+        }
+    }
     let resolved_key = format!("scenario-treaty-decision:{interaction_id}");
     if let Some(state) = latest.state.as_ref().filter(|state| state["mechanics"]["campaign_lifecycle"]["status"] == "active"
         && sk_director::campaign_lifecycle::treaty_ends_adventure(state)) {
@@ -354,8 +358,8 @@ async fn cast_vote(core: &Rc<GameCore>, app: &std::sync::Arc<crate::state::AppSt
 
 /// Общий бросок отряда (4375–4425): `1d20` бросает серверный кубик
 /// (назначение `party_decision`, видимость `party`) до разбора решения;
-/// исход и `DieRolled` — производным коммитом. Повтор по ключу отдаёт
-/// найденный коммит без сверки с запросом (как в JS).
+/// исход и `DieRolled` — производным коммитом. Проверка повтора до ответа
+/// не даёт получить по ключу события другой команды, включая личные заметки.
 fn party_roll(ctx: &mut RouteCtx) -> RouteFuture<'_> {
     Box::pin(async move {
         let user = require_user(ctx).await?;
@@ -395,10 +399,14 @@ fn roll_for_party(core: &Rc<GameCore>, campaign_id: &str, user: &Value, interact
     let resolved_roll = committed
         .events
         .iter()
-        .find(|event| event.get("event_type").and_then(Value::as_str) == Some("PartyDecisionResolved"))
+        .find(|event| event["event_type"] == "PartyDecisionResolved" && event["actor_id"] == hero_id
+            && event["payload"]["interaction_id"] == interaction_id && event["payload"]["resolution_reason"] == "roll")
         .and_then(|event| event.get("payload"))
         .and_then(|payload| payload.get("roll"))
         .cloned();
+    if resolved_roll.is_none() {
+        return Err(Failure::new("Ключ уже использован для другого действия", Some("IDEMPOTENCY_CONFLICT")));
+    }
     let projected = projection::persist_authoritative_projection(core, campaign_id, &committed.state, &committed.events, None, PersistOptions::default())?;
     let latest = match projected {
         Some(room) => room,

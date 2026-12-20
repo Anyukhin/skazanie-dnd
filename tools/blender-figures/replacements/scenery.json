@@ -1,0 +1,394 @@
+{
+  "models": [
+    {
+      "sourceUrl": "/assets/models/environment/releases/5f884daa35bf2ebe49f61f75/skazanie/sk-table-round.glb",
+      "sourceSha256": "3145255ba53464d606863868dc82061318b17984ae84e64183cbfd1f18c4355f",
+      "sha256": "e2fd3575eaac94b3a7b97d4cea635d43c8505c2a1bb50b3075a947ec0d3a2865",
+      "targets": [
+        "game"
+      ],
+      "file": "scenery/art/004.glb"
+    },
+    {
+      "sourceUrl": "/assets/models/environment/releases/5f884daa35bf2ebe49f61f75/skazanie/sk-table-small.glb",
+      "sourceSha256": "0719b0598f3def3bc21d06a3956aff7e97e8e916cdf77a104d0a245e9c7dd5f3",
+      "sha256": "0fbc63edbcbcbd750a27f9fc173b33b8784776308be43c8838b8817f540d3f90",
+      "targets": [
+        "game"
+      ],
+      "file": "scenery/art/008.glb"
+    },
+    {
+      "sourceUrl": "/assets/models/environment/releases/5f884daa35bf2ebe49f61f75/skazanie/sk-bar-counter.glb",
+      "sourceSha256": "a19c31108e7b157c58d89fa325174d33a6928bb4e207f9f69a8395a33e8a6e34",
+      "sha256": "c5274c1c77f34965a9e6ac40758aef158d5b3d1cb44ff11e42649bac9e3c15f5",
+      "targets": [
+        "game"
+      ],
+      "file": "scenery/art/012.glb"
+    },
+    {
+      "sourceUrl": "/assets/models/environment/releases/5f884daa35bf2ebe49f61f75/skazanie/sk-bar-shelf.glb",
+      "sourceSha256": "4cae31eecff64de895b3b23d100ed1115dfc0dc55170dd582722b9b5b84ff2ab",
+      "sha256": "49524d11f50c5174bed616c0b1a833877c00b0176581fd491a9347e0e4148636",
+      "targets": [
+        "game"
+      ],
+      "file": "scenery/art/013.glb"
+    },
+    {
+      "sourceUrl": "/assets/models/environment/releases/5f884daa35bf2ebe49f61f75/kaykit-dungeon/barrel_small.glb",
+      "sourceSha256": "9332c3a23fff440e9fbd09bb670a32e37b707ea8b8529ff787cf359f75e82838",
+      "sha256": "bf61f5ff560d866d8cb043d26332544899567dcac5a70f760da37c482a1975ee",
+      "targets": [
+        "game"
+      ],
+      "file": "scenery/art/019.glb"
+    },
+    {
+      "sourceUrl": "/assets/models/environment/releases/5f884daa35bf2ebe49f61f75/kaykit-dungeon/barrel_large.glb",
+      "sourceSha256": "51cd2120f0ad1154c8ed86aa54a97e35a6ba6fe991cb74ed7e5a1277ea83da95",
+      "sha256": "1ade743ac88385a83d086b8592410819ae1e04ae026314bccc902e7181bba6a2",
+      "targets": [
+        "game"
+      ],
+      "file": "scenery/art/020.glb"
+    },
+    {
+      "sourceUrl": "/assets/models/environment/releases/5f884daa35bf2ebe49f61f75/skazanie/sk-well.glb",
+      "sourceSha256": "85a63f72008c61b48ae5dc671f1079c21b690849cba3ec2321fe3be823b4c95e",
+      "sha256": "c44505cdee3221b224ef192d353967475f59cd3658dc29d9c4892361c9a86f7f",
+      "targets": [
+        "game"
+      ],
+      "file": "scenery/art/092.glb"
+    },
+    {
+      "sourceUrl": "/assets/models/environment/releases/5f884daa35bf2ebe49f61f75/skazanie/sk-lamp-post.glb",
+      "sourceSha256": "611fa00c5f3e2a7fc4df20b89713ed76c7b98a30f00195af1797b14d80be2e8c",
+      "sha256": "570b44fd0e487c4b04367d58384bf6967aa5f34aca38f09520f7fc75369f7a60",
+      "targets": [
+        "game"
+      ],
+      "file": "scenery/art/093.glb"
+    },
+    {
+      "sourceUrl": "/assets/styles/stylized/props/sk_table_round.glb",
+      "sourceSha256": "433a18eabfb1fd2a638fc3525671c2e67238ee549174665083b5386953717fff",
+      "sha256": "f585270daf2141f9ec3d45ddd278dd5984548c154c8bd79edcae629f3090cbea",
+      "targets": [
+        "game",
+        "walk",
+        "atlas"
+      ],
+      "file": "scenery/art/221.glb"
+    },
+    {
+      "sourceUrl": "/assets/styles/stylized/props/sk_table_small.glb",
+      "sourceSha256": "8e6851c06e798ae19d3408053526e49cd9e87e371696228d1df432d5424b4150",
+      "sha256": "8b6add26544ba350d082c48d210faa05d6339a827359068c576a322803ad6dd7",
+      "targets": [
+        "game",
+        "walk",
+        "atlas"
+      ],
+      "file": "scenery/art/225.glb"
+    },
+    {
+      "sourceUrl": "/assets/styles/stylized/props/sk_bar_counter.glb",
+      "sourceSha256": "dcb23b66e871b851cecc63d7820e75146b46fa8008f195be84e839d5d63588ee",
+      "sha256": "a0f3c45d1dd6e14c72b55e7664e7f690b5c318b27358a4d08bba38b07ce3f81c",
+      "targets": [
+        "game",
+        "walk",
+        "atlas"
+      ],
+      "file": "scenery/art/230.glb"
+    },
+    {
+      "sourceUrl": "/assets/styles/stylized/props/sk_bar_shelf.glb",
+      "sourceSha256": "8d67a4c3f68fc22210b312d875d9ae936dc31d70f6e78a0ff373abde740d9c07",
+      "sha256": "c281348d53e99c851242a91ce3516eee05fb7d5574ed16026d98aba5a496d84f",
+      "targets": [
+        "game",
+        "walk",
+        "atlas"
+      ],
+      "file": "scenery/art/232.glb"
+    },
+    {
+      "sourceUrl": "/assets/styles/stylized/props/kenney_pirate_barrel.glb",
+      "sourceSha256": "058229130a44e4fb41dcb83b13e748722f6467a1641e5eb3e16f9940252e6b63",
+      "sha256": "843ca0c21cf1f878ec43c2c1de08d931f7e619841ff9a63a8ae959af674304ad",
+      "targets": [
+        "game",
+        "walk",
+        "atlas"
+      ],
+      "file": "scenery/art/238.glb"
+    },
+    {
+      "sourceUrl": "/assets/styles/stylized/props/sk_water_trough.glb",
+      "sourceSha256": "2acbb152cf13cb0f3f82de9b7aeb4d1dbc1111fd2199d7de70560f8608d6476b",
+      "sha256": "577fa914aeaccae89798dabd5fa87ea9185897bf2c8a1307d7e599d6e8cdca59",
+      "targets": [
+        "game",
+        "walk",
+        "atlas"
+      ],
+      "file": "scenery/compact/292.glb"
+    },
+    {
+      "sourceUrl": "/assets/styles/stylized/props/sk_well.glb",
+      "sourceSha256": "3649737c87e81585a44c3a5186e14c5349b56f10b96bfd2674c1e62e7ac60324",
+      "sha256": "112e256f0128bffb9a20c16d7f6e52bd35984123d29d88c68efd178a7e7d792f",
+      "targets": [
+        "game",
+        "walk",
+        "atlas"
+      ],
+      "file": "scenery/art/293.glb"
+    },
+    {
+      "sourceUrl": "/assets/styles/stylized/props/kenney_town_lantern.glb",
+      "sourceSha256": "3eef436b4e3f55f6f9618228b00dc20a034d0552852eb5e840d79db0ef5a7464",
+      "sha256": "294f664e359142ff12069cf26096bbe63e85892b970a05141b299a47206da0c0",
+      "targets": [
+        "game",
+        "walk",
+        "atlas"
+      ],
+      "file": "scenery/art/294.glb"
+    },
+    {
+      "sourceUrl": "/assets/styles/stylized/props/sk_lamp_post.glb",
+      "sourceSha256": "3d0db5d3335a6673ce6e9faf2dead2acff7ac811cff27f4abc3bf13ff9997f3f",
+      "sha256": "93a714f00afb108b97acce3e0c200aedcbbe597cef39d9d792bc6d930e1ff10b",
+      "targets": [
+        "game",
+        "walk",
+        "atlas"
+      ],
+      "file": "scenery/art/295.glb"
+    },
+    {
+      "sourceUrl": "/assets/styles/stylized/props/detail_bread_oven.glb",
+      "sourceSha256": "1dbfd28d2bc591c9bc3f1b13d323ecce73088969c03823468ea600b41e890b9a",
+      "sha256": "6967932839c970d498419a1c8100fec55aaf26d5c034c452acf6eb031a378c88",
+      "targets": [
+        "game",
+        "walk",
+        "atlas"
+      ],
+      "file": "scenery/compact/364.glb"
+    },
+    {
+      "sourceUrl": "/assets/styles/stylized/props/detail_washtub.glb",
+      "sourceSha256": "81c2ae1764303835abfd085a0f74b44314f06fd39809cbb44a2ff1f15be61437",
+      "sha256": "5ac831db8c6de2da4453ce7949094205214d44956d8844bebc24508e05a21cef",
+      "targets": [
+        "game",
+        "walk",
+        "atlas"
+      ],
+      "file": "scenery/compact/371.glb"
+    },
+    {
+      "sourceUrl": "/assets/styles/stylized/props/detail_bathtub.glb",
+      "sourceSha256": "d5e40a6a5e2e8459b4c943504b10fb680ff858f4cc5690fdbc7c7eb4b2d3623a",
+      "sha256": "b6a9379101394290605bd9527d591f8f9cb0d7f42b7d68eaa4341c43795120ef",
+      "targets": [
+        "game"
+      ],
+      "file": "scenery/compact/375.glb"
+    },
+    {
+      "sourceUrl": "/assets/styles/stylized/props/detail_stocks.glb",
+      "sourceSha256": "77bd19f4374492fda1ad0085cba62fa94588607832f7b11bf6b4888d9cf67328",
+      "sha256": "f5bad76d30dc82bdc847ae785e661a8f28cac6b169108e9ce7764efe5372b508",
+      "targets": [
+        "game",
+        "walk",
+        "atlas"
+      ],
+      "file": "scenery/compact/402.glb"
+    },
+    {
+      "sourceUrl": "/assets/styles/stylized/props/detail_idol.glb",
+      "sourceSha256": "445f8c4c7776462a17e62b126372948755fe89a6424e7610897fe3e807fef861",
+      "sha256": "4b2e6613016e484eb64c0d57627ca925cfa842c5274efe3fafeea34c2221240c",
+      "targets": [
+        "game",
+        "walk",
+        "atlas"
+      ],
+      "file": "scenery/compact/403.glb"
+    },
+    {
+      "sourceUrl": "/assets/styles/stylized/props/detail_holy_pool.glb",
+      "sourceSha256": "4f356ce4af479411a1e383a81f79bd552bce8b95e25da57804e3709ca6c35a6a",
+      "sha256": "fb72b7046d03b6b34fd2a1c31c463cf7c4d10527fd14c8fc41dc61a31a59be51",
+      "targets": [
+        "game",
+        "walk",
+        "atlas"
+      ],
+      "file": "scenery/compact/404.glb"
+    },
+    {
+      "sourceUrl": "/assets/styles/stylized/props/detail_incense_burner.glb",
+      "sourceSha256": "e0fe70b46ef0f9e752875782a163ecb2455bf49c112ce794401cfb5712492a76",
+      "sha256": "23ca3d90e9bd3ce92fd80dcbcccd075c795ca73fe67fc651eff1a6c27a08d080",
+      "targets": [
+        "game",
+        "walk",
+        "atlas"
+      ],
+      "file": "scenery/compact/406.glb"
+    },
+    {
+      "sourceUrl": "/assets/styles/stylized/props/detail_fountain.glb",
+      "sourceSha256": "e0e9f9f9a5545edca02a235e0d63581894b322a7b02fa6906a1673ce30deb9c0",
+      "sha256": "854004fbab644ec80c7c51c78d9bddf468385be6307082a22868023eb21f283f",
+      "targets": [
+        "game"
+      ],
+      "file": "scenery/compact/437.glb"
+    },
+    {
+      "sourceUrl": "/assets/styles/stylized/props/extra_alchemy_table.glb",
+      "sourceSha256": "36a66dee1fb942eb8a98a122fc0636984fdf1b9070de4c1034a1297e94bb0d3a",
+      "sha256": "a37abbd39600d2b5a3264447fe85cccceb01e9f53c1e2be5cf38a094bc433c56",
+      "targets": [
+        "game",
+        "walk",
+        "atlas"
+      ],
+      "file": "scenery/compact/464.glb"
+    },
+    {
+      "sourceUrl": "/assets/styles/stylized/props/extra_crystal_orb.glb",
+      "sourceSha256": "9afdd1f71e6f8ece5dfb87699fdab8a39455d0e8e5e6754bd467b10843f9da98",
+      "sha256": "5e3ff04a0ffefb44e13d53722fb8cbd8438cefc95cf957fd051988016a3ba52c",
+      "targets": [
+        "game",
+        "walk",
+        "atlas"
+      ],
+      "file": "scenery/compact/467.glb"
+    },
+    {
+      "sourceUrl": "/assets/styles/stylized/props/extra_crystal_cluster.glb",
+      "sourceSha256": "bd612ded37429b31843fe585ff41fc9a2e55a3f55fc4f6b709fbaf48cbe349c7",
+      "sha256": "54470ac1a76d0dc27faf43dcea5b20e6eb48bc987e3f1683cb91d4eeb1bc567b",
+      "targets": [
+        "game",
+        "walk",
+        "atlas"
+      ],
+      "file": "scenery/compact/476.glb"
+    },
+    {
+      "sourceUrl": "/assets/styles/stylized/props/detail_ice_pillars.glb",
+      "sourceSha256": "cc3670770f8d843cf5eae39230e4878cd0d92b06c93ab1fc48d23303e08be8c0",
+      "sha256": "28ccce15d1c53852b0ed3babe6904040bce6d79c58279e2d38d032a7f8b23e4b",
+      "targets": [
+        "game"
+      ],
+      "file": "scenery/compact/506.glb"
+    },
+    {
+      "sourceUrl": "/assets/styles/stylized/props/detail_frozen_pool.glb",
+      "sourceSha256": "eb1608208804c3a6f170b4b2871b7ea32e725cf13006513d69e7f5709fe6bd1b",
+      "sha256": "f7cf5976015de99f625aa8bf4f2809b2d7156ec3a67c2e5cbccf9f175142bac7",
+      "targets": [
+        "game"
+      ],
+      "file": "scenery/compact/507.glb"
+    },
+    {
+      "sourceUrl": "/assets/styles/stylized/props/detail_oasis_pool.glb",
+      "sourceSha256": "90b41316873abed8f796e4fa8f29d45c006b37a61201069540f53577ef426ccb",
+      "sha256": "9681e3c83e3046567755ad2bfb7223b90bdef33fd9c6e55e3d8cc12c5eaf76ca",
+      "targets": [
+        "game"
+      ],
+      "file": "scenery/compact/516.glb"
+    },
+    {
+      "sourceUrl": "/assets/styles/stylized/props/detail_rotten_log.glb",
+      "sourceSha256": "72d9de6d9462a968bcae3c821b3553bb7602b6cc4e2888c3646b03d94d8e3dbe",
+      "sha256": "847535f08732e624cdad9683a888e14098a8a8b2e65868534d86df112a241b04",
+      "targets": [
+        "game",
+        "walk",
+        "atlas"
+      ],
+      "file": "scenery/compact/521.glb"
+    },
+    {
+      "sourceUrl": "/assets/styles/stylized/props/detail_mud_patch.glb",
+      "sourceSha256": "afc6c990fe203d0c718b72d2aab9666f79f805327a525a60382a86bf47cc06e2",
+      "sha256": "682d8bdfc439b03db6077a609e1fa9386b92b3c21a3c7fc53e060b8ad7fa5615",
+      "targets": [
+        "game",
+        "walk",
+        "atlas"
+      ],
+      "file": "scenery/compact/522.glb"
+    },
+    {
+      "sourceUrl": "/assets/styles/stylized/props/detail_swamp_totem.glb",
+      "sourceSha256": "232af25456e180735cf3e2237b1166679821ffda92a4528d0ca44dfe63d1fb04",
+      "sha256": "8e067fb30135beb5f487dc0a0debd1f59268f87d7a32a386287b3d971483cc1d",
+      "targets": [
+        "game",
+        "walk",
+        "atlas"
+      ],
+      "file": "scenery/compact/523.glb"
+    },
+    {
+      "sourceUrl": "/assets/styles/stylized/props/detail_alchemy_cauldron.glb",
+      "sourceSha256": "bd4859231d4c41d4a74d63e53b2ed934a20d99cdf1b1442176659baddc29b7b6",
+      "sha256": "00c78c47544899a03d483641d18ce08ea5fee51af6557dcbebf85e930a8da864",
+      "targets": [
+        "game",
+        "walk",
+        "atlas"
+      ],
+      "file": "scenery/compact/535.glb"
+    },
+    {
+      "sourceUrl": "/assets/styles/stylized/props/detail_potion_cabinet.glb",
+      "sourceSha256": "057bc2e480b1ce9480e3493c345653d6fc1bbe96a0c9348647998107193a3244",
+      "sha256": "c5e405940d41925f123b974c53a5315d66ffe6812109092049dd4952f55e846a",
+      "targets": [
+        "game",
+        "walk",
+        "atlas"
+      ],
+      "file": "scenery/compact/539.glb"
+    },
+    {
+      "sourceUrl": "/assets/styles/stylized/props/detail_magic_mirror.glb",
+      "sourceSha256": "2c8d86cc802a552fc32527bbeca23db0e4b8da2a2ae1cac7e81b43eeab88ed6d",
+      "sha256": "e69681afe2c8c0bb68c63f7df255c1bdebec9cb5e2d7e7ffd46a9ded79a2c9ff",
+      "targets": [
+        "game",
+        "walk",
+        "atlas"
+      ],
+      "file": "scenery/compact/540.glb"
+    },
+    {
+      "sourceUrl": "/assets/styles/stylized/props/detail_iron_maiden.glb",
+      "sourceSha256": "6333a78044a58ed1b4e332822985c83f5e7d02e2904722cbd67064a48d92b0ca",
+      "sha256": "5d9a2aca88c6dcaffcaa2ba0f660dcd57c3ea876411fb85210d4e88985dcbdbe",
+      "targets": [
+        "game"
+      ],
+      "file": "scenery/compact/543.glb"
+    }
+  ]
+}

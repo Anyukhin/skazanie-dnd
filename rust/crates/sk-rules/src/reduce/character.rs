@@ -82,15 +82,53 @@ fn finish_leveling_stage(state: &mut Value, key: &str) -> Reduced {
     Ok(())
 }
 
+/// Копия закрепляется за конкретным заклинанием, подготовку не меняем.
+pub(super) fn spell_scroll_scribed(state: &mut Value, event: &Event) -> Reduced {
+    let payload = &event.payload;
+    replace_target(state, event, |actor| {
+        actor["currency"] = payload["currency_after"].clone();
+        if payload["success"] == true {
+            if actor["classLevels"]["wizard"].is_number() {
+                let mut ids = actor["classSpells"]["wizard"]["knownSpellIds"].as_array().cloned().unwrap_or_default();
+                if !ids.contains(&payload["spell_id"]) { ids.push(payload["spell_id"].clone()); }
+                actor["classSpells"]["wizard"]["knownSpellIds"] = Value::Array(ids);
+            }
+            for field in ["knownSpellIds", "scribedSpellIds"] {
+                if field == "knownSpellIds" && actor["classLevels"].is_object() && actor["characterClass"] != "wizard" { continue; }
+                let mut ids = actor[field].as_array().cloned().unwrap_or_default();
+                if !ids.contains(&payload["spell_id"]) {
+                    ids.push(payload["spell_id"].clone());
+                }
+                actor[field] = Value::Array(ids);
+            }
+        }
+    });
+    refresh_player_derived_state(state, &[target_key(event)])
+}
+
 /// `SpellSelectionsUpdated` (26831–26847).
 pub(super) fn spell_selections_updated(state: &mut Value, event: &Event) -> Reduced {
     let payload = &event.payload;
     let known = js::strings_value(unique_strings(payload.get("known_spell_ids")));
     let prepared = js::strings_value(unique_strings(payload.get("prepared_spell_ids")));
     replace_target(state, event, |actor| {
+        if let Some(class) = payload.get("spell_class").and_then(Value::as_str).filter(|_| actor["classLevels"].is_object()) {
+            actor["classSpells"][class]["knownSpellIds"] = known.clone();
+            actor["classSpells"][class]["preparedSpellIds"] = prepared.clone();
+            if payload["bard_secrets"].is_object() {
+                actor["classSpells"][class]["bardSecrets"] = payload["bard_secrets"].clone();
+            }
+            if actor["characterClass"] != class { return; }
+        }
         if let Some(map) = actor.as_object_mut() {
             map.insert("knownSpellIds".into(), known.clone());
             map.insert("preparedSpellIds".into(), prepared.clone());
+            if let Some(level) = payload.get("subclass_spell_swap_level") {
+                map.insert("subclassSpellSwapLevel".into(), level.clone());
+            }
+            if let Some(secrets) = payload.get("bard_secrets").filter(|value| value.is_object()) {
+                map.insert("bardSecrets".into(), secrets.clone());
+            }
         }
     });
     let key = target_key(event);
@@ -103,8 +141,21 @@ pub(super) fn character_choices_updated(state: &mut Value, event: &Event) -> Red
     let payload = &event.payload;
     let field = |key: &str| payload.get(key);
     let schema_2 = js::number(field("schema_version")) >= 2.0;
+    let growth = safe_int(field("growth_version"), 0) >= 1;
+    let key = target_key(event);
+    let before = if growth {
+        player_index(state, &key).map(|index| class_resource_plan(Some(&state["players"][index]), false))
+    } else {
+        None
+    };
     let mut patch = Map::new();
     patch.insert("subclass".into(), Value::String(s(field("subclass"))));
+    if safe_int(field("subclass_progression_version"), 0) >= 1 {
+        patch.insert("subclassProgressionVersion".into(), json!(1));
+    }
+    if safe_int(field("bard_secrets_version"), 0) == 1 {
+        patch.insert("bardSecrets".into(), json!({}));
+    }
     patch.insert("classSkillProficiencies".into(), js::strings_value(unique_strings(field("class_skill_proficiencies"))));
     patch.insert("selectedFeatureIds".into(), js::strings_value(unique_strings(field("selected_feature_ids"))));
     if js::is_plain(field("ability_score_increases")) {
@@ -126,21 +177,28 @@ pub(super) fn character_choices_updated(state: &mut Value, event: &Event) -> Red
         patch.insert("creationSpellGrants".into(), field("creation_spell_grants").cloned().unwrap_or(Value::Null));
     }
     replace_target(state, event, |actor| {
+        if actor["classLevels"].is_object() {
+            if let Some(primary) = crate::tables::character_class_key(actor) {
+                actor["classSubclasses"][primary] = patch["subclass"].clone();
+            }
+        }
         if let Some(map) = actor.as_object_mut() {
             for (key, value) in &patch {
                 map.insert(key.clone(), value.clone());
             }
         }
     });
-    let key = target_key(event);
     // `payload.creation_benefits && typeof … === 'object'`: массив тоже годится.
     let benefits = matches!(field("creation_benefits"), Some(Value::Object(_) | Value::Array(_)));
-    if let Some(index) = player_index(state, &key).filter(|_| schema_2 && benefits) {
+    if let Some(index) = player_index(state, &key).filter(|_| growth || (schema_2 && benefits)) {
         let options = options_with_ruleset(state, Some(&class_resource_options(state)));
         // `try { … } catch {}`: отказ вывода листа хиты не трогает.
         if let Ok(sheet) = derive_character_sheet(Some(&state["players"][index]), Some(&options)) {
             if let Ok(Some(maximum)) = sheet_value(&sheet, "hit_points") {
-                apply_sheet_hit_points(state, &key, &maximum);
+                apply_sheet_hit_points(state, &key, &maximum, growth);
+            }
+            if let Some(before) = before {
+                apply_choice_resource_growth(state, &key, &before["maximums"], &sheet["class_resources"]["maximums"]);
             }
         }
     }
@@ -150,7 +208,7 @@ pub(super) fn character_choices_updated(state: &mut Value, event: &Event) -> Red
 
 /// `{ ...candidate, maxHp: max, hp: Math.min(Math.max(0, safeInteger(hp, 0)), max) }`
 /// у всех героев с этим id.
-fn apply_sheet_hit_points(state: &mut Value, key: &str, maximum: &Value) {
+fn apply_sheet_hit_points(state: &mut Value, key: &str, maximum: &Value, growth: bool) {
     let Some(players) = state.get_mut("players").and_then(Value::as_array_mut) else { return };
     for candidate in players.iter_mut() {
         if actor_id(candidate) != key {
@@ -159,10 +217,35 @@ fn apply_sheet_hit_points(state: &mut Value, key: &str, maximum: &Value) {
         let current = safe_int(candidate.get("hp"), 0).max(0) as f64;
         let limit = js::number(Some(maximum));
         // `Math.min(x, NaN)` — `NaN` (в JSON — `null`).
-        let hp = if limit.is_nan() { Value::Null } else { js::num(current.min(limit)) };
+        // При подготовке нет боевых ран. В игре повышение максимума
+        // не лечит героя. Старые события сохраняют прежнее ограничение.
+        let creating = growth && candidate.get("characterSetupStage").and_then(Value::as_str) == Some("leveling");
+        let hp = if limit.is_nan() { Value::Null } else if creating { maximum.clone() } else { js::num(current.min(limit)) };
         if let Some(map) = candidate.as_object_mut() {
             map.insert("maxHp".into(), maximum.clone());
             map.insert("hp".into(), hp);
+        }
+    }
+}
+
+/// Прибавка Харизмы меняет число вдохновений и применений чутья уже
+/// в момент выбора. Сохраняем потраченные заряды и чужие пулы ресурсов.
+fn apply_choice_resource_growth(state: &mut Value, key: &str, before: &Value, maximums: &Value) {
+    let Some(maximums) = maximums.as_object() else { return };
+    let Some(pools) = mechanics_mut(state).get_mut("resources").and_then(|all| all.get_mut(key)).and_then(Value::as_object_mut) else {
+        return;
+    };
+    for (resource, maximum) in maximums {
+        if before.get(resource) == Some(maximum) {
+            continue;
+        }
+        let Some(pool) = pools.get_mut(resource).filter(|pool| pool.is_object()) else { continue };
+        let limit = safe_int(Some(maximum), 0).max(0);
+        let old_limit = safe_int(pool.get("max"), limit);
+        if old_limit != limit {
+            let spent = (old_limit - safe_int(pool.get("current"), 0)).max(0);
+            pool["max"] = maximum.clone();
+            pool["current"] = json!((limit - spent).max(0));
         }
     }
 }

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { startTestServer } from './kit/http.mjs'
+import { readFileSync } from 'node:fs'
+import { pilotImportDocument } from './kit/astohan-pilot.mjs'
+import { createCampaign, expectStatus, registerUser, sendCommand, setupAdmin, startTestServer } from './kit/http.mjs'
+import { readJournal } from './kit/journal.mjs'
 import { runnerTimeout } from './shared-runner-timeout.mjs'
 
 async function request(baseUrl, path, { method = 'GET', cookie = '', body, key = '' } = {}) {
@@ -80,7 +83,7 @@ test('каждый игрок заполняет свой серверный с�
   assert.equal(classicCatalog.status, 200, classicCatalog.text)
   assert.equal(classicCatalog.body.ruleset_id, 'dnd_5e_2014')
   assert.equal(classicCatalog.body.ability_policy.bonus_source, 'species')
-  assert.equal(classicCatalog.body.ability_policy.species_options.length, 15)
+  assert.equal(classicCatalog.body.ability_policy.species_options.length, 73)
   assert.equal(classicCatalog.body.phb.feats.length, 42)
   assert.ok(classicCatalog.body.phb.feats.every((feat) => Array.isArray(feat.description) && feat.description.length > 0), 'полные описания черт доступны мастеру через HTTP')
   assert.equal(classicCatalog.body.backgrounds.options.length, 13)
@@ -311,4 +314,70 @@ test('каждый игрок заполняет свой серверный с�
   assert.deepEqual(replayedOwner.abilities, ownerHero.abilities)
   assert.equal(replayedOwner.maxHp, ownerHero.maxHp)
   assert.equal(replayedOwner.characterSetupRequired, false)
+})
+
+test('Официальные виды обеих редакций проходят импорт и полный replay. Скорость, прибавки и рост проверяет сервер', { timeout: runnerTimeout(120_000) }, async t => {
+  const server = await startTestServer(t, { storagePrefix: 'skazanie-official-species-' })
+  await setupAdmin(server)
+  const { client: owner } = await registerUser(server)
+  const first = 'hero-slot-1'
+  const create = (code, key, character) => sendCommand(owner, code, key, {
+    command_type: 'ImportCharacter', actor_id: first, document: { schema: 'skazanie.character', schema_version: 1, character },
+  })
+  const { state } = await createCampaign(owner, { code: 'GOBLIN-14', bootstrap: {
+    rulesetId: 'dnd_5e_2014', worldTemplateId: 'astohan-plains', campaignMode: 'adventure', startLevel: 1, slotCount: 1,
+  } })
+  assert.equal(state.catalog_policy_id, 'phb-2014-core-v1')
+  const catalog = expectStatus(await owner.get('/api/rulesets/dnd_5e_2014/character-creation?catalog_policy_id=phb-2014-core-v1'))
+  const recipes = JSON.parse(readFileSync(new URL('../data/astohan-pilot-builds-v1.json', import.meta.url), 'utf8'))
+  const recipe = { ...recipes.builds.find(x => x.class === 'fighter'), species: 'goblin' }
+  const { character: goblin } = pilotImportDocument(catalog, recipe, 'Финн')
+  goblin.appearanceV1 = { version: 1, heightCm: 108, face: 'angular', hair: 'short', beard: 'none', build: 'slim', skinTone: 'olive', hairColor: 'black', eyeColor: 'amber' }
+  goblin.speciesChoices = { language: ['goblin'] }
+  const generation = goblin.abilityGeneration
+  const assign = bonuses => {
+    generation.originBonuses = { str: 0, dex: 0, con: 0, int: 0, wis: 0, cha: 0, ...bonuses }
+    goblin.abilities = Object.fromEntries(Object.entries(generation.baseScores).map(([id, value]) => [id, value + (bonuses[id] ?? 0)]))
+  }
+  assign({ dex: 3 })
+  assert.equal(expectStatus(await create('GOBLIN-14', 'bad-budget', goblin), 400).code, 'IMPORT_ABILITY_BUDGET_INVALID')
+  assign({ dex: 2, con: 1 })
+  const bad = async (key, patch, code) => assert.equal(expectStatus(await create('GOBLIN-14', key, { ...goblin, ...patch }), 400).code, code)
+  await bad('bad-speed', { baseSpeed: 35 }, 'IMPORT_SPECIES_SPEED_INVALID')
+  await bad('bad-look', { appearanceV1: { ...goblin.appearanceV1, heightCm: 180 } }, 'IMPORT_APPEARANCE_INVALID')
+  await bad('bad-profile', { abilityGeneration: { ...generation, originBonusProfileId: 'goblin-volo' } }, 'IMPORT_SPECIES_ABILITY_INVALID')
+  assign({ dex: 1, con: 1, str: 1 })
+  const response = expectStatus(await create('GOBLIN-14', 'goblin', goblin))
+  const hero = response.authoritative_state.players[0]
+  assert.equal(hero.species, 'Гоблин')
+  assert.equal(hero.speciesBenefits.size, 'small')
+  assert.equal(hero.speciesBenefits.mechanics.darkvision_feet, 60)
+  assert.deepEqual(hero.speciesBenefits.languages, ['common', 'goblin'])
+  assert.deepEqual(hero.abilities, goblin.abilities)
+  assert.equal(expectStatus(await create('GOBLIN-14', 'goblin', goblin)).idempotent_replay, true)
+
+  await createCampaign(owner, { code: 'GOLIATH-24', bootstrap: { rulesetId: 'srd_5_2_1', slotCount: 1 } })
+  const modern = expectStatus(await owner.get('/api/rulesets/srd_5_2_1/character-creation')).ability_policy
+  assert.equal(modern.bonus_source, 'background')
+  const phb = modern.species_options.filter(row => row.source_book === 'Player’s Handbook 2024')
+  assert.deepEqual(new Set(phb.map(row => row.race_id ?? row.id)), new Set(['human', 'aasimar', 'dragonborn', 'dwarf', 'elf', 'gnome', 'goliath', 'halfling', 'orc', 'tiefling']))
+  assert.equal(phb.find(row => row.race_id === 'dwarf').base_speed, 30)
+  assert.equal(modern.species_options.find(row => row.id === 'dwarf').base_speed, 25)
+  assert.ok(modern.legacy_species_ids.includes('custom'))
+  const { character: giant } = importDocument({ species: 'Голиаф', baseSpeed: 35, speciesChoices: { lineage: ['frost'] },
+    appearanceV1: { ...goblin.appearanceV1, heightCm: 237, skinTone: 'ash' } })
+  giant.abilityGeneration.speciesOptionId = 'goliath'
+  const invalid = { ...giant, abilityGeneration: { ...giant.abilityGeneration, originBonusProfileId: 'flexible' } }
+  assert.equal(expectStatus(await create('GOLIATH-24', 'wrong-edition', invalid), 400).code, 'IMPORT_ABILITY_POLICY_UNSUPPORTED')
+  const imported = expectStatus(await create('GOLIATH-24', 'giant', giant)).authoritative_state.players[0]
+  assert.equal(imported.speciesBenefits.base_speed, 35)
+  assert.deepEqual(imported.speciesBenefits.choices, giant.speciesChoices)
+  for (const [code, expected] of [['GOBLIN-14', hero], ['GOLIATH-24', imported]]) {
+    const replay = await readJournal(server, code, { useSnapshots: false })
+    const restored = replay.state.players[0]
+    assert.equal(replay.events.filter(e => e.event_type === 'CharacterImported').length, 1)
+    assert.deepEqual(restored.speciesBenefits, expected.speciesBenefits)
+    assert.deepEqual(restored.appearanceV1, expected.appearanceV1)
+    assert.deepEqual(restored.abilityGeneration, expected.abilityGeneration)
+  }
 })

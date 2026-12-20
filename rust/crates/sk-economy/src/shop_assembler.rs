@@ -82,11 +82,15 @@ const PROVISIONS: [&str; 6] = ["srd_5_2_1:explorers-pack", "srd_5_2_1:potion-of-
 const ARMS: [&str; 7] = ["srd_5_2_1:dagger", "srd_5_2_1:longsword", "srd_5_2_1:longbow", "srd_5_2_1:shortbow", "srd_5_2_1:leather-armor", "srd_5_2_1:shield", "srd_5_2_1:arrows-20"];
 const HEALING: [&str; 5] = ["srd_5_2_1:potion-of-healing", "srd_5_2_1:rations-one-day", "srd_5_2_1:explorers-pack", "srd_5_2_1:rope-hempen-50-feet", "srd_5_2_1:torch"];
 
-/// Товар лавки, который случайная сборка темы не берёт: он появляется только
-/// постоянным товаром места (`shop_staples` сценария) или по заказу Режиссёра.
-/// Жемчужина для «Опознания» (Р13) добавлена в каталог после снятия эталонов
-/// JS; без этого исключения она перетасовала бы все лавки темы «general».
-const STAPLE_ONLY: [&str; 1] = ["srd_5_2_1:material-pearl-100gp"];
+/// Особые компоненты продаются на городских витринах, как постоянный товар
+/// места или по заказу Режиссёра. Их добавление не меняет случайные лавки.
+const STAPLE_ONLY: [&str; 5] = [
+    "srd_5_2_1:material-pearl-100gp",
+    "srd_5_2_1:material-platinum-ring-50gp",
+    "srd_5_2_1:material-familiar-incense",
+    "srd_5_2_1:material-magic-mouth-10gp",
+    "srd_5_2_1:material-ivory-statuette-1500gp",
+];
 
 /// Разрешённый каталог темы.
 fn theme_catalog(theme: &str) -> &'static [&'static str] {

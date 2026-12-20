@@ -4,6 +4,16 @@ import { GLTFLoader, type GLTFParser } from 'three/examples/jsm/loaders/GLTFLoad
 const DEFAULT_MAX_GLB_BYTES = 16 * 1024 * 1024
 const MODEL_BUFFER_CACHE_BUDGET = 32 * 1024 * 1024
 
+declare const __SKAZANIE_REPLACEMENTS__: Record<string, string>
+const replacements = typeof __SKAZANIE_REPLACEMENTS__ === 'undefined' ? {} : __SKAZANIE_REPLACEMENTS__
+const blenderRoot = '/assets/models/blender/'
+class ModelCacheCleared extends Error {}
+
+export function getBlenderReplacement(sourceUrl: string): string | undefined {
+  const hash = Object.hasOwn(replacements, sourceUrl) ? replacements[sourceUrl] : undefined
+  return hash ? blenderRoot + hash + '.glb' : undefined
+}
+
 type ModelBufferCacheEntry = { url: string; buffer: ArrayBuffer; bytes: number }
 type ModelBufferConsumer = { active: boolean; maxBytes: number }
 type PendingModelBuffer = {
@@ -86,6 +96,15 @@ async function fetchModelBuffer(entry: PendingModelBuffer): Promise<ArrayBuffer>
     const buffer = await response.arrayBuffer()
     if (entry.cancelled || entry.controller.signal.aborted) throw modelAbortReason(entry.controller.signal)
     if (buffer.byteLength > entry.maxBytes) throw new Error(`Файл ${entry.url} превышает лимит размера`)
+    if (entry.url.startsWith(blenderRoot) && globalThis.crypto?.subtle) {
+      const hash = entry.url.slice(blenderRoot.length, -4)
+      if (/^[a-f0-9]{64}$/.test(hash)) {
+        const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', buffer))
+        if (Array.from(digest, n => n.toString(16).padStart(2, '0')).join('') !== hash) {
+          throw new Error('Не совпал SHA-256 модели ' + entry.url)
+        }
+      }
+    }
     return buffer
   } finally {
     clearTimeout(timer)
@@ -165,6 +184,18 @@ function resolveCachedModelBuffer(buffer: ArrayBuffer, signal?: AbortSignal): Pr
 
 /** Общий fetch/кэш GLB для акторов, предметов и экипировки. */
 export function loadSharedModelBuffer(url: string, options: SharedModelBufferOptions): Promise<ArrayBuffer> {
+  const replacement = getBlenderReplacement(url)
+  if (!replacement) return loadBufferByUrl(url, options)
+  const started = Date.now()
+  return loadBufferByUrl(replacement, options).catch(error => {
+    // У обеих попыток общий срок. Явная очистка кэша не должна запускать второй запрос.
+    const remaining = options.timeoutMs - (Date.now() - started)
+    if (options.signal?.aborted || error instanceof ModelCacheCleared || remaining <= 0 || !url.startsWith('/assets/')) throw error
+    return loadBufferByUrl(url, { ...options, timeoutMs: remaining })
+  })
+}
+
+function loadBufferByUrl(url: string, options: SharedModelBufferOptions): Promise<ArrayBuffer> {
   const fetcher = options.fetcher ?? (typeof fetch === 'function' ? fetch : undefined)
   if (!fetcher) return Promise.reject(new Error('В браузере недоступен fetch'))
   if (options.signal?.aborted) return Promise.reject(modelAbortReason(options.signal))
@@ -205,10 +236,11 @@ export function loadSharedModelBuffer(url: string, options: SharedModelBufferOpt
 }
 
 export function clearSharedModelBufferCache(url?: string): void {
-  const matches = (entry: { url: string }) => url === undefined || entry.url === url
+  const replacement = url && getBlenderReplacement(url)
+  const matches = (entry: { url: string }) => url === undefined || entry.url === url || entry.url === replacement
   for (const [key, entry] of [...pendingModelBuffers]) {
     if (!matches(entry)) continue
-    cancelPendingModelBuffer(entry, new Error('Кэш моделей очищен'))
+    cancelPendingModelBuffer(entry, new ModelCacheCleared('Кэш моделей очищен'))
     if (pendingModelBuffers.get(key) === entry) pendingModelBuffers.delete(key)
   }
   for (const [key, entry] of [...modelBufferCache]) if (matches(entry)) dropModelBuffer(key)

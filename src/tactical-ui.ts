@@ -1,4 +1,5 @@
-import { cellAt, movementStepBlocked, revealedAt } from './tactical-map-client'
+import { terrainMarkCells } from './terrain-marks'
+import { cellAt, movementStepBlocked, revealedAt, spellBarrierMap } from './tactical-map-client'
 import {
   footprintCellsFor as serverFootprintCellsFor,
   footprintDistanceFeet as serverFootprintDistanceFeet,
@@ -181,16 +182,54 @@ export function pointInAreaEffect(effect: AreaEffectWithCells, point: { x: numbe
   return Math.max(Math.abs(point.x - effect.center.x), Math.abs(point.y - effect.center.y)) <= radiusCells
 }
 
+function frozenCells(state: GameState, map?: TacticalMap | null) {
+  return terrainMarkCells(state.mechanics?.terrain_marks, {
+    combatActive: state.mechanics?.combat?.active === true,
+    round: Number(state.mechanics?.combat?.round ?? 0),
+    minute: Number(state.mechanics?.world_time?.elapsed_minutes ?? 0),
+  }, map?.locationId).filter(cell => cell.kind === 'ice')
+}
+
 /**
  * Активные области и `moveCost` карты зеркалят единую доплату Rules Engine
  * перед MoveActor. Совпавшие источники не складываются.
  */
 export function isDifficultTerrain(state: GameState, point: { x: number; y: number }, map?: TacticalMap | null) {
   const mapCost = map ? Number(cellAt(map, point.x, point.y)?.moveCost) || 1 : 1
-  if (mapCost > 1) return true
+  if (mapCost > 1 || frozenCells(state, map).some(cell => cell.x === point.x && cell.y === point.y)) return true
   return (state.mechanics?.active_effects ?? []).some((effect) => (
     effect.difficult_terrain === true && pointInAreaEffect(effect as AreaEffectWithCells, point)
   ))
+}
+
+/** Пересекающиеся области берут наибольшую цену. Проекция уже отсекла
+ * скрытые клетки. Индекс нужен, чтобы не обходить все заросли на каждом шаге. */
+export function terrainMultiplierAt(state: GameState, map: TacticalMap | null | undefined, waterWalk: boolean) {
+  const cells = new Map<string, number>()
+  for (const cell of frozenCells(state, map)) cells.set(boardPositionKey(cell.x, cell.y), 2)
+  const templates: Array<[AreaEffectWithCells, number]> = []
+  for (const effect of state.mechanics?.active_effects ?? []) {
+    if (!effect.difficult_terrain) continue
+    const raw = Number(effect.movement_cost_multiplier)
+    const multiplier = Number.isSafeInteger(raw) ? Math.min(4, Math.max(2, raw)) : 2
+    if (!Array.isArray(effect.cells)) {
+      templates.push([effect, multiplier])
+      continue
+    }
+    for (const cell of effect.cells) {
+      const key = boardPositionKey(cell.x, cell.y)
+      cells.set(key, Math.max(cells.get(key) ?? 1, multiplier))
+    }
+  }
+  return (point: ActorFootprintCell) => {
+    let multiplier = cells.get(boardPositionKey(point.x, point.y)) ?? 1
+    const tile = map && cellAt(map, point.x, point.y)
+    if (tile && Number(tile.moveCost) > 1 && !(waterWalk && tile.surface === 'water')) multiplier = Math.max(multiplier, 2)
+    for (const [effect, cost] of templates) {
+      if (cost > multiplier && pointInAreaEffect(effect, point)) multiplier = cost
+    }
+    return multiplier
+  }
 }
 
 export function movementCostLabel(route: MovementPath) {
@@ -206,8 +245,8 @@ export function movementCostLabel(route: MovementPath) {
 export function turnClockPresentation(clock: GameState['turn_clock'], now = Date.now()) {
   if (!clock) return null
   const deadline = Date.parse(String(clock.deadline_at))
-  const durationMs = Math.max(1, Number(clock.duration_ms) || 1)
-  if (!Number.isFinite(deadline)) return null
+  const durationMs = Number(clock.duration_ms)
+  if (!Number.isFinite(deadline) || !Number.isFinite(durationMs) || durationMs <= 0) return null
   const remainingMs = Math.max(0, deadline - Number(now))
   const remainingSeconds = Math.ceil(remainingMs / 1_000)
   const minutes = Math.floor(remainingSeconds / 60)
@@ -241,6 +280,9 @@ export function occupiedBoardPositions(state: GameState, exceptId?: string) {
   ;(state.scene_npcs ?? []).forEach((npc) => {
     if (npc.alive !== false) occupied.add(boardPositionKey(npc.x, npc.y))
   })
+  for (const effect of state.mechanics?.active_effects ?? []) {
+    for (const cell of effect.guardian_cells ?? []) occupied.add(boardPositionKey(cell.x, cell.y))
+  }
   return occupied
 }
 
@@ -250,8 +292,11 @@ export function occupiedBoardPositions(state: GameState, exceptId?: string) {
  * source of truth; this result is only used to preview a command before it is
  * sent.
  */
-export function buildMovementPaths(state: GameState, actor: BoardActor, cellFeet = 5, map?: TacticalMap | null) {
+export function buildMovementPaths(state: GameState, actor: BoardActor, cellFeet = 5, baseMap?: TacticalMap | null) {
+  const map = spellBarrierMap(baseMap ?? null, state.mechanics?.active_effects)
   const cells = new Map(state.scene.cells.map((cell) => [boardPositionKey(cell.x, cell.y), cell]))
+  const waterWalk = state.ruleset_id === 'dnd_5e_2014' && Boolean(actor.id && state.mechanics?.conditions?.[actor.id]?.some(({ id }) => id === 'water-walk'))
+  const waterTransit = (cell?: MapCell) => waterWalk && cell?.type === 'water' && cell.revealed && !cell.movementBlocked
   const blocked = occupiedBoardPositions(state, actor.id)
   const occupiedActorsByCell = new Map<string, BoardActor[]>()
   const addOccupiedActor = (candidate: BoardActor, living: boolean) => {
@@ -303,7 +348,7 @@ export function buildMovementPaths(state: GameState, actor: BoardActor, cellFeet
     }
   }
   const footprintPlacementEdgesBlocked = (footprint: ActorFootprintCell[]) => {
-    if (!map) return false
+    if (!map || footprint.length < 2) return false
     const keys = new Set(footprint.map((cell) => boardPositionKey(cell.x, cell.y)))
     for (const cell of footprint) {
       for (const [dx, dy] of [[1, 0], [0, 1]]) {
@@ -325,7 +370,7 @@ export function buildMovementPaths(state: GameState, actor: BoardActor, cellFeet
     if (!footprint.length || footprintPlacementEdgesBlocked(footprint)) return false
     return footprint.every((cell) => {
       const key = boardPositionKey(cell.x, cell.y)
-      if (!isWalkable(cells.get(key))) return false
+      if (!isWalkable(cells.get(key)) && !waterTransit(cells.get(key))) return false
       if (propBlocked.has(key)) return false
       // A peaceful NPC may be crossed in transit, but it cannot be a final
       // destination. A species trait may also allow passing through a larger
@@ -343,10 +388,14 @@ export function buildMovementPaths(state: GameState, actor: BoardActor, cellFeet
   const conditionIds = new Set(actorConditions.map((condition) => String(condition.id)))
   const crawling = conditionIds.has('prone')
   const ignoresDifficultTerrain = conditionIds.has('freedom-of-movement')
+  const terrainAt = terrainMultiplierAt(state, map, waterWalk)
+  const stepMultiplier = (point: ActorFootprintCell) => ignoresDifficultTerrain ? 1
+    : Math.max(throughCreature(point) ? 2 : 1, ...actorFootprintCells(actor, point).map(terrainAt))
   const start = boardPositionKey(actor.x, actor.y)
   if (!canOccupyAnchor(actor) || !cells.has(start)) return new Map<string, MovementPath>()
   const costs = new Map<string, number>([[start, 0]])
-  const previous = new Map<string, string | null>([[start, null]])
+  type Step = { x: number; y: number; length: number; previous: Step | null }
+  const steps = new Map<string, Step | null>([[start, null]])
   const frontier: Array<{ key: string; cost: number }> = [{ key: start, cost: 0 }]
   const pushFrontier = (entry: { key: string; cost: number }) => {
     frontier.push(entry)
@@ -381,9 +430,11 @@ export function buildMovementPaths(state: GameState, actor: BoardActor, cellFeet
   while (frontier.length) {
     const current = popFrontier()
     if (!current || current.cost !== costs.get(current.key)) continue
-    const [x, y] = current.key.split(',').map(Number)
+    const previous = steps.get(current.key) ?? null
+    const { x, y } = previous ?? actor
     for (const [nextX, nextY] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]]) {
       const next = boardPositionKey(nextX, nextY)
+      if ((costs.get(next) ?? Infinity) <= current.cost) continue
       if (!canOccupyAnchor({ x: nextX, y: nextY })) continue
       if (blocked.has(next) && !npcTransit.has(next)) {
         const mechanics = (actor as { speciesBenefits?: { mechanics?: Record<string, unknown> } | null }).speciesBenefits?.mechanics
@@ -393,41 +444,46 @@ export function buildMovementPaths(state: GameState, actor: BoardActor, cellFeet
       // Закрытая и запертая дверь останавливают шаг ровно так же, как на
       // сервере: иначе предпросмотр вёл бы маршрут сквозь запертую дверь.
       if (footprintStepBlocked({ x, y }, { x: nextX, y: nextY })) continue
-      const difficultTerrain = !ignoresDifficultTerrain
-        && (isDifficultTerrain(state, { x: nextX, y: nextY }, map) || throughCreature({ x: nextX, y: nextY }))
-      const nextCost = current.cost + cellFeet * (1 + (difficultTerrain ? 1 : 0) + (crawling ? 1 : 0))
+      const nextCost = current.cost + cellFeet * (stepMultiplier({ x: nextX, y: nextY }) + (crawling ? 1 : 0))
       if (nextCost >= (costs.get(next) ?? Number.POSITIVE_INFINITY)) continue
       costs.set(next, nextCost)
-      previous.set(next, current.key)
+      steps.set(next, { x: nextX, y: nextY, length: (previous?.length ?? 0) + 1, previous })
       pushFrontier({ key: next, cost: nextCost })
     }
   }
 
   const result = new Map<string, MovementPath>()
-  for (const destination of previous.keys()) {
-    if (destination === start || blocked.has(destination)) continue
-    const path: Array<{ x: number; y: number }> = []
-    let cursor: string | null = destination
-    while (cursor && cursor !== start) {
-      const [x, y] = cursor.split(',').map(Number)
-      path.unshift({ x, y })
-      cursor = previous.get(cursor) ?? null
+  for (const [destination, step] of steps) {
+    if (!step || blocked.has(destination)) continue
+    if (waterWalk) {
+      const { x, y } = step
+      if (actorFootprintCells(actor, { x, y }).some((cell) => waterTransit(cells.get(boardPositionKey(cell.x, cell.y))))) continue
     }
-    const baseCostFeet = path.length * cellFeet
-    const difficultTerrainFeet = ignoresDifficultTerrain
-      ? 0
-      : path.filter((step) => isDifficultTerrain(state, step, map) || throughCreature(step)).length * cellFeet
-    const crawlingFeet = crawling ? path.length * cellFeet : 0
-    const costFeet = costs.get(destination) ?? baseCostFeet + difficultTerrainFeet + crawlingFeet
-    result.set(destination, { path, baseCostFeet, difficultTerrainFeet, crawlingFeet, costFeet })
+    const baseCostFeet = step.length * cellFeet
+    const crawlingFeet = crawling ? step.length * cellFeet : 0
+    const costFeet = costs.get(destination) ?? baseCostFeet + crawlingFeet
+    const difficultTerrainFeet = costFeet - baseCostFeet - crawlingFeet
+    // Для подсветки и подсказок достаточно стоимости. При ходьбе нужен
+    // путь в одну соседнюю клетку, а не массив для каждой клетки города.
+    let path: MovementPath['path'] | undefined
+    result.set(destination, {
+      get path() {
+        if (path) return path
+        path = new Array(step.length)
+        for (let cursor: Step | null = step; cursor; cursor = cursor.previous) {
+          path[cursor.length - 1] = { x: cursor.x, y: cursor.y }
+        }
+        return path
+      },
+      baseCostFeet, difficultTerrainFeet, crawlingFeet, costFeet,
+    })
   }
   return result
 }
 
-export function movementCellReason(state: GameState, actor: BoardActor, cell: MapCell, remainingFeet: number, paths: Map<string, MovementPath>) {
+export function movementCellReason(cell: MapCell, occupied: boolean, remainingFeet: number, route: MovementPath | undefined) {
   if (cell.type !== 'floor' && cell.type !== 'door') return 'Клетка непроходима'
-  if (occupiedBoardPositions(state, actor.id).has(boardPositionKey(cell.x, cell.y))) return 'Клетка занята'
-  const route = paths.get(boardPositionKey(cell.x, cell.y))
+  if (occupied) return 'Клетка занята'
   if (!route) return 'Нет доступного маршрута: путь перекрыт стеной, дверью или предметом'
   if (route.costFeet > remainingFeet) return `Нужно ${route.costFeet} фт, осталось ${Math.max(0, remainingFeet)} фт`
   return null
@@ -484,7 +540,7 @@ const TARGET_CONDITION_REASONS: Record<string, string> = {
   blinded: 'цель ослеплена',
   paralyzed: 'цель парализована',
   petrified: 'цель окаменела',
-  prone: 'цель сбита с ног',
+  prone: 'цель лежит',
   restrained: 'цель опутана',
   stunned: 'цель оглушена',
   unconscious: 'цель без сознания',
@@ -494,7 +550,7 @@ const ATTACKER_CONDITION_REASONS: Record<string, string> = {
   blinded: 'атакующий ослеплён',
   frightened: 'атакующий испуган',
   poisoned: 'атакующий отравлен',
-  prone: 'атакующий сбит с ног',
+  prone: 'атакующий лежит',
   restrained: 'атакующий опутан',
 }
 
@@ -658,16 +714,35 @@ const CONDITION_LABELS: Record<string, string> = {
   unconscious: 'Без сознания',
   incapacitated: 'Недееспособен',
   stunned: 'Ошеломлён',
+  compelled: 'Принуждение',
+  'compulsion-direction': 'Направление задано Принуждением',
+  confused: 'Смятение',
+  'confusion-turn': 'Ход определён Смятением',
+  'staggering-smite': 'Оглушающая кара',
+  'eyebite-sickened': 'Слабость от Разящего ока',
+  slowed: 'Замедлен',
+  deafened: 'Оглох',
+  'magical-sleep': 'Магический сон',
+  banished: 'Изгнан',
+  'bestow-curse:str': 'Проклятие Силы',
+  'bestow-curse:dex': 'Проклятие Ловкости',
+  'bestow-curse:con': 'Проклятие Телосложения',
+  'bestow-curse:int': 'Проклятие Интеллекта',
+  'bestow-curse:wis': 'Проклятие Мудрости',
+  'bestow-curse:cha': 'Проклятие Харизмы',
+  'bestow-curse:attacks-against-caster': 'Проклятие помехи атакам по заклинателю',
+  'bestow-curse:waste-action': 'Проклятие потери действия',
   paralyzed: 'Парализован',
   petrified: 'Окаменел',
   restrained: 'Опутан',
   grappled: 'Схвачен',
-  prone: 'Сбит с ног',
+  prone: 'Лежит',
   poisoned: 'Отравлен',
   blinded: 'Ослеплён',
   frightened: 'Испуган',
   charmed: 'Очарован',
   invisible: 'Невидим',
+  hidden: 'Скрыт',
   disengaged: 'Отход',
   dodging: 'Уклонение',
   helped: 'Помощь',
@@ -687,11 +762,17 @@ const CONDITION_LABELS: Record<string, string> = {
   'rime-encased': 'Скован льдом',
   'chill-touch-undead': 'Помеха атакам по заклинателю',
   longstrider: 'Скороход',
+  jump: 'Прыжок',
+  'water-walk': 'Хождение по воде',
   /* Малое благословение алтаря или жреца (`server/blessings.mjs`). Имя у него
      своё, отдельное от заклинания «Благословение»: у того кость на каждый
      бросок и концентрация, у этого — плоская единица до первой атаки. */
   'minor-blessing': 'Малое благословение',
   bane: 'Порча',
+  'bane-d4': 'Порча',
+  'compelled-duel': 'Вызов на дуэль',
+  'charm-aware': 'Помнит об очаровании',
+  'duel-free-movement': 'Свободный выход из дуэли',
   'metamagic-quickened': 'Ускоренное заклинание',
   'favored-foe': 'Избранный враг',
   'hunters-mark': 'Метка охотника',
@@ -704,17 +785,22 @@ const CONDITION_LABELS: Record<string, string> = {
   'weapon-coated': 'Клинок смазан чем-то тёмным',
   // Горящая трава, правило дома «как в BG3» (`rust/crates/sk-rules/src/burning_surface.rs`).
   ablaze: 'Горит',
+  'surface-charge': 'Под напряжением',
 }
 
 const IMPLEMENTED_CONDITIONS = new Set([
-  'dead', 'unconscious', 'disengaged', 'bless', 'bless-d4', 'bane', 'minor-blessing', 'beacon-of-hope', 'death-ward',
+  'hidden', 'mind-whip', 'frozen-statue',
+  'dead', 'unconscious', 'disengaged', 'bless', 'bless-d4', 'bane', 'bane-d4', 'compelled-duel', 'duel-free-movement', 'minor-blessing', 'beacon-of-hope', 'death-ward',
   'aura-of-life', 'aura-of-protection', 'metamagic-quickened', 'fled', 'surrendered', 'longstrider', 'ablaze',
 ])
 
 const PARTIAL_CONDITIONS = new Set([
   'incapacitated', 'stunned', 'paralyzed', 'petrified', 'restrained', 'grappled', 'prone',
   'invisible', 'dodging', 'helped', 'raging', 'reckless', 'favored-foe', 'hunters-mark',
-  'vitriolic-acid-covered',
+  'vitriolic-acid-covered', 'jump', 'water-walk', 'confused', 'confusion-turn', 'staggering-smite', 'eyebite-sickened',
+  'slowed', 'deafened', 'magical-sleep', 'banished', 'compelled', 'compulsion-direction',
+  'bestow-curse:str', 'bestow-curse:dex', 'bestow-curse:con', 'bestow-curse:int', 'bestow-curse:wis', 'bestow-curse:cha',
+  'bestow-curse:attacks-against-caster', 'bestow-curse:waste-action',
 ])
 
 const ELEMENT_DAMAGE_LABELS: Record<string, string> = {
@@ -767,6 +853,8 @@ const CONDITION_DURATION_LABELS: Record<string, string> = {
   'until-next-own-turn-end': 'до конца следующего собственного хода',
   'until-own-turn-start': 'до начала своего хода',
   'until-own-turn-end': 'до конца своего хода',
+  'until-next-target-turn-end': 'до конца следующего хода цели',
+  'until-thawed': 'до оттаивания',
   'until-source-next-turn': 'до начала следующего хода источника',
   'until-removed': 'до снятия состояния',
   // Срок «пока держится концентрация» движок пишет одним словом.
@@ -807,6 +895,30 @@ function burningDurationLabel(duration: string) {
 }
 
 function enabledContractCondition(id: string) {
+  if (id === 'contingency') return {
+    label: 'Предосторожность',
+    explanation: 'Подготовленная защита сработает один раз при выбранном условии. Не расставайтесь с личной статуэткой.',
+  }
+  if (/^mirror-image:[1-3]$/u.test(id)) return {
+    label: 'Отражения · ' + id.slice(-1),
+    explanation: 'При направленной атаке один из двойников может принять удар на себя.',
+  }
+  if (id === 'fire-shield-warm' || id === 'fire-shield-chill') return {
+    label: id === 'fire-shield-warm' ? 'Тёплый щит' : 'Холодный щит',
+    explanation: id === 'fire-shield-warm' ? 'Сопротивление холоду и ответный урон огнём.' : 'Сопротивление огню и ответный урон холодом.',
+  }
+  if (id === 'polymorphed') return {
+    label: 'Превращение',
+    explanation: 'У зверя свои хиты и основная атака. В этом облике нельзя колдовать и пользоваться снаряжением.',
+  }
+  if (id === 'suggested-course' || id === 'suggestion-turn') return {
+    label: 'Внушение',
+    explanation: 'Существо выполняет поручение. Урон от заклинателя или его спутников прерывает внушение.',
+  }
+  if (id === 'well-fed') return {
+    label: 'Сытость',
+    explanation: 'Одна чудо-ягода насыщает на сутки с момента поедания. Голод отдельно не рассчитывается.',
+  }
   if (id.startsWith('protected-from-energy:')) {
     const damageType = ELEMENT_DAMAGE_LABELS[id.slice('protected-from-energy:'.length).toLocaleLowerCase('ru')] ?? 'стихии'
     return {
@@ -828,9 +940,65 @@ function enabledContractCondition(id: string) {
       explanation: `Бонус мастерства навыка «${skill}» удвоен на время концентрации.`,
     }
   }
+  if (id === 'gentle-repose') return {
+    label: 'Нетленные останки',
+    explanation: 'Пока тело под защитой, время для «Возрождения» не расходуется. Уже прошедшие секунды учитываются.',
+  }
+  if (id === 'stoneskin') return {
+    label: 'Каменная кожа',
+    explanation: 'Сопротивление немагическому дробящему, колющему и рубящему урону.',
+  }
+  if (id === 'circle-of-power') return {
+    label: 'Круг силы',
+    explanation: 'У союзников в 30 футах преимущество на спасброски против заклинаний. При успехе вместо половины урона они не получают урон.',
+  }
+  if (id === 'aura-of-vitality') return {
+    label: 'Аура живучести',
+    explanation: 'Бонусным действием можно восстановить 2к6 хитов себе или существу в пределах 30 футов. Вне боя проходит 6 секунд.',
+  }
+  if (id === 'aura-of-purity-source') return {
+    label: 'Аура очищения',
+    explanation: 'В пределах 30 футов заклинатель и союзники получают сопротивление урону ядом и преимущество на спасброски против ряда состояний.',
+  }
+  if (id === 'protection-from-evil-and-good') return {
+    label: 'Защита от зла и добра',
+    explanation: 'Аберрации, небожители, элементали, феи, исчадия и нежить атакуют с помехой и не могут очаровать или испугать цель.',
+  }
+  if (id === 'protected-from-poison') return {
+    label: 'Защита от яда',
+    explanation: 'Пока действует заклинание, цель получает сопротивление урону ядом.',
+  }
+  if (id === 'hit-point-maximum-reduced') return {
+    label: 'Максимум хитов снижен',
+    explanation: '«Высшее восстановление» может снять одно снижение максимума хитов. Текущие хиты при этом не меняются.',
+  }
+  if (id.startsWith('aid-hit-point-maximum:')) return {
+    label: 'Подмога',
+    explanation: 'Текущие хиты и их максимум временно увеличены. При нескольких наложениях действует наибольшая прибавка.',
+  }
+  if (id === 'diseased') return {
+    label: 'Болезнь',
+    explanation: 'Эффект можно снять магией, которая излечивает болезни.',
+  }
+  if (id === 'mind-whip') return {
+    label: 'Психическая плеть Таши',
+    explanation: 'До конца следующего хода нельзя использовать реакции. На следующем ходу цель выбирает что-то одно — перемещение, действие или бонусное действие.',
+  }
+  if (id === 'frozen-statue') return {
+    label: 'Ледяная статуя',
+    explanation: 'Существо погибло от «Конуса холода» и останется замороженным, пока лёд не растает.',
+  }
   if (id === 'enervated') return {
     label: 'Обессиливание',
     explanation: 'Пока сохраняется связь, заклинатель может действием повторить некротический урон и восстановить половину нанесённого урона в виде хитов.',
+  }
+  if (id === 'spell-effect:telekinesis') return {
+    label: 'Телекинез',
+    explanation: 'Действием можно снова перенести видимый свободный груз без расхода ячейки. Существа и носимые предметы недоступны.',
+  }
+  if (id === 'spell-effect:move-earth') return {
+    label: 'Движение почвы',
+    explanation: 'Можно повторить выбранное изменение на другом свободном участке земли или песка. Это займёт 10 минут.',
   }
   if (id === 'shillelagh') return {
     label: 'Дубинка',
@@ -839,19 +1007,26 @@ function enabledContractCondition(id: string) {
   return null
 }
 
-export function conditionPresentation(condition: { id: string; duration?: string | null; effect_id?: string | null } | string) {
+export function conditionPresentation(condition: { rider_damage_type?: string | null; id: string; duration?: string | null; effect_id?: string | null } | string) {
   const id = String(typeof condition === 'string' ? condition : condition.id)
   const duration = typeof condition === 'string' ? null : condition.duration
   const isAbsorbingElement = id.startsWith('absorbing-element:') || id.startsWith('absorbing-element-rider:')
   const contract = enabledContractCondition(id)
-  const status: ConditionRuleStatus = id.startsWith('resistance-') || isAbsorbingElement || id.startsWith('weapon-coated') || IMPLEMENTED_CONDITIONS.has(id)
+  const status: ConditionRuleStatus = id.startsWith('resistance-') || isAbsorbingElement || id.startsWith('weapon-coated') || IMPLEMENTED_CONDITIONS.has(id) || /^(mirror-image:[1-3]|fire-shield-(warm|chill))$/u.test(id)
     ? 'implemented'
     : contract || PARTIAL_CONDITIONS.has(id) ? 'partial' : 'marker'
   const statusLabel = status === 'implemented' ? 'эффект работает' : status === 'partial' ? 'эффект частичный' : 'только маркер'
-  const explanation = contract?.explanation ?? (id === 'resistance-d4'
+  const fireCoating = typeof condition !== 'string' && condition.rider_damage_type === 'fire'
+  const explanation = contract?.explanation ?? (id.startsWith('weapon-coated:')
+    ? `Следующее попадание этим оружием нанесёт дополнительно 1к4 урона ${fireCoating ? 'огнём' : 'ядом'}. Промах сохраняет покрытие.`
+    : id === 'hidden'
+    ? 'Герой спрятался. Атака оружием выдаст его местоположение.'
+    : id === 'resistance-d4'
     ? 'Добавляет 1к4 к одному спасброску — до или после броска.'
+    : id === 'surface-charge'
+      ? 'Разряд от воды наносит 1к4 урона электричеством в начале хода. Повторный вход до разряда не усиливает урон.'
     : id === 'ablaze'
-      ? 'Горящая трава подожгла существо: 1к4 урона огнём в начале каждого его хода, три хода. Тушат союзник рядом действием, вода и зелье лечения.'
+      ? 'Горящая поверхность подожгла существо: 1к4 урона огнём в начале каждого его хода, три хода. Тушат союзник рядом действием, вода и зелье лечения.'
     : id.startsWith('absorbing-element-rider:')
       ? `Следующая собственная ближняя атака может израсходовать ${absorbingElementLabel(id).replace('Стихийный заряд: ', 'заряд ')}; заряд действует до конца следующего собственного хода.`
       : id.startsWith('absorbing-element:')
@@ -865,14 +1040,14 @@ export function conditionPresentation(condition: { id: string; duration?: string
     id,
     instanceKey: typeof condition === 'string' || !condition.effect_id ? id : `${id}:${condition.effect_id}`,
     label: CONDITION_LABELS[id] ?? contract?.label
-      ?? (id.startsWith('weapon-coated:') ? 'Оружие смазано ядом'
+      ?? (id.startsWith('weapon-coated:') ? (fireCoating ? 'Оружие в огне · +1к4' : 'Оружие смазано ядом')
         : isAbsorbingElement ? absorbingElementLabel(id)
           : id.startsWith('resistance-') ? `Бонус спасброска: ${humanizeConditionId(id.slice('resistance-'.length))}`
           : humanizeConditionId(id)),
     status,
     statusLabel,
     explanation,
-    duration: duration ? (id === 'ablaze' ? burningDurationLabel(String(duration)) : conditionDurationLabel(String(duration))) : null,
+    duration: id === 'well-fed' ? '24 часа после еды' : id === 'contingency' && duration === 'seconds:864000' ? '10 дней' : duration ? (id === 'ablaze' ? burningDurationLabel(String(duration)) : conditionDurationLabel(String(duration))) : null,
   }
 }
 
@@ -928,6 +1103,7 @@ export const CONDITION_ICON_ACTION_ALIASES: Readonly<Record<string, string>> = O
   'chill-touch-undead': 'chill-touch',
   longstrider: 'longstrider',
   bane: 'bane',
+  'bane-d4': 'bane',
   'metamagic-quickened': 'quickened-spell',
   'favored-foe': 'favored-foe',
   'hunters-mark': 'hunters-mark',
@@ -1034,6 +1210,7 @@ export type LevelTransitionPresentation = {
  * в Rules Engine.
  */
 export function levelTransitionPresentation(input: {
+  passage?: boolean
   transition: { toLevel: number; label?: string }
   currentLevel?: number
   levels?: readonly SceneLevel[]
@@ -1043,7 +1220,8 @@ export function levelTransitionPresentation(input: {
   const current = Number.isSafeInteger(Number(input.currentLevel)) ? Number(input.currentLevel) : 0
   const toLevel = Number(input.transition?.toLevel) || 0
   const direction: 'up' | 'down' = toLevel > current ? 'up' : 'down'
-  const label = `${direction === 'up' ? 'Подняться' : 'Спуститься'}: ${levelLabelFor(toLevel, input.transition?.label, input.levels ?? [])}`
+  const destination = levelLabelFor(toLevel, input.transition?.label, input.levels ?? [])
+  const label = input.passage ? `Перейти · ${destination}` : `${direction === 'up' ? 'Подняться' : 'Спуститься'}: ${destination}`
   const refusal = input.combatActive
     ? 'Сначала завершите бой'
     : input.atHand ? '' : 'Подойдите вплотную'

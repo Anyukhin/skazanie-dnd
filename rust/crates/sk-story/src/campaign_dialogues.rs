@@ -23,6 +23,12 @@ use sk_social::npc_social::npc_profile_at_world_time;
 use crate::support::{head_utf16, utf16_len, PROTOTYPE_KEYS};
 use sk_world_story::scenario_knight::{scenario_knight_riddle_solved, scenario_knight_state, scenario_night_index};
 
+mod court;
+mod evidence;
+pub use evidence::dialogue_evidence_for_viewer;
+pub use court::{awaits_departure, dialogue_for_hero};
+pub use sk_social::court::refused_service;
+
 pub const DIALOGUES_SCHEMA_VERSION: i64 = 1;
 /// Команда игрока: выбрать вариант разговора.
 pub const DIALOGUE_COMMAND_TYPE: &str = "ChooseDialogueOption";
@@ -681,8 +687,10 @@ fn fact_known_to_party(state: &Value, fact_id: &str) -> bool {
 
 /// Выполнены ли условия показа варианта.
 pub fn dialogue_option_unlocked(state: &Value, _dialogue: &Dialogue, item: &DialogueOption) -> bool {
-    let flags = dialogue_flags(state);
-    let clues = scenario_found_clue_ids(state);
+    requirements_met(item, &dialogue_flags(state), &scenario_found_clue_ids(state))
+}
+
+fn requirements_met(item: &DialogueOption, flags: &IndexSet<String>, clues: &IndexSet<String>) -> bool {
     if !item.requires.flags.iter().all(|flag| flags.contains(flag)) {
         return false;
     }
@@ -732,7 +740,7 @@ fn strings_include(list: Option<&Value>, needle: &str) -> bool {
 /// Открыта ли сюжетная команда варианта для героя. Кошель и вещь оружейной —
 /// раз на героя; команды рыцаря — по его правилам: вариант не обещает того,
 /// от чего команда откажет.
-fn dialogue_action_open(state: &Value, item: &DialogueOption, hero: &str, progress: &DialogueProgress) -> bool {
+fn dialogue_action_open(state: &Value, item: &DialogueOption, hero: &str, progress: &DialogueProgress, clues: &IndexSet<String>) -> bool {
     let action = item.action.as_ref();
     let kind = action.map(|action| action.command_type.as_str());
     let attention = prop(Some(state), "scenario_attention");
@@ -745,13 +753,19 @@ fn dialogue_action_open(state: &Value, item: &DialogueOption, hero: &str, progre
         }
         let head_returned = js::truthy(knight.get("head_returned"));
         if kind == Some("ReturnKnightHead") {
-            return !head_returned && scenario_knight_riddle_solved(state);
+            return !head_returned && scenario_knight_riddle_solved(state)
+                && campaign_scenario(state).and_then(|scenario| evidence::action_source(scenario, item))
+                    .is_some_and(|id| clues.contains(id));
         }
         let attempt = format!("{hero}:{}", js::f64_string(scenario_night_index(state)));
         return head_returned && !js_includes(knight.get("attempts"), &attempt);
     }
     if kind == Some("ResolveScenarioInformant") {
         let wanted = action.and_then(|action| action.informant_id.as_deref());
+        let clue = campaign_scenario(state).and_then(|scenario| evidence::action_source(scenario, item));
+        if !clue.is_some_and(|id| clues.contains(id)) {
+            return false;
+        }
         let informants = scenario_informant_rules(state);
         let Some(informant) = informants.iter().find(|entry| entry.get("id").and_then(Value::as_str) == wanted) else {
             return false;
@@ -771,7 +785,7 @@ fn dialogue_action_open(state: &Value, item: &DialogueOption, hero: &str, progre
             return false;
         };
         if js::truthy(rules.get("concluded"))
-            || !js::truthy(rules.get("truth_revealed"))
+            || !sk_scenario::campaign_scenario::treaty_truth_for_speaker(state, clues)
             || Some(scenario_location_id(state).as_str()) != rules.get("boss_location_id").and_then(Value::as_str)
         {
             return false;
@@ -799,7 +813,9 @@ fn dialogue_action_open(state: &Value, item: &DialogueOption, hero: &str, progre
 ///
 /// `{ greeting, options: [{ id, label, check?, asked, ends }] }` или `None`.
 pub fn dialogue_options_for(state: &Value, npc_id: Option<&Value>, hero_id: Option<&Value>) -> Option<Value> {
-    let dialogue = dialogue_for(state, npc_id)?;
+    let hero = clean(hero_id, 120);
+    let dialogue = dialogue_for_hero(state, npc_id, &hero)?;
+    let scenario = campaign_scenario(state)?;
     let npc_id_text = js::s(npc_id);
     let npcs = field(field(Some(state), "social"), "npcs")
         .and_then(Value::as_array)
@@ -813,13 +829,17 @@ pub fn dialogue_options_for(state: &Value, npc_id: Option<&Value>, hero_id: Opti
             return None;
         }
     }
-    let hero = clean(hero_id, 120);
     let progress = dialogue_progress(state, &dialogue.id);
+    // Одно и то же меню проверяется при показе, выборе по id и вводе фразы.
+    // Личное открытие другого героя не служит доказательством для говорящего.
+    let flags = dialogue_flags(state);
+    let mut clues = scenario_found_clue_ids(state);
+    clues.retain(|clue| court::knows(state, &hero, clue));
     let chosen_by_hero = |option_id: &str| js_includes(heroes_of(&progress.chosen, option_id), &hero);
     let options: Vec<Value> = dialogue
         .options
         .iter()
-        .filter(|item| dialogue_option_unlocked(state, dialogue, item))
+        .filter(|item| requirements_met(item, &flags, &clues))
         .filter(|item| !(item.check.is_some() && item.action.is_none() && js_includes(heroes_of(&progress.attempted, &item.id), &hero)))
         // Из группы герой выбирает один вариант: остальные для него закрыты.
         .filter(|item| {
@@ -829,15 +849,18 @@ pub fn dialogue_options_for(state: &Value, npc_id: Option<&Value>, hero_id: Opti
         // Разовый вариант может закрепить новое действие, когда рассказ уже известен.
         .filter(|item| item.success.sets.iter().any(|flag| item.requires.flags_none.contains(flag))
             || !fact_known_to_party(state, &dialogue_outcome_fact_id(state, &item.success)))
-        .filter(|item| item.action.is_none() || dialogue_action_open(state, item, &hero, &progress))
+        .filter(|item| item.action.is_none() || dialogue_action_open(state, item, &hero, &progress, &clues))
         .map(|item| {
             let mut entry = Map::new();
             entry.insert("id".into(), Value::String(item.id.clone()));
             entry.insert("label".into(), Value::String(item.label.clone()));
+            evidence::link_option(scenario, &mut entry, item, &clues);
             if let Some(check) = &item.check {
                 entry.insert("check".into(), check.to_json());
             }
-            entry.insert("asked".into(), Value::Bool(js_nonempty(heroes_of(&progress.chosen, &item.id))));
+            let personal = dialogue.id == "astohan-ares" && item.id == "task" && state["ares_departure_required"] == true;
+            let asked = if personal { chosen_by_hero(&item.id) } else { js_nonempty(heroes_of(&progress.chosen, &item.id)) };
+            entry.insert("asked".into(), Value::Bool(asked));
             entry.insert("ends".into(), Value::Bool(item.ends));
             Value::Object(entry)
         })
@@ -1042,17 +1065,18 @@ pub fn dialogue_option_for_utterance(state: &Value, npc_id: &str, player_id: &st
     }
     let aliases = RAW_DIALOGUE_CATALOG.as_ref().ok()?.get("utterance_aliases").and_then(|entries| entries.get(&dialogue.id));
     let plain_question = question_without_courtesy(&speech);
+    let court_option = crate::court_intent::court_option(npc_id, message);
     let mut matches = dialogue.options.iter().filter(|option| {
         let safe_question = ends_in_question(&option.label) && option.action.is_none() && option.check.is_none() && !option.ends;
         let matches_speech = |utterance: &str| {
             let normalized = normalized_utterance(utterance);
             normalized == speech || (safe_question && normalized == plain_question)
         };
-        matches_speech(&option.label) || aliases.and_then(|entry| entry.get(&option.id)).and_then(Value::as_array)
+        court_option == Some(option.id.as_str()) || matches_speech(&option.label) || aliases.and_then(|entry| entry.get(&option.id)).and_then(Value::as_array)
             .is_some_and(|aliases| aliases.iter().filter_map(Value::as_str).any(matches_speech))
     });
     let matched = matches.next()?;
-    let asks_instead_of_choosing = ends_in_question(message) && !ends_in_question(&matched.label)
+    let asks_instead_of_choosing = court_option.is_none() && ends_in_question(message) && !ends_in_question(&matched.label)
         && (matched.action.is_some() || matched.check.is_some() || matched.ends);
     if matches.next().is_some() || asks_instead_of_choosing {
         return Some(None);

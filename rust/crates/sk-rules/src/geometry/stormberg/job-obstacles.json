@@ -1,0 +1,5 @@
+{
+  "tent":  {"kind":"bandits","x":-1.32,"z":-1.32,"size":1.8,"radius":1.16},
+  "stones":{"kind":"bandits","x":1.04,"z":1.04,"size":1.1,"radius":0.86},
+  "crate": {"kind":"cargo","stage":"investigating","x":-1.04,"z":-1.04,"size":1.04,"radius":0.83}
+}

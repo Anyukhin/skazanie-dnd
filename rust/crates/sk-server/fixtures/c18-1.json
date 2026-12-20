@@ -2140,7 +2140,7 @@
         "turn_id": "turn-ded6ccc9fa8bfbcfef8f89a8f1a867a0",
         "engine_mode": "enforce",
         "state_version": 12,
-        "mechanics": "<sha256:36a9493a668e4e56b0fcc10493c4197e310a47ee62111d1984c0123642064cb3:6422>",
+        "mechanics": "<sha256:40946251bd0f9832924f74ac68785f5803fee9b5ce69147a7b8115cc8ec4dc35:6605>",
         "visible_state_changes": [
           {
             "event_type": "ResourceSpent",
@@ -2283,7 +2283,7 @@
             "visibility": "public"
           }
         ],
-        "authoritative_state": "<sha256:22ec7cbdbc95fa416803537d6feffad2fd2d742fcfa7160ad2360ba7de4e0403:262254>",
+        "authoritative_state": "<sha256:544cffb45cd6c98f6455634a76bfdfe201f6e5748fcd3ccc00ef489da7bef1e9:294158>",
         "verification": {
           "valid": false,
           "violations": [
@@ -2355,7 +2355,7 @@
         "turn_id": "turn-ded6ccc9fa8bfbcfef8f89a8f1a867a0",
         "engine_mode": "enforce",
         "state_version": 12,
-        "mechanics": "<sha256:36a9493a668e4e56b0fcc10493c4197e310a47ee62111d1984c0123642064cb3:6422>",
+        "mechanics": "<sha256:40946251bd0f9832924f74ac68785f5803fee9b5ce69147a7b8115cc8ec4dc35:6605>",
         "visible_state_changes": [
           {
             "event_type": "ResourceSpent",
@@ -2498,7 +2498,7 @@
             "visibility": "public"
           }
         ],
-        "authoritative_state": "<sha256:22ec7cbdbc95fa416803537d6feffad2fd2d742fcfa7160ad2360ba7de4e0403:262254>",
+        "authoritative_state": "<sha256:544cffb45cd6c98f6455634a76bfdfe201f6e5748fcd3ccc00ef489da7bef1e9:294158>",
         "verification": {
           "valid": false,
           "violations": [

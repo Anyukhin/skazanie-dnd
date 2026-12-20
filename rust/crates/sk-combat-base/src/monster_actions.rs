@@ -170,7 +170,7 @@ pub fn monster_multiattack_sequences(actor: Option<&Value>) -> Vec<Vec<String>> 
         .enumerate()
         .filter(|(index, sequence)| {
             let requirement = get(multiattack.get("sequence_conditions"), &index.to_string());
-            if js::truthy(requirement) && !(jsv::is_str(get(requirement, "requires"), "flying") && jsv::is_str(get(actor, "movement_mode"), "fly")) {
+            if js::truthy(requirement) && !jsv::is_str(requirement, "always") && !(jsv::is_str(get(requirement, "requires"), "flying") && jsv::is_str(get(actor, "movement_mode"), "fly")) {
                 return false;
             }
             matches!(sequence, Value::Array(ids) if !ids.is_empty() && ids.len() <= 8 && ids.iter().all(|id| profiles.contains(&string_of(Some(id)))))

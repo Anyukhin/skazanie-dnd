@@ -1,0 +1,122 @@
+.creation-art {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: inherit;
+  background: radial-gradient(ellipse at 48% 42%, #744623, #271911 79%);
+  isolation: isolate;
+}
+
+.creation-art > :is(img, svg),
+.creation-art > .creation-art-part > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.creation-art > .creation-art-part {
+  display: block;
+  position: absolute;
+  width: 78%;
+  height: 78%;
+  top: 0;
+  left: 0;
+}
+
+.creation-art > .creation-art-part + .creation-art-part {
+  top: auto;
+  left: auto;
+  right: 0;
+  bottom: 0;
+  width: 61%;
+  height: 61%;
+  mask-image: radial-gradient(ellipse, black 58%, transparent 100%);
+}
+
+.hero-preview {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  isolation: isolate;
+  background: radial-gradient(ellipse 48% 63% at 50% 45%, #e8ba7459, #be874622 66%, transparent);
+}
+
+.hero-preview canvas {
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: pan-y;
+  outline-offset: -3px;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.hero-preview canvas:active { cursor: grabbing }
+.hero-preview canvas:focus-visible { outline: 2px solid currentColor }
+.hero-preview .hero-preview-turn {
+  position: absolute;
+  bottom: 5%;
+  right: 5%;
+  color: inherit;
+  opacity: .8;
+  pointer-events: none;
+}
+
+.hero-preview-portrait {
+  position: absolute;
+  inset: 5%;
+  display: grid;
+  place-items: center;
+}
+
+.hero-preview-portrait .species-art {
+  display: grid;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  mask-image: radial-gradient(ellipse closest-side, #000 65%, transparent);
+}
+
+.hero-preview-portrait .species-art > :is(img, svg) {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 32%;
+}
+
+/* Управление поворотом включают только мастер создания и развитие. */
+.hf-stage > .hero-preview {
+  background: transparent;
+  padding-bottom: 48px;
+  box-sizing: border-box;
+}
+.hero-preview-controls {
+  position: absolute;
+  bottom: 3px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-radius: 24px;
+  color: #ffe4b2;
+  background: #211408d9;
+  font: 600 14px var(--f-ui);
+}
+.hero-preview-controls button {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  color: inherit;
+  background: #1b100999;
+  border: 1px solid #cf9a548c;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.hero-preview-controls button:hover { background: #743b1c }

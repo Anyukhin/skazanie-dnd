@@ -77,7 +77,7 @@ test('огр обходит воду и атакует на карте 24×16 и
   const code = 'NPC-PIER-ROUTE'
   const state = await battleState(code)
   await assertBlockedAttack(state, 'javelin:thrown')
-  const { room, endTurn } = await setupCombat(t, code, state)
+  const { server, room, endTurn } = await setupCombat(t, code, state)
   const response = await endTurn({ auto_skip_reason: 'npc-no-target', server_authoritative: true })
   const after = await room()
   assert.equal(currentActor(after), 'second')
@@ -85,8 +85,15 @@ test('огр обходит воду и атакует на карте 24×16 и
   assert.ok(playerEnd)
   assert.equal(playerEnd.payload.auto_skip_reason, undefined, 'клиент не может поставить причину пропуска NPC')
   assert.ok(!after.messages.some(({ text }) => /Враг не нашёл цели/u.test(text)))
-  assert.ok(response.mechanics.some((event) => event.actor_id === 'ogre' && event.event_type === 'ActorMoved'))
-  assert.ok(response.mechanics.some((event) => event.actor_id === 'ogre' && event.event_type === 'AttackResolved'))
+  const turn = response.mechanics.filter(event => event.actor_id === 'ogre')
+  const move = turn.find(event => event.event_type === 'ActorMoved')
+  assert.ok(move?.payload.movement_spent > 0 && move.payload.movement_spent <= state.enemies[0].speed)
+  assert.ok(!turn.some(event => event.event_type === 'CombatActionUsed'), 'Рывок не оставил бы действия для атаки')
+  const attacks = turn.filter(event => event.event_type === 'AttackResolved')
+  assert.equal(attacks.length, 1)
+  assert.ok(turn.indexOf(move) < turn.indexOf(attacks[0]))
+  const journal = await readJournal(server, code)
+  assert.equal(journal.events.find(e => e.actor_id === 'ogre' && e.event_type === 'AttackResolved').payload.action_id, 'javelin:thrown')
 })
 
 test('тонкая стена завершает ход врага без атаки, запись переживает повтор и рестарт', { timeout: runnerTimeout(40_000) }, async (t) => {

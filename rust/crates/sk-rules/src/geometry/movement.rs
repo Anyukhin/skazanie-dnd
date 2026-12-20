@@ -34,10 +34,11 @@ fn relational(value: Option<f64>) -> f64 {
 pub fn assert_voluntary_movement_path(state: &Value, actor_id: &str, from: Point, to: Point, path: &[Point]) -> Result<(), RuleError> {
     let conditions = game::conditions(state, actor_id);
     let uses_2014 = game::uses_2014(state);
+    let immune_to_fear = uses_2014 && game::has_condition(state, actor_id, "heroism");
     let all_fears: Vec<&Value> = conditions
         .iter()
         .filter(|condition| {
-            game::condition_id(condition) == "frightened" && js::truthy(condition.get("source_actor")) && (!uses_2014 || condition.get("spell_id").and_then(Value::as_str) != Some("phantasmal-killer"))
+            !immune_to_fear && game::condition_id(condition) == "frightened" && js::truthy(condition.get("source_actor")) && (!uses_2014 || condition.get("spell_id").and_then(Value::as_str) != Some("phantasmal-killer"))
         })
         .collect();
     let fears: &[&Value] = if uses_2014 { &all_fears } else { &all_fears[..all_fears.len().min(1)] };
@@ -106,6 +107,15 @@ fn strict_number(value: Option<&Value>, expected: f64) -> bool {
     value.and_then(Value::as_f64) == Some(expected)
 }
 
+/// «Прыжок» увеличивает дальность самого прыжка, но не скорость существа.
+pub(crate) fn jump_multiplier(state: &Value, id: &str) -> f64 {
+    if game::uses_2014(state) && game::conditions(state, id).iter().any(|condition| game::condition_id(condition) == "jump") {
+        3.0
+    } else {
+        1.0
+    }
+}
+
 /// `longJumpMovementFor(state, actorId, destination, { runningStart, minimumDistanceFeet })`:
 /// серверная проверка одной горизонтальной траектории прыжка в длину.
 pub fn long_jump_movement_for(state: &Value, actor_id: &str, destination: Option<&Value>, running_start: bool, minimum_distance_feet: f64) -> Result<LongJump, RuleError> {
@@ -162,7 +172,7 @@ pub fn long_jump_movement_for(state: &Value, actor_id: &str, destination: Option
         return Err(rule("JUMP_RUNNING_START_REQUIRED", "Для прыжка с разбега сначала нужно потратить 10 фт на разбег"));
     }
     let strength = js::safe_int(js::path(actor, &["abilities", "str"]), 10).max(1) as f64;
-    let maximum_jump_feet = if running_start { strength } else { (strength / 2.0).floor() };
+    let maximum_jump_feet = (strength * jump_multiplier(state, actor_id) * if running_start { 1.0 } else { 0.5 }).floor();
     let speed = effective_speed_feet(state, actor, actor_id);
     let budget = (speed + movement_bonus_feet(state, actor_id, speed)) as f64 - movement_spent;
     let dx = to.x - from.x;
@@ -245,6 +255,9 @@ pub fn completed_straight_charge(state: &Value, actor_id: &str, target_id: &str,
 /// Подпись состояния нулевой скорости для `blocked_reason`.
 fn blocked_label(condition: &str) -> &'static str {
     match condition {
+        "confusion-turn" => "Смятение",
+        "haste-lethargy" => "вялость после «Ускорения»",
+        "compulsion-direction" => "Принуждение задаёт путь в конце хода",
         "grappled" => "захват",
         "restrained" => "опутывание",
         "paralyzed" => "паралич",
@@ -259,6 +272,21 @@ fn blocked_label(condition: &str) -> &'static str {
     }
 }
 
+/// Подъём требует половину текущей скорости. Рывок увеличивает остаток, но не цену.
+pub fn stand_up_cost(state: &Value, id: &str) -> Result<f64, RuleError> {
+    if !game::has_condition(state, id, "prone") {
+        return Err(rule("ACTOR_NOT_PRONE", "Встать можно только из состояния «сбит с ног»"));
+    }
+    let actor = game::find_actor(state, id).unwrap_or(&Value::Null);
+    let half = effective_speed_feet(state, actor, id) as f64 / 2.0;
+    let cost = if game::uses_2014(state) { half } else { half.ceil() };
+    let available = js::number(movement_for_actor(state, id).get("movement_remaining"));
+    if cost <= 0.0 || available + 1e-9 < cost {
+        return Err(rule("SPEED_EXCEEDED", "Недостаточно оставшейся скорости, чтобы встать"));
+    }
+    Ok(cost)
+}
+
 /// `movementForActor(state, id)`: одна серверная проекция для движения,
 /// планировщика и карты игрока.
 pub fn movement_for_actor(state: &Value, id: &str) -> Value {
@@ -266,8 +294,20 @@ pub fn movement_for_actor(state: &Value, id: &str) -> Value {
     let current_speed = effective_speed_feet(state, actor, id);
     let combat = js::is_true(game::combat(state).get("active"));
     let spent = if combat { js::safe_int(js::path(game::combat(state), &["action_economy", id, "movement_spent"]), 0).max(0) } else { 0 };
+    let credit = if combat { super::walk::combat::credit(&game::combat(state)["action_economy"][id]) } else { 0.0 };
+    let exact_spent = (spent as f64 - credit).max(0.0);
     let bonus = if combat { movement_bonus_feet(state, id, current_speed) } else { 0 };
-    let blocked = speed_zero_condition(state, id);
+    let blocked = speed_zero_condition(state, id).or_else(|| {
+        if game::uses_2014(state) && game::has_condition(state, id, "haste-lethargy") {
+            return Some("haste-lethargy");
+        }
+        if combat && game::uses_2014(state) && game::has_condition(state, id, "compulsion-direction") {
+            return Some("compulsion-direction");
+        }
+        (combat && game::uses_2014(state) && game::conditions(state, id).iter().any(|entry| {
+            entry["id"] == "confusion-turn" && entry["spell_option"] != "attack"
+        })).then_some("confusion-turn")
+    });
     let now = world_time_seconds(state);
     let effects: Vec<Value> = active_longstrider_conditions(state, id)
         .into_iter()
@@ -298,9 +338,9 @@ pub fn movement_for_actor(state: &Value, id: &str) -> Value {
     json!({
         "base_speed": js::safe_int(actor.get("speed"), 30).max(0),
         "current_speed": current_speed,
-        "movement_spent": spent,
+        "movement_spent": js::num(exact_spent),
         "movement_bonus": bonus,
-        "movement_remaining": if blocked.is_some() { 0 } else { (current_speed + bonus - spent).max(0) },
+        "movement_remaining": js::num(if blocked.is_some() { 0.0 } else { ((current_speed + bonus) as f64 - exact_spent).max(0.0) }),
         "blocked_reason": blocked_reason,
         "effects": effects,
     })
@@ -313,6 +353,37 @@ fn condition_deadline(condition: &Value) -> Option<f64> {
         Some(seconds) => seconds.as_f64(),
         None => condition.get("expires_at_minutes").filter(|value| !value.is_null()).map(|minutes| js::number(Some(minutes)) * 60.0),
     }
+}
+
+/// До какого момента герой может пересечь воду по поверхности.
+pub(crate) fn water_walk_until(state: &Value, id: &str) -> Option<f64> {
+    if !game::uses_2014(state) {
+        return None;
+    }
+    game::conditions(state, id).iter()
+        .filter(|condition| game::condition_id(condition) == "water-walk")
+        .filter_map(condition_deadline)
+        .filter(|&deadline| deadline > world_time_seconds(state))
+        .max_by(f64::total_cmp)
+}
+
+/// Плавание пока недоступно. Разрешаем пересечь открытую воду за один
+/// непрерывный отрезок до суши. Если вход в область способен прервать путь
+/// до выхода на берег, игрок должен сначала пройти этот участок отдельно.
+pub(crate) fn water_crossing_cost(state: &Value, id: &str, path: &[Point], entries: &[usize]) -> Result<Option<f64>, RuleError> {
+    let Some(until) = water_walk_until(state, id) else { return Ok(None) };
+    let scene = Scene::new(state);
+    let last_water = path.iter().rposition(|&point| actor_footprint_cells_at(state, id, Some(point)).iter()
+        .any(|&cell| scene.cell(cell).is_some_and(|tile| tile["type"] == "water")));
+    let Some(last_water) = last_water else { return Ok(None) };
+    if last_water + 1 >= path.len() || entries.iter().any(|&entry| entry <= last_water + 1) {
+        return Err(rule("WATER_CROSSING_UNSAFE", "Для перехода по воде нужен непрерывный путь до свободного берега без входа в опасную область"));
+    }
+    let cost = super::terrain::movement_cost_of_path(state, id, &path[..=last_water + 1], None);
+    if !game::combat_active(state) && world_time_seconds(state) + exploration_movement_duration_seconds(state, id, cost)? > until {
+        return Err(rule("WATER_WALK_EXPIRES", "Заклинание закончится до выхода на берег"));
+    }
+    Ok(Some(cost))
 }
 
 /// `explorationMovementDurationSeconds(state, id, costFeet)`: время пути вне

@@ -1,0 +1,60 @@
+@import '../../src/fonts.css';
+@import '../../src/action-buttons.css';
+body[data-speaking] > :is(header,footer,#hint,#toast,#target,#markers) { visibility:hidden }
+#world-conversation {
+  --acc:#dcaa63; --acc2:#ffe0a2; --text:#fff3dd;
+  --f-display:'Cormorant SC','Alegreya',Georgia,serif;
+  --f-ui:'Alegreya Sans',system-ui,sans-serif;
+  --f-serif:'Alegreya',Georgia,serif;
+  font:18px var(--f-serif);
+}
+#world-conversation button { box-shadow:none }
+#world-conversation .cinematic-dialogue small { text-transform:none; letter-spacing:normal }
+#world-conversation .world-choice, #world-conversation #stock button {
+  display:flex; align-items:center; gap:14px; padding:.66em .35em; width:100%; min-height:44px;
+  text-align:left; color:var(--speech-bone); border:none; border-left:3px solid transparent;
+  background:none; border-bottom:1px solid var(--speech-rule);
+  font:inherit
+}
+#world-conversation .world-choice span { font:500 .9em var(--f-display); color:var(--speech-gold); min-width:1.55em; text-align:center }
+#world-conversation .world-choice:is(:hover,:focus-visible),#world-conversation #stock button:is(:hover,:focus-visible) {
+  background:linear-gradient(90deg,#8b581db8,transparent); border-left-color:#ecc48a
+}
+#world-conversation #stock button { color:#ffd27c }
+#world-conversation #stock p { font:15px book,Georgia,serif; margin:4px 0 }
+#world-conversation button:disabled { opacity:.62; cursor:default }
+#world-conversation .world-say svg { width:var(--icon-size, 17px); height:var(--icon-size, 17px); stroke-width:2 }
+#world-conversation .world-say button[type=submit] { --icon-size:15px }
+#world-conversation .world-say p { font:16px var(--f-ui); color:#dbbe8a; margin:4px 0 0; text-align:right }
+#world-conversation .world-say p:empty { display:none }
+@media(max-height:660px),(max-width:640px) {
+  #world-conversation .world-choice,#world-conversation #stock button { padding:7px 10px; gap:8px }
+}
+
+#world-conversation .mind-spells {
+  color: #ffe9be;
+  font: 18px/1.26 book, Georgia, serif;
+  border-bottom: 1px solid #cb955854;
+}
+#world-conversation .mind-spells summary {
+  padding: 11px 16px;
+  cursor: pointer;
+  font-weight: 600;
+  color: #efca8a;
+}
+#world-conversation .mind-spells :is(label,p) {
+  display: block;
+  margin: 8px 16px;
+}
+#world-conversation .mind-spells :is(select,input:not([type=checkbox])) {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin-top: 6px;
+  padding: 6px 9px;
+  background: #24180f;
+  border: 1px solid #a87d45;
+  color: #fff3dd;
+  font: inherit;
+}
+#world-conversation .mind-spells [role=alert] { color: #ffb79b }

@@ -1,0 +1,133 @@
+.item-card-tooltip {
+  position: fixed;
+  z-index: 12000;
+  width: min(420px, 100vw - 20px);
+  max-height: calc(100dvh - 20px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  box-shadow: 0 9px 28px #000b, 0 2px 6px #000a;
+  scrollbar-width: thin;
+  scrollbar-color: #9c784f #191613;
+}
+.item-card {
+  --ink: var(--item-rarity-color, #eed6aa);
+  --paper: #191817;
+  container-type: inline-size;
+  background: linear-gradient(#191817ed, #100f10f7), url('/assets/maps/terrain/stone.webp') center / 360px, var(--paper);
+  color: #e7d8c0;
+  border: 1px solid color-mix(in srgb, var(--ink) 44%, #573d25);
+  font: 17px/1.34 var(--f-serif, Georgia, serif);
+  overflow-wrap: anywhere;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.item-card > div { padding: 11px 16px; }
+.item-card .item-card-head {
+  display: flow-root;
+  position: relative;
+  padding-block: 14px;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--ink) 27%, #120f0c), transparent 78%);
+  border-bottom: 1px solid #e8c58a38;
+}
+.item-card-head::after {
+  content: "";
+  position: absolute;
+  bottom: -4px;
+  left: 50%;
+  width: 7px;
+  height: 7px;
+  transform: rotate(45deg);
+  background: #ad8651;
+  box-shadow: 0 0 0 2px #221b14;
+}
+.item-card-picture {
+  position: relative;
+  float: right;
+  width: clamp(72px, 34cqi, 170px);
+  aspect-ratio: 1;
+  margin: -12px -14px -10px 8px;
+}
+.item-card-picture .ribbon-item-art { width: 100%; height: 100%; font-size: 40px; mask-image: radial-gradient(ellipse, black 44%, #000b 62%, transparent 76%); }
+.item-card-picture .item-stolen-mark { right: 0; top: auto; bottom: 0; }
+.item-card.item-rarity .item-card-head .item-card-name {
+  font: 600 clamp(21px, 6.6cqi, 29px)/1.07 var(--f-serif, Georgia, serif);
+  margin: 0;
+  color: color-mix(in srgb, var(--ink) 83%, #fff6db);
+  text-align: left;
+  text-shadow: 0 1px 3px #000;
+}
+.item-card[data-rarity="обычный"] { --ink: #e9d8bd; }
+.item-card-kind, .item-card-roll, .item-card small, .item-card-traits {
+  font: 15px/1.3 var(--f-ui, sans-serif);
+  color: #d3bc98;
+}
+.item-card-kind { margin-top: 4px; }
+.item-card-kind::first-letter { text-transform: uppercase; }
+.item-card-main {
+  margin-top: 12px;
+  color: #fff3da;
+  font-size: 19px;
+  line-height: 1.15;
+}
+.item-card-main strong { font-size: clamp(29px, 8.5cqi, 36px); }
+.item-card-main svg, .item-card-roll svg { vertical-align: -.16em; margin-right: 6px; }
+.item-card-main[data-kind="healing"] { color: #aae4c4; }
+.item-card-roll { margin-top: 6px; color: #e0d3bd; font-size: 17px; }
+.item-card-rules, .item-card-status { display: grid; gap: 8px; }
+.item-card-rules { background: linear-gradient(110deg, #e6d3bc1c, #e6d3bc0a); }
+.item-card-rules b, .item-card-status { color: #f4d18e; }
+.item-card-spell, .item-card-story, .item-card-foot, .item-card-foot span {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.item-card-spell small { display: block; }
+.item-card-story { color: #c1b09c; font-style: italic; align-items: start; }
+.item-card-story svg { flex: none; margin-top: 4px; color: #bd985e; }
+.item-card-foot {
+  justify-content: flex-end;
+  gap: 14px; flex-wrap: wrap;
+  border-top: 1px solid #e8c58a2b;
+  background: linear-gradient(0deg, color-mix(in srgb, var(--ink) 9%, transparent), transparent);
+}
+.item-card-foot span { gap: 6px; }
+.item-card-foot span:last-child svg { color: #f0bf66; }
+.item-card-foot small { margin-right: auto; }
+@container (max-width: 325px) {
+  .item-card > div { padding: 10px; }
+  .item-card-foot { gap: 8px; flex-wrap: wrap; }
+  .item-card-main { font-size: 17px; }
+}
+
+.item-card-key { display: flex; width: fit-content; gap: 7px; padding: 5px 10px; align-items: center; background: #171411; color: #e7d8bd; border: 1px solid #926d41; border-bottom: 0; font: 16px var(--f-serif); }
+.item-card-key kbd { border: 1px solid #a48a61; padding: 0 5px; font: 15px var(--f-ui); }
+.item-card-rule { display: flex; gap: 10px; align-items: baseline; }
+.item-card-rule svg { flex: none; align-self: start; margin-top: 2px; color: #e6c48f; }
+.item-card-rule b:not(:empty)::after { content: ' ·'; color: #b9915a; }
+.item-card-status { font: 15px/1.4 var(--f-ui); color: #dfc79e; }
+.item-card-story { font-size: 16px; }
+.item-card-traits { display: flex; gap: 4px 11px; flex-wrap: wrap; }
+.item-card-traits span:not(:first-child)::before { content: '◆'; margin-right: 9px; color: #ac885c; font-size: 9px; vertical-align: 2px; }
+.item-card-foot:empty { display: none; }
+.item-card-foot .item-card-cost { color: #f5d894; margin-right: auto; }
+.item-inspection {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-height: 0;
+  background: radial-gradient(ellipse at 50% 43%, color-mix(in srgb, var(--item-rarity-color, #b59562) 18%, #0c0b0b), #0c0b0b 72%);
+  border: 1px solid #9a764238;
+}
+.item-inspection-surface { display: grid; place-items: center; overflow: hidden; min-height: 0; container-type: size; }
+.item-inspection-surface[data-model="true"] { cursor: grab; touch-action: pan-y; }
+.item-inspection-surface:active[data-model="true"] { cursor: grabbing; }
+.item-inspection-surface canvas { width: 100%; height: 100%; min-width: 0; min-height: 0; }
+.item-inspection-art { width: min(94cqw, 94cqh); aspect-ratio: 1; }
+.item-inspection-art .ribbon-item-art { width: 100%; height: 100%; font-size: 72px; mask-image: radial-gradient(ellipse, #000 53%, transparent 73%); }
+.item-inspection-controls { display: flex; justify-content: center; align-items: center; gap: 18px; padding-block: 14px; color: #e7d2ab; font: 17px var(--f-serif); }
+.item-inspection-controls .game-action { width: 44px; height: 44px; padding: 0; justify-content: center; }
+@media (max-width: 980px) {
+  .item-inspection { height: min(42dvh, 360px); flex: none; }
+  .item-inspection-controls { padding-block: 5px; }
+}
+
+.item-inspection-art[data-custom="true"] .ribbon-item-art { mask-image: none; }

@@ -37,6 +37,9 @@ fn is_web(effect: &Value) -> bool {
 /// `difficultTerrainLookupFor(state)`.
 pub fn difficult_terrain_lookup_for(state: &Value) -> DifficultTerrainLookup<'_> {
     let mut lookup = DifficultTerrainLookup::default();
+    for (y, x) in crate::terrain_marks::surface_cells(state, "ice") {
+        lookup.other_cells.insert(key(x as f64, y as f64));
+    }
     let effects = js::path(state, &["mechanics", "active_effects"]).and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
     for effect in effects {
         if !js::is_true(effect.get("difficult_terrain")) {
@@ -147,6 +150,7 @@ pub struct MovementStepCost<'a> {
     pub ignores_terrain: bool,
     pub web_walker: bool,
     pub crawling: bool,
+    water_walk: bool,
 }
 
 /// `movementStepCostFor(state, actorId, { tacticalMap })`: `tactical_map`
@@ -163,6 +167,7 @@ pub fn movement_step_cost_for<'a>(state: &'a Value, actor_id: &str, tactical_map
         ignores_terrain: ignores_difficult_terrain(state, actor_id),
         web_walker: monster_trait_for(mover, "web-walker").is_some_and(|value| js::truthy(Some(value))),
         crawling: condition_ids_for(state, actor_id).contains("prone"),
+        water_walk: super::movement::water_walk_until(state, actor_id).is_some(),
     }
 }
 
@@ -184,6 +189,13 @@ impl<'a> MovementStepCost<'a> {
     }
 
     fn kinds_at(&self, step: Point, path_map: Option<&TacticalMap>) -> TerrainKinds {
+        if self.water_walk {
+            let mut kinds = difficult_terrain_kinds_at(&self.scene, step, None, Some(&self.lookup), self.large_mover());
+            kinds.other |= inspected_points(step, self.large_mover()).into_iter().any(|point| {
+                path_map.and_then(|map| map_cell_at(map, point.x, point.y)).is_some_and(|cell| cell.surface != "water" && cell.move_cost > 1)
+            });
+            return kinds;
+        }
         difficult_terrain_kinds_at(&self.scene, step, path_map, Some(&self.lookup), self.large_mover())
     }
 
@@ -229,9 +241,19 @@ impl<'a> MovementStepCost<'a> {
     /// `stepCost(step, pathMap)`: 5 футов, плюс труднопроходимость (по
     /// множителю) или чужое пространство, плюс ползком.
     pub fn step_cost_on(&self, step: Point, path_map: Option<&TacticalMap>) -> f64 {
+        self.step_price(step, path_map, self.through_creature_at(step))
+    }
+
+    /// На проверенном непрерывном пути совпадение якорей не означает
+    /// проход сквозь фигуру. Пересечение проверено по её точному следу.
+    pub(crate) fn metric_cost(&self, step: Point, transit: bool) -> f64 {
+        self.step_price(step, self.map(), transit)
+    }
+
+    fn step_price(&self, step: Point, path_map: Option<&TacticalMap>, transit: bool) -> f64 {
         let terrain = if self.charges_difficult_at_on(step, path_map) {
             5 * (heavy_terrain_multiplier_at(&self.scene, step, Some(&self.lookup), self.large_mover()) - 1)
-        } else if !self.ignores_terrain && self.through_creature_at(step) {
+        } else if transit && !self.ignores_terrain {
             5
         } else {
             0

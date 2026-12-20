@@ -1,0 +1,69 @@
+.campaign-desk, .modal.map-import-modal:has(.desk-switch) {
+  color-scheme: dark;
+  color: var(--text);
+  font: calc(17px * var(--hud-text-scale, 1))/1.4 var(--f-ui);
+  background: radial-gradient(ellipse at 60% 0%, #30241977, transparent 65%), #15110e;
+  overflow-wrap: anywhere;
+}
+.campaign-desk > *, .campaign-desk .desk-pair { max-width: 1370px; margin-inline: auto; }
+.desk-switch { display: flex; flex-wrap: wrap; border-bottom: 1px solid var(--frame); margin-bottom: 18px; }
+.desk-switch button, .desk-resources button {
+  padding: 10px 14px; cursor: pointer; color: var(--text2); background: transparent;
+  border: none; border-bottom: 2px solid transparent; font: inherit; text-align: left;
+}
+.desk-switch button:is(:hover,[aria-pressed=true]), .desk-resources button:is(:hover,[aria-pressed=true]) {
+  color: var(--acc2); border-color: var(--acc); background: #d9984412;
+}
+.desk-pair { display: grid; grid-template-columns: minmax(0,1.7fr) minmax(365px,1fr); border: 1px solid #70563899; }
+.desk-pair > *, .desk-stack > * { min-width: 0; }
+.desk-picture, .desk-sample {
+  display: flex; align-items: flex-end; background: var(--well) center/cover;
+  min-height: clamp(405px, 56vh, 660px); position: sticky; top: 0; align-self: start;
+}
+.desk-caption {
+  width: 100%; padding: 110px clamp(22px,3vw,48px) 36px; position: relative;
+  background: linear-gradient(transparent,#100d0ae6 38%,#100d0afa); color: #fff4da;
+  display: grid; gap: 14px; justify-items: start;
+}
+.desk-caption h3, .desk-library h3 { margin: 0; font: 500 clamp(28px,3vw,46px)/1.12 var(--f-display); }
+.desk-caption p { font: 1.3em/1.35 var(--f-serif); margin: 0; }
+.desk-caption small, .desk-library small { color: #edd3a2; font-size: .95em; }
+.campaign-desk .admin-card, .desk-library { grid-column: auto; padding: clamp(18px,2.1vw,36px); border: 0; border-radius: 0; background: var(--panel); }
+.campaign-desk .admin-card-head { flex-wrap: wrap; gap: 8px; }
+.campaign-desk .admin-card-head b, .desk-library h3 { font: 500 1.55em/1.15 var(--f-display); color: var(--text); }
+.campaign-desk .admin-card-head em { color: var(--acc2); }
+.campaign-desk .admin-card > p, .campaign-desk .admin-card label > span, .campaign-desk .admin-user small { color: var(--text2); font: inherit; }
+.campaign-desk :is(.encounter-assembler-controls,.shop-assembler-controls,.admin-user,.desk-choice,.shop-admin-list article) {
+  display: grid; grid-template-columns: minmax(0,1fr); gap: 15px; padding-inline: 0;
+}
+.campaign-desk .desk-choice { margin-top: 16px; }
+.campaign-desk .admin-card :is(select,input:not([type=checkbox])), .desk-library input[type=search] {
+  width: 100%; min-width: 0; height: 42px; background: var(--well); border: 1px solid var(--frame);
+  color: var(--text); padding: 6px 10px; font: inherit; accent-color: var(--acc);
+}
+.campaign-desk .admin-card .game-action, .desk-library .game-action, .desk-caption .game-action {
+  min-height: 40px; height: auto; font-size: 1em; white-space: normal; padding: 8px 14px;
+}
+.campaign-desk .admin-hero-access input:checked + span { color: var(--acc2); border-color: var(--acc); }
+.campaign-desk .admin-hero-access input:focus-visible + span, .desk-pair :focus-visible, .desk-switch button:focus-visible { outline: 2px solid var(--acc2); outline-offset: 2px; }
+.desk-stack { display: grid; gap: 15px; }
+.desk-library { display: grid; gap: 14px; align-content: start; }
+.map-import-modal .desk-library p { color: var(--text); font: inherit; margin: 0; }
+.desk-library .desk-switch { margin: 0; }
+.desk-resources { display: grid; max-height: 170px; overflow: auto; }
+.desk-sample { position: relative; align-self: stretch; min-height: 420px; overflow: hidden; }
+.desk-image, .desk-grid { position: absolute; inset: 0; }
+.desk-image img { width: 100%; height: 100%; object-fit: contain; }
+.desk-image.enlarged { overflow: auto; }
+.desk-image.enlarged img { width: 180%; height: 180%; max-width: none; }
+.desk-grid { pointer-events: none; background: linear-gradient(#24150f50 1px, transparent 1px),linear-gradient(90deg,#24150f50 1px, transparent 1px); background-size: 36px 36px; }
+.desk-sample .desk-caption { pointer-events: none; padding-top: 52px; }
+.desk-caption button { pointer-events: auto; }
+.modal.map-import-modal:has(.desk-switch) { width: min(1300px,100%); }
+
+@media (max-width: 960px) {
+  .desk-pair { grid-template-columns: minmax(0,1fr); }
+  .desk-picture, .desk-sample { position: relative; min-height: 240px; }
+  .desk-caption { padding: 60px 18px 18px; gap: 8px; }
+  .desk-switch button { padding: 9px; }
+}

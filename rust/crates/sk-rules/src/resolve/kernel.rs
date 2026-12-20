@@ -231,9 +231,25 @@ impl Resolve<'_> {
         let mut roll_options = spread_value(Some(options));
         roll_options.insert("modifier".into(), Value::from(js::safe_int(opt(options, "modifier"), 0) + resistance.bonus));
         let save = crate::checks::saves::roll_saving_throw_d20(source_state, &mut self.dice, &target, &Value::Object(roll_options))?;
+        let mut result = self.finish_resistance(source_state, &target, options, save, &resistance)?;
+        let difficulty = js::number(opt(options, "difficulty"));
+        if difficulty.is_finite() && !js::is_true(result.get("auto_failed")) && (js::safe_int(result.get("total"), 0) as f64) < difficulty {
+            let boost = self.spend_bardic_inspiration(source_state, Some(&Value::String(target.clone())), "saving-throw")?;
+            if boost != 0 {
+                let mut map = spread_value(Some(&result));
+                map.insert("total".into(), Value::from(js::safe_int(result.get("total"), 0) + boost));
+                map.insert("bardic_inspiration".into(), Value::from(boost));
+                result = Value::Object(map);
+            }
+        }
+        Ok(result)
+    }
+
+    /// Общая фаза выбора после броска для самостоятельного спасброска и спасброска от эффекта.
+    pub fn finish_resistance(&mut self, source_state: &Value, target: &str, options: &Value, save: Value, resistance: &ResistanceState) -> Result<Value, Interrupt> {
         if resistance.mode == "after" {
             let (choices, elemental, protective) = self.pause_choices();
-            let target_value = Value::String(target.clone());
+            let target_value = Value::String(target.to_string());
             let key_value = resistance.save_key.clone().map(Value::String).unwrap_or(Value::Null);
             let plain = defined(options);
             let pause = Pause::resistance_after_roll(
@@ -253,24 +269,14 @@ impl Resolve<'_> {
             );
             return Err(Interrupt::pause(pause));
         }
-        let mut result = save.clone();
+        let mut result = save;
         if resistance.mode == "after-use" {
             if let Some(condition) = resistance.condition.as_ref() {
-                let bonus = self.consume_resistance_bonus(source_state, &target, condition)?;
-                let mut map = spread_value(Some(&save));
-                map.insert("modifier".into(), Value::from(js::safe_int(save.get("modifier"), 0) + bonus));
-                map.insert("total".into(), Value::from(js::safe_int(save.get("total"), 0) + bonus));
-                map.insert("resistance_bonus".into(), Value::from(bonus));
-                result = Value::Object(map);
-            }
-        }
-        let difficulty = js::number(opt(options, "difficulty"));
-        if difficulty.is_finite() && !js::is_true(result.get("auto_failed")) && (js::safe_int(result.get("total"), 0) as f64) < difficulty {
-            let boost = self.spend_bardic_inspiration(source_state, Some(&Value::String(target.clone())), "saving-throw")?;
-            if boost != 0 {
+                let bonus = self.consume_resistance_bonus(source_state, target, condition)?;
                 let mut map = spread_value(Some(&result));
-                map.insert("total".into(), Value::from(js::safe_int(result.get("total"), 0) + boost));
-                map.insert("bardic_inspiration".into(), Value::from(boost));
+                map.insert("modifier".into(), Value::from(js::safe_int(result.get("modifier"), 0) + bonus));
+                map.insert("total".into(), Value::from(js::safe_int(result.get("total"), 0) + bonus));
+                map.insert("resistance_bonus".into(), Value::from(bonus));
                 result = Value::Object(map);
             }
         }

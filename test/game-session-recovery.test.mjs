@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { spawnSync } from 'node:child_process'
 import test from 'node:test'
 
+import { compileClientModules } from './kit/client-ts.mjs'
 import * as recovery from '../src/tactical-command-recovery.mjs'
 import * as roomStream from '../src/room-stream.mjs'
 import * as gameSessionState from '../src/game-session-state.mjs'
@@ -28,6 +29,7 @@ import { withLootTakenRecord } from '../src/loot-panel-rules.mjs'
  * React, поэтому это проверка порядка колбэков, а не браузерный сценарий.
  */
 
+const { modules: [{ worldVote, canAnswerWorldVote }] } = await compileClientModules(['src/open-world-party.ts'])
 const root = fileURLToPath(new URL('..', import.meta.url))
 const compiler = join(root, 'node_modules', 'typescript', 'bin', 'tsc')
 const buildDir = mkdtempSync(join(tmpdir(), 'skazanie-game-session-'))
@@ -41,9 +43,11 @@ function compile(args) {
 // Транспорт — настоящий: тот же `narrateWithAgent` с декодером хода.
 const clientDir = join(buildDir, 'client')
 compile(['--target', 'ES2022', '--module', 'ESNext', '--moduleResolution', 'Bundler', '--lib', 'ES2022,DOM',
-  '--strict', '--skipLibCheck', '--outDir', clientDir, join(root, 'src', 'ai-client.ts')])
+  '--strict', '--skipLibCheck', '--outDir', clientDir, join(root, 'src', 'ai-client.ts'), join(root, 'src', 'merchant-command-recovery.ts')])
 renameSync(join(clientDir, 'ai-client.js'), join(clientDir, 'ai-client.mjs'))
+renameSync(join(clientDir, 'merchant-command-recovery.js'), join(clientDir, 'merchant-command-recovery.mjs'))
 const client = await import(pathToFileURL(join(clientDir, 'ai-client.mjs')).href)
+const merchantRecovery = await import(pathToFileURL(join(clientDir, 'merchant-command-recovery.mjs')).href)
 
 // Хук — без импортов: их подставляет контекст ниже.
 const sessionSource = readFileSync(join(root, 'src', 'useGameSession.ts'), 'utf8')
@@ -91,8 +95,17 @@ class FakeEventSource {
 }
 
 class FakeBroadcastChannel {
-  postMessage() {}
-  close() {}
+  static open = new Set()
+  constructor(name) {
+    this.name = name
+    FakeBroadcastChannel.open.add(this)
+  }
+  postMessage(value) {
+    for (const peer of FakeBroadcastChannel.open) {
+      if (peer !== this && peer.name === this.name) peer.onmessage?.({ data: structuredClone(value) })
+    }
+  }
+  close() { FakeBroadcastChannel.open.delete(this) }
 }
 
 function roomState(campaign, extra = {}) {
@@ -211,9 +224,10 @@ function mountSession({ campaign = 'A', accountId = 'account-a', initialCampaign
     forgetSceneMaps: () => {},
     latestSceneMapHash: () => '',
     resolveSceneMap: (scene) => scene,
-    canIssueUiTacticalCommand,
+    canIssueUiTacticalCommand, worldVote, canAnswerWorldVote,
     isAutomaticWorldTravel,
     ...recovery,
+    ...merchantRecovery,
     ...roomStream,
     ...gameSessionState,
   }
@@ -242,6 +256,36 @@ function mountSession({ campaign = 'A', accountId = 'account-a', initialCampaign
 }
 
 const streamFor = (campaign) => FakeEventSource.instances.filter((source) => source.url.includes(`/campaigns/${campaign}/stream`)).at(-1)
+const roomReads = (harness, campaign) => harness.requests.filter(({ url }) => url === `/api/rooms/${campaign}`).length
+
+test('две вкладки разных аккаунтов получают личное только из своих ответов сервера', async (t) => {
+  const first = mountSession({ accountId: 'owner' })
+  t.after(() => first.unmount())
+  first.render()
+  const ownerStream = streamFor('A')
+  const second = mountSession({ accountId: 'guest' })
+  t.after(() => second.unmount())
+  second.render()
+  const guestStream = streamFor('A')
+  const outsider = new FakeBroadcastChannel('skazanie-room:A')
+  t.after(() => outsider.close())
+  const overheard = []
+  outsider.onmessage = ({ data }) => overheard.push(data)
+  await settle()
+  const before = [first.requests.length, second.requests.length]
+  const personal = (secret) => roomState('A', { messages: [{ id: 'm', text: secret }] })
+  ownerStream.emit('room', { version: 3, state: personal('секрет первого') })
+  guestStream.emit('room', { version: 3, state: personal('секрет второго') })
+  assert.equal(first.render().state.messages[0]?.text, 'секрет первого')
+  assert.equal(second.render().state.messages[0]?.text, 'секрет второго')
+  assert.doesNotMatch(JSON.stringify(overheard), /секрет|partyMemberIds/u)
+  // Соседняя вкладка может открыть канал, даже не имея членства в кампании.
+  outsider.postMessage(personal('поддельный снимок'))
+  await settle()
+  assert.equal(first.render().state.messages[0]?.text, 'секрет первого')
+  assert.equal(second.render().state.messages[0]?.text, 'секрет второго')
+  assert.deepEqual([first.requests.length, second.requests.length], before, 'получение SSE не дублирует запрос комнаты или ход')
+})
 
 test('разрешённый путь ожидает перехода сервера без второго запроса рассказчику', async () => {
   const harness = mountSession()
@@ -281,6 +325,124 @@ test('прямая ссылка на старую кампанию оставл�
   assert.equal(harness.requests[0].url, '/api/rooms/LEGACY')
   assert.ok(streamFor('LEGACY'))
   harness.unmount()
+})
+
+test('по прямой ссылке опрос и вход участника делят только начальное чтение комнаты', async () => {
+  const held = deferred()
+  let version = 0
+  const harness = mountSession({
+    initialCampaignIds: new Set(['A']),
+    routes: [[/\/api\/rooms\/A$/u, async () => {
+      await held.promise
+      return json(200, { version, state: roomState('A', { state_version: version }) })
+    }]],
+  })
+  const session = harness.render()
+  const entry = session.switchCampaign('A')
+  held.resolve()
+  await entry
+  assert.equal(roomReads(harness, 'A'), 1)
+  assert.equal(harness.render().state.campaign, 'Кампания A', 'первая версия может быть нулевой')
+  version = 2
+  await session.switchCampaign('A')
+  assert.equal(roomReads(harness, 'A'), 2, 'следующее открытие снова проверяет сервер')
+  assert.equal(harness.render().state.state_version, 2)
+  harness.unmount()
+})
+
+test('ошибка входа по ссылке доходит до формы и не кэшируется', async () => {
+  let allowed = false
+  const harness = mountSession({
+    initialCampaignIds: new Set(['A']),
+    routes: [[/\/api\/rooms\/A$/u, () => allowed
+      ? json(200, { version: 1, state: roomState('A') })
+      : json(403, { error: 'Доступ закрыт' })]],
+  })
+  const session = harness.render()
+  await assert.rejects(session.switchCampaign('A'), /Доступ закрыт/u)
+  assert.equal(roomReads(harness, 'A'), 1)
+  assert.equal(harness.render().state.players.length, 0)
+  allowed = true
+  await session.switchCampaign('A')
+  assert.equal(roomReads(harness, 'A'), 2)
+  assert.equal(harness.render().state.players.length, 1)
+  harness.unmount()
+})
+
+test('поздний ответ на вход не возвращает предыдущую комнату и не откатывает SSE или команду', async () => {
+  for (const change of ['stream', 'command', 'campaign']) {
+    const held = deferred()
+    const harness = mountSession({
+      initialCampaignIds: new Set(['A']),
+      routes: [[/\/api\/rooms\/A$/u, async () => {
+        await held.promise
+        return json(200, { version: 1, state: roomState('A') })
+      }]],
+    })
+    const session = harness.render()
+    const entry = session.switchCampaign('A')
+    const next = { version: 2, state: roomState(change === 'campaign' ? 'B' : 'A', { state_version: 2 }) }
+    if (change === 'campaign') await session.switchCampaign('B', next)
+    if (change === 'stream') streamFor('A').emit('room', next)
+    if (change === 'command') session.applyImageResponse('A', next)
+    held.resolve()
+    await entry
+    assert.equal(harness.render().state.sessionCode, next.state.sessionCode, change)
+    assert.equal(harness.render().state.state_version, 2, change)
+    assert.equal(roomReads(harness, 'A'), 1, change)
+    harness.unmount()
+  }
+})
+
+test('отзыв доступа прерывает вход и проверяет комнату отдельным запросом', async () => {
+  const held = deferred()
+  let revoked = false
+  const harness = mountSession({
+    initialCampaignIds: new Set(['A']),
+    routes: [[/\/api\/rooms\/A$/u, async () => {
+      if (revoked) return json(403, { error: 'Доступ закрыт' })
+      await held.promise
+      return json(200, { version: 1, state: roomState('A') })
+    }]],
+  })
+  const entry = harness.render().switchCampaign('A')
+  revoked = true
+  streamFor('A').emit('access', { status: 'revoked', reason: 'session_ended' })
+  await settle()
+  held.resolve()
+  await entry
+  assert.equal(harness.render().connectionState, 'revoked')
+  assert.equal(harness.render().state.players.length, 0)
+  assert.equal(roomReads(harness, 'A'), 2)
+  harness.unmount()
+})
+
+test('после выхода новый аккаунт открывает ту же комнату со своей проекцией', async () => {
+  const held = deferred()
+  const first = mountSession({
+    initialCampaignIds: new Set(['A']),
+    routes: [[/\/api\/rooms\/A$/u, async () => {
+      await held.promise
+      return json(200, { version: 5, state: roomState('A', { campaign: 'Прежняя партия' }) })
+    }]],
+  })
+  const entry = first.render().switchCampaign('A')
+  first.unmount()
+  const second = mountSession({
+    accountId: 'account-b',
+    initialCampaignIds: new Set(['A']),
+    routes: [[/\/api\/rooms\/A$/u, () => json(200, { version: 1, state: roomState('A') })]],
+  })
+  await second.render().switchCampaign('A')
+  second.localStorage.setItem(ACTIVE_CAMPAIGN_KEY, 'B')
+  held.resolve()
+  await entry
+  assert.equal(roomReads(first, 'A'), 1)
+  assert.equal(roomReads(second, 'A'), 1)
+  assert.equal(second.render().state.campaign, 'Кампания A')
+  assert.equal(first.localStorage.getItem(ACTIVE_CAMPAIGN_KEY), null)
+  assert.equal(second.localStorage.getItem(ACTIVE_CAMPAIGN_KEY), 'B', 'старый вход не перезаписывает новый выбор')
+  second.unmount()
 })
 
 test('частичная передача стопки не откатывает более позднюю картинку исходной вещи', async () => {
@@ -424,6 +586,34 @@ test('UI-08/REC-03: исключение при показе принятого 
   harness.unmount()
 })
 
+test('Риск для мирных жителей в бою блокирует ход и допускает только один ответ на открытую карточку', async () => {
+  const vote = {id:'street',type:'vote',status:'open',options:[{id:'accept'},{id:'decline'}],votes:{ally:'accept'},
+    eligibleActorIds:['hero','ally'],scenarioHostility:{schemaVersion:1,npcId:'world-assault'}}
+  const response = deferred()
+  const votes = []
+  const harness = mountSession({routes:[
+    [/\/party-decisions\/street\/votes$/u, ({body})=>{votes.push(body);return response.promise}],
+  ]})
+  harness.render()
+  const room = agentInteraction => roomState('A',{agentInteraction,mechanics:{combat:{active:true,initiative:[{actor_id:'hero'}]}}})
+  streamFor('A').emit('room',{version:5,state:room(vote)})
+  const session=harness.render()
+  const blocked = await session.attackEnemy('hero','target')
+  assert.equal(blocked.ok,false)
+  assert.match(blocked.error,/решения отряда/)
+  const answer = () => session.voteAgentInteraction('hero','accept','street')
+  const first = answer()
+  await answer()
+  assert.equal(votes.length,1)
+  response.resolve(json(200,{version:6,state:room({...vote,votes:{...vote.votes,hero:'accept'}})}))
+  await first
+  await answer()
+  streamFor('A').emit('room',{version:7,state:room({...vote,id:'other'})})
+  await answer()
+  assert.equal(votes.length,1)
+  harness.unmount()
+})
+
 test('REC-02: повтор голоса и общего броска после неизвестного исхода идёт с прежним ключом', async () => {
   const vote = { id: 'decision-1', type: 'vote', status: 'open', options: [{ id: 'north', label: 'Север' }, { id: 'south', label: 'Юг' }] }
   const roll = { id: 'decision-2', type: 'roll', status: 'open', options: [{ id: 'fate', label: 'Судьба' }] }
@@ -480,6 +670,73 @@ test('REC-02: повтор голоса и общего броска после 
   harness.unmount()
 })
 
+test('после отзыва доступа позднее подтверждение покупки не возвращает витрину и прежнюю проекцию', async () => {
+  const sent = deferred()
+  const reply = deferred()
+  const view = { merchant: { id: 'shop' }, actor_id: 'hero', expected_state_version: 1 }
+  const harness = mountSession({ routes: [
+    [/\/api\/rooms\/A$/u, () => json(403, { error: 'Доступ закрыт' })],
+    [/\/merchants\/shop\?/u, () => json(200, { merchant_view: view })],
+    [/\/merchants\/shop\/commands$/u, () => { sent.resolve(); return reply.promise }],
+  ] })
+  await harness.render().loadMerchant('shop', 'hero')
+  streamFor('A').emit('room', { version: 2, state: roomState('A', { messages: [{ id: 'm', text: 'Прежняя запись' }] }) })
+  assert.equal(harness.render().state.messages[0].text, 'Прежняя запись')
+  const buying = harness.render().buyFromMerchant('shop', 'hero', 'torch', 1)
+  await sent.promise
+  streamFor('A').emit('room', { version: 5, state: roomState('A', { campaign: 'Отложенный снимок' }) })
+  streamFor('A').emit('access', { status: 'revoked', reason: 'access_lost' })
+  await settle()
+  const closed = harness.render().state
+  assert.equal(closed.campaign, 'Доступ к кампании закрыт')
+  assert.deepEqual(closed.messages, [])
+  reply.resolve(json(200, {
+    merchant_view: view, narration: 'Сообщение прежнего героя',
+    authoritative_state: roomState('A', { campaign: 'Прежняя проекция' }),
+  }))
+  await buying
+  const session = harness.render()
+  assert.equal(session.connectionState, 'revoked')
+  assert.equal(session.state, closed, 'ответ прежней покупки не подменяет закрытую комнату')
+  assert.equal(session.merchantView, null)
+  assert.equal(session.merchantNarration, null)
+  assert.equal(session.merchantBusy, false)
+  harness.unmount()
+})
+
+for (const operation of ['загрузка цен', 'покупка']) {
+  test(`другой аккаунт в той же кампании не получает поздний ответ после выхода — ${operation}`, async () => {
+    const sent = deferred()
+    const old = deferred()
+    const view = (actor) => ({ merchant: { id: 'shop' }, actor_id: actor, expected_state_version: 1 })
+    const first = mountSession({ routes: [
+      [/\/merchants\/shop/u, ({ body }) => {
+        if (operation === 'покупка' && !body) return json(200, { merchant_view: view('hero') })
+        sent.resolve()
+        return old.promise
+      }],
+    ] })
+    if (operation === 'покупка') await first.render().loadMerchant('shop', 'hero')
+    const waiting = operation === 'покупка'
+      ? first.render().buyFromMerchant('shop', 'hero', 'torch', 1)
+      : first.render().loadMerchant('shop', 'hero')
+    await sent.promise
+    first.unmount()
+    const next = mountSession({ accountId: 'other', routes: [
+      [/\/merchants\/shop\?/u, () => json(200, { merchant_view: view('ally') })],
+    ] })
+    await next.render().loadMerchant('shop', 'ally')
+    old.resolve(json(200, {
+      merchant_view: view('hero'), narration: 'Сообщение прежнего героя', authoritative_state: roomState('A'),
+    }))
+    await waiting
+    assert.equal(next.render().merchantView.actor_id, 'ally')
+    assert.equal(next.render().merchantNarration, null)
+    assert.equal(next.localStorage.getItem(ACTIVE_CAMPAIGN_KEY), null, 'старый ответ не записал состояние в новом браузерном сеансе')
+    next.unmount()
+  })
+}
+
 test('LIVE-01/02: кадр отзыва закрывает поток, аккаунт сверяется один раз, без переподключения вслепую', async () => {
   const reasons = []
   const harness = mountSession({
@@ -492,6 +749,7 @@ test('LIVE-01/02: кадр отзыва закрывает поток, акка�
   session = harness.render()
   assert.equal(session.connectionState, 'connected')
 
+  const delayedRoom = stream.listeners.get('room')
   stream.emit('access', { status: 'revoked', reason: 'session_ended' })
   assert.equal(stream.closed, true, 'поток закрыт сразу, браузер не переподключится сам')
   await settle()
@@ -500,8 +758,122 @@ test('LIVE-01/02: кадр отзыва закрывает поток, акка�
   assert.equal(session.connectionState, 'revoked')
   assert.equal(FakeEventSource.instances.length, 1, 'нового подключения нет')
   assert.equal(harness.timers.length, 0, 'переподключение не запланировано')
+  const outsider = new FakeBroadcastChannel('skazanie-room:A')
+  outsider.postMessage(roomState('A', { messages: [{ id: 'm', text: 'после отзыва' }] }))
+  outsider.close()
+  assert.ok(!harness.render().state.messages.some(({ text }) => text === 'после отзыва'))
+  delayedRoom?.({ data: JSON.stringify({ version: 5, state: roomState('A', { messages: [{ id: 'm', text: 'поздний кадр' }] }) }) })
+  stream.open()
+  assert.ok(!harness.render().state.messages.some(({ text }) => text === 'поздний кадр'))
+  assert.equal(harness.render().connectionState, 'revoked')
   stream.onerror?.()
   assert.equal(harness.timers.length, 0, 'поздняя ошибка закрытого потока не будит переподключение')
+  harness.unmount()
+})
+
+test('после отзыва старый опрос комнаты не открывает личные сведения даже при повторном входе', async () => {
+  for (const restored of [false, true]) {
+    const waiting = deferred()
+    let reads = 0
+    const harness = mountSession({
+      routes: [[/\/api\/rooms\/A$/u, () => {
+        if (++reads === 1) return waiting.promise
+        return restored ? json(200, { version: 3, state: roomState('A') }) : json(403, { error: 'Доступ закрыт' })
+      }]],
+    })
+    harness.render()
+    const stream = streamFor('A')
+    stream.open()
+    stream.emit('room', { version: 1, state: roomState('A') })
+    stream.emit('access', { status: 'revoked', reason: 'membership_removed' })
+    await settle()
+    if (restored) {
+      streamFor('A').open()
+      streamFor('A').emit('room', { version: 3, state: roomState('A', { campaign: 'Обновлённый доступ' }) })
+    }
+    waiting.resolve(json(200, { version: 5, state: roomState('A', { campaign: 'Закрытые сведения' }) }))
+    await settle()
+    const session = harness.render()
+    assert.notEqual(session.state.campaign, 'Закрытые сведения')
+    if (restored) assert.equal(session.state.campaign, 'Обновлённый доступ')
+    else assert.equal(session.connectionState, 'revoked')
+    assert.equal(reads, 2)
+    harness.unmount()
+  }
+})
+
+test('перечитывание после конфликта не возвращает данные прежнего допуска', async () => {
+  const held = deferred()
+  let reads = 0
+  const harness = mountSession({
+    routes: [
+      [/\/api\/rooms\/A$/u, () => {
+        reads += 1
+        if (reads === 2) return held.promise
+        return json(200, { version: 1, state: roomState('A') })
+      }],
+      [/\/api\/narrate$/u, () => json(409, { code: 'STATE_VERSION_CONFLICT', error: 'Состояние изменилось' })],
+    ],
+  })
+  harness.render()
+  await settle()
+  const pending = harness.render().submitAction('Осматриваюсь', 'hero')
+  await settle()
+  assert.equal(reads, 2)
+  streamFor('A').emit('access', { status: 'revoked', reason: 'access_unverified' })
+  await settle()
+  streamFor('A').emit('room', { version: 4, state: roomState('A', { campaign: 'Обновлённый доступ' }) })
+  held.resolve(json(200, { version: 5, state: roomState('A', { campaign: 'Прежний доступ' }) }))
+  await pending
+  await settle()
+  assert.equal(harness.render().state.campaign, 'Обновлённый доступ')
+  assert.equal(reads, 3)
+  harness.unmount()
+})
+
+test('отзыв во время хода отбрасывает отложенный кадр и поздний ответ до восстановления доступа', async () => {
+  const held = deferred()
+  const harness = mountSession({
+    routes: [
+      [/\/api\/rooms\/A$/u, () => json(403, { error: 'Доступ закрыт' })],
+      [/\/api\/narrate$/u, () => held.promise],
+    ],
+  })
+  harness.render()
+  const stream = streamFor('A')
+  stream.emit('room', { version: 1, state: roomState('A') })
+  const pending = harness.render().submitAction('Осматриваюсь', 'hero')
+  await settle()
+  stream.emit('room', { version: 5, state: roomState('A', { campaign: 'Закрытый кадр' }) })
+  stream.emit('access', { status: 'revoked', reason: 'membership_removed' })
+  await settle()
+  held.resolve(json(200, { narration: 'Закрытый ответ', effects: {}, room_version: 2 }))
+  await pending
+  await settle()
+  harness.render()
+  const session = harness.render()
+  assert.equal(session.connectionState, 'revoked')
+  assert.notEqual(session.state.campaign, 'Закрытый кадр')
+  assert.ok(!session.state.messages.some(({ text }) => text === 'Закрытый ответ'))
+  assert.equal(harness.requests.filter(({ method }) => method === 'POST').length, 1)
+  harness.unmount()
+})
+
+test('при новом вступлении в ту же комнату снова открывается ровно один поток', async () => {
+  let allowed = false
+  const harness = mountSession({ routes: [[/\/api\/rooms\/A$/u, () => allowed
+    ? json(200, { version: 3, state: roomState('A') })
+    : json(403, { error: 'Доступ закрыт' })]] })
+  harness.render()
+  streamFor('A').emit('access', { status: 'revoked', reason: 'membership_removed' })
+  await settle()
+  assert.equal(harness.render().connectionState, 'revoked')
+  allowed = true
+  await harness.render().switchCampaign('A')
+  harness.render()
+  assert.equal(FakeEventSource.instances.filter((stream) => !stream.closed).length, 1)
+  streamFor('A').open()
+  assert.equal(harness.render().connectionState, 'connected')
   harness.unmount()
 })
 

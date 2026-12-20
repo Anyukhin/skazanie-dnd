@@ -1,0 +1,39 @@
+.map-stage > .combat-threat-hint {
+  position: absolute;
+  z-index: 18;
+  top: 118px;
+  left: 14px;
+  max-width: min(320px, calc(100% - 28px));
+  padding: 7px 11px;
+  display: grid;
+  pointer-events: none;
+  gap: 3px;
+  background: #19130ef2;
+  border-left: 3px solid #e37d55;
+  color: var(--text);
+  font: 14px/1.35 var(--f-ui);
+  overflow-wrap: anywhere;
+}
+.combat-threat-hint > strong { color: #ffcd9b; font: 700 16px var(--f-display); }
+@media (max-width: 760px), (max-height: 590px) {
+  .map-stage > .combat-threat-hint { top: 70px; left: 6px; }
+}
+/* При удержании Alt оставляем место портретам и значкам состояний.
+   На арене без отряда подсказка остаётся у края поля. */
+@media (min-width: 761px) {
+  .game-area > .party-overlay ~ .map-stage > .combat-threat-hint {
+    --threat-inset: 144px;
+    left: var(--threat-inset);
+    max-width: min(320px, calc(100% - var(--threat-inset) - 14px));
+  }
+}
+
+@media (min-width: 761px) and (max-height: 860px) {
+  .game-area > .party-overlay ~ .map-stage > .combat-threat-hint { --threat-inset: 122px; }
+}
+@media (min-width: 761px) and (max-height: 760px) {
+  .game-area > .party-overlay ~ .map-stage > .combat-threat-hint { --threat-inset: 112px; }
+}
+@media (min-width: 761px) {
+  .game-area > .party-overlay:has(.downed-line) ~ .map-stage > .combat-threat-hint { --threat-inset: 196px; }
+}

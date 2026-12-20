@@ -736,3 +736,28 @@ async fn narrator_serves_critical_moment_coordinator() {
     let error = narrator.render(&json!(null), &json!({})).await.unwrap_err();
     assert_eq!(error.code.as_deref(), Some("INVALID_NARRATION_BRIEF"));
 }
+
+#[test]
+fn a_confirmed_water_level_is_not_an_unknown_actor() {
+    let scene = json!({"known_environment":{"player_intent":{"outcome_detail":"Мара проходит боком. Вода достаёт до сапог, но записка сухая."}}});
+    let rejected = |text: &str, brief: &Value| {
+        let result = verify_narrator_craft(text, brief, &json!({"valid":true,"violations":[]}), &[]);
+        result["violations"].as_array().unwrap().iter().any(|entry| entry["code"] == "NPC_REACTION_NOT_PERMITTED")
+    };
+    assert!(!rejected("Вода достаёт до сапог.", &scene));
+    assert!(!rejected("Вода достает до сапог, но записка сухая.", &scene));
+    assert!(rejected("Вода достаёт до колен.", &scene));
+    let cloak = json!({"known_environment":{"player_intent":{"outcome_detail":"У берега вода достаёт до плаща."}}});
+    assert!(!rejected("Вода достаёт до плаща.", &cloak));
+    assert!(rejected("Вода достаёт до сапог.", &cloak));
+    assert!(rejected("Вода достаёт до сапог.", &json!({})));
+    assert!(rejected("Вода достаёт ключ.", &scene));
+    assert!(rejected("Вода достаёт до сапог и передаёт ключ.", &scene));
+    let mut named = scene.clone();
+    named["known_environment"]["story_context"] = json!({"present_npcs":[{"id":"w","name":"Вода"}]});
+    assert!(rejected("Вода достаёт ключ.", &named));
+    assert!(rejected("Вода достаёт до сапог и передаёт ключ.", &named));
+    assert!(rejected("Вода достаёт до сапог.", &json!({"known_environment":{"player_intent":{"action":"Вода достаёт до сапог."}}})));
+    assert!(rejected("Вода достаёт до сапог.", &json!({"known_environment":{"player_intent":{"outcome_detail":"Невода достаёт до сапог."}}})));
+    assert!(rejected("Вода достаёт до сапог. Орин достаёт ключ.", &scene));
+}

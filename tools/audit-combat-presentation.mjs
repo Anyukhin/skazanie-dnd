@@ -109,6 +109,7 @@ export function loadPresentationRuntime(root = REPOSITORY_ROOT) {
     'src/area-geometry.ts',
     'src/tactical-map-client.ts',
     'src/board-render.ts',
+    'src/board3d-effects.ts',
   ].map((path) => join(root, path))
   const compiled = spawnSync(process.execPath, [
     compiler, '--ignoreConfig', '--target', 'ES2022', '--module', 'ESNext',
@@ -129,6 +130,8 @@ export function loadPresentationRuntime(root = REPOSITORY_ROOT) {
     rmSync(tempRoot, { recursive: true, force: true })
   }
   return {
+    effects: import(pathToFileURL(join(tempRoot, 'src', 'board3d-effects.mjs')).href),
+    maps: import(pathToFileURL(join(tempRoot, 'src', 'tactical-map-client.mjs')).href),
     spell: import(pathToFileURL(join(tempRoot, 'src', 'spell-effects.mjs')).href),
     families: import(pathToFileURL(join(tempRoot, 'src', 'spell-families.mjs')).href),
     animation: import(pathToFileURL(join(tempRoot, 'src', 'combat-animation.mjs')).href),
@@ -297,17 +300,53 @@ function cueForWeapon(spec) {
   }
 }
 
-function auditIntegration(root) {
+// Проверяем именно видимость на готовом кадре, включая промах, туман и
+// исчезновение контура к концу удара. Геометрию строит штатный Three.js.
+function netHitOnly(effects, maps, animation) {
+  const cue = { ...cueForWeapon({ key: 'net' }), from: { x: 1, y: 1 }, to: { x: 4, y: 1 } }
+  const actors = [{ ...cue.from, id: cue.actorId }, { ...cue.to, id: cue.targetId }]
+  function contour(hit, revealed) {
+    const cells = Array.from({ length: 18 }, (_, i) => ({
+      x: i % 6, y: Math.floor(i / 6), type: 'floor', revealed: revealed || i !== cue.to.y * 6 + cue.to.x,
+    }))
+    const effect = effects.createCombatEffect3D({ ...cue, hit }, actors, maps.tacticalMapFromCells(cells))
+    if (!effect) return false
+    try {
+      const shown = progress => {
+        effect.update(progress)
+        return effect.group.children.some(child => child.userData.netContour && child.visible)
+      }
+      const impact = animation.strikeImpactProgress(cue)
+      if (shown(0)) return null
+      const atImpact = shown(impact + .01)
+      return shown(1) ? null : atImpact
+    } finally {
+      effect.dispose()
+    }
+  }
+  return contour(true, true) === true && contour(false, true) === false && contour(true, false) === false
+}
+
+function auditIntegration(root, effects, maps, animation) {
   const combatAudio = readFileSync(join(root, 'src', 'combat-audio.ts'), 'utf8')
   const combatAnimation = readFileSync(join(root, 'src', 'combat-animation.ts'), 'utf8')
-  const tacticalBoard = readFileSync(join(root, 'src', 'TacticalBoard.tsx'), 'utf8')
+  const world = readFileSync(join(root, 'src', 'open-world-combat.ts'), 'utf8')
+  const party = readFileSync(join(root, 'src', 'OpenWorldParty.tsx'), 'utf8')
+  const camp = readFileSync(join(root, 'tools', 'open-world', 'camp-battle-effects.ts'), 'utf8')
   const tacticalBoard3d = readFileSync(join(root, 'src', 'TacticalBoard3D.tsx'), 'utf8')
   const dungeonMap = readFileSync(join(root, 'src', 'DungeonMap.tsx'), 'utf8')
-  const issueSpellBlock = dungeonMap.match(/const issueSpell[\s\S]*?(?=\n\s*const castAtTarget)/u)?.[0] ?? ''
+  const targeting = readFileSync(join(root, 'src', 'spell-targeting.ts'), 'utf8')
+  const issueSpellBlock = dungeonMap.match(/const issueSpell = async[\s\S]*?(?=\n  const )/u)?.[0] ?? ''
+  const aimedSubmit = targeting.match(/export async function submitAimedCommand[\s\S]*?\n\}/u)?.[0] ?? ''
+  const serverCast = /await submitAimedCommand\(spellCommandInFlight,\s*\(\) => onCastSpell\(/u.test(issueSpellBlock)
+    && /const result = await send\(\)\s*return stillSelected\(\) \? result : null/u.test(aimedSubmit)
+  const schedule = combatAudio.match(/schedule\(cue, cueOptions = \{\}\) \{[\s\S]*?scheduled\.set\(id, entry\)/u)?.[0] ?? ''
   const checks = [
     {
       id: 'audio-once-queue',
-      ok: /seenCueIds\.has\(cue\.id\)[\s\S]{0,240}(?:remember\(seenCueIds,\s*cue\.id\)|seenCueIds\.add\(cue\.id\))/u.test(combatAudio),
+      ok: /const knownAudioId = .*set\.has\(cue\.id\) \|\| set\.has\(audioId\(cue\)\)/u.test(combatAudio)
+        && /const rememberAudioId = .*=> \{\s*remember\(set, cue\.id\)/u.test(combatAudio)
+        && /if \(!cueOptions\.preview && knownAudioId\(seenCueIds, cue\)\) return null[\s\S]*if \(!cueOptions\.preview\) \{\s*rememberAudioId\(seenCueIds, cue\)/u.test(schedule),
       evidence: 'seenCueIds guards a confirmed cue before schedule creation',
     },
     {
@@ -332,41 +371,47 @@ function auditIntegration(root) {
     },
     {
       id: 'ui-inflight-guard',
-      ok: /spellCommandInFlight[\s\S]*if \(!selected[\s\S]*spellCommandInFlight\.current\)/u.test(dungeonMap),
+      ok: /if \(!selected.*spellCommandInFlight\.current\) return false/u.test(issueSpellBlock)
+        && /if \(inFlight\.current\) return null\s*inFlight\.current = true[\s\S]*finally \{\s*inFlight\.current = false/u.test(aimedSubmit),
       evidence: 'direct spell issue path has a client-side duplicate-submit lock',
     },
     {
       id: 'ui-server-authority',
-      ok: /const issueSpell[\s\S]*await onCastSpell\(/u.test(dungeonMap),
+      ok: serverCast,
       evidence: 'direct aim delegates the command to the server callback',
     },
     {
       id: 'ui-no-stale-charge',
-      ok: /await onCastSpell\(/u.test(issueSpellBlock)
-        && !/(set[A-Z][A-Za-z]*(?:Resource|Slot|Charge)|resources\s*=)/u.test(issueSpellBlock),
+      ok: serverCast && /if \(outcome\?\.ok\)/u.test(issueSpellBlock)
+        && !/(set[A-Z][A-Za-z]*(?:Resource|Slot|Charge)|resources\s*=)/u.test(issueSpellBlock + aimedSubmit),
       evidence: 'the direct aim handler does not mutate resource state before server success',
     },
     {
-      id: '2d-audio-without-motion',
-      ok: /const stopVisualAnimation[\s\S]*setActiveAnimation\(null\)[\s\S]*clearEffectsCanvas/u.test(tacticalBoard)
-        && /animationsEnabled !== false\) return[\s\S]*stopVisualAnimation\(\)/u.test(tacticalBoard),
-      evidence: 'disabling visual animation clears only the visual state and leaves the audio queue alive',
+      id: '3d-audio-without-motion',
+      ok: /suppressBoardCueVisuals\(active, current\.animationsEnabled, hideActiveCueVisuals\)/u.test(tacticalBoard3d)
+        && /function hideActiveCueVisuals\(\) \{\s*active\?\.effect\?\.dispose\(\)/u.test(tacticalBoard3d)
+        && /current\.animationsEnabled === false && \(!current\.combatAudio \|\| current\.combatAudio\.getSettings\(\)\.muted\)/u.test(tacticalBoard3d)
+        && /start\(cue\.id\)[\s\S]{0,300}battle\.animationsEnabled\s*===\s*false/u.test(camp),
+      evidence: 'Отключение анимации оставляет звук на доске и в уличном бою.',
     },
     {
-      id: '2d-hidden-cue-guard',
-      ok: /activeAnimation\.kind === 'move'[\s\S]*revealedAt\(scene\.map[\s\S]*activeAnimation\.kind === 'impact'[\s\S]*revealedAt\(scene\.map/u.test(tacticalBoard),
-      evidence: 'generic 2D movement and result cues require revealed cells before drawing',
+      id: 'world-hidden-cue-guard',
+      ok: /publicWorldEffects\(visualBatch, .*actorIds, visible\)/u.test(world)
+        && /if \('targetId' in cue && cue\.targetId && !actors\.has\(cue\.targetId\)\) continue/u.test(world)
+        && /return cell && !visible\(cell\)\s*\}\)\) continue/u.test(world)
+        && /if \(cue\.kind === 'move' && !cue\.path\.every\(visible\)\) continue/u.test(world),
+      evidence: 'В уличный бой передаются только видимые цели, точки и пути.',
     },
     {
       id: '3d-hidden-cue-guard',
-      ok: /revealedAt\(current\.map, resultActor\.x, resultActor\.y\)/u.test(tacticalBoard3d)
-        && /revealedAt\(map, actor\.x, actor\.y\)/u.test(tacticalBoard3d),
+      ok: /floating\.draw\([^\n]*id => \{[^}]*\} = latest\.current[\s\S]{0,200}!view\?\.root\.visible \|\| !revealedAt\(map, actor\.x, actor\.y\)\) return/u.test(tacticalBoard3d)
+        && /const visibleActors = .*\.filter\(\(actor\) => revealedAt\(map, actor\.x, actor\.y\)\)/u.test(tacticalBoard3d),
       evidence: '3D actor/result layers are restricted to revealed positions',
     },
     {
-      id: '2d-actor-aware-audio',
-      ok: /const audioActor[\s\S]*combatAudio\?\.schedule\([\s\S]*actor: audioActor/u.test(tacticalBoard),
-      evidence: '2D physical audio uses the same public actor snapshot as the visual style resolver',
+      id: 'world-actor-aware-audio',
+      ok: /combatUI\.combatAudio\?\.schedule\(cue,[\s\S]{0,240}combat\.actors\.find\(actor => actor\.id === cue\.actorId\)\?\.actor/u.test(party),
+      evidence: 'Звук в уличном бою использует публичный облик участника.',
     },
     {
       id: '3d-actor-aware-audio',
@@ -374,9 +419,9 @@ function auditIntegration(root) {
       evidence: '3D physical audio uses the same public actor snapshot as the visual style resolver',
     },
     {
-      id: '2d-net-hit-cue',
-      ok: /const netAttack[\s\S]*outcome === 'hit'[\s\S]*const spread = cellSize/u.test(tacticalBoard),
-      evidence: 'the 2D net is a transient confirmed-hit contour, not a preview or persistent condition',
+      id: '3d-net-hit-cue',
+      ok: netHitOnly(effects, maps, animation),
+      evidence: 'Контур сети возникает только на видимой цели при попадании и исчезает после удара.',
     },
   ]
   return checks
@@ -481,11 +526,15 @@ async function auditAudioRuntime(audioModule, manifest) {
 async function auditCombatPresentation(options = {}) {
   const root = resolve(options.root ?? REPOSITORY_ROOT)
   const issues = []
-  const runtimeBundle = options.runtime
-    ? { spell: Promise.resolve(options.runtime.spell), animation: Promise.resolve(options.runtime.animation), audio: Promise.resolve(options.runtime.audio), spellAudio: Promise.resolve(options.runtime.spellAudio ?? null), cleanup: () => {} }
-    : loadPresentationRuntime(root)
+  // Старые вызывающие могут подменять только звук и заклинания. Сеть
+  // проверяем на настоящем рендерере даже при такой частичной подмене.
+  const defaults = options.runtime?.effects && options.runtime?.maps ? null : loadPresentationRuntime(root)
+  const runtimeBundle = { ...defaults, ...options.runtime }
   try {
-    const [spell, animation, audio, spellAudio, families] = await Promise.all([runtimeBundle.spell, runtimeBundle.animation, runtimeBundle.audio, runtimeBundle.spellAudio, runtimeBundle.families ?? options.runtime?.families])
+    const [spell, animation, audio, spellAudio, families, effects, maps] = await Promise.all([
+      runtimeBundle.spell, runtimeBundle.animation, runtimeBundle.audio, runtimeBundle.spellAudio,
+      runtimeBundle.families, runtimeBundle.effects, runtimeBundle.maps,
+    ])
     const catalogPayload = readJson(join(root, 'data', 'dndsu-spells-0-6.json'))
     const mechanicsPayload = readJson(join(root, 'data', 'dndsu-spell-mechanics-overrides.json'))
     const mechanicsOverrides = mechanicsPayload?.spells && typeof mechanicsPayload.spells === 'object' ? mechanicsPayload.spells : {}
@@ -647,7 +696,7 @@ async function auditCombatPresentation(options = {}) {
     }
 
     const audioResult = manifest ? validateAudioManifest(manifest, root, planEntries, issues) : { clips: new Map(), profiles: {} }
-    const integration = [...auditIntegration(root), ...await auditAudioRuntime(audio, manifest)]
+    const integration = [...auditIntegration(root, effects, maps, animation), ...await auditAudioRuntime(audio, manifest)]
     for (const check of integration) if (!check.ok) issues.push(issue(`integration.${check.id}`, `Интеграционная проверка ${check.id} не подтверждена`, { evidence: check.evidence }))
     const supportCounts = Object.fromEntries([...new Set(spellRows.map((row) => row.mechanicsSupport).filter(Boolean))].map((status) => [status, spellRows.filter((row) => row.mechanicsSupport === status).length]))
     // Совпадение профилей выявляет кандидатов на визуальные дубли, но ни
@@ -683,7 +732,7 @@ async function auditCombatPresentation(options = {}) {
     }
     return report
   } finally {
-    runtimeBundle.cleanup()
+    defaults?.cleanup()
   }
 }
 

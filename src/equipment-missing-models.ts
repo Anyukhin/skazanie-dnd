@@ -17,6 +17,8 @@ function equippedSlot(item: InventoryItem) {
 
 function unknownLoadoutItem(item: InventoryItem, loadout: PublicLoadout) {
   const slot = equippedSlot(item)
+  // Сюжетная вещь может занимать отдельное место вне слотов публичной куклы.
+  if (!slot && item.capabilities?.equip_slot) return true
   return Boolean(slot && Object.hasOwn(loadout, slot) && loadout[slot] === null)
 }
 

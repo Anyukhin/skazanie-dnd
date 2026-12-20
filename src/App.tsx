@@ -1,35 +1,51 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AdviceInbox } from './DialogueAdvice'
+import { WitnessDialogue } from './WitnessDialogue'
+import { labRoomCode, showTitleMenu } from './entry-route'
+import { TitleMenu } from './TitleMenu'
+import { TitleInvitation } from './TitleInvitation'
+import {worldCampActive} from './open-world-combat'
+import { hudMeasurements } from './world-combat-measures'
+import { OpenWorldParty } from './OpenWorldParty'
+import { acceptsFieldKey, fieldSection } from './world-shortcuts'
+import { roadAtlasAvailable, venueNames, worldAvailable, worldJustice, worldMapMode, worldVote } from './open-world-party'
+import { GuardInquiryPanel } from './GuardInquiryPanel'
+import { startTransition, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   BookOpen, ChevronDown, Copy, Crown,
   Dices, Flame, Footprints, History, Menu,
   Pause, Play, Plus, RotateCcw,
-  ScrollText, Settings, Shield, Sparkles, Swords, Target, Users, X,
-  Check, Compass, WifiOff,
+  ScrollText, Settings, Shield, Sparkles, Swords, Users, X,
+  Check, WifiOff,
   Heart, HeartCrack,
   LockKeyhole, LockOpen, LogOut, ShieldCheck, RefreshCw,
   Skull, Globe2, ShieldAlert,
-  Sun, Cloudy, CloudRain, CloudFog, CloudLightning, Map as MapIcon,
-  Mountain,
+  Map as MapIcon,
 } from 'lucide-react'
-import type { Account, AiHealth, BattleEvent, CampaignAiSettings, CampaignAiSettingsResponse, CharacterCreationCatalog, CombatReactionWindow, GameState, PendingCheck, Player, WeatherConditionId, WeatherProjection } from './types'
+import type { Account, AiHealth, BattleEvent, CampaignAiSettings, CampaignAiSettingsResponse, CharacterCreationCatalog, CombatReactionWindow, GameMechanics, GameState, PendingCheck, Player } from './types'
 import { getAiHealth, getCharacterCreationCatalog } from './ai-client'
-import { inviteLink, isLocalHost, publicOriginFrom } from './invite-link'
+import { inviteLink, isLocalHost, isLoopback, publicOriginFrom } from './invite-link'
 import {
-  ErrorToasts, HeroFaceInitials, UI_SCALE_MAX, UI_SCALE_MIN,
+  ErrorToasts, HeroFaceInitials, UI_SCALE_DEFAULT, UI_SCALE_MAX, UI_SCALE_MIN,
   REPUTATION_TIER_LABELS, damageTypeLabel,
   hasHeroPortrait, heroFaceMode, heroFaceStyle, useDialogEscape,
+  ABILITY_LABELS, SKILL_LABELS, hudWeaponHint,
 } from './app-shared'
+import { FateDialog } from './FateDialog'
+import { CrownHearing, DefeatNotice } from './CrownHearing'
+import { GameHeroPortrait } from './GameHeroPortrait'
 import { ActionRefusal, useActionAnchor, useRefusalPlacement } from './ActionRefusal'
 import { combatTurnActive, currentTurnActorId, currentTurnActorIds } from './game-session-state.mjs'
+import { notebookKey } from './journal-workspace'
 import { AdminView, CampaignModal, ChatPanel, JournalView, SettingsView } from './AppViews'
+import { ThrowConsent } from './ThrowConsent'
 import { CombatTurnClock, DungeonMap, heroStatusFor, heroStatusSummary, type HeroStatus } from './DungeonMap'
-import { RailGrip, useBoardFrame } from './hud-parts'
+import { TileTooltip, useBoardFrame, useTileTooltip } from './hud-parts'
 import { ConditionMark, PartyQuestHud } from './dungeon-map-parts'
-import { useAuth } from './auth-client'
-import { AuthScreen } from './AuthScreen'
-import { CharacterEditor, InventoryView } from './InventoryViews'
+import { lazyScreen } from './lazy-screen'
+import { usesServerCatalog } from './hero-combat-catalog'
+import { TableTextControls } from './TableTextControls'
+import { TEXT_SCALE_DEFAULT, loadTableTextScale, saveTableTextScale, type TableTextZone } from './table-text-scale'
 import { resetCustomImage, uploadCustomImage, type CustomImageTarget } from './custom-images'
-import { CharacterCreationWizard } from './CharacterCreationWizard'
 import { astohanPilotBuildCatalog, astohanPilotTargetLevel } from './astohan-pilot-builds'
 import { DiceTray } from './DiceTray'
 import { DiceRollScene, type DiceRollResult } from './DiceRollScene'
@@ -38,23 +54,33 @@ import { awaitsDecisionContinuation, continuesOnwardRoute, isAdventureContinuati
 import { atmosphereScreenAttenuation, atmosphereScreenFor } from './atmosphere-screen.mjs'
 import { createScreenMusic, type ScreenMusicPlayer } from './screen-music'
 import { createCombatAudio, type CombatAudio } from './combat-audio'
-import { AudioMixerIntro, type AudioMixPatch } from './AudioMixer'
+import { useAstohanPrologue } from './AstohanPrologue'
+import { TableLobby, TableRequests } from './GameTable'
+import { readiedStatus } from './ready-action'
+import { AudioMixControls, AudioMixerIntro, type AudioMixPatch } from './AudioMixer'
 import { actionAudioKeyForElement, turnStartAudioKey } from './action-audio'
-import { normalizeVoiceMode, pickNarrationVoice, shouldAutoSpeak, type NarrationVoiceMode } from './narration-tts.mjs'
-import { cancelNarration, observeVoices, russianVoiceAvailable, speakNarration } from './narration-speech'
+import { normalizeVoiceMode, shouldAutoSpeak, type NarrationVoiceMode } from './narration-tts.mjs'
+import { canReadInChronicle, cancelNarration, chosenVoice, hasPausedVoice, observeVoices, useVoicePlayback, type LocalVoice } from './narration-speech'
 import { reactionSlotChoices } from './tactical-ui'
-import { CombatLabView } from './CombatLabView'
 import { MapImportModal } from './MapImportModal'
+import { usePouches } from './InventoryPouches'
+import { SaleMarksProvider } from './SaleMarksProvider'
 import { MerchantScreen } from './MerchantView'
+import { merchantVisit } from './merchant-conversation'
 import { CombatIcon } from './CombatIcon'
+import { RibbonGlyph } from './RibbonGlyph'
+import { dieMesh, drawDie } from './dice-geometry'
+import './action-moments.css'
 import {
   systemPrefersReducedMotion,
 } from './spell-effects'
-import { WorldMapView } from './WorldMapView'
 import { PartyPage } from './PartyPage'
 import { MobileTabBar, type MobilePane } from './MobileTabBar'
 import { LeaveLocationPicker, SceneTransitionBanner, sceneTransitionNotice, type SceneTransitionNotice } from './SceneTransitionOverlay'
-import { sceneChapter } from './scene-chapter'
+import { heroExperience } from './hero-experience'
+import './hero-hud.css'
+import './turn-ribbon.css'
+import './item-rarity.css'
 import { combatBeatsView } from './CombatBeats'
 import { useCombatChronicleLinks } from './useCombatChronicle'
 import { shouldAutoOpenCampaignModal } from './desktop-ui.mjs'
@@ -73,17 +99,22 @@ import {
   confirmedLevelUps,
   playerRoleLabel,
   narratorAvailabilityMessage,
-  merchantForSceneNpc,
   levelUpSeenKey,
   type ConfirmedLevelUp,
 } from './player-experience'
+
+const CharacterCreationWizard = lazyScreen(() => import('./CharacterCreationWizard').then(module => module.CharacterCreationWizard))
+const CharacterEditor = lazyScreen(() => import('./InventoryViews').then(module => module.CharacterEditor))
+const InventoryView = lazyScreen(() => import('./InventoryViews').then(module => module.InventoryView))
+const CombatLabView = lazyScreen(() => import('./CombatLabView').then(module => module.CombatLabView))
+const WorldMapView = lazyScreen(() => import('./WorldMapView').then(module => module.WorldMapView))
 
 /** Пустой журнал боя одной ссылкой: иначе `?? []` давал бы новый массив на каждый рендер. */
 const NO_BATTLE_LOG: BattleEvent[] = []
 
 // Торговли здесь нет намеренно: она открывается модальным окном поверх комнаты,
 // а не отдельным разделом. Второго пути к ней быть не должно.
-type View = 'room' | 'world-map' | 'journal' | 'characters' | 'inventory' | 'settings' | 'admin' | 'combat-lab'
+type View = 'room' | 'world-map' | 'tasks' | 'journal' | 'events' | 'characters' | 'inventory' | 'settings' | 'admin' | 'combat-lab'
 
 /** Слава приходит с сервера ступенями, а не числом: показываем то же словом. */
 const UI_SCALE_KEY = 'skazanie-ui-scale-v3'
@@ -103,7 +134,7 @@ const DEFAULT_DOCUMENT_TITLE = 'Сказание'
 
 function loadUiScale() {
   const saved = Number(window.localStorage.getItem(UI_SCALE_KEY))
-  return Number.isFinite(saved) && saved >= UI_SCALE_MIN && saved <= UI_SCALE_MAX ? saved : 100
+  return Number.isFinite(saved) && saved >= UI_SCALE_MIN && saved <= UI_SCALE_MAX ? saved : UI_SCALE_DEFAULT
 }
 
 
@@ -126,14 +157,13 @@ function PlayerCard({ player, selected, turn, accessible, typing, deathSaves, st
   const downedLabel = dead ? 'Погиб' : deathSaves?.stable ? 'Стабилизирован' : 'Без сознания'
   return (
     <button className={`player-card ${selected ? 'active' : ''} ${accessible ? '' : 'locked'} ${downed ? 'downed' : ''}`} onClick={onClick} disabled={!accessible} title={accessible ? `${player.character}: ${player.online ? 'в сети' : 'не в сети'}${typing ? ', формулирует намерение' : ''}` : `${player.character}: этот герой закреплён за другим игроком`}>
-      <div className="avatar portrait-avatar" data-face={heroFaceMode(player)} style={heroFaceStyle(player, { '--avatar': player.color } as React.CSSProperties)}>
-        {!hasHeroPortrait(player) && <HeroFaceInitials hero={player} />}
+      <GameHeroPortrait as="div" player={player} className="avatar portrait-avatar" style={{ '--avatar': player.color } as React.CSSProperties}>
         {/* Портрет карточкой, как в макете стола: урон заливает его снизу, ОЗ —
             числом на нижней кромке. Вне стола эти слои скрыты стилями. */}
         <i className="portrait-damage" aria-hidden="true" style={{ height: `${Math.round((1 - Math.max(0, Math.min(1, player.hp / Math.max(1, player.maxHp)))) * 100)}%` }} />
         <b className="portrait-hp" aria-hidden="true">{Math.max(0, player.hp)}/{player.maxHp}{status && status.temporaryHp > 0 ? ` +${status.temporaryHp}` : ''}</b>
         <span className={`presence ${player.online ? 'online' : ''}`} aria-label={player.online ? 'В сети' : 'Не в сети'} />
-      </div>
+      </GameHeroPortrait>
       <div className="player-meta">
         <div className="player-name-row"><strong>{player.character}</strong>{turn && <Crown size={12} />}{!accessible && <LockKeyhole size={11} />}</div>
         <span>{playerRoleLabel(player)}{typing ? ' · печатает…' : ''}</span>
@@ -165,18 +195,15 @@ type SidebarPacing = { phase: string; label: string; tension: number; title: str
 type SidebarProgression = { milestonesSinceLevel: number; milestonesPerLevel: number; levelUpAvailable: boolean }
 type SidebarReputation = { label: string; known: boolean }
 
-/**
- * Узкая колонка разделов, как в прототипе стола: значок и короткая подпись.
- * Отряд переехал на поле, состояние кампании — в шапку комнаты; здесь
- * остаются только переходы, инструменты мастера, настройки и выход.
- */
+/** Верхнее меню. На телефоне те же разделы открываются по кнопке. */
 function Sidebar({
-  isAdmin, collapsed, view, onNavigate,
+  isAdmin, collapsed, onCollapse, view, onNavigate, showWorldMap,
   canManageLifecycle, lifecycleStatus, lifecycleBusy, onChangeLifecycle,
   masterMenuOpen, masterMenuRef, campaignControlBusy, arcChainEnabled, persistentCampaign, onToggleMasterMenu,
   onRunCampaignControl, onImportMap, accountName, activeHeroName, onLogout, onOpenCampaigns,
 }: {
-  isAdmin: boolean; collapsed: boolean; view: View; onNavigate: (view: View) => void
+  showWorldMap: boolean
+  isAdmin: boolean; collapsed: boolean; onCollapse: (collapsed: boolean) => void; view: View; onNavigate: (view: View) => void
   canManageLifecycle: boolean; lifecycleStatus: string; lifecycleBusy: boolean; onChangeLifecycle: (action: SidebarLifecycleAction) => void
   masterMenuOpen: boolean; masterMenuRef: React.RefObject<HTMLDivElement | null>
   campaignControlBusy: boolean; arcChainEnabled: boolean; persistentCampaign: boolean; onToggleMasterMenu: () => void
@@ -184,46 +211,76 @@ function Sidebar({
   onImportMap: () => void
   accountName: string; activeHeroName: string; onLogout: () => void; onOpenCampaigns: () => void
 }) {
+  const menuRef = useRef<HTMLElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (collapsed) return
+    const dismiss = (event: Event) => {
+      if (event.target instanceof Node && !menuRef.current?.contains(event.target)) onCollapse(true)
+    }
+    const desktop = window.matchMedia('(min-width: 761px)')
+    const close = () => onCollapse(true)
+    document.addEventListener('pointerdown', dismiss)
+    document.addEventListener('focusin', dismiss)
+    desktop.addEventListener('change', close)
+    return () => {
+      document.removeEventListener('pointerdown', dismiss)
+      document.removeEventListener('focusin', dismiss)
+      desktop.removeEventListener('change', close)
+    }
+  }, [collapsed, onCollapse])
+  const activeSection = view === 'journal' || view === 'events' ? 'tasks' : view
   const item = (target: View, label: string, title: string, icon: React.ReactNode) => <button
     type="button"
-    className={`rail-item ${view === target ? 'active' : ''}`}
-    aria-current={view === target ? 'page' : undefined}
+    className={`rail-item ${activeSection === target ? 'active' : ''}`}
+    aria-current={activeSection === target ? 'page' : undefined}
     aria-label={title}
     title={title}
     onClick={() => onNavigate(target)}
   >{icon}<span>{label}</span></button>
   return (
-    <nav className={`app-rail ${collapsed ? 'collapsed' : ''}`} aria-label="Разделы">
-      <button type="button" className="rail-logo" onClick={onOpenCampaigns} title="Кампании и группы" aria-label="Сказание: кампании и группы"><span className="rail-logo-mark" aria-hidden="true"><Dices size={18} /></span></button>
-      <div className="rail-navs">
-        {item('room', 'Игра', 'Игровая комната', <MapSymbol />)}
-        {item('world-map', 'Мир', 'Глобальная карта', <Globe2 size={22} strokeWidth={1.6} />)}
-        {item('journal', 'Журнал', 'Журнал кампании', <ScrollText size={22} strokeWidth={1.6} />)}
-        {item('characters', 'Отряд', 'Персонажи', <BookOpen size={22} strokeWidth={1.6} />)}
-        {item('inventory', 'Вещи', 'Инвентарь', <BackpackIcon />)}
-        {/* Пункта «Торговец» здесь нет: торговля открывается кнопкой в шапке
-            сцены, когда торговец рядом, и называет его по имени. */}
+    <nav ref={menuRef} className={`app-rail ${collapsed ? 'collapsed' : ''}`} aria-label="Разделы"
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape' || collapsed || masterMenuOpen) return
+        onCollapse(true)
+        triggerRef.current?.focus()
+      }}>
+      <button type="button" className="rail-logo" onClick={() => { onCollapse(true); onOpenCampaigns() }} aria-haspopup="dialog">
+        <span className="rail-logo-mark" aria-hidden="true"><Dices size={22} /></span>
+        <span className="rail-logo-title"><span>Сказание</span><strong>Кампании <ChevronDown size={15} aria-hidden="true" /></strong></span>
+      </button>
+      <button ref={triggerRef} type="button" className="mobile-menu icon-button" onClick={() => onCollapse(!collapsed)}
+        aria-label={collapsed ? 'Открыть меню' : 'Закрыть меню'} aria-controls="table-sections" aria-expanded={!collapsed}>
+        {collapsed ? <Menu size={21} /> : <X size={21} />}
+      </button>
+      <div id="table-sections" className="rail-navs">
+        <div className="rail-sections">
+          {item('room', 'Игра', 'Игровая комната', <MapSymbol />)}
+          {showWorldMap && item('world-map', 'Мир', 'Глобальная карта', <Globe2 size={22} strokeWidth={1.6} />)}
+          {item('tasks', 'Задачи', 'Задачи', <ScrollText size={22} strokeWidth={1.6} />)}
+          {item('characters', 'Отряд', 'Персонажи', <Users size={22} strokeWidth={1.6} />)}
+          {item('inventory', 'Вещи', 'Инвентарь', <BackpackIcon />)}
+        </div>
         {isAdmin && item('admin', 'Админ', 'Управление миром', <ShieldCheck size={22} strokeWidth={1.6} />)}
-        {isAdmin && item('combat-lab', 'Стенд', 'Открыть боевой стенд', <Swords size={22} strokeWidth={1.6} />)}
-        <div className="rail-grow" />
+        {isAdmin && item('combat-lab', 'Автобой', 'Автобой, разбор и эффекты', <Swords size={22} strokeWidth={1.6} />)}
         {canManageLifecycle && ['active', 'paused'].includes(lifecycleStatus) && <div className="master-menu rail-master-menu" ref={masterMenuRef}>
           <button type="button" className={`rail-item master-menu-button ${masterMenuOpen ? 'open' : ''}`} aria-haspopup="menu" aria-expanded={masterMenuOpen} onClick={onToggleMasterMenu} title="Инструменты мастера"><Crown size={22} strokeWidth={1.6} /><span>Мастер</span></button>
           {masterMenuOpen && <div className="master-menu-list" role="menu" aria-label="Инструменты мастера">
             <small>Ход</small>
-            {canManageLifecycle && ['active', 'paused'].includes(lifecycleStatus) && <button type="button" role="menuitem" onClick={() => { onToggleMasterMenu(); onRunCampaignControl('rewind_turn') }} disabled={campaignControlBusy || lifecycleBusy} title="Вернуть состояние к началу последней серверной команды"><RotateCcw size={15} />Откатить ход</button>}
-            {canManageLifecycle && ['active', 'paused'].includes(lifecycleStatus) && <button type="button" role="menuitem" onClick={() => { onToggleMasterMenu(); onRunCampaignControl('replay_scene') }} disabled={campaignControlBusy || lifecycleBusy} title="Вернуть состояние к началу текущей сцены"><History size={15} />Переиграть сцену</button>}
+            {canManageLifecycle && ['active', 'paused'].includes(lifecycleStatus) && <button className="game-action is-compact" type="button" role="menuitem" onClick={() => { onToggleMasterMenu(); onRunCampaignControl('rewind_turn') }} disabled={campaignControlBusy || lifecycleBusy} title="Вернуть состояние к началу последней серверной команды"><RotateCcw size={15} />Откатить ход</button>}
+            {canManageLifecycle && ['active', 'paused'].includes(lifecycleStatus) && <button className="game-action is-compact" type="button" role="menuitem" onClick={() => { onToggleMasterMenu(); onRunCampaignControl('replay_scene') }} disabled={campaignControlBusy || lifecycleBusy} title="Вернуть состояние к началу текущей сцены"><History size={15} />Переиграть сцену</button>}
+            <small>Инструменты</small>
+            <button className="game-action is-compact" type="button" role="menuitem" onClick={() => { onToggleMasterMenu(); onImportMap() }} disabled={lifecycleBusy} title="Образцы, импорт TaleSpire и изменение сцены"><MapIcon size={15} />Карты и изображения</button>
             <small>Кампания</small>
-            <button type="button" role="menuitem" onClick={() => { onToggleMasterMenu(); onImportMap() }} disabled={lifecycleBusy} title="Загрузить карту локации из слэба TaleSpire"><MapIcon size={15} />Импорт карты из TaleSpire</button>
             {!persistentCampaign && (arcChainEnabled
-              ? <button type="button" role="menuitem" onClick={() => { onToggleMasterMenu(); onChangeLifecycle('conclude_after_arc') }} disabled={lifecycleBusy} title="Развязка текущей арки закончит кампанию эпилогом">Закончить на этой арке</button>
-              : <button type="button" role="menuitem" onClick={() => { onToggleMasterMenu(); onChangeLifecycle('chain_arcs') }} disabled={lifecycleBusy} title="Развязка арки откроет следующую теми же героями: снаряжение, слава и незакрытые нити переезжают">Играть дальше арками</button>)}
-            <button type="button" role="menuitem" className="danger" onClick={() => { onToggleMasterMenu(); if (window.confirm('Завершить кампанию и создать эпилог? Это действие необратимо.')) onChangeLifecycle('complete') }} disabled={lifecycleBusy}>Завершить кампанию</button>
+              ? <button className="game-action is-compact" type="button" role="menuitem" onClick={() => { onToggleMasterMenu(); onChangeLifecycle('conclude_after_arc') }} disabled={lifecycleBusy} title="Развязка текущей арки закончит кампанию эпилогом">Закончить на этой арке</button>
+              : <button className="game-action is-compact" type="button" role="menuitem" onClick={() => { onToggleMasterMenu(); onChangeLifecycle('chain_arcs') }} disabled={lifecycleBusy} title="Развязка арки откроет следующую теми же героями: снаряжение, слава и незакрытые нити переезжают">Играть дальше арками</button>)}
+            <button type="button" role="menuitem" className="danger game-action is-danger is-compact" onClick={() => { onToggleMasterMenu(); if (window.confirm('Завершить кампанию и создать эпилог? Это действие необратимо.')) onChangeLifecycle('complete') }} disabled={lifecycleBusy}>Завершить кампанию</button>
           </div>}
         </div>}
-        {item('settings', 'Опции', 'Настройки', <Settings size={22} strokeWidth={1.6} />)}
         <button type="button" className="rail-item rail-account" onClick={onLogout} title={`${accountName} · ${activeHeroName}. Выйти из аккаунта`} aria-label={`Выйти из аккаунта ${accountName}`}><LogOut size={20} strokeWidth={1.6} /><span>Выйти</span></button>
       </div>
-      <RailGrip />
+      {item('settings', 'Настройки', 'Настройки', <Settings size={22} strokeWidth={1.6} />)}
     </nav>
   )
 }
@@ -252,11 +309,11 @@ function PartyOverlay({ players, selectedPlayerId, turnPlayerId, accessibleHeroI
 function RoomHeaderBar({
   campaignName, partyName, sessionCode, connectionState, pacing, progression, reputationStanding,
   combatActive, round, canManageLifecycle, lifecycleStatus, lifecycleBusy, onChangeLifecycle, inviteEnabled, onInvite,
-  onOpenCampaigns, onOpenLevelUp, location = '', weather,
+  onOpenCampaigns, onOpenLevelUp, location = '',
 }: {
   campaignName: string; partyName: string; sessionCode: string; connectionState: ConnectionState
   /** Где отряд: строка статуса хроники начинается с места, как в макете. */
-  location?: string; weather?: WeatherProjection
+  location?: string
   pacing?: SidebarPacing | null; progression?: SidebarProgression | null; reputationStanding: SidebarReputation[]
   combatActive: boolean; round: number
   canManageLifecycle: boolean; lifecycleStatus: string; lifecycleBusy: boolean; onChangeLifecycle: (action: SidebarLifecycleAction) => void
@@ -264,13 +321,12 @@ function RoomHeaderBar({
 }) {
   return <div className="room-header-bar">
     {location && <span className="room-place" title={location}>{location}</span>}
-    <span className={`header-chip mode ${combatActive ? 'fight' : ''}`}>{combatActive ? <><Swords size={14} />Бой · раунд {round}</> : <><Compass size={14} />Свободная сцена</>}</span>
+    {combatActive && <span className="header-chip mode fight"><Swords size={14} />Бой · раунд {round}</span>}
     {pacing && <span className={`header-chip director-status ${pacing.phase}`} title={pacing.title}><Sparkles size={13} />{pacing.label}<b>{pacing.tension}</b></span>}
     {progression && progression.milestonesSinceLevel > 0 && (progression.levelUpAvailable
       ? <button type="button" className="header-chip progression-status earned" onClick={onOpenLevelUp} title="Отряд заслужил уровень. Откройте лист героя, чтобы выбрать умения."><Sparkles size={13} />Уровень готов</button>
       : <span className="header-chip progression-status" title={`Вех до нового уровня: ${progression.milestonesSinceLevel} из ${progression.milestonesPerLevel}`}><Sparkles size={13} />Вехи<b>{progression.milestonesSinceLevel}/{progression.milestonesPerLevel}</b></span>)}
     {reputationStanding.length > 0 && <span className="header-chip reputation-status" title={reputationStanding.map((entry) => entry.label).join('; ')}><Shield size={13} />Слава<b>{reputationStanding.filter((entry) => entry.known).length || '—'}</b></span>}
-    <SceneWeather weather={weather} />
     <span className="room-header-spacer" />
     <button type="button" className="header-campaign" onClick={onOpenCampaigns} title={`Кампания «${campaignName}», группа «${partyName}», комната ${sessionCode}. Переключить кампанию`}>
       <small>{partyName || 'Отряд'} · {sessionCode}</small><strong>{campaignName}</strong><ChevronDown size={14} />
@@ -298,7 +354,7 @@ function CampaignPausedNotice({ canManage, busy, onResume }: { canManage: boolea
       <strong>Игровые действия временно остановлены</strong>
       <p>{canManage ? 'Вы можете продолжить кампанию тем же серверным управлением жизненным циклом.' : 'Продолжить игру может владелец кампании.'}</p>
     </span>
-    {canManage && <button type="button" disabled={busy} onClick={onResume}><LockOpen size={15} />Продолжить</button>}
+    {canManage && <button className="game-action is-primary is-compact" type="button" disabled={busy} onClick={onResume}><LockOpen size={15} />Продолжить</button>}
   </section>
 }
 
@@ -316,60 +372,18 @@ function LevelUpScreen({ levelUp, canOpenSheet, onOpenSheet, onClose }: {
       <h1 id="level-up-title">Новый уровень!</h1>
       <p><strong>{levelUp.character}</strong> теперь {levelUp.level}-го уровня.</p>
       <div>
-        {canOpenSheet && <button type="button" onClick={onOpenSheet}><Sparkles size={16} />Открыть лист героя</button>}
-        <button type="button" className="quiet" onClick={onClose}>{canOpenSheet ? 'Позже' : 'Продолжить'}</button>
+        {canOpenSheet && <button className="game-action is-primary" type="button" onClick={onOpenSheet}><Sparkles size={16} />Открыть лист героя</button>}
+        <button type="button" className="quiet game-action" onClick={onClose}>{canOpenSheet ? 'Позже' : 'Продолжить'}</button>
       </div>
     </section>
   </div>
 }
 
-/**
- * Иконка неба по погоде. Таблица здесь единственная и только про картинку:
- * подписи, строку индикатора и список помех считает сервер
- * (`server/weather.mjs`), клиент их не выводит.
- */
-const WEATHER_ICONS: Record<WeatherConditionId, typeof Sun> = {
-  clear: Sun,
-  overcast: Cloudy,
-  rain: CloudRain,
-  fog: CloudFog,
-  storm: CloudLightning,
-}
 
-function SceneWeather({ weather }: { weather?: WeatherProjection }) {
-  if (!weather?.indicator) return null
-  const Icon = weather.underground ? Mountain : WEATHER_ICONS[weather.weather] ?? Cloudy
-  // Подсказка объясняет не «что на небе» — это и так написано, — а чем оно
-  // сейчас мешает или помогает. Под крышей строка честно говорит, что не мешает
-  // ничем: игрок не должен гадать, действует ли дождь в трактире.
-  const lines = [
-    `День ${weather.day}, ${weather.clock}`,
-    weather.weather_summary,
-    weather.indoors ? 'Герой под крышей: погода на броски не влияет.' : '',
-    ...weather.effects,
-  ].filter(Boolean)
-  return (
-    <div
-      className={`scene-weather phase-${weather.phase} sky-${weather.weather}`}
-      role="note"
-      // Тот же текст, что в подсказке: помехи от неба игрок обязан узнать и
-      // без мыши, а не только наведением.
-      aria-label={[`Время и погода: ${weather.indicator}`, ...lines].join('. ')}
-      title={lines.join('\n')}
-    >
-      <Icon size={13} />
-      <span>{weather.indicator}</span>
-      {weather.effects.length > 0 && <b aria-hidden="true">!</b>}
-    </div>
-  )
-}
-
-function SceneHeader({ title, location, objective, turn, chapter, illustration, illustrationKey, locationArtUrl, scenicBackdrop, wantedSigns, weather, combat = false, children }: {
+function SceneHeader({ title, location, illustration, illustrationKey, locationArtUrl, scenicBackdrop, wantedSigns, worldEntry }: {
+  worldEntry?: React.ReactNode
   title: string
   location: string
-  objective: string
-  turn: number
-  chapter: number
   illustration: SceneArt
   illustrationKey: string
   /**
@@ -384,17 +398,7 @@ function SceneHeader({ title, location, objective, turn, chapter, illustration, 
    * своей таблицы у клиента нет, потому что самой ступени он не знает.
    */
   wantedSigns: string[]
-  /**
-   * Небо над отрядом. Строка «Вечер · Дождь», подписи помех и признак «под
-   * крышей» приходят готовыми из проекции (`server/weather.mjs`).
-   */
-  weather?: WeatherProjection
-  /** Идёт ли бой: на столе заголовок сцены уступает место ленте очерёдности. */
-  combat?: boolean
-  /** Задачи отряда — под целью сцены, в той же плашке поверх доски. */
-  children?: React.ReactNode
 }) {
-  const [objectiveExpanded, setObjectiveExpanded] = useState(false)
   // Готовой картинки у локации может и не быть — это норма, а не ошибка.
   // Поэтому изображение грузится незаметно и проявляется только после
   // `onLoad`: пока его нет, шапка выглядит ровно как раньше.
@@ -413,15 +417,7 @@ function SceneHeader({ title, location, objective, turn, chapter, illustration, 
       })
     return () => controller.abort()
   }, [locationArtUrl, scenicBackdrop])
-  const objectiveRef = useRef<HTMLButtonElement>(null)
-  useEffect(() => {
-    if (!objectiveExpanded) return
-    const closeOutside = (event: PointerEvent) => {
-      if (!objectiveRef.current?.contains(event.target as Node)) setObjectiveExpanded(false)
-    }
-    document.addEventListener('pointerdown', closeOutside)
-    return () => document.removeEventListener('pointerdown', closeOutside)
-  }, [objectiveExpanded])
+  const sceneName = title.replace(/^Глава\s+\d+\s*[·:–—-]\s*/iu, '').trim() || location
   return (
     <div className={`scene-header ${scenicBackdrop ? 'has-illustration' : ''}`}>
       {scenicBackdrop && <span key={`${illustrationKey}:${illustration.id}`} className="scene-illustration" aria-hidden="true">
@@ -438,28 +434,8 @@ function SceneHeader({ title, location, objective, turn, chapter, illustration, 
           onError={() => setLoadedLocationArt('')}
         />}
       </span>}
-      {/* Подписи у иллюстрации нет: она печатала ровно то же `location`, что
-          строкой ниже стоит в `.scene-title`. Скринридер читал название места
-          дважды подряд, а глазами оно и так видно рядом — вторая копия ничего
-          не добавляла ни тем, ни другим. */}
-      {/* `turn` — номер сцены, а не ход отряда: он растёт только при переходе
-          Директора. Подпись «ХОД» читалась как замерший счётчик действий. */}
-      {/* Карточка места в сценарии сама называет свою главу («Глава 1 · Пепельная
-          застава», «Линия Древа · …»), а счётчик глав вечерней арки при этом
-          живёт отдельно: над «Главой 1» стояло «Глава 2». Тогда номер арки не
-          печатается. */}
-      <div className="scene-title"><span>{sceneChapter(title, chapter).inTitle ? '' : `Глава ${chapter} ◆ `}Сцена {turn} ◆ {location}</span><h1>{title}</h1><p><Target size={13} />{location}</p></div>
-      {/* Время суток и погода стоят рядом с названием места: это часть ответа
-          на вопрос «где мы», а не отдельная панель. */}
-      <SceneWeather weather={weather} />
-      {/* Цель не помещается в строку заголовка и обрезается многоточием, а
-          читать её игроку надо: замерено — из 571 px текста видно 311. Полная
-          формулировка уходит в подсказку, иначе цель просто теряется. */}
-      <button ref={objectiveRef} type="button" className={`objective ${objectiveExpanded ? 'expanded' : ''}`} title={objective} aria-expanded={objectiveExpanded} onClick={() => setObjectiveExpanded((value) => !value)}><small>Цель сцены</small><strong>{objective}</strong></button>
-      {/* Под целью — режим сцены рядом с погодой, как в макете стола: погода
-          сама стоит выше, а чип режима говорит, свободная ли сцена. */}
-      <span className={`scene-mode-chip ${combat ? 'fight' : ''}`}>{combat ? 'Бой' : 'Свободная сцена'}</span>
-      {children}
+      <div className="scene-title"><h1>{sceneName}</h1></div>
+      {worldEntry}
       {/* Розыск игрок видит миром, а не индикатором: в шапке стоит одна примета,
           остальные — в подсказке. Цифры ступени в проекции нет, и выводить её
           из числа строк клиенту нечем и незачем. */}
@@ -480,7 +456,7 @@ function ProposalQuestion({ busy, answer, onAsk }: { busy: boolean; answer: stri
     else setError(outcome.error)
   }}>
     <label>Уточнить перед действием<input value={question} onChange={(event) => setQuestion(event.target.value)} disabled={busy} placeholder="Например: что произойдёт при неудаче?" /></label>
-    <button type="submit" disabled={busy || !question.trim()}>Спросить ведущего</button>
+    <button className="game-action is-primary is-compact" type="submit" disabled={busy || !question.trim()}>Спросить ведущего</button>
     {(error || answer) && <p role="status">{error || answer}</p>}
   </form>
 }
@@ -490,14 +466,21 @@ function DiceCheckCard({ check, onRoll, onCancel, busy = false, children }: { ch
   const resolving = check.status === 'resolving'
   // До ответа сервера карточка не показывает выдуманное число: результат
   // принадлежит только `check.result`, а промежуточное вращение живёт в сцене.
-  const shownValue = check.result?.value ?? '?'
+  const die = useRef<HTMLCanvasElement>(null)
+  const shownValue = check.result?.value
+  const needed = check.difficulty - check.modifier
+  useEffect(() => {
+    const ctx = die.current?.getContext('2d')
+    if (!ctx) return
+    ctx.clearRect(0, 0, 400, 400)
+    drawDie(ctx, dieMesh(20), 0, shownValue ?? null, 20, 200, 178)
+  }, [shownValue])
   const swing = check.advantage && !check.disadvantage ? 'преимущество' : check.disadvantage && !check.advantage ? 'помеха' : null
   return (
-    <div className={`dice-check ${check.proposal ? 'has-proposal' : ''} ${rolling ? 'rolling' : ''} ${resolving ? 'resolving' : ''}`}>
+    <div className={`dice-check moment-check ${check.proposal ? 'has-proposal' : ''} ${rolling ? 'rolling' : ''} ${resolving ? 'resolving' : ''}`}>
       <div className="dice-copy">
         <span>{check.proposal ? 'Предложение ведущего · временное правило' : 'Требуется проверка'}</span>
         <strong>{check.label}</strong>
-        <small>Сложность {check.difficulty} · модификатор {check.modifier >= 0 ? '+' : ''}{check.modifier}{swing ? ` · ${swing}` : ''}</small>
       </div>
       {check.proposal && <div className="improvisation-proposal">
         <strong>{check.proposal.summary}</strong>
@@ -513,10 +496,12 @@ function DiceCheckCard({ check, onRoll, onCancel, busy = false, children }: { ch
         <span className="dice-arch-dc"><small>Сложность</small><b>{check.difficulty}</b></span>
         <span className="dice-arch-rule" aria-hidden="true"><i /></span>
         <button className="d20-button" onClick={onRoll} disabled={busy || check.status !== 'ready'} aria-label={`${check.result ? 'Повторить отправку результата' : check.proposal ? 'Подтвердить и бросить d20' : 'Бросить d20'}: ${check.label}`}>
-          <i><b>{shownValue}</b><small>d20</small></i>
-          <span>{rolling ? 'Кость катится…' : resolving ? `${check.result?.value} ${check.modifier >= 0 ? '+' : '−'} ${Math.abs(check.modifier)} = ${check.result?.total}` : check.result ? 'Повторить отправку результата' : check.proposal ? 'Подтвердить и бросить' : 'Бросить кубик'}</span>
+          <span className="moment-die" aria-hidden="true"><canvas ref={die} width={400} height={400} />
+            {shownValue == null && <b>?</b>}</span>
+          <span>{rolling ? 'Кость катится…' : resolving ? (check.result ? `${check.result.value} ${check.modifier >= 0 ? '+' : '−'} ${Math.abs(check.modifier)} = ${check.result.total}` : 'Подводим итог…') : check.result ? 'Повторить отправку результата' : check.proposal ? 'Подтвердить и бросить' : 'Бросить к20'}</span>
         </button>
         <span className="dice-arch-terms">
+          {!check.result && needed >= 1 && needed <= 20 && <span className="dice-term"><b>{needed}{needed < 20 && '+'}</b><small>нужно на к20</small></span>}
           <span className="dice-term" title="Модификатор проверки, рассчитанный сервером"><b>{check.modifier >= 0 ? '+' : '−'}{Math.abs(check.modifier)}</b><small>модификатор</small></span>
           {swing && <span className={`dice-term swing ${check.advantage ? 'advantage' : 'disadvantage'}`} title={check.advantage ? 'Бросаются две кости, берётся большая' : 'Бросаются две кости, берётся меньшая'}><b>{check.advantage ? '2к20↑' : '2к20↓'}</b><small>{swing}</small></span>}
         </span>
@@ -525,10 +510,10 @@ function DiceCheckCard({ check, onRoll, onCancel, busy = false, children }: { ch
           <small>{check.result.value} {check.modifier >= 0 ? '+' : '−'} {Math.abs(check.modifier)} = {check.result.total}{typeof check.result.difficulty === 'number' ? ` против ${check.result.difficulty}` : ''}</small>
         </span>}
       </div>
-      <p>{resolving ? 'Рассказчик учитывает результат и продолжает сцену…' : check.proposal ? 'До подтверждения ход и ресурсы не расходуются. Можно отказаться и описать другой способ.' : 'Нажмите на кость — что выпадет, то и будет.'}</p>
+      <p>{resolving ? 'Рассказчик учитывает результат и продолжает сцену…' : check.result ? 'Повторная отправка сохранит выпавший результат.' : check.proposal ? 'До подтверждения ход и ресурсы не расходуются. Можно отказаться и описать другой способ.' : 'Нажмите на кость, чтобы пройти проверку.'}</p>
       <div className="dice-check__footer">
         {children}
-        <button className="cancel-check cancel-check--dismiss" onClick={onCancel} disabled={busy || check.status === 'rolling' || (Boolean(check.proposal) && check.status === 'resolving')}>{check.result ? 'Закрыть проверку' : 'Отказаться от действия'}</button>
+        <button className="cancel-check cancel-check--dismiss game-action is-compact" onClick={onCancel} disabled={busy || check.status === 'rolling' || (Boolean(check.proposal) && check.status === 'resolving')}>{check.result ? 'Закрыть проверку' : 'Отказаться от действия'}</button>
       </div>
     </div>
   )
@@ -539,7 +524,18 @@ function DiceCheckCard({ check, onRoll, onCancel, busy = false, children }: { ch
  * кнопки-иконки. Счётчики действия, бонусного действия, реакции и ячеек
  * заклинаний живут рядом в `DungeonMap` и читают ту же серверную проекцию.
  */
-function PlayerHud({ player, hazards = [], combatActive = false, status, onCharacter, onInventory }: { player: Player; hazards?: Array<{ id: string; label?: string; severity?: string; description?: string }>; combatActive?: boolean; status?: HeroStatus; onCharacter: () => void; onInventory: () => void }) {
+function hudHint(heading: string, body: string) {
+  return { tabIndex: 0, 'data-hud-tip': heading, 'data-hud-body': body, 'aria-label': `${heading}. ${body}` }
+}
+
+const hudUnits = hudMeasurements(true)
+
+function PlayerHud({ player, progression, hazards = [], combatActive = false, status, readied, onCharacter, onInventory }: { player: Player; progression?: GameMechanics['progression']; hazards?: Array<{ id: string; label?: string; severity?: string; description?: string }>; combatActive?: boolean; status?: HeroStatus; readied?: string; onCharacter: () => void; onInventory: () => void }) {
+  const hud = useRef<HTMLElement>(null)
+  const { measure, describe } = hudUnits
+  const speedLabel = hudUnits.distance(player.speed)
+  const tip = useTileTooltip(hud, player.id)
+  const progress = heroExperience(player, progression)
   const hazardLabel = hazards.map((hazard) => hazard.label || hazard.id).join(', ')
   const hp = Math.max(0, Number(player.hp) || 0)
   const maxHp = Math.max(1, Number(player.maxHp) || 1)
@@ -558,34 +554,34 @@ function PlayerHud({ player, hazards = [], combatActive = false, status, onChara
   const damagePercent = Math.round((1 - Math.max(0, Math.min(1, hp / maxHp))) * 100)
   const equippedWeapons = (player.inventory ?? []).filter((item) => item.equipped && item.type === 'weapon').slice(0, 2)
   return (
-    <aside className="player-hud" aria-label={`${player.character}: здоровье ${hp} из ${maxHp}, класс доспеха ${player.armor}, скорость ${player.speed} футов`}>
+    <aside ref={hud} className="player-hud" aria-label={`${player.character}: здоровье ${hp} из ${maxHp}, класс доспеха ${player.armor}, скорость ${speedLabel}`}>
       <div className="hud-identity">
         {/* Портрет как в BG3: полученный урон заливает его снизу, ОЗ — полосой
             внутри круга. КД и уровень вынесены в строку характеристик: значки
             поверх портрета наезжали на ОЗ. */}
-        <span className="hud-portrait-frame">
-          <span className={`hud-portrait${hp <= 0 ? ' down' : ''}`} data-face={heroFaceMode(player)} style={heroFaceStyle(player)}>{!hasHeroPortrait(player) && <HeroFaceInitials hero={player} />}</span>
+        <span className="hud-portrait-frame" {...hudHint(player.character, `${roleLine}. Здоровье ${hp} из ${maxHp}${temporaryHp ? `, временные хиты ${temporaryHp}` : ''}. ${progress.details}`)}>
+          <GameHeroPortrait player={player} className={`hud-portrait${hp <= 0 ? ' down' : ''}`} />
           <span className="hud-portrait-damage" style={{ height: `${damagePercent}%` }} aria-hidden="true" />
           <span className={`hud-portrait-hp${hp <= 0 ? ' down' : ''}`} aria-hidden="true">{hp <= 0 ? 'без сознания' : `${hp}${temporaryHp > 0 ? ` +${temporaryHp}` : ''} / ${maxHp}`}</span>
         </span>
-        <span><strong title={player.character}>{player.character}</strong><small title={roleLine}>{roleLine}</small></span>
+        <span><strong title={player.character}>{player.character}</strong><small {...hudHint(roleLine, progress.details)}>{roleLine}</small></span>
       </div>
       <dl className="hud-stats" aria-label="Характеристики героя">
-        <div title={`Класс доспеха ${player.armor}`}><dt>КД</dt><dd>{player.armor}</dd></div>
-        {initiative != null && <div title="Инициатива: прибавка к броску очерёдности"><dt>Иниц.</dt><dd>{signedNumber(initiative)}</dd></div>}
-        <div title={`Скорость ${player.speed} футов`}><dt>Скор.</dt><dd>{player.speed}</dd></div>
+        <div {...hudHint(`Класс доспеха · ${player.armor}`, 'Чтобы попасть по герою, противнику нужно получить в броске атаки не меньше этого значения.')}><dt>КД</dt><dd>{player.armor}</dd></div>
+        {initiative != null && <div {...hudHint(`Инициатива · ${signedNumber(initiative)}`, 'Эта поправка к броску к20 определяет очерёдность ходов в начале боя.')}><dt>Иниц.</dt><dd>{signedNumber(initiative)}</dd></div>}
+        <div {...hudHint(`Скорость · ${speedLabel}`, 'Столько герой может пройти за ход по обычной местности без рывка.')}><dt>Скор. м</dt><dd>{measure(player.speed)}</dd></div>
         {/* Заклинателю — СЛ и бонус атаки из проекции (та же функция, что у
             CastSpell); остальным — пассивная внимательность. */}
         {spellcaster
           ? <>
-              <div title="Сложность спасброска от заклинаний героя"><dt>СЛ</dt><dd>{spellcaster.save_dc}</dd></div>
-              <div title="Бонус атаки заклинанием"><dt>Атака</dt><dd>{signedNumber(spellcaster.attack_bonus)}</dd></div>
+              <div {...hudHint(`Сложность спасброска · ${spellcaster.save_dc}`, 'Чтобы успешно защититься от заклинания героя, цели нужно набрать не меньше этого значения в спасброске.')}><dt>СЛ</dt><dd>{spellcaster.save_dc}</dd></div>
+              <div {...hudHint(`Атака заклинанием · ${signedNumber(spellcaster.attack_bonus)}`, 'Эта поправка добавляется к броску к20, когда заклинание требует броска атаки.')}><dt>Атака</dt><dd>{signedNumber(spellcaster.attack_bonus)}</dd></div>
             </>
-          : passivePerception != null && <div title="Пассивная внимательность: что герой замечает, не тратя действий"><dt>Вним.</dt><dd>{passivePerception}</dd></div>}
+          : passivePerception != null && <div {...hudHint(`Пассивная внимательность · ${passivePerception}`, 'Помогает заметить скрытого противника или важную деталь без отдельного броска.')}><dt>Вним.</dt><dd>{passivePerception}</dd></div>}
       </dl>
       {/* Что герой держит в руках — из серверного инвентаря, без своей логики. */}
       {equippedWeapons.length > 0 && <div className="hud-weapons" role="group" aria-label="Оружие в руках">
-        {equippedWeapons.map((item) => <span key={item.id} className="hud-weapon" title={`${item.name}${item.combat?.damage ? ` · ${item.combat.damage}` : ''}`}><CombatIcon id={item.id} kind="weapon" hint={`${item.name} ${item.combat?.kind ?? ''} ${item.combat?.damageType ?? ''}`} size={28} compact /><span>{item.name}</span></span>)}
+        {equippedWeapons.map((item) => <span key={item.id} className="hud-weapon" {...hudHint(item.name, describe(hudWeaponHint(item)))}><CombatIcon id={item.id} kind="weapon" hint={`${item.name} ${item.combat?.kind ?? ''} ${item.combat?.damageType ?? ''}`} size={28} compact /><span>{item.name}</span></span>)}
       </div>}
       {/* Полоса здоровья с хвостом временных хитов: они уходят первыми и
           не лечатся, поэтому цвет у них свой (`--bonus`), а не продолжение красного. */}
@@ -597,19 +593,24 @@ function PlayerHud({ player, hazards = [], combatActive = false, status, onChara
         </span>
       </div>
       <div className="hud-vitals">
-        {!combatActive && <span title="Скорость" aria-label={`Скорость ${player.speed} футов`}><Footprints size={14} /><b>{player.speed}</b><small>фт</small></span>}
+        {progress.xp && <div className="hud-experience" {...hudHint(`Уровень ${player.level}`, progress.details)}>
+          <div>{progress.xp}</div>{progress.next}
+        </div>}
+        {!combatActive && <span title="Скорость" aria-label={`Скорость ${speedLabel}`}><Footprints size={14} /><b>{measure(player.speed)}</b><small>м</small></span>}
         {hazards.length > 0 && <em className="hud-hazard" title={`Активная опасность: ${hazardLabel}`}><Flame size={13} />{hazardLabel}</em>}
       </div>
       <div className="hud-actions">
-        <button onClick={onCharacter} title="Лист героя" aria-label="Лист героя"><BookOpen size={15} /><span className="hud-action-label">Лист героя</span></button>
-        <button onClick={onInventory} title={`Инвентарь · ${player.inventory.length}`} aria-label={`Инвентарь, предметов: ${player.inventory.length}`}><BackpackIcon /><span className="hud-action-label">Вещи</span><b>{player.inventory.length}</b></button>
+        <button onClick={onCharacter} data-hud-tip="Лист героя" data-hud-body="Характеристики, история и развитие персонажа." aria-label="Лист героя"><BookOpen size={15} /><span className="hud-action-label">Лист героя</span></button>
+        <button onClick={onInventory} {...hudHint(`Инвентарь · ${player.inventory.length}`, 'Посмотрите всё снаряжение героя, наденьте вещи или используйте предметы.')}><BackpackIcon /><span className="hud-action-label">Вещи</span><b>{player.inventory.length}</b></button>
       </div>
+      <TileTooltip tip={tip} />
       {/* Вторая строка — словами, потому что по ним принимают решения: держать
           ли концентрацию под ударом, чем лечить отравление. Рисуется только
           когда есть что сказать; пустой строки у здорового героя нет. */}
-      {status && (status.concentration || status.conditions.length > 0) && <div className="hud-status" role="group" aria-label="Состояния героя">
-        {status.concentration && <span className="hud-chip concentration" title={`Концентрация: ${status.concentration}. Урон требует спасброска Телосложения, иначе заклинание спадёт`}><b>К</b>{status.concentration}</span>}
-        {status.conditions.map((condition) => <span key={condition.instanceKey} className={`hud-chip ${condition.status}`} title={`${condition.statusLabel}. ${condition.explanation}${condition.duration ? ` Длительность: ${condition.duration}` : ''}`}>{condition.label}{condition.duration && <small>· {condition.duration}</small>}</span>)}
+      {status && (readied || status.concentration || status.conditions.length > 0) && <div className="hud-status" role="group" aria-label="Состояния героя">
+        {readied && <span className="hud-chip marker" {...hudHint('Действие подготовлено', readied)}>Подготовлено</span>}
+        {status.concentration && <span className="hud-chip concentration" {...hudHint(`Концентрация · ${status.concentration}`, 'При получении урона нужен спасбросок Телосложения, иначе заклинание спадёт.')}><b>К</b>{status.concentration}</span>}
+        {status.conditions.map((condition) => <span key={condition.instanceKey} className={`hud-chip ${condition.status}`} {...hudHint(condition.label, `${condition.statusLabel}. ${condition.explanation}${condition.duration ? ` Длительность: ${condition.duration}` : ''}`)}>{condition.label}{condition.duration && <small>· {condition.duration}</small>}</span>)}
       </div>}
     </aside>
   )
@@ -621,13 +622,14 @@ function InviteModal({ code, onClose }: { code: string; onClose: () => void }) {
   const [error, setError] = useState('')
   // Ссылка остаётся на экране: буфер обмена есть не везде. По http с адреса
   // сети `navigator.clipboard` нет вовсе, и прежде кнопка писала «Скопировано»,
-  // ничего не скопировав, а созданная одноразовая ссылка терялась.
+  // ничего не скопировав, а созданная ссылка терялась.
   const [token, setToken] = useState('')
-  // С локального адреса ссылка друзьям не годится: нужен адрес туннеля.
+  // Другой браузер на том же компьютере открывает текущий адрес игры.
   const local = isLocalHost(location.hostname)
+  const [external, setExternal] = useState(false)
   const [publicAddress, setPublicAddress] = useState(() => window.localStorage.getItem(PUBLIC_ORIGIN_KEY) ?? '')
-  const publicOrigin = local ? publicOriginFrom(publicAddress) : null
-  const linkFor = (value: string) => value ? inviteLink(publicOrigin ?? location.origin, code, value) : ''
+  const publicOrigin = local && external ? publicOriginFrom(publicAddress) : null
+  const linkFor = (value: string) => value && (!external || publicOrigin) ? inviteLink(publicOrigin ?? location.origin, code, value) : ''
   const link = linkFor(token)
   const linkRef = useRef<HTMLInputElement>(null)
   useDialogEscape(onClose)
@@ -683,32 +685,40 @@ function InviteModal({ code, onClose }: { code: string; onClose: () => void }) {
         <div className="modal-icon"><Users size={23} /></div>
         <span className="eyebrow">ПРИГЛАШЕНИЕ В ОТРЯД</span>
         <h2 id="invite-modal-title">Соберите героев</h2>
-        <p>Создайте одноразовую ссылку. Она закрепляет за новым игроком одного свободного героя и действует семь дней.</p>
-        <div className="invite-code"><span>{code}</span><button onClick={copy} disabled={busy}><Copy size={16} />{busy ? 'Создаём…' : copied ? 'Скопировано' : link ? 'Копировать' : 'Создать и скопировать'}</button></div>
-        {local && <label className="invite-public">
-          <span>Адрес игры для друзей</span>
-          <input value={publicAddress} onChange={(event) => { setPublicAddress(event.target.value); setCopied(false) }} placeholder="например, https://ваш-адрес.pinggy.link" aria-label="Адрес игры для друзей" spellCheck={false} />
-          <small className={publicOrigin ? '' : 'warn'}>{publicOrigin
-            ? `Ссылка поведёт на ${publicOrigin}.`
-            : publicAddress.trim()
-              ? 'Это не похоже на внешний адрес: нужен адрес туннеля, например https://….pinggy.link.'
-              : `Вы открыли игру по адресу ${location.host} — он работает только на этом компьютере или в вашей сети. Вставьте сюда внешний адрес игры (его показывает STATUS_DND.cmd), иначе друзья по ссылке не войдут.`}</small>
-        </label>}
+        <p>{isLoopback(location.hostname) && !external ? 'Откройте ссылку в другом браузере на этом компьютере. Другу достаточно ввести никнейм.' : 'Поделитесь ссылкой с друзьями. Каждый новый игрок вводит никнейм и занимает свободное место.'}</p>
+        <div className="invite-code"><span>{code}</span><button className="game-action is-primary is-compact" onClick={copy} disabled={busy || (external && !publicOrigin)}><Copy size={16} />{busy ? 'Создаём…' : copied ? 'Скопировано' : link ? 'Копировать' : 'Создать и скопировать'}</button></div>
+        {local && <details className="invite-address" onToggle={(event) => {
+          setExternal(event.currentTarget.open)
+          setCopied(false)
+          setError('')
+        }}>
+          <summary>Указать другой адрес игры</summary>
+          <label className="invite-public">
+            <span>Адрес игры для друзей</span>
+            <input value={publicAddress} onChange={(event) => { setPublicAddress(event.target.value); setCopied(false) }} placeholder="https://game.example.org" aria-label="Адрес игры для друзей" spellCheck={false} />
+            <small className={publicOrigin ? '' : 'warn'}>{publicOrigin
+              ? `Ссылка поведёт на ${publicOrigin}.`
+              : 'Введите внешний адрес игры или сверните этот раздел для входа по текущему адресу игры.'}</small>
+          </label>
+        </details>}
         {link && <input ref={linkRef} className="invite-link" readOnly value={link} aria-label="Ссылка-приглашение" onFocus={(event) => event.currentTarget.select()} />}
         {error && <p className="error-text">{error}</p>}
-        <small className="modal-note">Секрет приглашения передаётся во фрагменте ссылки и удаляется из адреса после входа.</small>
+        <small className="modal-note">Ссылка действует семь дней, пока в отряде есть свободные места.</small>
       </div>
     </div>
   )
 }
 
 function ReactionPrompt({ actorName, sourceName, window, clock, busy, beneficiaries, slotLevels = [], onChoose, onDecline }: { actorName: string; sourceName: string; window: CombatReactionWindow; clock?: GameState['turn_clock']; busy: boolean; beneficiaries: Array<{ id: string; name: string }>; slotLevels?: number[]; onChoose: (actionId: string, beneficiaryId?: string, slotLevel?: number) => void; onDecline: () => void }) {
+  const falling = window.trigger === 'fall'
+  const readied = window.trigger === 'readied'
   const hit = ['attack-hit', 'spell-attack-hit'].includes(window.trigger)
   const protectiveAttack = ['attack-shield-choice', 'attack-protective-choice'].includes(window.trigger)
   const cuttingWords = window.trigger === 'attack-cutting-words-choice'
   const protection = window.trigger === 'attack-protection-choice'
   const magicMissile = ['magic-missile-targeted', 'magic-missile-shield-choice'].includes(window.trigger)
-  const opportunity = window.trigger === 'enemy-left-reach'
+  const enteringReach = window.trigger === 'enemy-entered-reach'
+  const opportunity = enteringReach || window.trigger === 'enemy-left-reach'
   const spellCast = window.trigger === 'spell-cast'
   const failedSave = window.trigger === 'failed-saving-throw'
   const savingThrowBonus = window.trigger === 'saving-throw-bonus-choice'
@@ -730,26 +740,34 @@ function ReactionPrompt({ actorName, sourceName, window, clock, busy, beneficiar
      сервер сам отказывается от реакции. */
   const reactionClock = clock && clock.reaction_window_id === window.id ? clock : null
   const boardFrame = useBoardFrame()
-  return <div className="reaction-backdrop hud-react-layer" style={boardFrame ? { left: boardFrame.left, width: boardFrame.width, right: 'auto', bottom: boardFrame.bottom + 12 } : undefined}><section className="reaction-prompt" role="alertdialog" aria-label={savingThrowBonus ? 'Выбор бонуса спасброска' : 'Выбор реакции'}>
+  return <div className="reaction-backdrop hud-react-layer" style={boardFrame ? { left: boardFrame.left, width: boardFrame.width, right: 'auto', bottom: boardFrame.bottom + 12 } : undefined}><section className="reaction-prompt moment-response" role="alertdialog" aria-label={savingThrowBonus ? 'Выбор бонуса спасброска' : 'Выбор реакции'}>
     {reactionClock && <CombatTurnClock clock={reactionClock} actorName={actorName} compact />}
-    <header><div><RefreshCw size={21} /><span><small>{savingThrowBonus ? 'БОНУС СПАСБРОСКА' : failedSave ? 'ПРОВАЛЕННЫЙ СПАСБРОСОК' : 'ПРЕРЫВАЮЩАЯ РЕАКЦИЯ'}</small><strong>{savingThrowBonus ? `${actorName}, добавить бонус?` : failedSave ? `${actorName}, использовать особенность?` : `${actorName}, реагировать?`}</strong></span></div><em>{savingThrowBonus ? 'Сопротивление' : failedSave ? 'Спасбросок' : elementalDamage ? elementalDamageLabel || 'Стихийный урон' : spellCast || magicMissile ? 'Заклинание' : opportunity ? 'Движение' : protection ? 'До броска' : cuttingWords ? 'Бросок атаки' : hit || protectiveAttack ? 'Попадание' : 'Промах'}</em></header>
-    <p>{savingThrowBonus ? savingThrowBonusText : failedSave ? failedSaveText : elementalDamage ? `${actorName} может защититься от стихийного урона. Последствия будут определены после выбора реакции.` : magicMissile ? `${sourceName} направляет «Волшебную стрелу» на героя. Щит может полностью остановить её урон.` : protectiveAttack ? `${sourceName} попадает по герою. Можно защититься до применения урона.` : cuttingWords ? `${sourceName} бросает атаку по союзнику: ${window.trigger_roll?.total ?? '—'} против КД ${window.trigger_roll?.armor_class ?? '—'}. Острое словцо вычтет кость Вдохновения — удар может сорваться.` : protection ? `${sourceName} атакует союзника рядом с ${actorName}. «Оборона» щитом наложит помеху на бросок.` : spellCast ? `${sourceName} начинает накладывать «${window.pending_spell?.name ?? 'заклинание'}»${window.pending_spell?.slot_level ? ` ячейкой ${window.pending_spell.slot_level} уровня` : ''}.` : opportunity ? `${sourceName} покидает досягаемость героя.` : hit ? `${sourceName} попадает по герою${window.damage?.applied_amount ? ` и наносит ${window.damage.applied_amount} урона` : ''}.` : `${sourceName} промахивается в ближнем бою.`} {savingThrowBonus ? 'Выберите, использовать ли бонус сейчас.' : failedSave ? 'Выберите «Несгибаемый» или оставьте исходный провал.' : 'Выберите одну доступную реакцию или продолжите бой без неё.'}</p>
+    <header><div><RefreshCw size={21} /><span><small>{savingThrowBonus ? 'БОНУС СПАСБРОСКА' : failedSave ? 'ПРОВАЛЕННЫЙ СПАСБРОСОК' : 'ПРЕРЫВАЮЩАЯ РЕАКЦИЯ'}</small><strong>{savingThrowBonus ? `${actorName}, добавить бонус?` : failedSave ? `${actorName}, использовать особенность?` : `${actorName}, реагировать?`}</strong></span></div><em>{falling ? 'Падение' : readied ? 'Подготовка' : savingThrowBonus ? 'Сопротивление' : failedSave ? 'Спасбросок' : elementalDamage ? elementalDamageLabel || 'Стихийный урон' : spellCast || magicMissile ? 'Заклинание' : opportunity ? 'Движение' : protection ? 'До броска' : cuttingWords ? 'Бросок атаки' : hit || protectiveAttack ? 'Попадание' : 'Промах'}</em></header>
+    <p>{falling ? `${sourceName} падает. Потратьте реакцию и ячейку, чтобы смягчить приземление и избежать урона.` : readied ? `${sourceName} выполняет условие подготовки. Ответ стоит одну реакцию.` : savingThrowBonus ? savingThrowBonusText : failedSave ? failedSaveText : elementalDamage ? `${actorName} может защититься от стихийного урона. Последствия будут определены после выбора реакции.` : magicMissile ? `${sourceName} направляет «Волшебную стрелу» на героя. Щит может полностью остановить её урон.` : protectiveAttack ? `${sourceName} попадает по герою. Можно защититься до применения урона.` : cuttingWords ? `${sourceName} бросает атаку по союзнику: ${window.trigger_roll?.total ?? '—'} против КД ${window.trigger_roll?.armor_class ?? '—'}. Острое словцо вычтет кость Вдохновения — удар может сорваться.` : protection ? `${sourceName} атакует союзника рядом с ${actorName}. «Защита» щитом наложит помеху на бросок.` : spellCast ? `${sourceName} начинает накладывать «${window.pending_spell?.name ?? 'заклинание'}»${window.pending_spell?.slot_level ? ` ячейкой ${window.pending_spell.slot_level} уровня` : ''}.` : enteringReach ? `${sourceName} входит в досягаемость древкового оружия. Можно потратить реакцию на провоцированную атаку.` : opportunity ? `${sourceName} покидает досягаемость героя.` : hit ? `${sourceName} попадает по герою${window.damage?.applied_amount ? ` и наносит ${window.damage.applied_amount} урона` : ''}.` : `${sourceName} промахивается в ближнем бою.`} {savingThrowBonus ? 'Выберите, использовать ли бонус сейчас.' : failedSave ? 'Выберите «Несгибаемый» или оставьте исходный провал.' : 'Выберите одну доступную реакцию или продолжите бой без неё.'}</p>
     {needsBeneficiary && <label className="reaction-beneficiary"><span>Преимущество получит</span><select value={beneficiaryId} disabled={busy} onChange={(event) => setBeneficiaryId(event.target.value)}>{beneficiaries.map((beneficiary) => <option key={beneficiary.id} value={beneficiary.id}>{beneficiary.name}</option>)}</select></label>}
+    {(hit || protectiveAttack) && window.trigger_roll?.total != null && window.trigger_roll.armor_class != null && <div className="moment-comparison">
+      <span>Атака <b>{window.trigger_roll.total}</b></span>
+      <span>Класс доспеха <b>{window.trigger_roll.armor_class}</b></span>
+    </div>}
     <div className="reaction-options">{window.action_options.map((option) => {
       const slotChoices = reactionSlotChoices(option, slotLevels)
       const chosenSlot = chosenSlots[option.id] ?? option.slot_level
       return <div key={option.id} className="reaction-option">
-        <button disabled={busy || (option.requires_beneficiary && !beneficiaryId)} onClick={() => onChoose(option.id, option.requires_beneficiary ? beneficiaryId : undefined, slotChoices.length > 1 && chosenSlot !== option.slot_level ? chosenSlot : undefined)}><i><CombatIcon id={option.id} kind={option.id.startsWith('cast:') ? 'spell' : 'reaction'} hint={`${option.name} ${option.description}`} size={35} /></i><span><strong>{option.name}</strong><small>{option.description}</small></span>{option.resource && <em>{option.cost ?? 1}</em>}</button>
+        <button disabled={busy || (option.requires_beneficiary && !beneficiaryId)} onClick={() => onChoose(option.id, option.requires_beneficiary ? beneficiaryId : undefined, slotChoices.length > 1 && chosenSlot !== option.slot_level ? chosenSlot : undefined)}><i>{option.id.startsWith('cast:')
+          ? <RibbonGlyph id={option.id} kind="spell" hint={option.name} size={35} />
+          : <CombatIcon id={option.id} kind="reaction" hint={option.name + ' ' + option.description} size={35} />}</i><span><strong>{option.name}</strong><small>{option.description}</small></span>{option.resource && <em>{option.cost ?? 1}</em>}</button>
+        {slotChoices.length === 1 && <span className="reaction-slot">{slotChoices[0]}-й круг</span>}
         {slotChoices.length > 1 && <label className="reaction-slot"><span>Ячейка</span><select value={chosenSlot} disabled={busy} onChange={(event) => setChosenSlots((current) => ({ ...current, [option.id]: Number(event.target.value) }))}>{slotChoices.map((level) => <option key={level} value={level}>{level}-й круг</option>)}</select></label>}
       </div>
     })}</div>
-    {!savingThrowBonus && <footer><button disabled={busy} onClick={onDecline}>{busy ? 'Применяем…' : failedSave ? 'Оставить провал' : 'Не реагировать'}</button><span>{failedSave ? 'Несгибаемый не расходует реакцию и восстанавливается после продолжительного отдыха.' : 'Реакция восстановится в начале следующего хода героя. Чтобы отвечать без вопроса, выберите режим «Сразу» на панели героя.'}</span></footer>}
+    {!savingThrowBonus && <footer><button className={readied ? "game-action is-compact ready-decline" : "game-action is-compact"} disabled={busy} onClick={onDecline}>{busy ? 'Применяем…' : failedSave ? 'Оставить провал' : readied ? 'Пропустить' : 'Не реагировать'}</button><span>{readied ? 'Если пропустите, реакция сохранится. Расходы на подготовку не вернутся.' : failedSave ? 'Несгибаемый не расходует реакцию и восстанавливается после продолжительного отдыха.' : 'Реакция восстановится в начале следующего хода героя. Чтобы отвечать без вопроса, выберите режим «Сразу» на панели героя.'}</span></footer>}
     {savingThrowBonus && <footer><span>Этот выбор не расходует реакцию.</span></footer>}
   </section></div>
 }
 
-function DeathScreen({ heroes, partyDefeated, busy, error, onResolve, onClose, onContinueToEpilogue }: {
+function DeathScreen({ heroes, fallenNames, partyDefeated, busy, error, onResolve, onClose, onContinueToEpilogue }: {
   heroes: Player[]
+  fallenNames: string[]
   partyDefeated: boolean
   busy: boolean
   error: string | null
@@ -758,85 +776,143 @@ function DeathScreen({ heroes, partyDefeated, busy, error, onResolve, onClose, o
   onContinueToEpilogue: () => void
 }) {
   const [replacementNames, setReplacementNames] = useState<Record<string, string>>({})
-  const [replacementOpen, setReplacementOpen] = useState<Record<string, boolean>>({})
-  const [localError, setLocalError] = useState<string | null>(null)
-  const dialog = useRef<HTMLDialogElement>(null)
+  const [replacing, setReplacing] = useState<string | null>(null)
+  const [invalid, setInvalid] = useState(false)
+  const active = heroes.find(hero => hero.id === replacing)
+  const cancel = () => {
+    if (partyDefeated) return
+    setInvalid(false)
+    if (active) setReplacing(null)
+    else onClose()
+  }
+  const name = active ? replacementNames[active.id] ?? '' : ''
+  return <FateDialog scene="fallen" title={partyDefeated ? 'История завершена' : 'Судьба погибшего героя'} onCancel={cancel}>
+    {partyDefeated ? <>
+      <h1>Отряд погиб</h1>
+      <p>Погибли — {fallenNames.join(', ')}. В живых не осталось ни одного героя. История завершена.</p>
+      <footer><button className="game-action is-primary" onClick={onContinueToEpilogue}><BookOpen size={16} />К эпилогу</button></footer>
+    </> : active ? <form onSubmit={event => {
+      event.preventDefault()
+      if (busy) return
+      if (name.trim().length < 2) { setInvalid(true); return }
+      onResolve(active.id, 'replace', name.trim())
+    }}>
+      <h1>Новый герой</h1>
+      <p>Место героя «{active.character}» займёт новый персонаж. После замены откроется его лист.</p>
+      <input autoFocus aria-label="Имя нового героя" aria-invalid={invalid} maxLength={120} disabled={busy}
+        placeholder="Имя нового героя" value={name} onChange={event => {
+          setInvalid(false)
+          setReplacementNames({ ...replacementNames, [active.id]: event.target.value })
+        }} />
+      {invalid && <p role="alert">Введите не меньше двух символов.</p>}
+      <footer>
+        <button className="game-action is-primary" disabled={busy}><Check size={16} />Заменить героя</button>
+        <button type="button" className="game-action" onClick={cancel} disabled={busy}>Отмена</button>
+      </footer>
+    </form> : <>
+      <h1>{heroes.length > 1 ? 'Герои пали' : 'Герой погиб'}</h1>
+      <p>Героя можно вернуть с 1 ОЗ или принять в отряд нового персонажа.</p>
+      {heroes.map(hero => <article className="fate-hero" key={hero.id}>
+        <div className="fallen-hero-portrait" data-face={heroFaceMode(hero)} style={heroFaceStyle(hero)}>
+          {!hasHeroPortrait(hero) && <HeroFaceInitials hero={hero} />}<Skull size={20} />
+        </div>
+        <div><strong>{hero.character}</strong><small>{playerRoleLabel(hero)}</small></div>
+        <button className="game-action is-primary" aria-label={`Воскресить — ${hero.character}`} disabled={busy}
+          onClick={() => onResolve(hero.id, 'resurrect')}><Sparkles size={16} />Воскресить</button>
+        <button className="game-action" aria-label={`Новый герой вместо «${hero.character}»`} disabled={busy}
+          onClick={() => setReplacing(hero.id)}><Users size={16} />Новый герой</button>
+      </article>)}
+      <footer><button className="fate-quiet" onClick={onClose}>Решить позже</button></footer>
+    </>}
+    {error && <p role="alert">{error}</p>}
+  </FateDialog>
+}
+
+function CampaignReader({ children, back }: { children: React.ReactNode; back: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
-    const element = dialog.current!
-    element.showModal()
-    return () => element.close()
+    const dialog = ref.current!
+    dialog.showModal()
+    return () => dialog.close()
   }, [])
-  const close = () => {
-    dialog.current?.close()
-    onClose()
-  }
-
-  const replace = (hero: Player) => {
-    const name = String(replacementNames[hero.id] ?? '').trim()
-    if (name.length < 2) {
-      setLocalError('Укажите имя нового героя.')
-      return
-    }
-    setLocalError(null)
-    onResolve(hero.id, 'replace', name)
-  }
-
-  return <dialog ref={dialog} className={`death-screen-backdrop ${partyDefeated ? 'party-defeated' : ''}`} aria-label={partyDefeated ? 'История завершена' : 'Судьба погибшего героя'} onKeyDown={(event) => event.stopPropagation()} onCancel={(event) => { event.preventDefault(); if (!partyDefeated) close() }}>
-    <section className="death-screen">
-      {!partyDefeated && <button type="button" className="modal-close" aria-label="Закрыть окно судьбы героя" onClick={close}><X size={19} /></button>}
-      <div className="death-emblem"><Skull size={39} /></div>
-      <span className="death-eyebrow">{partyDefeated ? 'КОНЕЦ ИСТОРИИ' : 'СУДЬБА ГЕРОЯ'}</span>
-      <h1>{partyDefeated ? 'Отряд погиб' : heroes.length > 1 ? 'Герои пали' : `${heroes[0]?.character ?? 'Герой'}: путь окончен`}</h1>
-      <p>{partyDefeated
-        ? 'В живых не осталось ни одного героя. Эта история завершена: действия, новые сцены и бои в этом мире больше недоступны.'
-        : 'Погибший герой больше не может действовать. Вы можете воскресить его, создать нового героя или вернуться к сцене.'}</p>
-
-      {!partyDefeated && <div className="fallen-heroes">{heroes.map((hero) => {
-        const replacing = replacementOpen[hero.id] === true
-        return <article key={hero.id} className="fallen-hero-card">
-          <div className="fallen-hero-portrait" data-face={heroFaceMode(hero)} style={heroFaceStyle(hero)}>{!hasHeroPortrait(hero) && <HeroFaceInitials hero={hero} />}<Skull size={22} /></div>
-          <div className="fallen-hero-name"><small>ПОГИБШИЙ ГЕРОЙ</small><strong>{hero.character}</strong><span>{playerRoleLabel(hero)}</span></div>
-          <div className="death-resolution-actions">
-            <button className="resurrect-hero" disabled={busy} onClick={() => { setLocalError(null); onResolve(hero.id, 'resurrect') }}><Sparkles size={17} /><span><strong>Воскресить</strong><small>Вернётся с 1 ОЗ</small></span></button>
-            {!replacing ? <button disabled={busy} onClick={() => setReplacementOpen((current) => ({ ...current, [hero.id]: true }))}><Users size={17} /><span><strong>Новый герой</strong><small>Заменит погибшего и откроет лист</small></span></button> : <div className="replacement-name-field">
-              <input value={replacementNames[hero.id] ?? ''} maxLength={120} autoFocus placeholder="Имя нового героя" onChange={(event) => setReplacementNames((current) => ({ ...current, [hero.id]: event.target.value }))} onKeyDown={(event) => { if (event.key === 'Enter') replace(hero) }} />
-              <button disabled={busy} onClick={() => replace(hero)}><Check size={16} />Принять</button>
-            </div>}
-          </div>
-        </article>
-      })}</div>}
-
-      {(localError || error) && <div className="death-error">{localError || error}</div>}
-      {partyDefeated && <footer><div><button onClick={onContinueToEpilogue}><BookOpen size={16} />К эпилогу</button></div><small>Сначала зафиксирована судьба героев; дальше — итог всей истории.</small></footer>}
-    </section>
+  return <dialog ref={ref} className="fate-view fate-view-ending" aria-label="Завершённая кампания"
+    style={{ flexDirection: 'column', background: 'var(--well)' }}
+    onKeyDown={event => event.stopPropagation()} onCancel={event => { event.preventDefault(); back() }}>
+    <header style={{ display: 'flex', alignItems: 'center', gap: 16, padding: '8px 16px' }}>
+      <button type="button" className="game-action" onClick={back}>К эпилогу</button>
+      <span>Только чтение</span>
+    </header>
+    <Suspense fallback={<p role="status">Открываем карту…</p>}>{children}</Suspense>
   </dialog>
 }
 
-function CampaignConclusionScreen({ status, epilogue, busy, canManage, onArchive, onChooseCampaign }: {
+function CampaignConclusionScreen({ state, players, reader, heroName, mapAvailable, status, epilogue, busy, canManage, error, onArchive, onChooseCampaign }: {
+  state: GameState
+  players: Player[]
+  reader: string
+  heroName: string
+  mapAvailable: boolean
   status: 'completed' | 'failed' | 'archived'
   epilogue?: string | null
   busy: boolean
   canManage: boolean
+  error: string | null
   onArchive: () => void
   onChooseCampaign: () => void
 }) {
+  const [page, setPage] = useState<'ending' | 'archive' | 'chronicle' | 'party' | 'map' | 'journal' | 'tasks' | 'events'>('ending')
+  const chapters = state.adventure?.history ?? []
+  const narration = state.messages.filter(message => message.speaker === 'narrator' && message.text)
+  const canArchive = canManage && status !== 'archived'
+  const back = () => setPage('ending')
   const failed = status === 'failed'
-  return <div className="death-screen-backdrop">
-    <section className="death-screen" role="dialog" aria-modal="true" aria-label="Кампания завершена">
-      <span className="death-eyebrow">{status === 'archived' ? 'АРХИВ КАМПАНИИ' : failed ? 'ПОРАЖЕНИЕ' : 'ЭПИЛОГ'}</span>
-      <h1>{failed ? 'История завершилась поражением' : 'История завершена'}</h1>
+  const openMap = mapAvailable && state.worldMap ? () => setPage('map') : undefined
+  if (page === 'map' && openMap) return <CampaignReader back={back}><WorldMapView state={state} busy /></CampaignReader>
+  if (page === 'journal' || page === 'tasks' || page === 'events') return <CampaignReader back={back}>
+    <JournalView key={reader} state={state} reader={reader} heroName={heroName} readOnly section={page}
+      onSection={setPage} onMap={openMap} onRoom={back} context={null} hints={[]} />
+  </CampaignReader>
+  return <FateDialog scene="ending" title="Кампания завершена" onCancel={back}>
+    {page === 'party' ? <>
+      <h1>Отряд</h1>
+      <div className="fate-reading" tabIndex={0} aria-label="Герои в конце приключения">
+        {players.map(hero => <article key={hero.id}>
+          <h2>{hero.character}</h2>
+          <p>{hero.role} · Уровень {hero.level} · ОЗ {hero.hp} / {hero.maxHp}</p>
+        </article>)}
+      </div>
+      <footer><button className="game-action" onClick={back}>К эпилогу</button></footer>
+    </> : page === 'chronicle' ? <>
+      <h1>Летопись</h1>
+      <div className="fate-reading" tabIndex={0} aria-label="Главы и рассказ">
+        {chapters.map(chapter => <article key={chapter.chapter}><h2>{chapter.title}</h2><p>{chapter.outcome || chapter.location}</p></article>)}
+        {narration.map(message => <p key={message.id}>{message.text}</p>)}
+      </div>
+      <footer><button className="game-action" onClick={back}>К эпилогу</button></footer>
+    </> : page === 'archive' && canArchive ? <>
+      <h1>Перенести в архив?</h1>
+      <p>Сведения об отряде и журнал останутся доступны для чтения.</p>
+      <footer>
+        <button className="game-action is-primary" disabled={busy} onClick={onArchive}>Архивировать</button>
+        <button className="game-action" disabled={busy} onClick={back}>Отмена</button>
+      </footer>
+    </> : <>
+      <h1>{failed ? 'История завершилась поражением' : status === 'archived' ? 'Партия в архиве' : 'Эпилог'}</h1>
       <p>{epilogue || (failed
         ? 'Отряд пал, но его решения и последствия сохранены в летописи кампании.'
         : 'Приключение завершилось, а его события сохранены в летописи кампании.')}</p>
       <footer>
-        <div>
-          <button onClick={onChooseCampaign}><BookOpen size={16} />Другие кампании</button>
-          {status !== 'archived' && canManage && <button onClick={onArchive} disabled={busy}>Архивировать</button>}
-        </div>
-        <small>Состояние, карта и журнал доступны для чтения.</small>
+        {(chapters.length > 0 || narration.length > 0) && <button className="game-action is-primary" onClick={() => setPage('chronicle')}><BookOpen size={16} />Читать летопись</button>}
+        <button className="game-action" onClick={() => setPage('journal')}>Журнал</button>
+        {openMap && <button className="game-action" onClick={openMap}>Карта мира</button>}
+        {players.length > 0 && <button className="game-action" onClick={() => setPage('party')}>Отряд</button>}
+        {canArchive && <button className="game-action" disabled={busy} onClick={() => setPage('archive')}>В архив</button>}
+        <button className="fate-quiet" onClick={onChooseCampaign}>Другие кампании</button>
       </footer>
-    </section>
-  </div>
+      <small>Кампания доступна только для чтения.</small>
+    </>}
+    {error && <p role="alert">{error}</p>}
+  </FateDialog>
 }
 
 function ConnectionIndicator({ status }: { status: ConnectionState }) {
@@ -862,6 +938,7 @@ function ConnectionIndicator({ status }: { status: ConnectionState }) {
 
 type PendingCheckDiceScene = {
   key: string
+  modifierSource: string
   label: string
   rolling: boolean
   value: number
@@ -872,7 +949,47 @@ function pendingCheckKey(check: Pick<PendingCheck, 'check_id' | 'playerId' | 'ac
   return check.check_id ?? `${check.playerId}:${check.action}`
 }
 
-function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; onAccountRefresh: () => Promise<Account | null>; onLogout: () => void }) {
+// До первого открытия мастера, редактора 2014 или книги с ограниченным
+// набором заклинаний справочник не нужен. При смене источника старый ответ
+// исключаем уже в рендере, до очистки эффекта. Даже после перехода A → B → A
+// предыдущий запрос A не принадлежит вернувшемуся игроку.
+function useCharacterCatalog(state: GameState, creating: boolean, editing: boolean) {
+  const campaignId = state.sessionCode
+  const rulesetId = state.ruleset_id === 'dnd_5e_2014' ? 'dnd_5e_2014' : 'srd_5_2_1'
+  const policyId = usesServerCatalog(state) ? state.catalog_policy_id : undefined
+  const source = useMemo(() => ({ campaignId, rulesetId, policyId } as const), [campaignId, rulesetId, policyId])
+  const [result, setResult] = useState<{ source: typeof source; catalog?: CharacterCreationCatalog; error?: string } | null>(null)
+  const [requested, setRequested] = useState<typeof source | null>(null)
+  const [attempt, setAttempt] = useState(0)
+  const current = result?.source === source ? result : null
+  const catalog = current?.catalog
+  const error = current?.error
+  const needed = creating || (editing && rulesetId === 'dnd_5e_2014') || requested === source
+  const request = () => {
+    setRequested(source)
+    if (error) setAttempt(previous => previous + 1)
+  }
+  useEffect(() => {
+    setResult(null)
+    setRequested(null)
+  }, [source])
+  useEffect(() => {
+    if (!needed || !source.campaignId || catalog) return
+    const controller = new AbortController()
+    setResult(null)
+    void getCharacterCreationCatalog(source.rulesetId, source.policyId, controller.signal)
+      .then((value) => {
+        if (!controller.signal.aborted) setResult({ source, catalog: value })
+      })
+      .catch((reason) => {
+        if (!controller.signal.aborted) setResult({ source, error: reason instanceof Error ? reason.message : 'Каталог создания героя недоступен' })
+      })
+    return () => controller.abort()
+  }, [attempt, catalog, needed, source])
+  return { catalog, error, request, key: JSON.stringify([campaignId, rulesetId, policyId ?? '']) }
+}
+
+export default function GameApp({ account, friendsMode, onAccountRefresh, onLogout }: { account: Account; friendsMode?: boolean; onAccountRefresh: () => Promise<Account | null>; onLogout: () => void }) {
   // Сервер отозвал живой поток (аудит PR #131, LIVE-01/02): один раз сверяем
   // аккаунт. Завершённый вход вернёт `user: null`, и откроется экран входа.
   const gameSession = useGameSession({
@@ -883,7 +1000,7 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
   const { confirmPendingAction, cancelPendingAction } = gameSession
   const { advanceAdventure, directorBusy } = gameSession
   const { pendingTacticalCommand, retryPendingTacticalCommand } = gameSession
-  const { state, combatVisualBatch, connectionState, tacticalBusy, tacticalError, merchantBusy, merchantError, directorError, merchantView, merchantNarration, clearTacticalError, submitAction, rollPendingCheck, cancelPendingCheck, rollFreeDie, voteAgentInteraction, abstainAgentInteraction, rollAgentInteraction, continueAgentInteraction, startCombat, attackNpc, startRest, spendHitPointDie, completeRest, movePlayer, attackEnemy, throwAreaItem, castSpell, useCombatAction, setSpellBonusPreference, setReactionPreference, changeWeapon, operateDoor, operateSceneObject, captiveAction, lootContainer, beastAction, resolveGuardEncounter, proposeParley, settleParley, openTavernDiceRound, answerTavernDiceRound, leaveTavernDiceRound, orderTavernDrink, sendLetter, receiveNpcBlessing, useLevelTransition, finishMapTurn, resolveHeroDeath, equipItem, useItem, transferItem, chooseDialogueOption, proposeScenarioChoice, resolveNpcPromise, attuneItem, activateItem, importCharacter, applyPilotBuild, advanceRandomHero, levelUpCharacter, switchCampaign, loadMerchant, bargainWithMerchant, buyFromMerchant, sellToMerchant, appraiseWithMerchant, purchaseMerchantService, assembleMerchant, assembleEncounter, moveMerchant, setMerchantAvailability, updatePlayer, updateWorld } = gameSession
+  const { state, combatVisualBatch, connectionState, tacticalBusy, tacticalError, merchantBusy, merchantError, directorError, merchantView, merchantNarration, clearTacticalError, submitAction, rollPendingCheck, cancelPendingCheck, rollFreeDie, voteAgentInteraction, abstainAgentInteraction, rollAgentInteraction, continueAgentInteraction, startCombat, attackNpc, startRest, spendHitPointDie, completeRest, movePlayer, attackEnemy, throwAreaItem, castSpell, useCombatAction, setSpellBonusPreference, setReactionPreference, changeWeapon, operateDoor, operateSceneObject, captiveAction, lootContainer, beastAction, resolveGuardEncounter, proposeParley, settleParley, openTavernDiceRound, answerTavernDiceRound, leaveTavernDiceRound, orderTavernDrink, sendLetter, receiveNpcBlessing, useLevelTransition, finishMapTurn, resolveHeroDeath, equipItem, useItem, scribeScroll, transferItem, chooseDialogueOption, proposeScenarioChoice, resolveNpcPromise, attuneItem, activateItem, importCharacter, applyPilotBuild, advanceRandomHero, levelUpCharacter, switchCampaign, loadMerchant, bargainWithMerchant, buyFromMerchant, sellToMerchant, appraiseWithMerchant, purchaseMerchantService, assembleMerchant, assembleEncounter, moveMerchant, setMerchantAvailability, updatePlayer, updateWorld } = gameSession
   const [checkDiceScene, setCheckDiceScene] = useState<PendingCheckDiceScene | null>(null)
   const checkDiceSceneRef = useRef<PendingCheckDiceScene | null>(null)
   const checkDiceTimerRef = useRef<number | null>(null)
@@ -914,6 +1031,7 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
     const scene: PendingCheckDiceScene = {
       key,
       label: check.label,
+      modifierSource: [check.skill && SKILL_LABELS[check.skill], check.ability && ABILITY_LABELS[check.ability]].filter(Boolean).join(' · ') || check.label,
       rolling: !actualResult,
       value: actualResult?.value ?? check.sides,
       actualResult,
@@ -965,7 +1083,7 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
     const pending = state.pendingCheck
     if (!checkRollBusy && checkDiceSceneRef.current?.rolling && (!pending || (pending.status === 'ready' && !pending.result))) closeCheckDiceScene()
   }, [checkRollBusy, closeCheckDiceScene, state.pendingCheck])
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => window.innerWidth <= 920)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(true)
   const [inviteOpen, setInviteOpen] = useState(false)
   // Половина комнаты на телефоне: карта с панелью хода или хроника с вводом.
   // На широком экране не значит ничего — там обе половины видны сразу.
@@ -985,21 +1103,31 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
   }, [masterMenuOpen])
   const [merchantSelection, setMerchantSelection] = useState<{ id: string; context: string } | null>(null)
   const requestedRoomAtEntry = useRef(new URLSearchParams(window.location.search).get('room')?.toUpperCase() ?? '')
-  const [campaignsOpen, setCampaignsOpen] = useState(() => new URLSearchParams(window.location.search).get('combatLab') !== '1' && shouldAutoOpenCampaignModal({
+  const [titleOpen, setTitleOpen] = useState(() => showTitleMenu(new URL(location.href)))
+  const [labEntry] = useState(() => {
+    const url = new URL(location.href)
+    return {
+      requested: url.searchParams.get('combatLab') === '1' && !url.searchParams.has('room')
+        && !url.hash && (account.role === 'admin' || url.searchParams.get('sandbox') === '1'),
+      roomCode: labRoomCode(url),
+    }
+  })
+  const [startWizard, setStartWizard] = useState(false)
+  const [campaignsOpen, setCampaignsOpen] = useState(() => !titleOpen && !labEntry.requested && shouldAutoOpenCampaignModal({
     heroCount: account.heroIds.length,
     membershipCount: account.campaignMemberships?.length ?? 0,
     requestedRoom: requestedRoomAtEntry.current,
   }))
   const [joinError, setJoinError] = useState<string | null>(null)
-  const [view, setView] = useState<View>(() => new URLSearchParams(window.location.search).get('combatLab') === '1' ? 'combat-lab' : 'room')
+  const [settingsRoom, setSettingsRoom] = useState<string | null>(null)
+  const [requestedView, setView] = useState<View>(() => labEntry.requested ? 'combat-lab' : 'room')
+  const [preferenceSection, setPreferenceSection] = useState<import('./PreferenceNavigation').PreferenceSection>('interface')
   const [aiHealth, setAiHealth] = useState<AiHealth | null>(null)
-  const [characterCreationCatalog, setCharacterCreationCatalog] = useState<CharacterCreationCatalog | null>(null)
-  const [characterCreationError, setCharacterCreationError] = useState('')
   const [campaignAi, setCampaignAi] = useState<CampaignAiSettingsResponse | null>(null)
   const [campaignAiBusy, setCampaignAiBusy] = useState(false)
   const [campaignAiError, setCampaignAiError] = useState('')
   const [editingPlayerId, setEditingPlayerId] = useState<string | null>(null)
-  const [editorInitialTab, setEditorInitialTab] = useState<'sheet' | 'story' | 'advancement'>('sheet')
+  const [editorInitialTab, setEditorInitialTab] = useState<'sheet' | 'story' | 'advancement' | 'preparation' | 'spells'>('sheet')
   const [editorRequestLevelUp, setEditorRequestLevelUp] = useState(false)
   const [creatingPlayerId, setCreatingPlayerId] = useState<string | null>(null)
   // Закрытый мастер не должен открываться заново на том же экране: иначе
@@ -1023,6 +1151,11 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
     levels: Object.fromEntries(state.players.map((player) => [player.id, player.level])),
   })
   const [uiScale, setUiScale] = useState(loadUiScale)
+  const [tableText, setTableText] = useState(loadTableTextScale)
+  function changeTableText(zone: TableTextZone, percent: number) {
+    const value = saveTableTextScale(zone, percent)
+    setTableText((current) => ({ ...current, [zone]: value }))
+  }
   // По умолчанию кубик бросает игрок: автоматика включается осознанно.
   const [autoAttackRoll, setAutoAttackRoll] = useState(() => window.localStorage.getItem('skazanie-auto-attack-roll') === 'true')
   const [scenicBackdrop, setScenicBackdrop] = useState(loadScenicBackdrop)
@@ -1034,14 +1167,12 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
   // Подсказки по умолчанию включены: их и просили ради новичков за столом.
   // Выключенные не доезжают до панели вовсе, а не прячутся стилем.
   const [actionHintsEnabled, setActionHintsEnabled] = useState(() => window.localStorage.getItem(ACTION_HINTS_KEY) !== 'false')
-  const [narrationVoices, setNarrationVoices] = useState<SpeechSynthesisVoice[]>([])
+  const [narrationVoices, setNarrationVoices] = useState<LocalVoice[]>([])
   // Мастер создания мира живёт внутри модального окна кампаний, но звук о нём
   // знать обязан: тема мастерской включается именно там.
   const [worldWizardOpen, setWorldWizardOpen] = useState(false)
-  // Русского голоса нет — озвучки нет вовсе: читать русский текст английским
-  // голосом хуже, чем молчать. Настройка и кнопка в таком случае не рисуются.
-  const narrationVoice = useMemo(() => pickNarrationVoice(narrationVoices), [narrationVoices])
-  const voiceSupported = russianVoiceAvailable(narrationVoices)
+  const narrationVoice = useMemo(() => chosenVoice(narrationVoices, 'narrator'), [narrationVoices])
+  const narration = useVoicePlayback()
   // Подсказки считает сервер и кладёт в проекцию комнаты; клиент только решает,
   // показывать ли их этому игроку.
   const actionHints = actionHintsEnabled ? (state.suggested_actions ?? []) : []
@@ -1099,11 +1230,13 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
   const canManageLifecycle = isAdmin || currentMembership?.role === 'owner'
   const persistentCampaign = state.campaignConcept?.campaign_mode === 'persistent'
   const arcChainEnabled = !persistentCampaign && state.campaignConcept?.arc_chain === true
-  const accessibleHeroIds = isAdmin
+  const accessibleHeroIds = isAdmin && !state.partyTable
     ? partyPlayers.map((player) => player.id)
     : (currentMembership?.heroIds ?? account.heroIds).filter((id) => partyIdSet.has(id))
   const resolvableFallenHeroes = fallenHeroes.filter((hero) => accessibleHeroIds.includes(hero.id))
-  const canOpenDeathScreen = !partyDefeated && !showConclusion && resolvableFallenHeroes.length > 0
+  const trial = state.mechanics?.crown_trial
+  const underGuard = trial?.status === 'held' || trial?.status === 'caught'
+  const canOpenDeathScreen = !underGuard && !partyDefeated && !showConclusion && resolvableFallenHeroes.length > 0
   const showDeathScreen = partyDefeated
     ? fallenHeroes.length > 0 && !partyDefeatReviewed
     : canOpenDeathScreen && openDeathCampaign === state.sessionCode
@@ -1129,19 +1262,40 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
   }
   const [selectedHeroId, setSelectedHeroId] = useState(accessibleHeroIds[0])
   const activePlayer = partyPlayers.find((player) => player.id === selectedHeroId && accessibleHeroIds.includes(player.id)) ?? partyPlayers.find((player) => accessibleHeroIds.includes(player.id)) ?? partyPlayers[0] ?? state.players[0]
-  const merchantContext = JSON.stringify([state.sessionCode, state.scene.location_id, state.scene.location, state.scene.level?.index, activePlayer?.id, view])
-  const selectedMerchant = merchantSelection?.context === merchantContext
+  const pouches = usePouches(account.id, state.sessionCode, activePlayer && ownedHeroIds.includes(activePlayer.id) && !activePlayer.characterSetupRequired ? activePlayer : undefined)
+  const detained = state.guard_case?.phase === 'custody' && state.guard_case.actor_id === activePlayer?.id
+  const justice = activePlayer ? worldJustice(state, activePlayer) : undefined
+  const mapMode = worldMapMode(state, activePlayer, !!activePlayer && ownedHeroIds.includes(activePlayer.id))
+  // При смене героя или партии не показываем даже один кадр прежней карты.
+  const [routeAtlas,setRouteAtlas]=useState<{key:string;cityId?:string}>()
+  const routeKey=JSON.stringify([account?.id,state.sessionCode,activePlayer?.id])
+  const atlasHere=routeAtlas?.key===routeKey
+  const view = requestedView === 'world-map' && (mapMode === 'hidden' || (mapMode === 'overview' && !atlasHere)) ? 'room' : requestedView
+  useEffect(() => {
+    if (requestedView !== view) setView(view)
+  }, [requestedView, view])
+  const visit = !detained && !justice && merchantSelection && view === 'room' && lifecycleStatus === 'active'
     && activePlayer && accessibleHeroIds.includes(activePlayer.id)
-    && !activePlayer.characterSetupRequired && activePlayer.hp > 0 && lifecycleStatus === 'active'
-    ? merchantForSceneNpc(state, merchantSelection.id)
+    ? merchantVisit(state, activePlayer, merchantSelection.id)
     : null
+  const merchantContext = merchantSelection?.context
+  const selectedMerchant = visit && visit.context === merchantContext ? visit.merchant : null
+  const [cityShop, setCityShop] = useState<string | null>(null)
+  const { clearMerchantView } = gameSession
   useEffect(() => {
     if (merchantSelection && !selectedMerchant) setMerchantSelection(null)
-  }, [merchantSelection, selectedMerchant])
+    // Поздний ответ сделки всё ещё обновляет комнату, но не остаётся на следующей витрине.
+    if (!cityShop && !selectedMerchant && !merchantBusy && (merchantView || merchantError || merchantNarration)) clearMerchantView()
+  }, [cityShop, merchantSelection, selectedMerchant, merchantBusy, merchantView, merchantError, merchantNarration, clearMerchantView])
   // Чей ход и идёт ли бой — считаются один раз: их читают и сигнал хода, и стол ниже.
   const turnActorId = currentTurnActorId(state)
   const turnActorIds = currentTurnActorIds(state)
   const combatActive = combatTurnActive(state)
+  const chatMessages = useMemo(() => state.messages.map(message => {
+    if (message.speaker === 'player') return message
+    const text = hudUnits.describeDistances(message.text)
+    return text === message.text ? message : { ...message, text }
+  }), [state.messages])
   // Записи боя под строками летописи: плашки бросков и ход врагов по существам.
   const combatChronicleLinks = useCombatChronicleLinks(state.sessionCode, state.messages, state.battleLog ?? NO_BATTLE_LOG)
   const combatBeatsFor = (messageId: string) => {
@@ -1271,19 +1425,9 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
     void getAiHealth().then((health) => { if (active) setAiHealth(health) }).catch(() => { if (active) setAiHealth(null) })
     return () => { active = false }
   }, [state.sessionCode, state.isNarrating, directorBusy, campaignAi?.settings.model])
-  useEffect(() => {
-    let active = true
-    setCharacterCreationCatalog(null)
-    setCharacterCreationError('')
-    if (!state.sessionCode) return () => { active = false }
-    const rulesetId = state.ruleset_id === 'dnd_5e_2014' ? 'dnd_5e_2014' : 'srd_5_2_1'
-    void getCharacterCreationCatalog(rulesetId)
-      .then((catalog) => { if (active) setCharacterCreationCatalog(catalog) })
-      .catch((error) => {
-        if (active) setCharacterCreationError(error instanceof Error ? error.message : 'Каталог создания героя недоступен')
-      })
-    return () => { active = false }
-  }, [state.sessionCode, state.ruleset_id])
+  const { catalog: characterCreationCatalog, error: characterCreationError, request: requestCatalog, key: catalogKey } =
+    useCharacterCatalog(state, Boolean(creatingPlayerId), Boolean(editingPlayerId))
+  const wizardCatalog = characterCreationCatalog ?? (state.ruleset_id !== 'dnd_5e_2014' ? aiHealth?.characterCreation : undefined)
   useEffect(() => {
     const controller = new AbortController()
     setCampaignAi(null)
@@ -1317,7 +1461,11 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
   }, [state.campaign, state.sessionCode])
   useEffect(() => {
     const requestedRoom = new URLSearchParams(window.location.search).get('room')?.toUpperCase()
-    if (!requestedRoom || isAdmin || joinAttempted.current) return
+    if (!requestedRoom || joinAttempted.current) return
+    if (isAdmin) {
+      if (new URLSearchParams(location.hash.slice(1)).has('invite')) history.replaceState(null, '', location.pathname + location.search)
+      return
+    }
     joinAttempted.current = true
     const existingMembership = account.campaignMemberships?.some((membership) => membership.campaignId === requestedRoom)
     if (existingMembership) {
@@ -1331,6 +1479,7 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
       try {
         const inviteToken = new URLSearchParams(window.location.hash.replace(/^#/, '')).get('invite')
         if (!inviteToken) throw new Error('Для входа нужна действующая ссылка-приглашение')
+        history.replaceState(null, '', `${location.pathname}?room=${encodeURIComponent(requestedRoom)}`)
         const response = await fetch(`/api/campaigns/${encodeURIComponent(requestedRoom)}/join`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -1338,11 +1487,10 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
         })
         const body = await response.json().catch(() => null) as { error?: string; hero_ids?: string[] } | null
         if (!response.ok) throw new Error(body?.error || 'Не удалось присоединиться к кампании')
-        history.replaceState(null, '', `${location.pathname}?room=${encodeURIComponent(requestedRoom)}`)
         await onAccountRefresh()
         await switchCampaign(requestedRoom)
         setCampaignsOpen(false)
-        if (body?.hero_ids?.[0]) setCreatingPlayerId(body.hero_ids[0])
+        setHeroWizardDismissed(false)
       } catch (error) {
         setJoinError(error instanceof Error ? error.message : 'Не удалось присоединиться к кампании')
       }
@@ -1352,6 +1500,8 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
     // Мастер открывается сам только для героя, закреплённого за этим аккаунтом.
     // У администратора accessibleHeroIds — весь отряд, и прежнее условие
     // затягивало его в бесконечную цепочку чужих мест без выхода.
+    // Во время боя сервер не принимает импорт и повышение уровня.
+    if (titleOpen || labEntry.requested || combatActive || state.partyTable && !state.partyTable.met) return
     const pendingHero = partyPlayers.find((hero) => ownedHeroIds.includes(hero.id) && hero.characterSetupRequired)
     if (pendingHero && creatingPlayerId == null && editingPlayerId == null && !heroWizardDismissed) {
       if (pendingHero.characterSetupStage === 'leveling') {
@@ -1361,7 +1511,7 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
       }
       else setCreatingPlayerId(pendingHero.id)
     }
-  }, [creatingPlayerId, editingPlayerId, heroWizardDismissed, ownedHeroIds, partyPlayers])
+  }, [titleOpen, labEntry, combatActive, creatingPlayerId, editingPlayerId, heroWizardDismissed, ownedHeroIds, partyPlayers, state.partyTable])
   useEffect(() => {
     window.localStorage.setItem(UI_SCALE_KEY, String(uiScale))
     /* Масштаб живёт на корне документа, а не на `.app`: шкала кегля объявлена
@@ -1389,13 +1539,23 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
   // Автоозвучка читает только завершённый нарратив. Стриминговые куски сюда не
   // попадают: сообщение появляется в ленте уже целым, и голос не заикается.
   const spokenMessageId = useRef<string | null>(null)
+  const spokenRoom = useRef('')
+  useEffect(() => cancelNarration, [state.sessionCode])
   useEffect(() => {
     if (!latestNarratorMessage) return
+    if (spokenRoom.current !== state.sessionCode) {
+      // Не зачитываем историю заново при входе или смене партии.
+      spokenRoom.current = state.sessionCode
+      spokenMessageId.current = latestNarratorMessage.id
+      return
+    }
     if (spokenMessageId.current === latestNarratorMessage.id) return
     spokenMessageId.current = latestNarratorMessage.id
-    if (!shouldAutoSpeak(latestNarratorMessage, voiceMode)) return
-    speakNarration(latestNarratorMessage.text, narrationVoice)
-  }, [latestNarratorMessage, voiceMode, narrationVoice])
+    // Новая запись не сбрасывает ручную паузу в хронике или диалоге.
+    if (!shouldAutoSpeak(latestNarratorMessage, voiceMode) || hasPausedVoice()) return
+    if (view !== 'room' || !canReadInChronicle(latestNarratorMessage.id)) return
+    if (narrationVoice) narration.play(latestNarratorMessage.id, latestNarratorMessage.text, 'narrator', narrationVoice)
+  }, [latestNarratorMessage, voiceMode, narrationVoice, state.sessionCode, view])
   useEffect(() => {
     const restoreTitle = () => {
       if (!document.hidden) document.title = normalDocumentTitle.current
@@ -1517,7 +1677,7 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
   useEffect(() => {
     const screen = atmosphereScreenFor({
       authenticated: true,
-      campaignListOpen: campaignsOpen,
+      campaignListOpen: titleOpen || campaignsOpen,
       worldWizardOpen,
       heroWizardOpen: Boolean(creatingPlayerId),
     })
@@ -1525,7 +1685,7 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
     // Музыка мастеров: файл начинает качаться только сейчас, при заходе, и
     // останавливается при уходе с экрана.
     screenMusicRef.current?.setScreen(screen)
-  }, [campaignsOpen, worldWizardOpen, creatingPlayerId])
+  }, [titleOpen, campaignsOpen, worldWizardOpen, creatingPlayerId])
   useEffect(() => {
     const music = createScreenMusic({ ambientVolume: atmosphereSettings.ambientVolume, muted: atmosphereSettings.muted })
     screenMusicRef.current = music
@@ -1551,7 +1711,8 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
     }
   }, [state.sessionCode, state.scene.location_id, state.scene.location])
   const combatUnderway = Boolean(state.mechanics?.combat?.active)
-  const travelBlocked = state.isNarrating
+  const atCourt = !!activePlayer && state.awaiting_departure?.includes(activePlayer.id) === true
+  const travelBlocked = atCourt || detained || !!justice || state.isNarrating
     || directorBusy
     || Boolean(pendingTacticalCommand)
     || Boolean(activePlayer?.characterSetupRequired)
@@ -1601,23 +1762,41 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
     setLevelUpCelebration(unseen)
   }, [combatVisualBatch?.id, state.campaign, state.players, state.sessionCode])
 
+  const [overviewFor, setOverviewFor] = useState<string | null>(null)
   const navigate = (next: View) => {
+    if (next === 'world-map' && mapMode !== 'classic') {
+      if (mapMode === 'hidden') return
+      setOverviewFor(JSON.stringify([account.id, state.sessionCode, activePlayer.id]))
+      setClosedWorld(null)
+      setMobilePane('scene')
+      next = 'room'
+    }
     setLeavePickerOpen(false)
+    setRouteAtlas(undefined)
     const url = new URL(window.location.href)
     if (next === 'combat-lab') url.searchParams.set('combatLab', '1')
-    else url.searchParams.delete('combatLab')
+    else {
+      url.searchParams.delete('combatLab')
+      url.searchParams.delete('sandbox')
+      url.searchParams.delete('labRoom')
+    }
     window.history.replaceState(null, '', url)
-    setView(next)
+    // Пока загружается новый раздел, текущий остаётся на экране.
+    startTransition(() => {
+      setSettingsRoom(next === 'settings' && view === 'room' ? state.sessionCode : null)
+      setView(next)
+    })
     // Шторка разделов на телефоне (≤ 760px, `mockup-pages.css`) закрывается переходом.
     if (window.innerWidth <= 760) setSidebarCollapsed(true)
   }
-  // Лавка не меняет раздел: она ложится поверх того, что игрок и так смотрит.
+  // Витрина открывается только из разговора. Перед запросом цен снова сверяем обе позиции.
   // Узкое меню при этом сворачивается — иначе на телефоне оно перекроет окно.
   const openMerchant = (merchantId: string) => {
-    if (!merchantForSceneNpc(state, merchantId) || tacticalBusy || merchantBusy || state.isNarrating
-      || !activePlayer || activePlayer.characterSetupRequired || activePlayer.hp <= 0
+    if (view !== 'room' || tacticalBusy || merchantBusy || directorBusy || state.isNarrating || !activePlayer
       || !accessibleHeroIds.includes(activePlayer.id) || lifecycleStatus !== 'active') return
-    setMerchantSelection({ id: merchantId, context: merchantContext })
+    const next = merchantVisit(state, activePlayer, merchantId)
+    if (!next) return
+    setMerchantSelection({ id: merchantId, context: next.context })
     if (window.innerWidth <= 680) setSidebarCollapsed(true)
   }
   // Единственный писатель настроек звука: движки фона и эффектов получают
@@ -1652,6 +1831,99 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
       body: JSON.stringify({ actor_id: actorId, typing }),
     }).catch(() => undefined)
   }, [state.sessionCode])
+  const waitingTable = state.partyTable && !state.partyTable.met ? state.partyTable : null
+  const prologue = useAstohanPrologue(state, account.id,
+    (!state.partyTable || (waitingTable?.started && !waitingTable.members[waitingTable.me ?? -1]?.arrived))
+    && !titleOpen && view !== 'combat-lab' && (waitingTable || view === 'room') && lifecycleStatus === 'active' && !combatActive && connectionState !== 'revoked'
+    && !campaignsOpen && !creatingPlayerId && !editingPlayerId && !state.pendingCheck && !state.pendingAction
+    && !state.agentInteraction && activePlayer && ownedHeroIds.includes(activePlayer.id) ? activePlayer.id : undefined)
+  const [worldSession, setWorldSession] = useState<string | null>(null)
+  const [closedWorld, setClosedWorld] = useState<string | null>(null)
+  const campCombat = !atCourt && worldCampActive(state)
+  const worldKey = !titleOpen && !atCourt && activePlayer && ownedHeroIds.includes(activePlayer.id) && (campCombat || justice || worldAvailable(state, activePlayer))
+    && view === 'room' && lifecycleStatus === 'active' && connectionState === 'connected'
+    && !waitingTable && !prologue && (!underGuard || justice?.crown) && !partyDefeated && !deadHeroIds.has(activePlayer.id)
+    && (campCombat || worldSession || !pendingTacticalCommand || justice) && (campCombat || !state.agentInteraction || worldVote(state.agentInteraction) || (justice?.crown && state.agentInteraction.crownTrial))
+    && !campaignsOpen && !creatingPlayerId && !editingPlayerId
+    ? JSON.stringify([account.id, state.sessionCode, activePlayer.id]) : null
+  const worldOpen = Boolean(worldKey && (campCombat || justice || !leavePickerOpen && (closedWorld !== worldKey || worldSession === worldKey)))
+  const worldAssaultVote = Boolean(worldOpen && !justice?.venue && worldVote(state.agentInteraction, campCombat)?.scenarioHostility)
+  const venue = justice?.venue
+  const roaming = Boolean(worldOpen && !campCombat && !venue && !cityShop && !state.agentInteraction)
+  // Когда фокус у 3D-документа, он пересылает разрешённые клавиши через OpenWorldParty.
+  // На основной странице Tab остаётся обычной навигацией, если фокус уже на элементе управления.
+  useEffect(() => {
+    if (titleOpen || !state.sessionCode || !['room','characters','inventory','tasks'].includes(view)) return
+    const handle = (event: KeyboardEvent) => {
+      if (!acceptsFieldKey(event) || event.ctrlKey || event.shiftKey || event.metaKey ||
+        document.querySelector('dialog[open]:not(.open-world-party),[role="dialog"][aria-modal="true"],[role="alertdialog"],.hud-tip-guide-panel')) return
+      if (event.code === 'Tab' && event.target instanceof Element && event.target.closest('button,a,summary,[role="button"],input,select,[role="tab"]')) return
+      const section = fieldSection(event.code)
+      if (view === 'room' && event.code === 'KeyM' && !worldOpen && mapMode !== 'hidden') {
+        event.preventDefault()
+        navigate('world-map')
+        return
+      }
+      if (!section || section === 'spells' || section === 'reactions' || worldOpen) return
+      event.preventDefault()
+      navigate(view === section ? 'room' : section)
+    }
+    window.addEventListener('keydown',handle)
+    return () => window.removeEventListener('keydown',handle)
+  }, [titleOpen,view,worldOpen,mapMode,state.sessionCode,activePlayer?.id])
+  useEffect(() => { setCityShop(null) }, [worldOpen, worldKey, venue])
+  // Открываем город, только когда сервер принял ответ именно этого героя.
+  const [leavingCourt, setLeavingCourt] = useState<string | null>(null)
+  useEffect(() => {
+    if (worldOpen && worldKey) {
+      setWorldSession(worldKey)
+      setOverviewFor(null)
+      setLeavingCourt(null)
+    } else if (!worldOpen) setWorldSession(null)
+  }, [worldOpen, leavingCourt, worldKey, venue, campCombat, overviewFor])
+  useEffect(() => { setLeavingCourt(null) }, [account.id, state.sessionCode, activePlayer?.id])
+  if (labEntry.requested && view === 'combat-lab') {
+    return <div className="app no-campaign"><main className="game-main">
+      <button className="combat-lab-back" onClick={() => location.assign('/')}>Главное меню</button>
+      <CombatLabView nonAdmin={!isAdmin} guest={Boolean(account.guest)} roomCode={labEntry.roomCode}
+        combatAudio={combatAudio ?? undefined} soundMuted={atmosphereSettings.effectsMuted}
+        onSoundMutedChange={changeEffectsMuted} />
+    </main></div>
+  }
+  if (titleOpen) {
+    const enter = () => {
+      const url = new URL(location.href)
+      url.searchParams.delete('menu')
+      url.searchParams.delete('setup')
+      if (!url.searchParams.has('room') && state.sessionCode) url.searchParams.set('room', state.sessionCode)
+      history.replaceState(null, '', url)
+      setTitleOpen(false)
+    }
+    const choose = (create: boolean) => {
+      setStartWizard(create)
+      setCampaignsOpen(true)
+    }
+    if (campaignsOpen) return <div className="app no-campaign">
+      <CampaignModal initialWizard={startWizard} invitation={!isAdmin && <TitleInvitation />}
+        friendsMode={friendsMode} state={state} canCreate={!account.guest} rulesets={aiHealth?.installedRulesets}
+        onSwitch={async (code, room) => { await switchCampaign(code, room); enter() }}
+        onAccountRefresh={onAccountRefresh} onCreateHero={setCreatingPlayerId}
+        onWizardChange={setWorldWizardOpen} onClose={() => setCampaignsOpen(false)} />
+    </div>
+    return <TitleMenu canCreate={!account.guest}
+      canResume={Boolean(state.sessionCode && activePlayer && (isAdmin || accessibleHeroIds.length) && connectionState === 'connected')}
+      onResume={enter} onStart={() => choose(true)} onLobby={() => choose(false)} onLogout={onLogout}
+      settings={<>
+        <AudioMixControls settings={atmosphereSettings} placeLabel={audioPlaceLabel} onChange={updateAudioSettings}
+          onPreviewMusic={previewMusic} onPreviewEffects={previewEffects} />
+        <label>Масштаб интерфейса · {uiScale} %
+          <input type="range" min={UI_SCALE_MIN} max={UI_SCALE_MAX} step={5} value={uiScale}
+            onChange={event => setUiScale(Number(event.target.value))} />
+        </label>
+      </>} />
+  }
+  if (prologue) return prologue
+
   // Без выбранной кампании игровую комнату рисовать нечем: раньше её место
   // занимал демо-мир, и новый аккаунт попадал в чужую историю. Проверка стоит
   // после всех хуков и до первого обращения к activePlayer.
@@ -1664,13 +1936,13 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
           <div className="campaign-empty-screen" aria-busy={loadingCampaign}>
             <ScrollText size={40} />
             <h1>{loadingCampaign ? 'Загружаем кампанию…' : joinError ? 'Не удалось занять место героя' : 'Кампания ещё не выбрана'}</h1>
-            <p>{loadingCampaign ? 'Восстанавливаем сохранённую сцену и героев.' : joinError || 'Создайте новый мир — рассказчик придумает его и напишет пролог — либо откройте кампанию, в которую вас пригласили.'}</p>
-            {joinError && <small className="campaign-join-explanation">Если все герои уже разобраны, попросите владельца создать кампанию с дополнительным местом. Роль наблюдателя не выдаёт скрытых данных и пока не входит в MVP.</small>}
-            <button className="primary" onClick={() => setCampaignsOpen(true)}><Plus size={16} />Кампании и группы</button>
-            {isAdmin && <button onClick={() => { setCampaignsOpen(false); navigate('combat-lab') }}><Swords size={16} />Боевой стенд</button>}
-            <button onClick={onLogout}>Выйти из аккаунта</button>
+            <p>{loadingCampaign ? 'Восстанавливаем сохранённую сцену и героев.' : joinError || (account.guest ? 'Откройте кампанию, в которую вас пригласили.' : 'Создайте новый мир — рассказчик придумает его и напишет пролог — либо откройте кампанию, в которую вас пригласили.')}</p>
+            {joinError && <small className="campaign-join-explanation">Если все герои уже разобраны, попросите владельца создать кампанию с дополнительным местом. Войти без места героя нельзя.</small>}
+            <button className="primary game-action is-primary" onClick={() => setCampaignsOpen(true)}><Plus size={16} />Кампании</button>
+            {isAdmin && <button className="game-action" onClick={() => { setCampaignsOpen(false); navigate('combat-lab') }}><Swords size={16} />Автобой и эффекты</button>}
+            <button className="game-action" onClick={onLogout}>Выйти из аккаунта</button>
           </div>
-          {campaignsOpen && <CampaignModal state={state} rulesets={aiHealth?.installedRulesets} onSwitch={switchCampaign} onAccountRefresh={onAccountRefresh} onCreateHero={setCreatingPlayerId} onWizardChange={setWorldWizardOpen} onClose={() => setCampaignsOpen(false)} />}
+          {campaignsOpen && <CampaignModal invitation={!isAdmin && <TitleInvitation />} friendsMode={friendsMode} state={state} canCreate={!account.guest} rulesets={aiHealth?.installedRulesets} onSwitch={switchCampaign} onAccountRefresh={onAccountRefresh} onCreateHero={setCreatingPlayerId} onWizardChange={setWorldWizardOpen} onClose={() => setCampaignsOpen(false)} />}
         </main>
       </div>
     )
@@ -1683,10 +1955,10 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
             <Users size={40} />
             <h1>Все герои разобраны</h1>
             <p>Вы вошли в кампанию «{state.campaign}», но за вашим аккаунтом не закреплён герой. Игровые действия и скрытые сведения недоступны.</p>
-            <button className="primary" onClick={() => setCampaignsOpen(true)}><ScrollText size={16} />Кампании и группы</button>
-            <button onClick={onLogout}>Выйти из аккаунта</button>
+            <button className="primary game-action is-primary" onClick={() => setCampaignsOpen(true)}><ScrollText size={16} />Кампании</button>
+            <button className="game-action" onClick={onLogout}>Выйти из аккаунта</button>
           </div>
-          {campaignsOpen && <CampaignModal state={state} rulesets={aiHealth?.installedRulesets} onSwitch={switchCampaign} onAccountRefresh={onAccountRefresh} onCreateHero={setCreatingPlayerId} onWizardChange={setWorldWizardOpen} onClose={() => setCampaignsOpen(false)} />}
+          {campaignsOpen && <CampaignModal invitation={!isAdmin && <TitleInvitation />} friendsMode={friendsMode} state={state} canCreate={!account.guest} rulesets={aiHealth?.installedRulesets} onSwitch={switchCampaign} onAccountRefresh={onAccountRefresh} onCreateHero={setCreatingPlayerId} onWizardChange={setWorldWizardOpen} onClose={() => setCampaignsOpen(false)} />}
         </main>
       </div>
     )
@@ -1707,14 +1979,29 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
   const leaveWithoutDestination = () => {
     if (travelBlocked) return
     void submitAction(`Предлагаю покинуть локацию «${state.scene.location || state.scene.title}»`, activePlayer.id)
-      .then((outcome) => { if (outcome.ok) setLeavePickerOpen(false) })
+      .then((outcome) => { if (outcome.ok) {setLeavePickerOpen(false);if(view==='world-map')navigate('room')} })
+  }
+  const openRoutes = (cityId?:string, full=false) => {
+    if (mapMode==='hidden') return
+    if (!roadAtlasAvailable(state.worldMap) || (!full && !cityId && window.matchMedia('(max-width:760px)').matches)) {
+      if (!travelBlocked) {
+        if(worldOpen)setClosedWorld(null)
+        setLeavePickerOpen(true)
+      }
+      return
+    }
+    setLeavePickerOpen(false)
+    if(worldOpen)setClosedWorld(null)
+    setRouteAtlas({key:routeKey,cityId})
+    setView('world-map')
   }
   // Сначала — куда. Кнопка открывает выбор пункта назначения по карте мира;
   // уйти «куда глаза глядят» по-прежнему можно, но как осознанный выбор, а не
   // как единственный.
   const proposeLeaveLocation = () => {
     if (travelBlocked) return
-    setLeavePickerOpen((current) => !current)
+    if (mapMode!=='hidden' && roadAtlasAvailable(state.worldMap) && !window.matchMedia('(max-width:760px)').matches) openRoutes()
+    else setLeavePickerOpen((current) => !current)
   }
   const proposeTravelFromBoard = (action: string) => {
     if (travelBlocked) return
@@ -1722,6 +2009,10 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
       .then((outcome) => { if (outcome.ok) setLeavePickerOpen(false) })
   }
   const mapHero = partyPlayers.find((player) => player.id === mapActorId)
+  const bestiaryReader = ownedHeroIds.includes(activePlayer.id) && !activePlayer.characterSetupRequired
+    && connectionState !== 'revoked' && lifecycleStatus === 'active'
+    ? { accountId: account.id, campaignId: state.sessionCode, actorId: activePlayer.id, character: activePlayer.character, version: state.state_version ?? 0 }
+    : undefined
   const mapSummon = state.actors?.find((actor) => actor.id === mapActorId && actor.alive)
 
   const canControlHero = Boolean(mapHero && partyIdSet.has(mapActorId) && (isAdmin || accessibleHeroIds.includes(mapActorId)))
@@ -1731,21 +2022,25 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
   const hudHero = mapHero && canControlHero ? mapHero : activePlayer
   const summonControllerIds = mapSummon ? [mapSummon.ownerId, mapSummon.controllerId] : []
   const canControlSummon = Boolean(mapSummon && mapSummon.faction === 'party' && (isAdmin || summonControllerIds.some((id) => accessibleHeroIds.includes(id))))
-  const canAct = !tacticalBusy && !directorBusy && !pendingTacticalCommand && !mapHero?.characterSetupRequired && lifecycleStatus === 'active' && !partyDefeated && !deadHeroIds.has(mapActorId) && (canControlHero || canControlSummon)
-  const needsHeroSetup = Boolean(activePlayer.characterSetupRequired)
-  const openHeroEditor = (heroId: string, intent: 'sheet' | 'development' | 'levelup' = 'sheet') => {
+  const canAct = !worldAssaultVote && !underGuard && !tacticalBusy && !directorBusy && !pendingTacticalCommand && !mapHero?.characterSetupRequired && lifecycleStatus === 'active' && !partyDefeated && !deadHeroIds.has(mapActorId) && (canControlHero || canControlSummon)
+  const openHeroEditor = (heroId: string, intent: 'sheet' | 'development' | 'levelup' | 'spells' = 'sheet') => {
     if (!accessibleHeroIds.includes(heroId)) return
+    if (characterCreationError) requestCatalog()
     const hero = state.players.find((player) => player.id === heroId)
     setHeroWizardDismissed(false)
     if (hero?.characterSetupRequired && hero.characterSetupStage !== 'leveling') setCreatingPlayerId(heroId)
     else {
       const stagedSetup = hero?.characterSetupStage === 'leveling'
-      setEditorInitialTab(stagedSetup || intent !== 'sheet' ? 'advancement' : 'sheet')
+      setEditorInitialTab(stagedSetup ? 'advancement' : intent === 'spells' ? 'spells' : intent === 'sheet' ? 'sheet' : 'advancement')
       setEditorRequestLevelUp(!stagedSetup && intent === 'levelup')
       setEditingPlayerId(heroId)
     }
   }
   const reactionWindow = state.mechanics?.combat?.reaction_window ?? null
+  const setupTurnHero = combatActive && partyPlayers.find((hero) =>
+    hero.characterSetupRequired && hero.characterSetupStage === 'leveling' && ownedHeroIds.includes(hero.id)
+    && (reactionWindow ? reactionWindow.actor_id === hero.id : turnActorIds.includes(hero.id)))
+  const needsHeroSetup = Boolean(setupTurnHero || (!combatActive && activePlayer.characterSetupRequired))
   const reactionActor = reactionWindow ? [...state.players, ...(state.actors ?? [])].find((actor) => actor.id === reactionWindow.actor_id) : null
   const reactionSource = reactionWindow ? [...state.players, ...(state.actors ?? []), ...(state.enemies ?? [])].find((actor) => actor.id === reactionWindow.source_actor_id) : null
   const reactionBeneficiaries = [...state.players, ...(state.actors ?? []).filter((actor) => actor.faction === 'party')]
@@ -1762,7 +2057,13 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
   const reactionControllerId = reactionActor && 'ownerId' in reactionActor ? String(reactionActor.ownerId ?? reactionActor.controllerId ?? '') : ''
   const reactionActorName = reactionActor && 'character' in reactionActor ? reactionActor.character : reactionActor?.name ?? 'Герой'
   const reactionSourceName = reactionSource && 'character' in reactionSource ? reactionSource.character : reactionSource?.name ?? 'Противник'
-  const canAnswerReaction = Boolean(reactionWindow && lifecycleStatus === 'active' && (isAdmin || accessibleHeroIds.includes(reactionWindow.actor_id) || accessibleHeroIds.includes(reactionControllerId)))
+  const consent = lifecycleStatus === 'active' && reactionWindow?.trigger === 'spell-consent' ? reactionWindow : null
+  const answerConsent = (action: 'accept-spell' | 'decline-reaction' | 'withdraw-spell') => {
+    if (!consent) return
+    const actor = action === 'withdraw-spell' ? consent.source_actor_id : consent.actor_id
+    void useCombatAction(actor, action, undefined, undefined, undefined, undefined, undefined, { reactionWindowId: consent.id })
+  }
+  const canAnswerReaction = Boolean(!consent && reactionWindow && reactionWindow.trigger !== 'throw-consent' && lifecycleStatus === 'active' && (accessibleHeroIds.includes(reactionWindow.actor_id) || accessibleHeroIds.includes(reactionControllerId)))
   // Реакции в режиме «никогда» в окне не предлагаются: игрок уже ответил на них
   // заранее. Остальные варианты окна остаются как прислал сервер.
   const reactionNeverIds = new Set((reactionActor && 'reactionModes' in reactionActor ? reactionActor.reactionModes ?? [] : [])
@@ -1781,10 +2082,45 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
     return continueAgentInteraction(activePlayer.id)
   }
 
+  const adviceInbox = !combatActive && !reactionWindow && view === 'room' && !campaignsOpen &&
+    accessibleHeroIds.includes(activePlayer.id) && partyPlayers.some(p => p.id !== activePlayer.id && p.online) &&
+    <AdviceInbox key={JSON.stringify([state.sessionCode, activePlayer.id, state.scene.location_id])}
+      campaign={state.sessionCode} actor={activePlayer.id} players={partyPlayers} state={state} />
+  const witnessPanel = !combatActive && !reactionWindow && view === 'room' && accessibleHeroIds.includes(activePlayer.id) &&
+    (worldOpen || state.mechanics?.witness_panel?.actor_id === activePlayer.id) &&
+    <WitnessDialogue key={JSON.stringify([state.sessionCode,activePlayer.id])} hero={activePlayer} cast={worldOpen ? castSpell : undefined}
+      watch={state.scene.location_id === 'astohan-ash-watch'} npcs={state.scene_npcs} enabled={canAct}
+      panel={state.mechanics?.witness_panel?.actor_id === activePlayer.id ? state.mechanics.witness_panel : undefined}
+      ask={(actor, action) => void useCombatAction(actor, action)} />
+  const cityCrown = worldOpen && justice?.crown
+  const crownPanel = !campaignsOpen && !showDeathScreen && !showConclusion && lifecycleStatus === 'active' && !combatActive && view === 'room' && trial && <CrownHearing
+    key={state.sessionCode + trial.encounter_id} trial={trial} players={partyPlayers}
+    embedded={cityCrown} inCity={!atCourt && state.scene.location_id === 'astohan-stormberg'}
+    actorId={activePlayer.id} ownedHeroIds={ownedHeroIds} interaction={state.agentInteraction}
+    busy={tacticalBusy || directorBusy} error={directorError || tacticalError}
+    onRetry={pendingTacticalCommand ? retryPendingTacticalCommand : undefined}
+    onPropose={gameSession.proposeCrownTrial} onVote={voteAgentInteraction} onAbstain={abstainAgentInteraction}
+    onCampaigns={() => setCampaignsOpen(true)} />
+  const guardReply = combatVisualBatch?.guardOutcome
+  const wanted = state.guard_case?.phase === 'wanted' && state.guard_case.actor_id === activePlayer?.id
+    && state.guard_case.guard_id ? state.guard_case : undefined
+  const justicePanel = !justice ? wanted && <GuardInquiryPanel key={wanted.key} embedded open
+    card={wanted} onClose={() => {}} onToggle={() => {}} busy={!canAct || state.isNarrating || tacticalBusy}
+    onAnswer={(key,answer) => gameSession.answerGuardInquiry(activePlayer.id, key, answer)} />
+    : justice.crown ? crownPanel : <>
+    {pendingTacticalCommand ? <button className="game-action" type="button" disabled={tacticalBusy}
+      onClick={() => void retryPendingTacticalCommand()}>Проверить результат предыдущего действия</button>
+      : state.pendingCheck ? <DiceCheckCard check={state.pendingCheck} onRoll={() => startPendingCheckRoll(state.pendingCheck!)}
+        onCancel={cancelPendingCheck} busy={!canAct || state.isNarrating || checkRollBusy} />
+      : <GuardInquiryPanel key={justice.card.key + ':' + justice.venue} embedded open onClose={() => {}} onToggle={() => {}}
+        {...justice.inquiry} card={justice.card}
+        outcome={guardReply?.actorId === activePlayer.id && guardReply.key === justice.card.key ? guardReply.text : undefined}
+        busy={!canAct || state.isNarrating || merchantBusy}
+        onAnswer={(key,answer) => gameSession.answerGuardInquiry(activePlayer.id, key, answer)} />}
+  </>
   const roomHeaderBar = <RoomHeaderBar
     campaignName={state.campaign}
-    location={state.scene.location}
-    weather={state.weather_by_actor?.[activePlayer.id] ?? state.weather}
+    location={atCourt ? 'Столица Валедора' : venue ? venueNames[venue] : state.scene.location}
     partyName={state.partyName ?? ''}
     sessionCode={state.sessionCode ?? ''}
     connectionState={connectionState}
@@ -1816,15 +2152,23 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
   />
 
   return (
-    <div className={`app ${sidebarCollapsed ? 'sidebar-is-collapsed' : ''} mobile-pane-${mobilePane}`} style={{
+    <SaleMarksProvider user={account.id} campaign={state.sessionCode} hero={ownedHeroIds.includes(activePlayer.id) ? activePlayer : undefined}>
+    <div className={`app table-shell mobile-pane-${mobilePane}`} data-hud-text={tableText.hud !== TEXT_SCALE_DEFAULT ? tableText.hud : undefined} style={{
+      '--chronicle-text-scale': tableText.chronicle / 100,
+      '--hud-text-scale': tableText.hud / 100,
       '--ui-sidebar-width': `${Math.round(256 + Math.max(0, uiScale - 100) * .4)}px`,
       '--ui-hud-width': `${Math.round(246 + Math.max(0, uiScale - 100) * .25)}px`,
     } as React.CSSProperties}>
+      {waitingTable ? <TableLobby key={state.sessionCode} state={state} table={waitingTable} account={account}
+        onCampaigns={() => setCampaignsOpen(true)} onInvite={() => setInviteOpen(true)} onLogout={onLogout}
+        onCreate={() => openHeroEditor(activePlayer.id)} /> : <>
       <Sidebar
         isAdmin={isAdmin}
         collapsed={sidebarCollapsed}
+        onCollapse={setSidebarCollapsed}
         view={view}
         onNavigate={navigate}
+        showWorldMap={mapMode !== 'hidden'}
         canManageLifecycle={canManageLifecycle}
         lifecycleStatus={lifecycleStatus}
         lifecycleBusy={lifecycleBusy}
@@ -1843,24 +2187,37 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
         onOpenCampaigns={() => setCampaignsOpen(true)}
       />
       <main className="game-main">
-        <button className="mobile-menu icon-button" onClick={() => setSidebarCollapsed(value => !value)} aria-label={sidebarCollapsed ? 'Открыть меню' : 'Закрыть меню'} aria-expanded={!sidebarCollapsed}><Menu size={20} /></button>
         {narratorAvailability && <section className="command-recovery-notice" role="status" aria-label="Режим ведущего">
           <p>{narratorAvailability}</p>
-          <button type="button" onClick={() => navigate('settings')}>Настройки ведущего</button>
+          <button className="game-action is-compact" type="button" onClick={() => {
+            setPreferenceSection('narrator')
+            if (view !== 'settings') navigate('settings')
+          }}>Настройки ведущего</button>
         </section>}
         {pendingTacticalCommand && <section className="command-recovery-notice" role="status" aria-label="Результат действия неизвестен">
           <p>Ответ на действие «{pendingTacticalCommand.message}» не получен. Повтор запроса вернёт результат без повторного применения сохранённого действия.</p>
-          <button type="button" disabled={tacticalBusy || directorBusy} onClick={() => { void retryPendingTacticalCommand() }}>{tacticalBusy ? 'Проверяем результат…' : 'Повторить запрос'}</button>
+          <button className="game-action is-compact" type="button" disabled={tacticalBusy || directorBusy} onClick={() => { void retryPendingTacticalCommand() }}>{tacticalBusy ? 'Проверяем результат…' : 'Повторить запрос'}</button>
         </section>}
+        {view === 'room' && !trial && !combatActive && !partyDefeated && !showConclusion && <DefeatNotice state={state} players={partyPlayers} />}
         {canOpenDeathScreen && <section className="command-recovery-notice" aria-label="Судьба павших">
           <p>{resolvableFallenHeroes.map((hero) => hero.character).join(', ')} · {resolvableFallenHeroes.length === 1 ? 'герой погиб' : 'герои погибли'}</p>
-          <button type="button" aria-haspopup="dialog" onClick={() => setOpenDeathCampaign(state.sessionCode)}>Судьба героя</button>
+          <button className="game-action is-primary is-compact" type="button" aria-haspopup="dialog" onClick={() => setOpenDeathCampaign(state.sessionCode)}>Судьба героя</button>
         </section>}
-        {view === 'room' && <div className={`game-area ${combatActive ? 'combat-active' : 'exploration-active'} ${state.isNarrating ? 'is-narrating' : ''} ${needsHeroSetup ? 'needs-hero-setup' : ''}`}>
-          {needsHeroSetup && <section className="hero-setup-notice" aria-label="Подготовка героя">
+        {(view === 'room' || (view === 'settings' && settingsRoom === state.sessionCode)) && <div
+          hidden={view !== 'room'} inert={view !== 'room'} style={view !== 'room' ? { display: 'none' } : undefined}
+          data-roaming={roaming} className={`game-area ${combatActive ? 'combat-active' : 'exploration-active'} ${state.isNarrating ? 'is-narrating' : ''} ${needsHeroSetup ? 'needs-hero-setup' : ''}`}>
+          {setupTurnHero ? <section className="hero-setup-notice" aria-label="Подготовка героя">
+            <div><strong>{setupTurnHero.character} · {reactionWindow ? 'Выбор реакции' : 'Ваш ход'}</strong>
+              <p>Повышение уровня приостановлено до конца боя. Сделанные выборы сохранятся.</p></div>
+            {reactionWindow?.trigger !== 'throw-consent' && <button type="button" className="game-action is-primary is-compact"
+              disabled={underGuard || lifecycleStatus !== 'active' || tacticalBusy || directorBusy || Boolean(pendingTacticalCommand)}
+              onClick={() => reactionWindow ? void useCombatAction(setupTurnHero.id, 'decline-reaction') : void finishMapTurn(setupTurnHero.id)}>
+              {reactionWindow ? 'Не реагировать' : 'Завершить ход'}
+            </button>}
+          </section> : needsHeroSetup && <section className="hero-setup-notice" aria-label="Подготовка героя">
             <div><strong>{activePlayer.characterSetupStage === 'leveling' ? `Подготовьте героя к ${(state.character_start_level ?? 1)}-му уровню` : 'Создайте героя, чтобы начать приключение'}</strong>
               <p>{activePlayer.characterSetupStage === 'leveling' ? `Сейчас уровень ${activePlayer.level}. Сохранённые выборы останутся при возвращении.` : 'Выберите класс, расу и историю. После подготовки станут доступны игровые действия.'}</p></div>
-            <button disabled={!accessibleHeroIds.includes(activePlayer.id)} onClick={() => openHeroEditor(activePlayer.id)}>{accessibleHeroIds.includes(activePlayer.id) ? activePlayer.characterSetupStage === 'leveling' ? 'Продолжить подготовку' : 'Создать героя' : 'Ожидаем владельца героя'}</button>
+            <button className="game-action is-primary is-compact" disabled={!accessibleHeroIds.includes(activePlayer.id)} onClick={() => openHeroEditor(activePlayer.id)}>{accessibleHeroIds.includes(activePlayer.id) ? activePlayer.characterSetupStage === 'leveling' ? 'Продолжить подготовку' : 'Создать героя' : 'Ожидаем владельца героя'}</button>
           </section>}
           {lifecycleStatus === 'paused' && <CampaignPausedNotice
             canManage={canManageLifecycle}
@@ -1885,14 +2242,35 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
               чужого броска открылась бы дважды. */}
           {combatActive && <DiceTray key={state.sessionCode} compact latestRoll={state.lastDiceRoll} onRoll={(sides) => rollFreeDie(activePlayer.id, sides)} onRollSettled={playDiceSettled} />}
           <DungeonMap
+            suspended={view !== 'room' || worldAssaultVote || (worldOpen && !campCombat && !roaming)}
+            roaming={roaming}
+            worldCombat={worldOpen && campCombat}
+            worldStage={worldOpen && <OpenWorldParty onNavigate={navigate} onRoutes={openRoutes} travelBlocked={travelBlocked || mapMode==='hidden'}
+              onTakeChest={(containerId,lines)=>lootContainer(activePlayer.id,containerId,lines)} witnessPanel={<>{witnessPanel}{adviceInbox}</>} scoutCast={castSpell} scoutAction={(actor, action, to) => useCombatAction(actor, action, undefined, undefined, undefined, undefined, undefined, { to })} key={worldKey} state={state} player={activePlayer} party={partyPlayers}
+            requestOverview={overviewFor === worldKey && mapMode === 'overview'}
+            venue={venue} justice={justicePanel} onCampaigns={() => setCampaignsOpen(true)}
+            onVote={voteAgentInteraction} voteError={directorError}
+            onAction={gameSession.actInOpenWorld} onDialogueRecorded={gameSession.refreshFullRoom} onClose={() => {setClosedWorld(worldKey);setWorldSession(null)}} onVisit={setCityShop}>
+            {!justice && cityShop && <MerchantScreen key={cityShop} merchant={{
+              id:cityShop, name:'Лавка Штормберга', location:'Штормберг', available:true, stock:[],
+              pricing:{mode:'catalog',catalog_id:'stormberg'},
+            }} player={activePlayer} sceneLocation={state.scene.location} stateVersion={state.state_version ?? 0}
+              view={merchantView} narration={merchantNarration} busy={merchantBusy} error={merchantError}
+              onLoad={loadMerchant} onBargain={bargainWithMerchant} onBuy={buyFromMerchant} onSell={sellToMerchant}
+              onBarter={gameSession.barterWithMerchant} onAppraise={appraiseWithMerchant} onService={purchaseMerchantService}
+              onClose={() => setCityShop(null)} />}
+          </OpenWorldParty>}
+            bestiaryReader={bestiaryReader}
             state={state}
+            catalogPolicy={characterCreationCatalog?.catalog_policy}
+            onRequestCatalog={requestCatalog}
             players={partyPlayers}
             turnActorId={mapActorId}
             typingActorId={activePlayer.id}
-            canConverse={accessibleHeroIds.includes(activePlayer.id)}
+            canConverse={!worldOpen && accessibleHeroIds.includes(activePlayer.id)}
             dialogueBusy={tacticalBusy || merchantBusy || directorBusy}
             dialogueDraft={gameSession.dialogueDraft?.actorId === activePlayer.id && gameSession.dialogueDraft.campaignId === state.sessionCode ? gameSession.dialogueDraft : null}
-            canAct={canAct && !state.pendingCheck && !state.pendingAction}
+            canAct={view === 'room' && canAct && !state.pendingCheck && !state.pendingAction}
             tacticalBusy={tacticalBusy || directorBusy || Boolean(state.pendingCheck || state.pendingAction)}
             tacticalError={tacticalError}
             autoAttackRoll={autoAttackRoll}
@@ -1907,17 +2285,30 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
             onAttack={attackEnemy}
             onAreaAttack={throwAreaItem}
             onCastSpell={castSpell}
+            onScribeScroll={state.ruleset_id === 'dnd_5e_2014' && !combatActive && !underGuard && accessibleHeroIds.includes(activePlayer.id)
+              ? scribeScroll : undefined}
+            onPrepareSpells={state.ruleset_id === 'dnd_5e_2014' && !combatActive && !underGuard && !tacticalBusy && accessibleHeroIds.includes(activePlayer.id)
+              ? async (heroId, preparedSpellIds) => {
+                if (heroId !== activePlayer.id) throw new Error('Сначала выберите своего героя.')
+                await updatePlayer(heroId, { preparedSpellIds })
+              } : undefined}
+            onManageSpells={!combatActive && !underGuard && !tacticalBusy && accessibleHeroIds.includes(activePlayer.id) ? heroId => {
+              if (heroId === activePlayer.id && !underGuard && !tacticalBusy) openHeroEditor(heroId,'spells')
+            } : undefined}
             onUseCombatAction={useCombatAction}
             onSetSpellBonusPreference={setSpellBonusPreference}
             onSetReactionMode={setReactionPreference}
             onChangeWeapon={changeWeapon}
+            onUseItem={useItem}
+            onActivateItem={activateItem}
             onOperateDoor={operateDoor}
             onOperateSceneObject={operateSceneObject}
             onUseLevelTransition={useLevelTransition}
             onLeaveLocation={proposeLeaveLocation}
             leaveLocationDisabled={travelBlocked}
             onOpenMerchant={openMerchant}
-            onFinishTurn={() => finishMapTurn(mapActorId)}
+            merchantOpen={Boolean(selectedMerchant)}
+            onFinishTurn={(skipSave) => finishMapTurn(mapActorId, skipSave)}
             onFreeAction={(text, kind) => isAdventureContinuation(text, { requestKind: kind ?? 'action' }) && awaitsDecisionContinuation(state.agentInteraction)
               ? continueSceneInteraction()
               // «Продолжим» на промежуточной точке маршрута — обычная заявка:
@@ -1934,6 +2325,8 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
             onCaptiveAction={(captiveId, action, skill) => captiveAction(activePlayer.id, captiveId, action, skill)}
             onLootContainer={(containerId, lines, recipientId) => lootContainer(activePlayer.id, containerId, lines, recipientId)}
             onBeastAction={(beastId, action) => beastAction(activePlayer.id, beastId, action)}
+            onShowInquiry={() => setMobilePane('chronicle')}
+            onGuardInquiry={(key, answer) => gameSession.answerGuardInquiry(activePlayer.id, key, answer)}
             onResolveGuardEncounter={(resolution, skill) => resolveGuardEncounter(activePlayer.id, resolution, skill)}
             onProposeParley={(skill) => proposeParley(activePlayer.id, skill)}
             onSettleParley={(outcome) => settleParley(activePlayer.id, outcome)}
@@ -1944,25 +2337,44 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
             onSendLetter={(kind, addresseeId, body) => sendLetter(activePlayer.id, kind, addresseeId, body)}
             onReceiveNpcBlessing={(npcId) => receiveNpcBlessing(activePlayer.id, npcId)}
             onTransferItem={(itemId, npcId, quantity) => transferItem(activePlayer.id, itemId, npcId, quantity)}
-            onDialogueOption={(npcId, optionId) => chooseDialogueOption(activePlayer.id, npcId, optionId)}
+            onDialogueOption={async (npcId, optionId) => {
+              const result = await chooseDialogueOption(activePlayer.id, npcId, optionId)
+              if (result.ok && npcId === 'astohan-ares' && optionId === 'depart') {
+                setLeavingCourt(JSON.stringify([account.id, state.sessionCode, activePlayer.id]))
+              }
+              return result
+            }}
+            onCamp={(choice) => gameSession.campAction(activePlayer.id, choice)}
             onStartRest={(kind) => startRest(activePlayer.id, kind)}
             onSpendHitPointDie={() => spendHitPointDie(activePlayer.id)}
             onCompleteRest={() => completeRest(activePlayer.id)}
             onTypingChange={updateTypingPresence}
             narrating={state.isNarrating}
             foreignTurn={combatActive && !canControlHero && !canControlSummon ? { turnName: turnActorName, heroName: activePlayer.character } : null}
-            playerHud={<PlayerHud player={hudHero} combatActive={combatActive} status={heroStatusByHero[(hudHero).id]} hazards={((state.mechanics as { hazards?: Record<string, Array<{ id: string; label?: string; severity?: string; description?: string }>> } | undefined)?.hazards?.[(hudHero).id] ?? [])} onCharacter={() => openHeroEditor((hudHero).id)} onInventory={() => navigate('inventory')} />}
-            statusContent={<><SceneHeader {...state.scene} chapter={state.adventure?.chapter ?? 1} illustration={sceneIllustration} illustrationKey={sceneLocationKey} locationArtUrl={locationArtUrl} scenicBackdrop={scenicBackdrop} wantedSigns={state.law?.signs ?? []} weather={state.weather_by_actor?.[activePlayer.id] ?? state.weather} combat={combatActive}><PartyQuestHud state={state} onResolvePromise={isAdmin ? (heroId, promiseId, status) => { void resolveNpcPromise(heroId, promiseId, status) } : undefined} /></SceneHeader>{roomHeaderBar}</>}
+            onOpenInventory={() => navigate('inventory')}
+            playerHud={<PlayerHud player={hudHero} readied={readiedStatus(state.mechanics?.combat, hudHero, ownedHeroIds)} progression={progression} combatActive={combatActive} status={heroStatusByHero[(hudHero).id]} hazards={((state.mechanics as { hazards?: Record<string, Array<{ id: string; label?: string; severity?: string; description?: string }>> } | undefined)?.hazards?.[(hudHero).id] ?? [])} onCharacter={() => openHeroEditor((hudHero).id)} onInventory={() => navigate('inventory')} />}
+            statusContent={<><SceneHeader {...state.scene}
+            worldEntry={atCourt ? <span className="departure-hint">Обсудите поручение с Аресом</span> : worldKey && <button type="button" className="game-action is-primary is-compact open-world-entry"
+              disabled={travelBlocked || merchantBusy || Boolean(visit)} aria-haspopup="dialog"
+              onClick={() => setWorldSession(worldKey)}><Footprints size={16} />Открытый мир</button>}
+            illustration={sceneIllustration} illustrationKey={sceneLocationKey} locationArtUrl={locationArtUrl} scenicBackdrop={scenicBackdrop} wantedSigns={state.law?.signs ?? []} />{roomHeaderBar}</>}
             chronicleStatus={roomHeaderBar}
             freeRoll={combatActive ? undefined : <DiceTray key={state.sessionCode} panel latestRoll={state.lastDiceRoll} onRoll={(sides) => rollFreeDie(activePlayer.id, sides)} onRollSettled={playDiceSettled} />}
           >
-            <ChatPanel campaignId={state.sessionCode} connected={connectionState === 'connected'} messages={state.messages} isNarrating={state.isNarrating} interaction={state.agentInteraction} scenarioChoices={state.scenario_choices} players={partyPlayers} typingActorIds={visibleTypingActorIds} currentPlayerId={activePlayer.id} canAct={canAct} combatActive={combatActive} suggestedActions={actionHints} sceneKey={`${state.scene.location}|${state.scene.title}`} onVote={(optionId) => voteAgentInteraction(activePlayer.id, optionId)} onAbstain={() => { void abstainAgentInteraction(activePlayer.id) }} onRollInteraction={() => { void rollAgentInteraction(activePlayer.id) }} onContinueInteraction={() => { void continueSceneInteraction() }} onScenarioChoice={(choice) => { void proposeScenarioChoice(activePlayer.id, choice.line_id, choice.choice) }} onWhy={() => { void submitAction('/why', activePlayer.id) }} onSpeak={voiceSupported && voiceMode !== 'off' ? (text) => speakNarration(text, narrationVoice) : null} combatBeatsFor={combatBeatsFor} />
+            <ChatPanel onOpenJournal={() => navigate('journal')} campaignId={state.sessionCode} connected={connectionState === 'connected'} messages={chatMessages} isNarrating={state.isNarrating} interaction={worldAssaultVote ? null : state.agentInteraction} scenarioChoices={state.scenario_choices} players={partyPlayers} typingActorIds={visibleTypingActorIds} currentPlayerId={activePlayer.id} canAct={canAct && !detained} combatActive={combatActive} suggestedActions={actionHints} sceneKey={`${state.scene.location}|${state.scene.title}`} onVote={(optionId) => voteAgentInteraction(activePlayer.id, optionId)} onAbstain={() => { void abstainAgentInteraction(activePlayer.id) }} onRollInteraction={() => { void rollAgentInteraction(activePlayer.id) }} onContinueInteraction={() => { void continueSceneInteraction() }} onScenarioChoice={(choice) => { void proposeScenarioChoice(activePlayer.id, choice.line_id, choice.choice) }} onWhy={() => { void submitAction('/why', activePlayer.id) }} narration={narrationVoice && voiceMode !== 'off' ? { player: narration, voice: narrationVoice } : null} combatBeatsFor={combatBeatsFor} />
           </DungeonMap>
+
         </div>}
-        {view === 'world-map' && <WorldMapView state={state} busy={travelBlocked} onTravel={(action) => {
+        {view === 'world-map' && <WorldMapView key={routeKey} state={state} busy={travelBlocked} initialCity={atlasHere?routeAtlas?.cityId:undefined} onNarratorDecides={leaveWithoutDestination} onTravel={(action) => {
           void submitAction(action, activePlayer.id).then((outcome) => { if (outcome.ok) navigate('room') })
         }} />}
-        {view === 'journal' && <JournalView state={state} questBusy={gameSession.questDecisionBusy}
+        {(view === 'tasks' || view === 'journal' || view === 'events') && <JournalView state={state}
+          key={notebookKey(account.id, state.sessionCode, activePlayer.id)}
+          reader={notebookKey(account.id, state.sessionCode, activePlayer.id)} heroName={activePlayer.character}
+          questBusy={gameSession.questDecisionBusy}
+          section={view} onSection={navigate} onMap={mapMode === 'hidden' ? undefined : () => navigate('world-map')} onRoom={() => navigate('room')}
+          hints={actionHints}
+          context={<PartyQuestHud state={state} weather={state.weather_by_actor?.[activePlayer.id] ?? state.weather} onResolvePromise={isAdmin ? (heroId, promiseId, status) => { void resolveNpcPromise(heroId, promiseId, status) } : undefined} />}
           canAbandonQuest={canAct && !combatActive}
           onAbandonQuest={(questId) => {
             void gameSession.requestQuestDecision(activePlayer.id, questId, 'abandon').then((opened) => {
@@ -1974,12 +2386,15 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
               if (opened) navigate('room')
             })
           }} />}
-        {view === 'characters' && <PartyPage state={state} players={partyPlayers} selectedId={activePlayer.id} turnId={turnActorId} combatActive={combatActive} accessibleHeroIds={accessibleHeroIds} ownedHeroIds={ownedHeroIds} statusByHero={heroStatusByHero}
-          canInvite={canManageLifecycle && lifecycleStatus === 'active'} canAct={canAct}
+        {view === 'characters' && <PartyPage key={state.sessionCode} account={account} state={state} players={partyPlayers} selectedId={activePlayer.id} turnId={turnActorId} combatActive={combatActive} accessibleHeroIds={accessibleHeroIds} ownedHeroIds={ownedHeroIds} statusByHero={heroStatusByHero}
+          canInvite={!state.partyTable && canManageLifecycle && lifecycleStatus === 'active'} canAct={canAct}
           onInvite={() => setInviteOpen(true)} onSelect={setSelectedHeroId} onEdit={openHeroEditor}
-          onOpenInventory={() => navigate('inventory')} onOpenJournal={() => navigate('journal')} onOpenRoom={() => navigate('room')}
+          onOpenInventory={() => navigate('inventory')} onOpenJournal={() => navigate('tasks')} onOpenRoom={() => navigate('room')}
+          onCamp={(choice) => gameSession.campAction(activePlayer.id, choice)}
           onStartRest={(kind) => startRest(activePlayer.id, kind)} />}
         {view === 'inventory' && <InventoryView
+          pouches={pouches}
+          bestiaryReader={bestiaryReader}
           onCreateHero={accessibleHeroIds.includes(activePlayer.id) ? () => openHeroEditor(activePlayer.id) : undefined}
           onSelectHero={setSelectedHeroId}
           selectableHeroIds={accessibleHeroIds}
@@ -1993,8 +2408,7 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
            combatActionAvailable={state.mechanics?.combat?.action_economy?.[activePlayer.id]?.action !== false}
            combatObjectInteractionAvailable={state.mechanics?.combat?.action_economy?.[activePlayer.id]?.object_interaction !== false}
            combatBonusActionAvailable={state.mechanics?.combat?.action_economy?.[activePlayer.id]?.bonus_action !== false}
-          busy={tacticalBusy}
-          error={tacticalError}
+          busy={tacticalBusy || detained} error={detained ? 'Вы под стражей. Сначала выйдите из камеры.' : tacticalError}
           onEquip={(itemId, equipped, slot) => equipItem(activePlayer.id, itemId, equipped, slot)}
           onUse={(itemId, options) => useItem(activePlayer.id, itemId, options)}
           onTransfer={(itemId, recipientId, quantity) => transferItem(activePlayer.id, itemId, recipientId, quantity)}
@@ -2002,11 +2416,15 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
           onActivate={(itemId, activated) => activateItem(activePlayer.id, itemId, activated)}
           itemImageControls={(itemId) => customImageControls({ kind: 'item', heroId: activePlayer.id, itemId })}
         />}
-        {view === 'settings' && <SettingsView audioPlaceLabel={audioPlaceLabel} onAudioSettingsChange={updateAudioSettings} onPreviewMusic={previewMusic} onPreviewEffects={previewEffects} health={aiHealth} campaignAi={campaignAi} currentRulesetId={state.ruleset_id} campaignAiBusy={campaignAiBusy} campaignAiError={campaignAiError} uiScale={uiScale} autoAttackRoll={autoAttackRoll} scenicBackdrop={scenicBackdrop} boardLighting={boardLighting} combatAnimations={combatAnimations} atmosphereSettings={atmosphereSettings} notificationPermission={notificationPermission} voiceMode={voiceMode} voiceSupported={voiceSupported} onVoiceModeChange={setVoiceMode} actionHintsEnabled={actionHintsEnabled} onActionHintsEnabledChange={setActionHintsEnabled} onCampaignAiChange={(patch) => { void updateCampaignAi(patch) }} onCampaignRulesetChange={(rulesetId) => { void updateCampaignRuleset(rulesetId) }} onCampaignHouseRuleChange={(houseRuleId, enabled) => { void updateCampaignHouseRule(houseRuleId, enabled) }} onUiScaleChange={setUiScale} onAutoAttackRollChange={setAutoAttackRoll} onScenicBackdropChange={setScenicBackdrop} onBoardLightingChange={setBoardLighting} onCombatAnimationsChange={setCombatAnimations} onRequestNotifications={() => { void requestTurnNotifications() }} />}
+        {view === 'settings' && <SettingsView
+          section={preferenceSection} onSection={setPreferenceSection}
+          textControls={<TableTextControls scale={tableText} onChange={changeTableText} narration={latestNarratorMessage?.text}
+            location={state.scene.location} illustration={scenicBackdrop ? sceneIllustration.url : undefined} />}
+          audioPlaceLabel={audioPlaceLabel} onAudioSettingsChange={updateAudioSettings} onPreviewMusic={previewMusic} onPreviewEffects={previewEffects} health={aiHealth} campaignAi={campaignAi} currentRulesetId={state.ruleset_id} campaignAiBusy={campaignAiBusy} campaignAiError={campaignAiError} uiScale={uiScale} autoAttackRoll={autoAttackRoll} scenicBackdrop={scenicBackdrop} boardLighting={boardLighting} combatAnimations={combatAnimations} atmosphereSettings={atmosphereSettings} notificationPermission={notificationPermission} voiceMode={voiceMode} voices={narrationVoices} onVoiceModeChange={mode => { cancelNarration(); setVoiceMode(mode) }} actionHintsEnabled={actionHintsEnabled} onActionHintsEnabledChange={setActionHintsEnabled} onCampaignAiChange={(patch) => { void updateCampaignAi(patch) }} onCampaignRulesetChange={(rulesetId) => { void updateCampaignRuleset(rulesetId) }} onCampaignHouseRuleChange={(houseRuleId, enabled) => { void updateCampaignHouseRule(houseRuleId, enabled) }} onUiScaleChange={setUiScale} onAutoAttackRollChange={setAutoAttackRoll} onScenicBackdropChange={setScenicBackdrop} onBoardLightingChange={setBoardLighting} onCombatAnimationsChange={setCombatAnimations} onRequestNotifications={() => { void requestTurnNotifications() }} />}
         {view === 'admin' && isAdmin && <AdminView account={account} state={state} onUpdateWorld={updateWorld} onAssembleEncounter={assembleEncounter} onAssembleMerchant={assembleMerchant} onMoveMerchant={moveMerchant} onSetMerchantAvailability={setMerchantAvailability} />}
         {view === 'combat-lab' && isAdmin && <CombatLabView combatAudio={combatAudio ?? undefined} soundMuted={atmosphereSettings.effectsMuted} onSoundMutedChange={changeEffectsMuted} />}
       </main>
-      <MobileTabBar view={view} pane={mobilePane} messageCount={state.messages.length}
+      <MobileTabBar showWorldMap={mapMode !== 'hidden'} view={view} pane={mobilePane} messageCount={state.messages.length}
         onScene={() => { setMobilePane('scene'); if (view !== 'room') navigate('room') }}
         onChronicle={() => { setMobilePane('chronicle'); if (view !== 'room') navigate('room') }}
         onNavigate={navigate} />
@@ -2021,6 +2439,7 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
         sides={20}
         value={checkDiceScene.value}
         actualResult={checkDiceScene.actualResult}
+        modifierSource={checkDiceScene.modifierSource}
         rolling={checkDiceScene.rolling}
         reducedMotion={reducedMotion}
         title="Проверка"
@@ -2046,23 +2465,23 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
           busy={travelBlocked}
           onTravel={proposeTravelFromBoard}
           onNarratorDecides={leaveWithoutDestination}
-          onOpenWorldMap={() => { setLeavePickerOpen(false); navigate('world-map') }}
+          onOpenWorldMap={mapMode!=='hidden'&&roadAtlasAvailable(state.worldMap)?()=>openRoutes(undefined,true):undefined}
           onClose={() => setLeavePickerOpen(false)}
         />}
         {state.pendingAction && <details className="pending-check-overlay" aria-label="План боевого манёвра" aria-live="polite" open>
-          <summary><Footprints size={15} /><span>План манёвра · {state.pendingAction.proposal.movement_feet} фт</span><ChevronDown size={16} /></summary>
+          <summary><Footprints size={15} /><span>План манёвра · {hudUnits.distance(state.pendingAction.proposal.movement_feet)}</span><ChevronDown size={16} /></summary>
           {canAct && state.pendingAction.playerId === activePlayer.id ? <div className="dice-check has-proposal">
             <div className="dice-copy"><span>План манёвра</span><strong>{state.pendingAction.proposal.title}</strong></div>
             <div className="improvisation-proposal">
               <dl><div><dt>Цена</dt><dd>{state.pendingAction.proposal.cost}</dd></div>
-                <div><dt>Маршрут</dt><dd>{state.pendingAction.proposal.path.length ? 'Отмечен цифрами на карте' : 'Герой уже в пределах досягаемости'}</dd></div></dl>
-              <p>{state.pendingAction.proposal.consequence}</p>
+                <div><dt>Маршрут</dt><dd>{state.pendingAction.proposal.path.length ? 'Показан на местности' : 'Герой уже в пределах досягаемости'}</dd></div></dl>
+              <p>{hudUnits.describe(state.pendingAction.proposal.consequence)}</p>
             </div>
-            <button className="d20-button" onClick={() => { void confirmPendingAction() }} disabled={state.isNarrating || state.pendingAction.status !== 'ready'}>
+            <button className="d20-button game-action is-primary" onClick={() => { void confirmPendingAction() }} disabled={state.isNarrating || state.pendingAction.status !== 'ready'}>
               <span>{state.pendingAction.status === 'submitting' ? 'Манёвр выполняется…' : 'Подтвердить манёвр'}</span>
             </button>
-            <button className="cancel-check" onClick={cancelPendingAction} disabled={state.isNarrating || state.pendingAction.status !== 'ready'}>Отказаться</button>
-            {state.pendingAction.status === 'ready' && <button className="cancel-check" disabled={state.isNarrating} onClick={gameSession.editPendingProposal}>Изменить способ</button>}
+            <button className="cancel-check game-action is-compact" onClick={cancelPendingAction} disabled={state.isNarrating || state.pendingAction.status !== 'ready'}>Отказаться</button>
+            {state.pendingAction.status === 'ready' && <button className="cancel-check game-action is-compact" disabled={state.isNarrating} onClick={gameSession.editPendingProposal}>Изменить способ</button>}
             {state.pendingAction.status === 'ready' && <ProposalQuestion busy={state.isNarrating} answer={gameSession.lastDialogueAnswer} onAsk={(text) => submitAction(text, state.pendingAction!.playerId, undefined, 'question')} />}
           </div> : <div className="turn-wait"><LockKeyhole size={18} /><span>Выберите героя, которому принадлежит это предложение. Подтверждение доступно в его ход.</span></div>}
         </details>}
@@ -2071,13 +2490,15 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
             <summary><Dices size={15} /><span>Ожидающая проверка</span><ChevronDown size={16} /></summary>
             {canAct && state.pendingCheck.playerId === activePlayer.id
               ? <DiceCheckCard check={state.pendingCheck} onRoll={() => startPendingCheckRoll(state.pendingCheck!)} onCancel={cancelPendingCheck} busy={state.isNarrating || checkRollBusy}>
-                {state.pendingCheck.status === 'ready' && !state.pendingCheck.result && !state.pendingCheck.command && <button className="cancel-check" disabled={state.isNarrating} onClick={gameSession.editPendingProposal}>Изменить способ</button>}
+                {state.pendingCheck.status === 'ready' && !state.pendingCheck.result && !state.pendingCheck.command && <button className="cancel-check game-action is-compact" disabled={state.isNarrating} onClick={gameSession.editPendingProposal}>Изменить способ</button>}
                 {state.pendingCheck.status === 'ready' && !state.pendingCheck.result && <ProposalQuestion busy={state.isNarrating} answer={gameSession.lastDialogueAnswer} onAsk={(text) => submitAction(text, state.pendingCheck!.playerId, undefined, 'question')} />}
               </DiceCheckCard>
               : <div className="turn-wait"><LockKeyhole size={18} /><span><b>Бросок выполняет владелец героя</b><small>Ожидаем игрока: {turnActorName}</small></span></div>}
           </details>
         )}
       </div>
+      {state.partyTable?.met && <TableRequests key={state.sessionCode} code={state.sessionCode} table={state.partyTable} />}
+      </>}
       {/* Одна лента на все отказы: раньше их было три в трёх углах, и вторая
           ошибка затирала первую. Тексты не переписываются — очередь только
           показывает их по порядку. */}
@@ -2089,7 +2510,7 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
         { text: refusalAnchor ? null : tacticalError, onDismiss: clearTacticalError },
       ]} />
       <ActionRefusal text={tacticalError} anchor={refusalAnchor} onDismiss={clearTacticalError} />
-      {selectedMerchant && <MerchantScreen key={merchantContext + selectedMerchant.id} merchant={selectedMerchant} player={activePlayer} sceneLocation={state.scene.location} stateVersion={state.state_version ?? 0} view={merchantView} narration={merchantNarration} busy={merchantBusy} error={merchantError} onLoad={loadMerchant} onBargain={bargainWithMerchant} onBuy={buyFromMerchant} onSell={sellToMerchant} onAppraise={appraiseWithMerchant} onService={purchaseMerchantService} onClose={() => setMerchantSelection(null)} />}
+      {selectedMerchant && <MerchantScreen key={merchantContext + selectedMerchant.id} merchant={selectedMerchant} player={activePlayer} sceneLocation={state.scene.location} stateVersion={state.state_version ?? 0} view={merchantView} narration={merchantNarration} busy={merchantBusy} error={merchantError} onLoad={loadMerchant} onBargain={bargainWithMerchant} onBuy={buyFromMerchant} onSell={sellToMerchant} onBarter={gameSession.barterWithMerchant} onAppraise={appraiseWithMerchant} onService={purchaseMerchantService} onClose={() => setMerchantSelection(null)} />}
       {inviteOpen && <InviteModal code={state.sessionCode} onClose={() => setInviteOpen(false)} />}
       {mapImportOpen && canManageLifecycle && <MapImportModal
         code={state.sessionCode}
@@ -2099,12 +2520,13 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
         onApplied={({ version, state: next }) => switchCampaign(state.sessionCode, { version, state: next })}
         onClose={() => setMapImportOpen(false)}
       />}
-      {campaignsOpen && <CampaignModal state={state} rulesets={aiHealth?.installedRulesets} onSwitch={switchCampaign} onAccountRefresh={onAccountRefresh} onCreateHero={setCreatingPlayerId} onWizardChange={setWorldWizardOpen} onClose={() => setCampaignsOpen(false)} />}
-      {creatingPlayerId && (characterCreationCatalog ?? (state.ruleset_id !== 'dnd_5e_2014' ? aiHealth?.characterCreation : null)) && <CharacterCreationWizard
-        key={`${creatingPlayerId}:${state.ruleset_id ?? 'srd_5_2_1'}`}
+      {campaignsOpen && <CampaignModal invitation={!isAdmin && <TitleInvitation />} friendsMode={friendsMode} state={state} canCreate={!account.guest} rulesets={aiHealth?.installedRulesets} onSwitch={switchCampaign} onAccountRefresh={onAccountRefresh} onCreateHero={setCreatingPlayerId} onWizardChange={setWorldWizardOpen} onClose={() => setCampaignsOpen(false)} />}
+      {creatingPlayerId && wizardCatalog && <Suspense fallback={null}><CharacterCreationWizard
+        key={`${catalogKey}:${creatingPlayerId}`}
         player={state.players.find((player) => player.id === creatingPlayerId) ?? activePlayer}
         accountName={account.name}
-        catalog={characterCreationCatalog ?? aiHealth!.characterCreation!}
+        draftAccountId={account.id}
+        catalog={wizardCatalog}
         rulesetId={state.ruleset_id}
         campaignCode={state.sessionCode}
         pilotEnabled={Boolean(
@@ -2120,7 +2542,9 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
           // и сообщение об ошибке повторного запуска.
           setEditingPlayerId(null)
           await applyPilotBuild(creatingPlayerId, build)
-          setEditorInitialTab('sheet')
+          // У готового паладина ещё пустой список заклинаний.
+          setEditorInitialTab(build.class === 'paladin' ? 'preparation' : 'sheet')
+          if (build.class === 'paladin') setEditingPlayerId(creatingPlayerId)
           setEditorRequestLevelUp(false)
         }}
         startLevel={state.character_start_level ?? 1}
@@ -2128,7 +2552,7 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
           // Как у готового листа: мастер открыт до конца подготовки, редактор
           // развития не перекрывает прогресс и сообщение об отказе сервера.
           setEditingPlayerId(null)
-          await advanceRandomHero(creatingPlayerId, state.character_start_level ?? 1)
+          await advanceRandomHero(creatingPlayerId, state.character_start_level ?? 1, characterCreationCatalog?.catalog_policy)
           setEditorInitialTab('sheet')
           setEditorRequestLevelUp(false)
         }}
@@ -2146,32 +2570,59 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
         }}
         onRollAbilities={(rollIndex) => gameSession.rollCharacterAbilities(creatingPlayerId, rollIndex)}
         onRollWealth={(classId) => gameSession.rollCharacterWealth(creatingPlayerId, classId)}
-      />}
-      {editingPlayerId && <CharacterEditor
-        key={`${state.sessionCode}:${editingPlayerId}:${editorInitialTab}:${editorRequestLevelUp ? 'levelup' : 'browse'}`}
+      /></Suspense>}
+      {editingPlayerId && (!usesServerCatalog(state) || characterCreationCatalog) && <Suspense fallback={null}><CharacterEditor
+        key={`${catalogKey}:${editingPlayerId}:${editorInitialTab}:${editorRequestLevelUp ? 'levelup' : 'browse'}`}
         player={state.players.find((player) => player.id === editingPlayerId) ?? activePlayer}
+        appearance={state.actor_appearances?.[editingPlayerId]}
+        status={heroStatusByHero[editingPlayerId]}
+        resources={state.mechanics?.resources?.[editingPlayerId]}
         rulesetId={state.ruleset_id}
+        progression={progression}
         targetLevel={state.character_start_level}
+        combatActive={combatUnderway}
         initialTab={editorInitialTab}
         phbCatalog={characterCreationCatalog?.phb}
+        catalogPolicy={characterCreationCatalog?.catalog_policy}
         requestLevelUp={editorRequestLevelUp}
         onClose={() => { setEditingPlayerId(null); setEditorInitialTab('sheet'); setEditorRequestLevelUp(false); setHeroWizardDismissed(true) }}
         onSave={(patch) => updatePlayer(editingPlayerId, patch)}
         onImport={isAdmin || state.players.find((player) => player.id === editingPlayerId)?.characterSetupRequired
           ? (source) => importCharacter(editingPlayerId, source)
           : undefined}
-        onLevelUp={() => {
+        onLevelUp={choice => {
           const player = state.players.find((candidate) => candidate.id === editingPlayerId)
-          return player ? levelUpCharacter(player.id, player.level) : Promise.resolve({ ok: false, error: 'Герой не найден' })
+          return player ? levelUpCharacter(player.id, player.level, choice) : Promise.resolve({ ok: false, error: 'Герой не найден' })
         }}
         portraitControls={customImageControls({ kind: 'hero', heroId: editingPlayerId }) ?? undefined}
-      />}
-      {reactionWindow && promptReactionWindow && canAnswerReaction && <ReactionPrompt actorName={String(reactionActorName)} sourceName={String(reactionSourceName)} window={promptReactionWindow} clock={state.turn_clock} busy={tacticalBusy} beneficiaries={reactionBeneficiaries} slotLevels={reactionSlotLevels} onChoose={(actionId, beneficiaryId, slotLevel) => useCombatAction(reactionWindow.actor_id, actionId, reactionWindow.source_actor_id, undefined, beneficiaryId, undefined, slotLevel)} onDecline={() => useCombatAction(reactionWindow.actor_id, 'decline-reaction')} />}
-      {!campaignsOpen && showDeathScreen && <DeathScreen heroes={resolvableFallenHeroes} partyDefeated={partyDefeated} busy={tacticalBusy} error={tacticalError} onResolve={(heroId, resolution, replacementName) => {
+      /></Suspense>}
+      {lifecycleStatus === 'active' && reactionWindow?.trigger === 'throw-consent' &&
+        <ThrowConsent window={reactionWindow} state={state} owners={ownedHeroIds} busy={tacticalBusy}
+          send={(actor, action) => useCombatAction(actor, action, undefined, undefined, undefined, undefined, undefined, { reactionWindowId: reactionWindow.id })} />}
+      {consent && (ownedHeroIds.includes(consent.actor_id) || ownedHeroIds.includes(consent.source_actor_id)) && (
+        <div className="reaction-backdrop hud-react-layer"><section className="reaction-prompt" role="alertdialog" aria-label="Согласие на заклинание">
+          <h3>{consent.pending_spell?.name ?? 'Заклинание'}</h3>
+          <p>{reactionSourceName} хочет наложить заклинание на героя «{reactionActorName}». Выбор не расходует реакцию.</p>
+          <footer>
+            {ownedHeroIds.includes(consent.actor_id) && <>
+              <button className="game-action" disabled={tacticalBusy} onClick={() => answerConsent('accept-spell')}>Согласиться</button>
+              <button className="game-action" disabled={tacticalBusy} onClick={() => answerConsent('decline-reaction')}>Отказаться</button>
+            </>}
+            {ownedHeroIds.includes(consent.source_actor_id) && <button className="game-action" disabled={tacticalBusy} onClick={() => answerConsent('withdraw-spell')}>Отозвать заклинание</button>}
+          </footer>
+        </section></div>
+      )}
+      {reactionWindow && promptReactionWindow && canAnswerReaction && !setupTurnHero && <ReactionPrompt actorName={String(reactionActorName)} sourceName={String(reactionSourceName)} window={promptReactionWindow} clock={state.turn_clock} busy={tacticalBusy} beneficiaries={reactionBeneficiaries} slotLevels={reactionSlotLevels} onChoose={(actionId, beneficiaryId, slotLevel) => useCombatAction(reactionWindow.actor_id, actionId, reactionWindow.source_actor_id, undefined, beneficiaryId, undefined, slotLevel, { reactionWindowId: reactionWindow.id })} onDecline={() => useCombatAction(reactionWindow.actor_id, 'decline-reaction', undefined, undefined, undefined, undefined, undefined, { reactionWindowId: reactionWindow.id })} />}
+      {!worldOpen && adviceInbox}
+      {!worldOpen && witnessPanel}
+      {!cityCrown && crownPanel}
+      {!campaignsOpen && showDeathScreen && <DeathScreen heroes={resolvableFallenHeroes} fallenNames={fallenHeroes.map(hero => hero.character)} partyDefeated={partyDefeated} busy={tacticalBusy} error={tacticalError} onResolve={(heroId, resolution, replacementName) => {
         if (resolution === 'replace') setReplacementEditorId(heroId)
         void resolveHeroDeath(heroId, resolution, replacementName)
       }} onClose={() => setOpenDeathCampaign(null)} onContinueToEpilogue={() => setReviewedPartyDefeat(state.sessionCode)} />}
-      {!campaignsOpen && showConclusion && <CampaignConclusionScreen status={lifecycleStatus as 'completed' | 'failed' | 'archived'} epilogue={lifecycle?.epilogue} busy={lifecycleBusy} canManage={canManageLifecycle} onArchive={() => { void changeLifecycle('archive') }} onChooseCampaign={() => setCampaignsOpen(true)} />}
+      {!campaignsOpen && showConclusion && <CampaignConclusionScreen key={state.sessionCode} state={state}
+        players={partyPlayers} reader={notebookKey(account.id, state.sessionCode, activePlayer.id)}
+        heroName={activePlayer.character} mapAvailable={mapMode !== 'hidden'} error={lifecycleError} status={lifecycleStatus as 'completed' | 'failed' | 'archived'} epilogue={lifecycle?.epilogue} busy={lifecycleBusy} canManage={canManageLifecycle} onArchive={() => { void changeLifecycle('archive') }} onChooseCampaign={() => setCampaignsOpen(true)} />}
       {!campaignsOpen && !showDeathScreen && !showConclusion && levelUpCelebration && !(editingPlayerId === levelUpCelebration.playerId) && <LevelUpScreen
         levelUp={levelUpCelebration}
         canOpenSheet={isAdmin || accessibleHeroIds.includes(levelUpCelebration.playerId)}
@@ -2182,13 +2633,6 @@ function GameApp({ account, onAccountRefresh, onLogout }: { account: Account; on
         onClose={() => setLevelUpCelebration(null)}
       />}
     </div>
+    </SaleMarksProvider>
   )
 }
-
-function App() {
-  const auth = useAuth()
-  if (!auth.user) return <AuthScreen loading={auth.loading} error={auth.error} setupRequired={auth.setupRequired} onLogin={auth.login} onRegister={auth.register} onSetupAdmin={auth.setupAdmin} />
-  return <GameApp key={auth.user.id} account={auth.user} onAccountRefresh={auth.refresh} onLogout={auth.logout} />
-}
-
-export default App

@@ -19,7 +19,7 @@ use std::borrow::Cow;
 use serde_json::{json, Map, Value};
 use sk_core::{hash, js, text};
 use sk_economy::merchant_economy::{inventory_stack_key, normalize_inventory_item, InventoryItemOptions, MAX_STOCK_QUANTITY};
-use sk_items::item_catalog::{catalog_item, catalog_item_truthy, item_lifecycle_profile, off_hand_weapon_allowed};
+use sk_items::item_catalog::{catalog_item, catalog_item_truthy, item_lifecycle_profile, paired_weapon_allowed};
 use sk_npc_world::npc_positioning::{normalize_npc_world_state, npc_interaction_target_for_viewer, npc_vital_for, MAX_NPC_INVENTORY_ITEMS, MAX_NPC_INVENTORY_OWNERS};
 
 /// `ITEM_LIFECYCLE_COMMAND_TYPES`.
@@ -30,7 +30,7 @@ pub const ITEM_DESTROYED_EVENT_SCHEMA_VERSION: i64 = 1;
 pub const MAGIC_ITEM_ACTIVATION_EVENT_SCHEMA_VERSION: i64 = 1;
 
 const DEFAULT_CODE: &str = "ITEM_LIFECYCLE_INVALID";
-const HERO_INVENTORY_LIMIT: usize = 200;
+pub const HERO_INVENTORY_LIMIT: usize = 200;
 
 const COMMAND_FIELDS: [&str; 28] = [
     "command_type",
@@ -287,6 +287,9 @@ fn effective_equip_slot(item: Option<&Value>, ruleset_id: &str) -> String {
 }
 
 fn profile_for(item: Option<&Value>, ruleset_id: &str) -> Value {
+    if let Some(profile) = sk_items::item_catalog::conjured_item_use(item, ruleset_id) {
+        return json!({"use":profile});
+    }
     if let Some(catalog) = item_lifecycle_profile(&catalog_id_of(item), ruleset_id) {
         return catalog;
     }
@@ -741,8 +744,12 @@ pub fn validate_item_lifecycle_command(command: &Value, state: &Value, context: 
             return reject(if equipped { "Предмет уже экипирован" } else { "Предмет уже снят" }, "ITEM_EQUIP_UNCHANGED");
         }
         let off_hand = equipped && js::s(command.get("equip_slot")) == "off_hand";
+        let dual = sk_core::game::has_feat_2014(state, Some(owner), "dual-wielder");
         if off_hand {
-            if !off_hand_weapon_allowed(Some(item)) {
+            if !paired_weapon_allowed(Some(item), dual) {
+                if dual {
+                    return reject("Во вторую руку нужно одноручное оружие ближнего боя", "OFF_HAND_WEAPON_NOT_LIGHT");
+                }
                 return reject("Во вторую руку берут только лёгкое оружие ближнего боя", "OFF_HAND_WEAPON_NOT_LIGHT");
             }
             let main_hand = inventory()?.iter().find(|candidate| {
@@ -751,7 +758,10 @@ pub fn validate_item_lifecycle_command(command: &Value, state: &Value, context: 
                     && effective_equip_slot(Some(candidate), &ruleset_id) == "main_hand"
                     && is_str(candidate.get("type"), "weapon")
             });
-            if !main_hand.is_some_and(|main_hand| off_hand_weapon_allowed(Some(main_hand))) {
+            if !main_hand.is_some_and(|main_hand| paired_weapon_allowed(Some(main_hand), dual)) {
+                if dual {
+                    return reject("Сначала возьмите в основную руку одноручное оружие ближнего боя", "OFF_HAND_MAIN_HAND_NOT_LIGHT");
+                }
                 return reject("Сначала возьмите в основную руку лёгкое оружие ближнего боя", "OFF_HAND_MAIN_HAND_NOT_LIGHT");
             }
         }
@@ -783,7 +793,16 @@ pub fn validate_item_lifecycle_command(command: &Value, state: &Value, context: 
             // В D&D 2014 первое взаимодействие с объектом в своём ходу
             // бесплатно, второе требует действия; отсутствие флага — первое.
             let economy = get(get(combat, "action_economy"), &owner_id);
-            let action = if js::is_false(get(economy, "object_interaction")) { "action" } else { "object_interaction" };
+            let eligible = dual && paired_weapon_allowed(Some(item), true);
+            let pending = get(economy, "dual_weapon_interaction");
+            let action = if eligible && get(pending, "equipped") == Some(&json!(equipped)) && get(pending, "item_id") != item.get("id") {
+                "paired_weapon"
+            } else {
+                if eligible {
+                    result.insert("dual_weapon_interaction".into(), json!({ "item_id": item_id, "equipped": equipped }));
+                }
+                if js::is_false(get(economy, "object_interaction")) { "action" } else { "object_interaction" }
+            };
             result.insert("combat_action".into(), json!(action));
         }
         result.insert("equipped".into(), Value::Bool(equipped));
@@ -791,7 +810,22 @@ pub fn validate_item_lifecycle_command(command: &Value, state: &Value, context: 
     }
 
     if command_type == "UseItem" {
-        let Some(item_use) = profile.get("use").filter(|item_use| js::truthy(Some(item_use))) else {
+        // Обмакивание не расходует само оружие. Близость источника проверяет sk-rules.
+        let dip = match command["use_mode"].as_str() {
+            Some(mode @ ("dip_fire" | "dip_poison")) => {
+                if item["type"] != "weapon" || !js::truthy(item.get("combat")) || integer(item.get("quantity"), 1) < 1 {
+                    return reject("Обмакнуть можно только оружие героя", "INVALID_WEAPON");
+                }
+                result.insert("weapon_id".into(), json!(item_id));
+                Some(json!({
+                    "kind":"coat_weapon", "target":"self", "combat_action":"bonus_action",
+                    "rider_damage":"1d4", "rider_damage_type":if mode == "dip_fire" { "fire" } else { "poison" },
+                    "duration":"rounds:3", "house_rule_id":"surface-dip-v1"
+                }))
+            }
+            _ => None,
+        };
+        let Some(item_use) = dip.as_ref().or_else(|| profile.get("use")).filter(|item_use| js::truthy(Some(item_use))) else {
             return reject("У предмета нет серверного профиля использования", "ITEM_NOT_USABLE");
         };
         let requested_target = command.get("target_id").filter(|target| js::truthy(Some(target))).cloned().unwrap_or_else(|| json!(owner_id));
@@ -962,6 +996,9 @@ fn validate_transfer(command: &Value, state: &Value, result: &mut Map<String, Va
         npc_inventory = known.unwrap_or_else(|| Value::Array(Vec::new()));
         recipient_inventory = &npc_inventory;
     }
+    if recipient_is_npc && profile["use"]["kind"] == "goodberry" {
+        return reject("Чудо-ягоды можно передать только герою", "INVALID_ITEM_RECIPIENT");
+    }
     let quantity = integer(command.get("quantity"), 1);
     if quantity < 1 || quantity > integer(get(Some(item), "quantity"), 1) {
         return reject("Некорректное количество предметов", "INVALID_ITEM_QUANTITY");
@@ -1054,6 +1091,7 @@ pub fn item_lifecycle_events(command: &Value) -> Result<Vec<Value>> {
         put(&mut payload, "equip_slot", field("equip_slot"));
         if js::truthy(field("combat_action")) {
             put(&mut payload, "combat_action", field("combat_action"));
+            put(&mut payload, "dual_weapon_interaction", field("dual_weapon_interaction"));
         }
         payload.insert("request_fingerprint".into(), fingerprint);
         let kind = if js::truthy(field("equipped")) { "ItemEquipped" } else { "ItemUnequipped" };

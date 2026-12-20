@@ -5,6 +5,17 @@ import * as THREE from 'three'
 
 const { modules: [figures] } = await compileClientModules(['src/astohan-raider-figures.ts'])
 
+test('У гнолла без локального GLB укороченная морда, нос и челюсть остаются вместе', () => {
+  const model = figures.buildAstohanRaider('gnoll')
+  model.updateMatrixWorld(true)
+  const head = model.getObjectByName('rig-head')
+  const inHead = name => head.worldToLocal(model.getObjectByName('astohan-raider-' + name).getWorldPosition(new THREE.Vector3()))
+  const snout = inHead('nose')
+  assert.ok(snout.z > .20 && snout.z < .28)
+  assert.ok(Math.abs(snout.z - inHead('lower-jaw').z) < .11)
+  assert.equal(model.getObjectByName('rig-jaw').parent, head)
+})
+
 test('разбойники, ветераны и берсерки носят костюм на костях', () => {
   for (const slug of ['bandit', 'bandit-captain', 'veteran', 'berserker']) {
     const root = new THREE.Group()

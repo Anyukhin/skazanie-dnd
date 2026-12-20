@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { houseFacade, houseStyle } from './board3d-facades'
 
 import type { BoardPalette } from './board-render'
 import type { TacticalCell, TacticalMap, TacticalZone } from './types'
@@ -49,6 +50,7 @@ export function packHasRoofLooks(pack: GraphicsStylePack | null | undefined): pa
 }
 
 export type Board3DRoofController = {
+  readonly structuralRoles: readonly StructuralRole[]
   group: THREE.Group
   setMode: (mode: Board3DRoofMode) => void
   getMode: () => Board3DRoofMode
@@ -275,7 +277,8 @@ function createGableEndGeometry(span: number, rise: number, thickness: number) {
   const halfSpan = span / 2
   const positions: number[] = []
   for (const x of [-thickness / 2, thickness / 2]) {
-    addTriangle(positions, [x, 0, -halfSpan], [x, 0, halfSpan], [x, rise, 0])
+    const side = Math.sign(x)
+    addTriangle(positions, [x, 0, side * halfSpan], [x, 0, -side * halfSpan], [x, rise, 0])
   }
   return geometryFromPositions(positions)
 }
@@ -630,6 +633,7 @@ function roofLooks(map: TacticalMap, rect: RoofRect) {
  * слуховое окно) спрашивают высоту, а не выводят скат заново.
  */
 type RoofSurface = {
+  gable?: { ridgeAlongX: boolean; rise: number; structural: THREE.Group }
   /** Высота кровли над карнизом в точке плана, в клетках. */
   heightAt: (x: number, z: number) => number
   /** Подъём ската на клетку по горизонтали. */
@@ -661,7 +665,8 @@ function addPitchedRoof(
   const ridgeAlongX = rawWidth === rawDepth ? rect.zone.floorDirection === 'horizontal' : rawWidth > rawDepth
   const length = (ridgeAlongX ? rawWidth : rawDepth) + ROOF_OVERHANG * 2
   const span = (ridgeAlongX ? rawDepth : rawWidth) + ROOF_OVERHANG * 2
-  const rise = style
+  const house = style && !inferred && houseStyle(map, rect.zone)
+  const rise = house ? Math.min(2.62, span * house.pitch / 2) : style
     ? Math.min(PAINTED_ROOF_PITCH, Math.max(.3, span * PAINTED_ROOF_SLOPE))
     : Math.min(ROOF_PITCH, Math.max(.18, span * .2))
   const colors = roofColors(palette, rect.zone, false)
@@ -718,6 +723,7 @@ function addPitchedRoof(
   structureGroup.add(structural)
   const half = span / 2
   const surface: RoofSurface = {
+    gable: { ridgeAlongX, rise, structural },
     heightAt: (x, z) => Math.max(0, rise * (1 - Math.abs(ridgeAlongX ? z - centerZ : x - centerX) / half)),
     slope: rise / half,
     skinThickness: ROOF_THICKNESS,
@@ -781,14 +787,18 @@ function addVaultRoof(
   return true
 }
 
-function buildRoofRects(map: TacticalMap) {
+function buildVaultRects(map: TacticalMap) {
   const result: RoofRect[] = []
-  for (const zone of map.zones.filter((entry) => entry.kind === 'interior')) {
-    const cells: TacticalCell[] = []
-    for (let y = 0; y < map.height; y += 1) for (let x = 0; x < map.width; x += 1) {
-      const cell = cellAt(map, x, y)
-      if (cell?.revealed && cell.passable && cell.zone === zone.id) cells.push(cell)
-    }
+  const zones = map.zones.filter(zone => zone.kind === 'interior' && roofStyle(map, zone) === 'vault')
+  if (!zones.length) return result
+  // Один проход по полю для всех сводов. Порядок комнат и клеток остаётся прежним.
+  const cellsByZone = new Map(zones.map(zone => [zone.id, [] as TacticalCell[]]))
+  for (let y = 0; y < map.height; y += 1) for (let x = 0; x < map.width; x += 1) {
+    const cell = cellAt(map, x, y)
+    if (cell?.revealed && cell.passable) cellsByZone.get(cell.zone)?.push(cell)
+  }
+  for (const zone of zones) {
+    const cells = cellsByZone.get(zone.id)!
     for (const rect of mergeRuns(cells)) {
       const candidate: RoofRect = {
         zone,
@@ -909,32 +919,6 @@ function exteriorDiscovered(map: TacticalMap, cells: TacticalCell[]) {
   return false
 }
 
-function hiddenPassableComponents(map: TacticalMap) {
-  const candidates = new Map<string, TacticalCell>()
-  for (let y = 0; y < map.height; y += 1) for (let x = 0; x < map.width; x += 1) {
-    const cell = cellAt(map, x, y)
-    if (cell?.passable && !cell.revealed) candidates.set(cellKey(x, y), cell)
-  }
-  const result: TacticalCell[][] = []
-  const visited = new Set<string>()
-  for (const [start, first] of candidates) {
-    if (visited.has(start)) continue
-    const cells: TacticalCell[] = [], queue = [first]
-    visited.add(start)
-    while (queue.length) {
-      const cell = queue.pop()!
-      cells.push(cell)
-      for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
-        const key = cellKey(cell.x + dx, cell.y + dy)
-        const next = candidates.get(key)
-        if (next && !visited.has(key)) { visited.add(key); queue.push(next) }
-      }
-    }
-    result.push(cells)
-  }
-  return result
-}
-
 function structuralBoundary(map: TacticalMap, first: TacticalCell, second: TacticalCell) {
   const edge = edgeBetween(map, first.x, first.y, second.x, second.y)
   return Boolean(edge && STRUCTURAL_EDGES.has(edge.kind))
@@ -953,7 +937,7 @@ function touchesCells(map: TacticalMap, cells: TacticalCell[], targets: Set<stri
  * или чьи полы раскрыты. Комнаты одного дома за перегородками — одна крыша,
  * а не лоскуты по комнатам; своды склепов и пещеры сюда не входят.
  */
-function buildRoofBuildings(map: TacticalMap) {
+function buildRoofBuildings(map: TacticalMap, hiddenRooms = closedUnrevealedRegions(map)) {
   const zoneById = new Map(map.zones.map((zone) => [zone.id, zone]))
   const hiddenFallbackZone: TacticalZone = {
     id: '__revealed-building-shell', kind: 'interior', material: 'stone', lightLevel: 'dim',
@@ -966,7 +950,6 @@ function buildRoofBuildings(map: TacticalMap) {
     const zone = cell?.passable ? zoneById.get(cell.zone ?? '') : undefined
     if (cell && zone?.kind === 'interior' && roofStyle(map, zone) === 'gable') candidates.set(cellKey(x, y), cell)
   }
-  const hiddenComponents = hiddenPassableComponents(map)
   const pitched = new Map<string, TacticalCell>()
   const inferred = new Set<string>()
   const discovered = new Set<string>()
@@ -992,7 +975,7 @@ function buildRoofBuildings(map: TacticalMap) {
       .map((id) => zoneById.get(id))
       .find((entry): entry is TacticalZone => Boolean(entry))
     if (!zone) continue
-    for (const hidden of hiddenComponents) {
+    for (const hidden of hiddenRooms) {
       if (!touchesCells(map, hidden, members)) continue
       for (const cell of hidden) {
         const inferredCell = cell.zone ? cell : { ...cell, zone: zone.id }
@@ -1001,17 +984,15 @@ function buildRoofBuildings(map: TacticalMap) {
       }
     }
   }
-  // A room may be completely hidden while its outside wall is already visible.
-  // This path is available when the authoritative/admin map still carries its
-  // zone; public maps use the discovered visible-room path above.
-  for (const hidden of hiddenComponents) {
+  // В проекции неизвестные поля тоже проходимы и лишены зоны. Для
+  // полностью скрытой комнаты нужны и замкнутый контур, и открытый фасад.
+  for (const hidden of hiddenRooms) {
     if (!hidden.length || hidden.some((cell) => pitched.has(cellKey(cell.x, cell.y)))) continue
     if (!exteriorDiscovered(map, hidden)) continue
     const zone = [...new Set(hidden.map((cell) => cell.zone).filter(Boolean))]
       .map((id) => zoneById.get(id))
       .find((entry): entry is TacticalZone => Boolean(entry && entry.kind === 'interior' && roofStyle(map, entry) === 'gable'))
-      ?? (exteriorDiscovered(map, hidden) ? hiddenFallbackZone : null)
-    if (!zone) continue
+      ?? hiddenFallbackZone
     for (const cell of hidden) {
       const inferredCell = cell.zone ? cell : { ...cell, zone: zone.id }
       pitched.set(cellKey(cell.x, cell.y), inferredCell)
@@ -1083,7 +1064,7 @@ function buildRoofBuildings(map: TacticalMap) {
 }
 
 /**
- * Периметр уже выбранного дома. В отличие от `buildRoofRects` он использует
+ * Периметр уже выбранного дома. В отличие от `buildVaultRects` он использует
  * полный корпус здания, включая inferred-клетки, поэтому фасад не обрывается
  * на последней раскрытой комнате. Видимые внутренние стены и дверные линии
  * тоже получают верхнюю панель: это не раскрывает туман, потому что ребро уже
@@ -1138,8 +1119,8 @@ function roofRectForBuilding(building: RoofBuilding): RoofRect {
 }
 
 /** Крышные роли загружаются только для домов с уже валидным контуром крыши. */
-export function structuralRoofRolesForMap(map: TacticalMap): StructuralRole[] {
-  const buildings = buildRoofBuildings(map).filter((building) => building.cells.length >= 3)
+function structuralRoofRoles(candidates: RoofBuilding[]): StructuralRole[] {
+  const buildings = candidates.filter((building) => building.cells.length >= 3)
   if (!buildings.length) return []
   const wanted = new Set<StructuralRole>(['chimney_brick'])
   if (buildings.some((building) => Boolean(building.rect))) wanted.add('roof_dormer_roundtile')
@@ -1176,7 +1157,13 @@ function addHipRoof(
   const piece = roofObject(new THREE.Group())
   piece.name = `roof-hip:${building.zone.id}:${minX},${minY},${maxX},${maxY}`
   piece.position.set(0, y, 0)
-  addMesh(resources, piece, 'roof-slope:hip', createHipRoofGeometry(building.footprint, { slope, overhang: ROOF_OVERHANG, covering }), shellMaterial)
+  // Вальма однослойная. Из помещения видна подшивка, снаружи кровля.
+  // Материал подшивки отдельный, чтобы не менять соседние двускатные крыши.
+  const underside = style ? style.look('timber', '#b69b83') : roofMaterial(resources, WOOD_ROOF_STRUCTURE_COLOR)
+  underside.side = THREE.BackSide
+  const skin = createHipRoofGeometry(building.footprint, { slope, overhang: ROOF_OVERHANG, covering })
+  addMesh(resources, piece, 'roof-slope:hip', skin, shellMaterial)
+  addMesh(resources, piece, 'roof-lining:hip', skin, underside).castShadow = false
   shellGroup.add(piece)
 
   const structural = roofObject(new THREE.Group())
@@ -1273,7 +1260,8 @@ export function createBoard3DRoofs(map: TacticalMap, palette: BoardPalette, opti
   const cutWallHeight = Number.isFinite(options.wallHeight) ? Math.max(.1, options.wallHeight as number) : .68
   const fullWallHeight = Math.max(BOARD3D_FULL_WALL_HEIGHT, cutWallHeight + .8)
   const capMaterial = roofMaterial(resources, palette.prop, { roughness: .95 })
-  for (const region of closedUnrevealedRegions(map)) {
+  const hiddenRooms = closedUnrevealedRegions(map)
+  for (const region of hiddenRooms) {
     for (const rect of mergeRuns(region)) {
       const width = rect.maxX - rect.minX + 1
       const depth = rect.maxY - rect.minY + 1
@@ -1284,6 +1272,10 @@ export function createBoard3DRoofs(map: TacticalMap, palette: BoardPalette, opti
     }
   }
   const seenUpperWallEdges = new Set<string>()
+  const facades: THREE.InstancedMesh[] = []
+  const raisedEaves: { group: THREE.Group; base: number; height: number }[] = []
+  let facadeBox: THREE.BoxGeometry | undefined
+  let facadeMaterial: THREE.Material | undefined
   const ceiling: number[] = []
   const addCeiling = (cells: TacticalCell[]) => {
     if (!options.cutawayShade) return
@@ -1300,26 +1292,36 @@ export function createBoard3DRoofs(map: TacticalMap, palette: BoardPalette, opti
   group.userData.roofStyle = painted ? 'painted' : 'plain'
   // Своды остаются по комнатам. Скатные дома получают верх стен ниже вместе
   // с полной оболочкой: там доступен тот же inferred-корпус, что и у крыши.
-  for (const rect of buildRoofRects(map)) {
-    const style = roofStyle(map, rect.zone)
-    if (!style) continue
-    if (style === 'vault') {
-      addUpperWallPanels(resources, upperWalls, map, rect, palette, cutWallHeight, fullWallHeight, seenUpperWallEdges, painted)
-      addVaultRoof(resources, shells, structures, rect, palette, fullWallHeight, painted)
-      addCeiling(rect.cells)
-    }
+  for (const rect of buildVaultRects(map)) {
+    addUpperWallPanels(resources, upperWalls, map, rect, palette, cutWallHeight, fullWallHeight, seenUpperWallEdges, painted)
+    addVaultRoof(resources, shells, structures, rect, palette, fullWallHeight, painted)
+    addCeiling(rect.cells)
   }
-  for (const building of buildRoofBuildings(map)) {
+  const buildings = buildRoofBuildings(map, hiddenRooms)
+  for (const building of buildings) {
+    const house = painted && building.rect && !building.inferred && houseStyle(map, building.zone)
+    const height = house ? Math.max(fullWallHeight, house.height) : fullWallHeight
     const built = building.rect
-      ? addPitchedRoof(resources, shells, structures, building.rect, palette, fullWallHeight, map, painted, building.inferred)
+      ? addPitchedRoof(resources, shells, structures, building.rect, palette, height, map, painted, building.inferred)
       : addHipRoof(resources, shells, structures, building, palette, fullWallHeight, map, painted)
     if (built) {
       addCeiling(building.cells)
       const rect = building.rect ?? roofRectForBuilding(building)
-      addUpperWallPanels(resources, upperWalls, map, rect, palette, cutWallHeight, fullWallHeight,
-        seenUpperWallEdges, painted, buildingUpperWallEdges(map, building), built, building.baseY)
+      const edges = buildingUpperWallEdges(map, building)
+      addUpperWallPanels(resources, upperWalls, map, rect, palette, cutWallHeight, height,
+        seenUpperWallEdges, painted, edges, built, building.baseY)
+      if (house && built.gable) {
+        const bounds = roofBounds(rect)
+        const { ridgeAlongX, rise, structural } = built.gable
+        const facade = houseFacade({ ...bounds, baseY: building.baseY }, edges, house, height, ridgeAlongX,
+          rise, ROOF_OVERHANG, facadeBox ??= new THREE.BoxGeometry(), facadeMaterial ??= roofMaterial(resources, '#ffffff'))
+        facades.push(facade)
+        upperWalls.add(roofObject(facade))
+        // В срезе карниз всех домов возвращается к общей высоте стен.
+        raisedEaves.push({ group: structural, base: building.baseY, height })
+      }
     }
-    if (built && painted) addRoofDecorations(structures, building, options.structuralAssets, fullWallHeight, built)
+    if (built && painted && !house) addRoofDecorations(structures, building, options.structuralAssets, fullWallHeight, built)
   }
 
   // Карта глубины солнца рисует сечение; основной кадр и проход GTAO
@@ -1347,6 +1349,7 @@ export function createBoard3DRoofs(map: TacticalMap, palette: BoardPalette, opti
     structures.visible = mode !== 'hidden'
     // Карниз опирается на верх видимой стены в обоих режимах.
     structures.position.y = mode === 'cutaway' ? cutWallHeight - fullWallHeight : 0
+    for (const eave of raisedEaves) eave.group.position.y = eave.base + (mode === 'cutaway' ? fullWallHeight : eave.height)
     upperWalls.visible = mode === 'full'
     shells.traverse((object) => {
       if (object === shells) return
@@ -1364,6 +1367,7 @@ export function createBoard3DRoofs(map: TacticalMap, palette: BoardPalette, opti
 
   return {
     group,
+    structuralRoles: structuralRoofRoles(buildings),
     setMode(next) {
       if (disposed) return
       const normalized = next === 'full' || next === 'hidden' ? next : 'cutaway'
@@ -1377,6 +1381,8 @@ export function createBoard3DRoofs(map: TacticalMap, palette: BoardPalette, opti
       disposed = true
       group.removeFromParent()
       group.clear()
+      for (const facade of facades) facade.dispose()
+      facadeBox?.dispose()
       for (const material of resources.materials) material.dispose()
       for (const geometry of resources.geometries) geometry.dispose()
       resources.materials.clear()

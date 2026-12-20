@@ -1,0 +1,939 @@
+{
+  "models": [
+    {
+      "sourceUrl": "/assets/models/quaternius/heroes-d7ecad9ee5bd5e3f1283/hero-male.glb",
+      "sourceSha256": "fc007ab04f3ba5f277f2135dd14724bb1d0d497d2dd50e318e707c524b2e4c50",
+      "sha256": "10db16679767c61f40b26484c222688cecb113745ebb0de57284b795b8bf86a9",
+      "targets": [
+        "game",
+        "bestiary",
+        "walk"
+      ],
+      "file": "characters/hero-male/hero-male.glb",
+      "blendSha256": "3688f1d6933f739cbb116fcaccee6028834b66f2a2b1377b03afb2ecf147fafa"
+    },
+    {
+      "sourceUrl": "/assets/models/quaternius/heroes-d7ecad9ee5bd5e3f1283/hero-female.glb",
+      "sourceSha256": "e18fff44c84ecbdcc64755161edc18af46ef0f34c51bce89c92fa812c46d4452",
+      "sha256": "82a84eaa61a11f53d8e316f570dcf5222b3f6515e3c7ad5def91543bb38caffe",
+      "targets": [
+        "game",
+        "bestiary",
+        "walk"
+      ],
+      "file": "characters/hero-female/hero-female.glb",
+      "blendSha256": "9267f133a7b2a09f1b6d60e1c5b6a6dcb6fdcf48ab2e534911d25ef1a958ef6f"
+    },
+    {
+      "sourceUrl": "/assets/models/quaternius/heroes-d7ecad9ee5bd5e3f1283/mage-male.glb",
+      "sourceSha256": "05a647b525e87eb26a7b6043ecdf84ce36fc3850d86906bd9e4de1fe968bf534",
+      "sha256": "90da2a24b25301856993743fa40b46293934873046cb31511844aeb4f1bfd579",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/mage-male/mage-male.glb",
+      "blendSha256": "d9195bdbda0ef0ccbe055c1d3e7c846ffa5ad97fade70435a6f86d5c62716157"
+    },
+    {
+      "sourceUrl": "/assets/models/quaternius/heroes-d7ecad9ee5bd5e3f1283/mage-female.glb",
+      "sourceSha256": "29c0bfe40a8a01862fd19a652106c22f34cf2dbad4cfbc10b55ee9eca1173919",
+      "sha256": "bf7ef3576bb233fae8fa97b65715c8be9829616251b6e3389bd56a35c03e090f",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/mage-female/mage-female.glb",
+      "blendSha256": "0f2a03c06972b3215429a95db6d0846ef74f8e61f108284d599f4144a82d2bb2"
+    },
+    {
+      "sourceUrl": "/assets/models/quaternius/heroes-d7ecad9ee5bd5e3f1283/ranger-male.glb",
+      "sourceSha256": "7cd566cf1d91c83d4b329123c0896cd4719a42cc2f276adbbe59b63c517bc963",
+      "sha256": "78f336eddaa16ba7e1fe0455fe7cb48abb51ca597ffb2edc8d0f0ba68c4927ab",
+      "targets": [
+        "game",
+        "bestiary",
+        "walk"
+      ],
+      "file": "characters/ranger-male/ranger-male.glb",
+      "blendSha256": "688b8587d4b66730eb49abac4b2cbafc393d9236887914b84482d53a30029d47"
+    },
+    {
+      "sourceUrl": "/assets/models/quaternius/heroes-d7ecad9ee5bd5e3f1283/ranger-female.glb",
+      "sourceSha256": "8ed4ad29d9cf301bf6df91cc7b0a385917200fa643cccf70e53aff6cadc070b5",
+      "sha256": "fa595bf026de6e5a9e08d9cb30bb8ef8e5716513a1fe3a425b080fd82d1a00d3",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/ranger-female/ranger-female.glb",
+      "blendSha256": "0c8952adc2b7628a577b9c34b9fb1f841494aa4067cd1cfad21c2ef9abd2a246"
+    },
+    {
+      "sourceUrl": "/assets/models/quaternius/traveler-77c0b0bb.glb",
+      "sourceSha256": "77c0b0bb92290c98ea1a7d0da0197dba7341bb046eda9bda27c4ca244d50ec0f",
+      "sha256": "f29abe5173b96311126f12d0936e1017068840b9448228b2fdb6a6249a954b63",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/traveler-77c0b0bb/traveler-77c0b0bb.glb",
+      "blendSha256": "45c0820b63a6009d24d13d0b5acccad848758821047ce331bc1241aa80e64057"
+    },
+    {
+      "sourceUrl": "/assets/models/quaternius/equipment-bases-40520897dfea4af085180fc82b0083baa/human-male.glb",
+      "sourceSha256": "e721357b81b7bdbb944e1341aad32f7638119d846a7f09c7c88bd0c5ba0255fc",
+      "sha256": "061d2abd49b5e4b0b090287e587cef3b0ad2960ba11d3941f9228c77b6fc24d0",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/human-male/human-male.glb",
+      "blendSha256": "34102986f29ec13c81f20c661dbbceccd8fd9b20d31a05e4a0c2ffe580b7b2bc"
+    },
+    {
+      "sourceUrl": "/assets/models/quaternius/actors-b892de8fd4f015796032/mage.glb",
+      "sourceSha256": "6e3f66a9b9619a5edeefcfaf8d397b9d426df3b7b89ae27931dcd9f3235213be",
+      "sha256": "d9903c43989b83f11837703679ff159a48c1166f7642e9125727cda6376be151",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/mage/mage.glb",
+      "blendSha256": "51b804f4cfaa6759884666b225570e0c25f751bef8a0c64746baf8a12977f42c"
+    },
+    {
+      "sourceUrl": "/assets/models/quaternius/ranger-f4660fae.glb",
+      "sourceSha256": "f4660fae2b1e6ab37b9eda7ee86169898301495125fe79cca93913ded5953b8e",
+      "sha256": "b7200ed2c4c995fccff84fc60f1b67b0855b265d76f41584c04c57322ea79099",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/ranger-f4660fae/ranger-f4660fae.glb",
+      "blendSha256": "65b582b46d63d2c7957f286a42b7b726ea8e0c58af59072f1f375455bb697f9e"
+    },
+    {
+      "sourceUrl": "/assets/models/quaternius/equipment-bases-40520897dfea4af085180fc82b0083baa/human-female.glb",
+      "sourceSha256": "57e61f7b0db5e63d596a502526c5fa5fd416435d502dca2d29d5f50757e314f0",
+      "sha256": "c2030196cfadc941195be07fadbddc0f3438150c6ddec304ca1fee237abb389a",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/human-female/human-female.glb",
+      "blendSha256": "7d1f724d2e3954615319720a1bbf1ffb7f52d6854eae51921143027c274841ec"
+    },
+    {
+      "sourceUrl": "wardrobe:npc-ares",
+      "sha256": "607e57dc2b3cec81ddadc40fde7b1b56031eaae43bd8da031ec9065702cbccd3",
+      "targets": [
+        "game",
+        "bestiary",
+        "walk"
+      ],
+      "file": "characters/wardrobe/astohan-ares.glb",
+      "blendSha256": "0e6065b9e638fbba1799fe6943fbcd32ab5ca45f745bf11a29cb489992feb343"
+    },
+    {
+      "sourceUrl": "wardrobe:npc-ivara",
+      "sha256": "30e97a253b7f4042f1ed9a2ea8676b1f40c0a34a646b7a1a6115a8ff644261be",
+      "targets": [
+        "game",
+        "bestiary",
+        "walk"
+      ],
+      "file": "characters/wardrobe/astohan-ivara.glb",
+      "blendSha256": "53936150afe21b67c7fa724bc976ba8d7723017e470d3e1d9a99e643085cdfd0"
+    },
+    {
+      "sourceUrl": "wardrobe:npc-oren",
+      "sha256": "cb98eb0aa729b60ea3e7ce58651db387d1077f064047b97187dcc8d936c2709e",
+      "targets": [
+        "game",
+        "bestiary",
+        "walk"
+      ],
+      "file": "characters/wardrobe/astohan-oren.glb",
+      "blendSha256": "57c57c04bba288d5505cd569cf593a0b7da1f3bc8e353a3c0afa51330b4187a4"
+    },
+    {
+      "sourceUrl": "wardrobe:npc-mira",
+      "sha256": "259635a1db826a5dbb08498c7358512b9eeb0896e9e0d528a8001864fea5d7c2",
+      "targets": [
+        "game",
+        "bestiary",
+        "walk"
+      ],
+      "file": "characters/wardrobe/astohan-mira.glb",
+      "blendSha256": "241a59024956306f88e2d474361528d60315de5ef2f11f78ba654c45571b9e80"
+    },
+    {
+      "sourceUrl": "wardrobe:npc-halvar",
+      "sha256": "baffb30adca89dffc99827faeac433796d468087bb74bc9aa19b3f384a9a3b93",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/astohan-halvar.glb",
+      "blendSha256": "e02ca469498b86e3f763b9343af8224036e029aec67378faec84d4c0883bc974"
+    },
+    {
+      "sourceUrl": "wardrobe:npc-lars",
+      "sha256": "107ef3960bf74afd28f72492dd9ee878f9e4c0e8f83d17396c889ab9909df9bd",
+      "targets": [
+        "game",
+        "bestiary",
+        "walk"
+      ],
+      "file": "characters/wardrobe/astohan-lars.glb",
+      "blendSha256": "85d23a2b6fd2c1c064319545c20fca573ec25d5f904221d6f9e5fa7c336a8c9d"
+    },
+    {
+      "sourceUrl": "wardrobe:npc-toban",
+      "sha256": "711da31977efed6bce095c950b2a4bedc9525a9f933a8a330427b4094f97f14f",
+      "targets": [
+        "game",
+        "bestiary",
+        "walk"
+      ],
+      "file": "characters/wardrobe/astohan-toban.glb",
+      "blendSha256": "f83284591f10e0eb5dd5fc91c2716895031920d1254050f4033ceb4202882234"
+    },
+    {
+      "sourceUrl": "wardrobe:npc-lomar",
+      "sha256": "0d50a8db36ab8df56dfece7f8ea68e75e983a7652570a78ba873b18f03369e93",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/astohan-lomar.glb",
+      "blendSha256": "2fd10546b5369a97fb45cb5c5181f86930cc5ee33c85ca70697b07cd21b0dd57"
+    },
+    {
+      "sourceUrl": "wardrobe:ghost-maid",
+      "sha256": "6aef57c57155bfa55880f8808cbd593029082d0c724ad003adaa94432d7108b7",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/astohan-cliffs-maid.glb",
+      "blendSha256": "134cbed993a05b61c50b57cfca7895ef17a4224e016f9dfba9dac3713f794bd0"
+    },
+    {
+      "sourceUrl": "wardrobe:npc-gedrik",
+      "sha256": "bb358aecdab2673850935d0d762f2642938c451492deb123cec8fee9e9004575",
+      "targets": [
+        "game",
+        "bestiary",
+        "walk"
+      ],
+      "file": "characters/wardrobe/astohan-gedrik.glb",
+      "blendSha256": "3755351d17618433a1e9a055a6c51f87f1f49ea3d0a34ccff3de5b76f59458c6"
+    },
+    {
+      "sourceUrl": "wardrobe:raider-bandit",
+      "sha256": "d79c7ae2de24287c161915a06bd442854de47868634c886fb544728db8d0e7c7",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/bandit.glb",
+      "blendSha256": "9817d519b334c155987c8f6eee063cad691a359f7e2fc542be9e45fbcb1d6c31"
+    },
+    {
+      "sourceUrl": "wardrobe:raider-bandit-captain",
+      "sha256": "b968da617b3e11edd4c20e04f12a6ac5eafbc8990b13df60123c6e76b61895ab",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/bandit-captain.glb",
+      "blendSha256": "96a7bf204378983a33da2ec1513ee12d19e2a64f04491f470111e787698e456e"
+    },
+    {
+      "sourceUrl": "wardrobe:raider-veteran",
+      "sha256": "58140f7a4fe279871be9ae0144e8be2b7e1d87a53c453dde7c68bc91e5443a44",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/veteran.glb",
+      "blendSha256": "4ee0b6f5a551870dec32e3aa05115d8399c445b3070f865b91243380a880f267"
+    },
+    {
+      "sourceUrl": "wardrobe:raider-berserker",
+      "sha256": "89a10669c2fae2053faa9e19a8351df366ab6e359e3619684803b8c0b3765b9b",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/berserker.glb",
+      "blendSha256": "b26cac4486c8313b79541a7000018b9503da6122820bf7587a86c7ff19540a89"
+    },
+    {
+      "sourceUrl": "wardrobe:npc-watcher",
+      "sha256": "b031c0910c687a0421e03f6f5e9ca799ddd7a68bbb0e3087e213a628c5c2de5a",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/astohan-ash-watcher.glb",
+      "blendSha256": "5791dc81ef36581aa82a4351ee7b4199cf3eeecdc0f55d0566ab649ee266792f"
+    },
+    {
+      "sourceUrl": "wardrobe:npc-marten",
+      "sha256": "9c2204cf3ac85c99af37b0b4baf8e618cc6b9701f93761fe70f632941c7c335c",
+      "targets": [
+        "game",
+        "bestiary",
+        "walk"
+      ],
+      "file": "characters/wardrobe/starter-provisioner.glb",
+      "blendSha256": "d9ab049c39da50fdef757628d01ecea35c94f7666f57a7cd9b3338cd5ce3d081"
+    },
+    {
+      "sourceUrl": "wardrobe:npc-elva",
+      "sha256": "602821a9621ccd819cfae5299850a597a6a79094d5b8359cd375b5649d5e4dd8",
+      "targets": [
+        "game",
+        "bestiary",
+        "walk"
+      ],
+      "file": "characters/wardrobe/careful-quartermaster.glb",
+      "blendSha256": "8c1d89be7df883dd9c5907c9d345ea6c0c0c282981042ea9e2076ab1482885dd"
+    },
+    {
+      "sourceUrl": "wardrobe:npc-ilara",
+      "sha256": "1f1a37cffb75e1e563c9d7200f0c74fe80928b206638bae34077cb5149f383fd",
+      "targets": [
+        "game",
+        "bestiary",
+        "walk"
+      ],
+      "file": "characters/wardrobe/guild-factor.glb",
+      "blendSha256": "409567825cdd2d862d6455bc6fa7b885b9818f1cd92f1c8ec50e79a1525380bc"
+    },
+    {
+      "sourceUrl": "wardrobe:npc-torren",
+      "sha256": "56133cd5e90355ad2b2e1f227f001e6416458b3ca943786771256235f135bb90",
+      "targets": [
+        "game",
+        "bestiary",
+        "walk"
+      ],
+      "file": "characters/wardrobe/frontier-trader.glb",
+      "blendSha256": "964ca53eed173c15c9887421da75c63a76a02475dfa97cee2204823b12e7b0e2"
+    },
+    {
+      "sourceUrl": "wardrobe:hero-fighter",
+      "sha256": "a4e32def5ceb9122c27e059d271e1a09820f8d749232acdb7327fc1456a8374c",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/hero-fighter.glb",
+      "blendSha256": "0fbd8e7c0fe1cdc9afb8bcf1fb71df9c3111a3137ee1abe245fd8ff0fe834562"
+    },
+    {
+      "sourceUrl": "wardrobe:hero-barbarian",
+      "sha256": "ccf7312df72ad90c6b0c0009dfb89dd6f6241c27628b71d44b54875a106d9351",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/hero-barbarian.glb",
+      "blendSha256": "8b0161478fd682430cbe7a8820f56a9934f6831e478053a291fb9e6af6b19c81"
+    },
+    {
+      "sourceUrl": "wardrobe:hero-monk",
+      "sha256": "022bdf204fa1e2beceb4d06378546650718003e1161cb9a961bb844cba8ce8a2",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/hero-monk.glb",
+      "blendSha256": "407b5af5a4658e31d27e9073209742f6ef76e3ef91e543717ad0d8055b9be5de"
+    },
+    {
+      "sourceUrl": "wardrobe:hero-paladin",
+      "sha256": "29023bf867bd09fecc7e107c1396cd1091b30315d2ea304dc5379db57787cb69",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/hero-paladin.glb",
+      "blendSha256": "473c073a47d480168b38de357314389a4a767b2df9dc483a1fe666aa53555362"
+    },
+    {
+      "sourceUrl": "wardrobe:hero-wizard",
+      "sha256": "a64f04a227d43483f02b1f39852093ca4e358877af4a251315da51db2aba7d4a",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/hero-wizard.glb",
+      "blendSha256": "a11d8d1cb8a0abc46fa4ac10e9887ba1a4a48ae5aba72ce6e4f1970a2a90d9df"
+    },
+    {
+      "sourceUrl": "wardrobe:hero-sorcerer",
+      "sha256": "cdf796e10400cec548abc11be52fb9d1ae356cf726e3601cbe37a0f8c0de741c",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/hero-sorcerer.glb",
+      "blendSha256": "8ce43ff0a53e4cd61b0d45814911fb23cb09b146eb8a2b974ec1942683a93a69"
+    },
+    {
+      "sourceUrl": "wardrobe:hero-warlock",
+      "sha256": "07121fa9229dbea37e3bb2f5def736574a79a068f66314a2f32558ec8335bd01",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/hero-warlock.glb",
+      "blendSha256": "e20284e8f792c2346d98b473e181afab6322b5ee7f15f28f96a74e9fb08e37d4"
+    },
+    {
+      "sourceUrl": "wardrobe:hero-cleric",
+      "sha256": "cffbcdfc3229b9452a57f4cc4cbbeeec30461962aa1b04d6e169832ede5bd9dc",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/hero-cleric.glb",
+      "blendSha256": "9aa9d8e7174b95caa44378c5fe2e895ffd653cb8365ce1a079f940203e2173aa"
+    },
+    {
+      "sourceUrl": "wardrobe:hero-druid",
+      "sha256": "4830f2e2205f7c1fba760a550727a1828c8f7aa2c03b24b4b005b462b4d0fb06",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/hero-druid.glb",
+      "blendSha256": "5572972df563970abd88424521d9ab42187ec0e8652a77039a5d1aa86b0b405b"
+    },
+    {
+      "sourceUrl": "wardrobe:hero-bard",
+      "sha256": "c812e55bd5e2b12999c55db0677fb973128d7bb787d08c46066fc9eefcc82f48",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/hero-bard.glb",
+      "blendSha256": "557b9deccd92a832a4c386bda6209c9059aa26ab18d5fb86a40caead4a04ffdb"
+    },
+    {
+      "sourceUrl": "wardrobe:hero-rogue",
+      "sha256": "dd686061f4bf7c1013639590a0c35017d519c8ca1089128094084f74d38f6d38",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/hero-rogue.glb",
+      "blendSha256": "fa39587aa3e901e4309fcc9bf36929d93f6eeb0d816d1e453945e8fdba95306f"
+    },
+    {
+      "sourceUrl": "wardrobe:hero-ranger",
+      "sha256": "a76638092ca1a3fdfbebff8913f0a4d31a56165e19a80f4b22180620c01247aa",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/hero-ranger.glb",
+      "blendSha256": "6a692209a8e14f590092df979c7d276d3cfc2df571cd0f096d79c9ceda91edb8"
+    },
+    {
+      "sourceUrl": "wardrobe:raider-cult-fanatic",
+      "sha256": "21af9a3fff748158facd53d06c1923ebe8f528c7ab9df4e9d46536f521db5423",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/cult-fanatic.glb",
+      "blendSha256": "90f3be181d67b693a48b522a90c804abce6e91e32b9e56517b1fe7e3b71ce0a6"
+    },
+    {
+      "sourceUrl": "wardrobe:raider-cultist",
+      "sha256": "26c60b706306544e03c9f763cc73aa9145682253ea59723c4884ad3b1b351c45",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/cultist.glb",
+      "blendSha256": "77fd3ce5508f4847f01f688cc7304b6cb5f438f8398d7ded9838931400c310e0"
+    },
+    {
+      "sourceUrl": "wardrobe:raider-guard",
+      "sha256": "38906e1c2b5a2d95e559d2759bf171dee0c261563769c5628b4a11f2ccf8f140",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/guard.glb",
+      "blendSha256": "0b8c8f536bfb358c654cd3dd5d22c61e2b11b2c36779f758bedbc520a4b007c4"
+    },
+    {
+      "sourceUrl": "wardrobe:raider-tough-boss",
+      "sha256": "795b5e035a073d29d192430f574b4ed0a9541406ae822da7c3e237c9f89e3bdf",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/tough-boss.glb",
+      "blendSha256": "7b8e7cf27ab622f7b099d691b23ad6a72656444e3e7a8ab52df65fb505a806a1"
+    },
+    {
+      "sourceUrl": "wardrobe:raider-srd-bandit-captain",
+      "sha256": "79c8f16b2cfd82e694d828a936df68d849b7522968ed4173b214c49fcf121cf5",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/srd-bandit-captain.glb",
+      "blendSha256": "2e6c5293c149acc876ba955c31eaa83523e8758f33d1795fe5805bb51adb5725"
+    },
+    {
+      "sourceUrl": "wardrobe:raider-srd-bandit",
+      "sha256": "56747a42131816d12b93a0902620f5cbdac6aedc932ed39732b03eae9771ef07",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/srd-bandit.glb",
+      "blendSha256": "13b5bf2617fff809db904fc808eb58505114885bf6c60e31beb38b35508b46a9"
+    },
+    {
+      "sourceUrl": "wardrobe:raider-spy",
+      "sha256": "18aa831884c8c06c7e2cf2732d5c377bf227457d11c2dc589a65a2aac9bab0a0",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/spy.glb",
+      "blendSha256": "ac0f4281e6a31a703b199d83596a0cc3e3b3a4aa856c2f08112455d486f86259"
+    },
+    {
+      "sourceUrl": "wardrobe:raider-warrior-veteran",
+      "sha256": "81ca9372a26bbcd99e7346159d1fa15a9a3c9dc48c1383beaac40eff28d9e7e7",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/warrior-veteran.glb",
+      "blendSha256": "b7b788a979623499625976c929dfa2cd93ebd1ad43dbd6647ff99dab6bbea25c"
+    },
+    {
+      "sourceUrl": "wardrobe:raider-scout",
+      "sha256": "4a8511c9f4a5c4fedf8c495867d7acaf817ef9d6101ad735c5c3c0716637b6b1",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/scout.glb",
+      "blendSha256": "848b55e37ea8d02961d1d9e7de9b707d46ec7f71be8b6cdd8a09842bac0ffdc6"
+    },
+    {
+      "sourceUrl": "wardrobe:raider-guard-captain",
+      "sha256": "20b3596b205c0370d6398e9d8a90dbb84f698fa4bbe020e63a8b17efaa1e4bba",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/guard-captain.glb",
+      "blendSha256": "045a6da88f1305aa97edfc89bd5d7cb0be671ed66f1523c15048d18832d03b8e"
+    },
+    {
+      "sourceUrl": "wardrobe:raider-knight",
+      "sha256": "3b5c1af0c841aaceb51b27b226bbe4a1880285de7affb55ab67132b34c86a31a",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/knight.glb",
+      "blendSha256": "b3cef1b2ab1e95478ef06603d1877ecbc600434e05db3b059d09f4fc3eefba66"
+    },
+    {
+      "sourceUrl": "wardrobe:raider-gladiator",
+      "sha256": "dd8ffa1076869061b21d6afe217905dd5b1ebd459dc815faebb15f9708f32dda",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/gladiator.glb",
+      "blendSha256": "b26a3b942a45ba26c82373a003f0590cdb93f5f79944a8346e49e1ce6eda46c3"
+    },
+    {
+      "sourceUrl": "wardrobe:raider-priest-acolyte",
+      "sha256": "44f0eba29911e506db807dd5b78aab1e08de7eac900acd6c5007bd2240d07676",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/priest-acolyte.glb",
+      "blendSha256": "4f743deadf45e39a7365d75b9cb9040a2c4c565fa17d95cbf2d68c2c33c67f58"
+    },
+    {
+      "sourceUrl": "wardrobe:raider-priest",
+      "sha256": "266b937ce87fed0173dcd1bb598932e6ef51d1570639d49a73b431b01eee20fc",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/priest.glb",
+      "blendSha256": "53e2243b209bf43c83e559679a144c06dcafb1fd6cdcd63d893928d9b0d3f781"
+    },
+    {
+      "sourceUrl": "wardrobe:raider-acolyte",
+      "sha256": "a8daf75efef74b7dfa0ac13e77ff09f01f04f680503dd0c21307360f69b3ac63",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/acolyte.glb",
+      "blendSha256": "a10e6b12cc32b6fc2386e9c4a4da526303e7b1a37d633c0aa4dad54a022ca37f"
+    },
+    {
+      "sourceUrl": "wardrobe:raider-mage",
+      "sha256": "039f809b30aede146435836c887ab6fb94c675e3aff5937a9a9052639ff6f298",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/mage.glb",
+      "blendSha256": "7caef08b40563a7c8d3e6c55767c904974deab5fd19a9d3c43920b91e48920f2"
+    },
+    {
+      "sourceUrl": "wardrobe:raider-commoner",
+      "sha256": "45505b4cefc6449883c1f42057a8faca801a4ddb66ba80718f1c960e37c34248",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/commoner.glb",
+      "blendSha256": "97f993de3c52d381cb21138ea3c9997f35470d8175dec947fa1cdf6c356333b9"
+    },
+    {
+      "sourceUrl": "wardrobe:raider-tough",
+      "sha256": "b2929359897fd51d926fc0a489dbc069a90c680d40c918a415a3aa6a1d05ee74",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/tough.glb",
+      "blendSha256": "022cf1460853be4e566dfed7cbf57232e70401982f89c8cddd536316fda41fae"
+    },
+    {
+      "sourceUrl": "wardrobe:raider-pirate",
+      "sha256": "e7230a59546a02deba0b7bd1fb65affaa41486e70f2560b1911b32b085db1b4c",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "characters/wardrobe/pirate.glb",
+      "blendSha256": "61b8ae81b024bb22b8353bfc39d5dfdd322f73a79273cbf74f2c88e8eba9b6ed"
+    },
+    {
+      "sourceUrl": "wardrobe:resident-miller",
+      "sha256": "810e66aad9eb8587b1ebf8b984b8b65268464b369f2fa70eba1dda263dcc13e7",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/wardrobe/resident-01.glb",
+      "blendSha256": "327e38cd2b020ea8f8f343d5d143bbb4c2d669a32c53687a8bfe1f069460dcfa"
+    },
+    {
+      "sourceUrl": "wardrobe:resident-weigher",
+      "sha256": "ed3ddb7e8e071557eca325189a2ab2f5ba45689d8afa3a73109e3adb51afa1e2",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/wardrobe/resident-02.glb",
+      "blendSha256": "6aeeb5ddcfd9e2ec73dc7f363a9eaac7b2f67ed92368e06e0aac0095dc6c0044"
+    },
+    {
+      "sourceUrl": "wardrobe:resident-water-carrier",
+      "sha256": "004eaebc9f815e0fbfc6d45fd5768b3acb0d598a100c8d0a55fc1d5f2901d922",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/wardrobe/resident-03.glb",
+      "blendSha256": "11ccfced9ec36a3583c376cc9876a19d798f8c345d9c821ee2e82c777460b049"
+    },
+    {
+      "sourceUrl": "wardrobe:resident-inn-cook",
+      "sha256": "b35b84ae2e37d4d21403b68d6653ff7a700091373a62f93fe085f6980624fa3c",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/wardrobe/resident-04.glb",
+      "blendSha256": "a17179dab8646e8f7f223296c1634bd8c1957e6a51fe002bb730c7c847e66290"
+    },
+    {
+      "sourceUrl": "wardrobe:resident-smith",
+      "sha256": "e6e207ddef037cafd7538f5173867bf9c1953767c6f0b2849d7bc9725335a61d",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/wardrobe/resident-05.glb",
+      "blendSha256": "ef4869e879b6d06640b855220d574e481f6f4049da08f22aadd3744e6bce51e2"
+    },
+    {
+      "sourceUrl": "wardrobe:resident-innkeeper",
+      "sha256": "afdfe37e0277c3d0f7e76527777c115bbdd13bd9087903ab8acc9a2074028d6c",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/wardrobe/resident-06.glb",
+      "blendSha256": "64a217b90cae63a9620fba0224e1bb32dc52a6021c12c3047603a0a98e79cb6e"
+    },
+    {
+      "sourceUrl": "wardrobe:resident-herbalist",
+      "sha256": "81d1194aad419f5bb8db78e41e3c697880f76e132a2ba025895b6f33bce3003e",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/wardrobe/resident-07.glb",
+      "blendSha256": "743c22e1668bda546c632ceca42b71ffedaf1db4634434ba770a5398e2d50397"
+    },
+    {
+      "sourceUrl": "wardrobe:resident-sentry",
+      "sha256": "171c278ee3ef06419af39ebc61b8359bcfa64edbe5b7b2e8f21543390f52ae9c",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/wardrobe/resident-08.glb",
+      "blendSha256": "056c3bd43928a97a16175b3a2a4b00c02ac4b352f0962a075d08440df741bd96"
+    },
+    {
+      "sourceUrl": "wardrobe:resident-camp-cook",
+      "sha256": "2998f8c974d73005ea23d6bda7e906862dbc839c68d5912c5c67eded12ebd23a",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/wardrobe/resident-09.glb",
+      "blendSha256": "b91f1bb8cb1d62f6f7b123d1c6c6869b235431440a5dec9c9a26942e18f10a64"
+    },
+    {
+      "sourceUrl": "wardrobe:resident-fisherwoman",
+      "sha256": "5180b098db7bc0256475f4b392c47564a0a6a48a88a3a4843dca9b6f57b8d49a",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/wardrobe/resident-10.glb",
+      "blendSha256": "50e6aa51b6646807033cee9842392a8be499a4f6b129b24d520e9d7a2f6f5132"
+    },
+    {
+      "sourceUrl": "wardrobe:resident-oathkeeper",
+      "sha256": "59065739cf62bea1803682014971457a7bdbd5c095e0cd429796dac1e26767a4",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/wardrobe/resident-11.glb",
+      "blendSha256": "1da2a5a84f90bba4c499a041fba253d63819d821f5f2997224866510ec82b6ab"
+    },
+    {
+      "sourceUrl": "wardrobe:resident-loader",
+      "sha256": "285660bafa058370d04d39fba082a63da7dc3a78318e79fcbb64f55a97e08f60",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/wardrobe/resident-12.glb",
+      "blendSha256": "01b1e810c9fa1f63109ccba7af147ea7d0f44c97f5e1eaa78e4db94ca9b34623"
+    },
+    {
+      "sourceUrl": "wardrobe:resident-mountain-guide",
+      "sha256": "f79369104f301a66d4168333249f36f5a8d5c40266298e84ec0bfa276e9b345a",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/wardrobe/resident-13.glb",
+      "blendSha256": "f8e3246da214af41ec5b667d21a6f598d721b6b6e6c5cddd3c4d21babf08a525"
+    },
+    {
+      "sourceUrl": "wardrobe:resident-porter",
+      "sha256": "cba771e89abb9a238e3df0e3fcb3e9cc458db206f1817f43f0861baa75725551",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/wardrobe/resident-14.glb",
+      "blendSha256": "c0313c711f0ac1103282e8b5f759563bc4b1815df98b60bcec57d483482f854a"
+    },
+    {
+      "sourceUrl": "wardrobe:resident-cook",
+      "sha256": "5217bbf9037c440bf71c91838a72492d638ee1ef01f13fab51eb3ca7a386ec6f",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/wardrobe/resident-15.glb",
+      "blendSha256": "ae26ab1be0b9d4276913ed24aa3c8a219307442f165bacfb2424d1f817d6c5b9"
+    },
+    {
+      "sourceUrl": "wardrobe:resident-female-guard",
+      "sha256": "57fa03160e218f5e50ecaaa5fbafffe2bd99b6fc46f26a2afbd6d116d5ed6f09",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/wardrobe/resident-16.glb",
+      "blendSha256": "45f576dd0d82f2a2347ea941160ffd4a15cd027394e00f97520edc19bd2e9478"
+    },
+    {
+      "sourceUrl": "wardrobe:resident-repairer",
+      "sha256": "4bddddd1997a6db265b10f43a5251aced16962218ee5410848b8b1c7b2b956c9",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/wardrobe/resident-17.glb",
+      "blendSha256": "4c6579e72ffd71b882b4252f5ec45ee2db6b6a617ac6cf33a9d20cccb3ceebc0"
+    },
+    {
+      "sourceUrl": "wardrobe:resident-clerk",
+      "sha256": "700aae58a1805dadd068b7d28a4f15acc88aa467259ad3d1394fdda8015c9aa3",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/wardrobe/resident-18.glb",
+      "blendSha256": "f4d8118ccffecb9eb3fe8b359c76b72a3505b6e017999cd2261b4514173bc347"
+    },
+    {
+      "sourceUrl": "wardrobe:resident-fisherman",
+      "sha256": "a33cd6bd2421b197802065690de1fff5505534220aa5d00ae08a74869b7209a7",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/wardrobe/resident-19.glb",
+      "blendSha256": "87934897cfa95cee0800419ab6a3b169aa1dd712bc745e6e04ca12c4c9431e11"
+    },
+    {
+      "sourceUrl": "wardrobe:resident-gardener",
+      "sha256": "ecfb88f1ae9a55c79c276f292d90171f897996c6a4f06cc168e5f1d704a862bd",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/wardrobe/resident-20.glb",
+      "blendSha256": "cc04555ce4ed2181f50664b9f8c0ac40cc5c6e88810674845fa181826936a000"
+    },
+    {
+      "sourceUrl": "wardrobe:resident-technician",
+      "sha256": "68a430380ceeee89da130ce814b88fa597b92c1daae8c659597c7e86ad6d3509",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/wardrobe/resident-21.glb",
+      "blendSha256": "48cb7784e691903b1231155217cbf61b3f0b5e88066e514887f382ebf2752f34"
+    },
+    {
+      "sourceUrl": "wardrobe:resident-tracker",
+      "sha256": "8a55c6a264e444b023e1dc7e293c0f8f94728d4c6e1407f840fe09066d70af12",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/wardrobe/resident-22.glb",
+      "blendSha256": "2e143750e348c66e6583800afda49884c0a2d7ff7d5becc32eb5ad621aeecf98"
+    },
+    {
+      "sourceUrl": "wardrobe:resident-courier",
+      "sha256": "05969cd3693541e45cc627ae4075e8c5ca1d04a85212bb4c17b7135a92970465",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/wardrobe/resident-23.glb",
+      "blendSha256": "f64d5a870817440ce2aa92e48fdfa4dd83129a01166f057334ef7212b81fcd00"
+    },
+    {
+      "sourceUrl": "wardrobe:resident-guide",
+      "sha256": "9c1d33126b1478129d68cd1ed969eabacf7a109ddfe0cd8bae0feb86737412a3",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/wardrobe/resident-24.glb",
+      "blendSha256": "48be8d77234d74e264c93423fd04dbdec06f32ea2f0a6a21a26d56fe76368612"
+    },
+    {
+      "sourceUrl": "/assets/models/kaykit/characters-1d877e478221c89c84d8/knight.glb",
+      "sourceSha256": "5d12e0c008b5c0c1a2820dce009fb42976a5abc292914a0dd7e0338ce8d2cec4",
+      "sha256": "1a4666cc5431ff8c30624d8f178d40b7d35020375987d18906246443f7773262",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/kaykit-knight/kaykit-knight.glb",
+      "blendSha256": "a07c1285d675002f96f1c4fa58eaac0019bcc2efc05b9dd3513e2253551e917d"
+    },
+    {
+      "sourceUrl": "/assets/models/kaykit/characters-1d877e478221c89c84d8/barbarian.glb",
+      "sourceSha256": "8af186fa1d3479437e3fea313a583921462a62e17ca09ea89b9bdad85e163c31",
+      "sha256": "9f2e2a6617e3987333b7f01e41ebb403e608f9442a305096033f592190318da1",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/kaykit-barbarian/kaykit-barbarian.glb",
+      "blendSha256": "fa4fe3950207fbe9e60ee6401edae61b04c43309c24e5c2254ac7bbbfc26664a"
+    },
+    {
+      "sourceUrl": "/assets/models/kaykit/characters-1d877e478221c89c84d8/mage.glb",
+      "sourceSha256": "54e496dd97e6a5086b520fa0773f97d1ada7e225a1e3ccd2352a6ec914faf44f",
+      "sha256": "68ec8aeed9daf61a2cb589a8db1b0e7c6a240f3d0537944d1fde6f998ba61900",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/kaykit-mage/kaykit-mage.glb",
+      "blendSha256": "c22e85062c5b7dfc417b848fbc4f465d7562f2445f6a6c433f3f5990f357e8c4"
+    },
+    {
+      "sourceUrl": "/assets/models/kaykit/characters-1d877e478221c89c84d8/rogue.glb",
+      "sourceSha256": "0933bed46cf3b4478c1836b6000afe1ccf1b84b8d071e1e9fb990d3dc52b3642",
+      "sha256": "9019498f7bcad109938c96442a2d6326690fbf3c13d4afdbf6a81a847d5616ac",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/kaykit-rogue/kaykit-rogue.glb",
+      "blendSha256": "cdf430036edfc7b24001687703b84c449eab0da6c3484ad97ccc7d6f6ee446e2"
+    },
+    {
+      "sourceUrl": "/assets/models/kaykit/characters-1d877e478221c89c84d8/ranger.glb",
+      "sourceSha256": "ff41b60e71b53b2a59e71a1922a5aae2e062a87579311ce255ec9cf9754001d3",
+      "sha256": "e0c6246a06743fe6f9fe7bc97c48ab2e37e2d3fd40df96fd3c707a93a7ffabc8",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/kaykit-ranger/kaykit-ranger.glb",
+      "blendSha256": "441c2dafe93b4ca651167413fd5347fee07a53fe4291341a773da32f23083259"
+    },
+    {
+      "sourceUrl": "/assets/models/kaykit/characters-1d877e478221c89c84d8/rogue-hooded.glb",
+      "sourceSha256": "5c68464eb100118fe10c6c435b56e0bba941178c913a0a645678826ff2ebb02f",
+      "sha256": "081e8034e3997bd6f64f3b953f83e734ec778d587bfbfb88855aed1115257244",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/kaykit-rogue-hooded/kaykit-rogue-hooded.glb",
+      "blendSha256": "2b45c5eb2a90afe104c788a87ec98bb1daf53ff0e1f83f6dbb32e478df654b0d"
+    },
+    {
+      "sourceUrl": "/assets/models/kaykit/knight.glb",
+      "sourceSha256": "3b119b72f2b64d746b6d68a563df7c1995d1189a0f2dafcd2a7119caf39504ad",
+      "sha256": "99cf47de2b85fa02cf0e0ba11aa82585b370c13d4cf66777e8d6e0048f91e225",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/kaykit-classic-warrior/kaykit-classic-warrior.glb",
+      "blendSha256": "8ffd5ac814e20f80395b7d4c0e13bae628421a2cf4f6b4932e38dfbe1dfb0b54"
+    },
+    {
+      "sourceUrl": "/assets/models/kaykit/mage.glb",
+      "sourceSha256": "c4d46a7e58a00a9cceca7d42db5509790fde935a655500fef990104a5a3d3c55",
+      "sha256": "66707b784f7d2f5861beddf7f1ddf65d19af3609ebe90f56659052228ab7db0d",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/kaykit-classic-mage/kaykit-classic-mage.glb",
+      "blendSha256": "8c543635c378d372181226cd679717255e5353d490c6512c2c41984170edd2f8"
+    },
+    {
+      "sourceUrl": "/assets/models/kaykit/rogue.glb",
+      "sourceSha256": "f321c4d2a45d6a8ba5692fcb505598a642fc2cf7d536432791058c90ccf00af4",
+      "sha256": "53fb8e07d107373c5e5b9749a094053576590be05c46b57e51eaa8217b134827",
+      "targets": [
+        "game"
+      ],
+      "file": "characters/kaykit-classic-rogue/kaykit-classic-rogue.glb",
+      "blendSha256": "1d37f122a72c0e94d4aebd40717c724e0448ce89c08c6cf52b9aa4fdc887a445"
+    }
+  ]
+}

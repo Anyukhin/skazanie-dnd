@@ -1,5 +1,7 @@
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
+import { blenderFigures } from './vite.figures.mjs'
+import { blenderReplacements } from './vite.replacements.mjs'
 
 // Порт сервера берётся из того же AGENT_PORT, которым его запускают. Пока адрес
 // был вписан жёстко, второй клиент проксировал в первый сервер, и параллельно
@@ -15,14 +17,24 @@ function resolveAgentPort(raw: string | undefined): number {
 }
 
 export default defineConfig(({ mode }) => ({
-  plugins: [react()],
+  plugins: [react(), blenderFigures('combat'), blenderReplacements('game')],
+  // Автопоиск HTML захватывал копии проекта в tmp вместе с их Three.js.
+  // Загрузчик GLB и примерка должны работать с одним экземпляром библиотеки.
+  optimizeDeps: { entries: ['index.html', 'map-preview.html', 'src/graphics-lab.html'] },
   build: {
-    rollupOptions: {
+    rolldownOptions: {
       output: {
-        manualChunks(id) {
-          if (id.includes('dndsu-spells-0-6.json')) return 'spell-catalog'
-          if (id.includes('dndsu-class-actions-1-12.json')) return 'class-catalog'
-          if (id.includes('node_modules/react') || id.includes('node_modules/lucide-react')) return 'ui-vendor'
+        codeSplitting: {
+          groups: [
+            { name: 'spell-catalog', test: /dndsu-spells-0-6\.json$/ },
+            { name: 'class-catalog', test: /dndsu-class-actions-1-12\.json$/ },
+            { name: 'ui-vendor', test: /node_modules\/(?:react|lucide-react)/ },
+            // Сначала закрепляем зависимости формы входа. Иначе общий код
+            // перетянет в неё весь стол. Статические зависимости App нужны
+            // вместе, в том числе те, которыми пользуются и другие экраны.
+            { name: 'entry', tags: ['$initial'] },
+            { name: 'game', test: /\/src\/App\.tsx$/ },
+          ],
         },
       },
     },

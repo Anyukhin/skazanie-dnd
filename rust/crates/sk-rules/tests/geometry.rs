@@ -64,6 +64,18 @@ fn assemble(spec: &Value) -> Value {
 
 static STATES: LazyLock<Vec<Value>> = LazyLock::new(|| array(&DATA["states"]).iter().map(assemble).collect());
 
+// Эталон JS знает только клеточные дистанции и линии огня. Для зависимых
+// от них запросов сверяем эту ветку вне боя. Остальные получают исходную сцену.
+static GRID_STATES: LazyLock<Vec<Value>> = LazyLock::new(|| {
+    STATES.iter().map(|state| {
+        let mut grid = state.clone();
+        if game::combat_active(state) {
+            grid["mechanics"]["combat"]["active"] = json!(false);
+        }
+        grid
+    }).collect()
+});
+
 fn undefined(value: &Value) -> bool {
     value.as_str() == Some(U)
 }
@@ -165,7 +177,12 @@ fn evaluate(case: &Value) -> Option<Value> {
     let arg = |index: usize| a.get(index).unwrap_or(&null);
     let state_index = case[1].as_i64().unwrap_or(-1);
     let empty = json!({});
-    let state: &Value = if state_index >= 0 { &STATES[state_index as usize] } else { &empty };
+    let states = match f {
+        "distanceBetweenActorPositions" | "distanceBetweenActors" | "knightDistanceFeet" | "assertVoluntaryMovementPath"
+        | "actorTrajectoryDetails" | "assertClearActorTrajectory" | "hasClearActorTrajectory" | "coverBetween" => &GRID_STATES,
+        _ => &STATES,
+    };
+    let state: &Value = if state_index >= 0 { &states[state_index as usize] } else { &empty };
     let map = geo::scene_tactical_map(state);
     let value = match f {
         "cellsVisibleFrom" => {
@@ -440,6 +457,38 @@ fn geometry_matches_js() {
         let report: Vec<String> = failures.iter().map(|(name, (count, first))| format!("{name}: {count} из {}\n  {first}", checked.get(name).copied().unwrap_or(0))).collect();
         panic!("расхождения с JS:\n{}", report.join("\n"));
     }
+}
+
+#[test]
+fn combat_lines_on_corpus_maps_are_reversible_and_agree_with_attack_checks() {
+    let mut clear = 0;
+    let mut blocked = 0;
+    for case in array(&DATA["cases"]) {
+        if DATA["functions"][case[0].as_u64().unwrap() as usize] != "actorTrajectoryDetails" {
+            continue;
+        }
+        let state = &STATES[case[1].as_u64().unwrap() as usize];
+        if !game::combat_active(state) {
+            continue;
+        }
+        let args = &case[2];
+        let (a, b) = (text(&args[0]), text(&args[1]));
+        let (Some(from), Some(to)) = (point(&args[2]), point(&args[3])) else { continue };
+        let hidden = bool_arg(&args[4]);
+        let line = geo::actor_trajectory_details(state, &a, &b, Some(from), Some(to), hidden);
+        assert!(line.len() <= 1, "{case}");
+        let open = line.first().is_some_and(|ray| !ray.blocked);
+        assert_eq!(forced::has_clear_actor_trajectory(state, &b, &a, Some(to), Some(from), hidden), open, "{case}");
+        let result = forced::assert_clear_actor_trajectory(state, &a, &b, Some(from), Some(to), hidden);
+        if open {
+            clear += 1;
+            assert_eq!(result.unwrap(), line[0].trajectory, "{case}");
+        } else {
+            blocked += 1;
+            assert_eq!(result.unwrap_err().code, "TRAJECTORY_BLOCKED", "{case}");
+        }
+    }
+    assert!(clear > 0 && blocked > 0);
 }
 
 #[test]

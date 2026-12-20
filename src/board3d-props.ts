@@ -2,12 +2,16 @@ import * as THREE from 'three'
 import { buildVulkanisBones, type FossilPart } from './board3d-vulkanis-bones'
 import { buildVulkanisSkull } from './board3d-vulkanis-skull'
 import { buildGedrikTable } from './board3d-gedrik-table'
+import { addCouncilPapers } from './board3d-ares-table'
+import { dressGallery } from './board3d-gallery'
 import { buildLomarBench } from './board3d-lomar-bench'
+import { furnishInteriors } from './astohan-scenery/interiors'
+import { woodlandVariation } from './astohan-scenery/woodland'
 import { buildOathCircle } from './board3d-oath-circle'
 
 import { propDrawingFor, propVisualLayout, resolvePropAssetId, stampFit, PROP_DECAL_ALPHA, PROP_FOOTPRINT_FILL, type BoardPalette } from './board-render'
 import { detailPropAlias } from './detail-props'
-import type { TacticalProp } from './types'
+import type { TacticalMap, TacticalProp } from './types'
 import { paintScorchBlot, scorchPropReach, scorchPropSeed, SCORCH_PROP_ASSET } from './terrain-marks'
 import { frontFacingEntry, propModelFit, propModelFloorFit, propModelFor, propModelTreeStretch, propModelVerticalStretch } from './prop-model-catalog'
 import type { PropModelAssets } from './prop-model-assets'
@@ -333,13 +337,35 @@ function buildShelf(resources: Resources, parent: THREE.Group, layout: Layout, t
 function buildCabinet(resources: Resources, parent: THREE.Group, layout: Layout, t: Tones, shape: 'cupboard' | 'wardrobe' | 'night' | 'books') {
   const { width, depth } = dimensions(layout), wood = material(resources, 'wood', t.wood), dark = material(resources, 'wood-dark', t.woodDark)
   const w = Math.min(1.8, width * 0.84), d = Math.min(0.72, depth * 0.72)
-  const h = shape === 'night' ? .58 : shape === 'cupboard' ? 1.30 : .96
+  const h = shape === 'night' ? .58 : shape === 'cupboard' ? 1.30 : shape === 'wardrobe' ? 1.18 : .96
+  if (shape === 'wardrobe' || shape === 'cupboard') {
+    const brass = material(resources, 'cabinet-brass', '#ce9e56', { metalness: .48, roughness: .45 })
+    const depth = d * .72
+    cube(resources, parent, 'cabinet-back', dark, [w, h, .04], [0, h / 2, -depth / 2])
+    for (const y of [.04, .36, .67, .96]) {
+      cube(resources, parent, 'cabinet-shelf', wood, [w, y === .04 || y === .96 ? h * .08 : .035, depth], [0, y * h, 0])
+    }
+    const doors = new THREE.Group()
+    doors.name = 'hinge-lid'
+    doors.userData = { animated: true, pivotRole: 'wardrobe-front-doors' }
+    parent.add(doors)
+    for (const side of [-1, 1]) {
+      cube(resources, parent, 'cabinet-side', dark, [.06, h, depth], [side * (w / 2 - .03), h / 2, 0])
+      const leaf = new THREE.Group()
+      leaf.name = side < 0 ? 'wardrobe-door-left' : 'wardrobe-door-right'
+      leaf.position.set(side * w * .48, h / 2, depth / 2 + .03)
+      doors.add(leaf)
+      cube(resources, leaf, 'cabinet-panel', wood, [w * .47, h * .84, .05], [-side * w * .235, 0, 0])
+      for (const y of [-.2, .2]) cube(resources, leaf, 'cabinet-inset', dark, [w * .33, h * .32, .018], [-side * w * .235, y * h, .028])
+      sphere(resources, leaf, 'cabinet-knob', brass, [.065, .065, .065], [-side * w * .40, 0, .057])
+    }
+    return
+  }
   cube(resources, parent, `${shape}-body`, dark, [w, h, d], [0, h / 2, 0])
   if (shape === 'books') buildShelf(resources, parent, layout, t, true)
   else {
     cube(resources, parent, `${shape}-front`, wood, [w * 0.86, h * 0.84, 0.045], [0, h * 0.51, d * 0.52])
-    if (shape === 'wardrobe') cube(resources, parent, 'wardrobe-seam', dark, [0.025, h * 0.78, 0.05], [0, h * 0.51, d * 0.55])
-    cube(resources, parent, `${shape}-handle`, material(resources, 'brass', t.woodLight, { metalness: 0.35 }), [0.06, 0.06, 0.06], [shape === 'wardrobe' ? 0.08 : 0, h * 0.52, d * 0.57], undefined, false)
+    cube(resources, parent, `${shape}-handle`, material(resources, 'brass', t.woodLight, { metalness: 0.35 }), [0.06, 0.06, 0.06], [0, h * 0.52, d * 0.57], undefined, false)
   }
 }
 
@@ -366,16 +392,45 @@ function buildCrate(resources: Resources, parent: THREE.Group, layout: Layout, t
     cube(resources, parent, `${name}-slat-z`, dark, [0.06 * size, 0.045, 0.68 * size], [x - 0.33 * size, 0.28 * size, z], undefined, false)
   }
   if (shape === 'chest') {
-    const w = Math.min(1.4, width * 0.84), d = Math.min(0.75, depth * 0.76)
-    cube(resources, parent, 'chest-body', wood, [w, 0.38, d], [0, 0.22, 0])
+    const w = Math.min(1.4, width * .84), d = Math.min(.56, depth * .72)
+    const timber = material(resources, 'chest-oak', '#a86036')
+    const rim = material(resources, 'chest-trim', '#613822')
+    const iron = material(resources, 'chest-iron', '#39343a', { metalness: .35, roughness: .6 })
+    const brass = material(resources, 'chest-brass', '#edb75d', { metalness: .46, roughness: .4 })
+    // У открытого сундука видны стенки и дно. Содержимое клиент не придумывает.
+    cube(resources, parent, 'chest-body', rim, [w, .072, d], [0, .04, 0])
+    cube(resources, parent, 'chest-lining', material(resources, 'chest-felt', '#411f25'), [w - .09, .018, d - .09], [0, .078, 0])
+    for (const side of [-1, 1]) {
+      cube(resources, parent, 'chest-side', rim, [.048, .30, d], [side * (w / 2 - .024), .211, 0])
+      for (let i = 0; i < 3; i++) cube(resources, parent, 'chest-board', timber, [w - .096, .097, .046], [0, .11 + i * .1, side * (d / 2 - .023)])
+      for (const x of [-w * .34, w * .34]) {
+        cube(resources, parent, 'chest-band', iron, [w * .082, .35, .02], [x, .184, side * (d / 2 + .006)])
+        for (const y of [.07, .31]) sphere(resources, parent, 'chest-rivet', brass, [.026, .026, .016], [x, y, side * (d / 2 + .017)], false)
+      }
+    }
+    cube(resources, parent, 'chest-hasp', iron, [.14, .14, .032], [0, .275, d / 2 + .018])
     const hinge = new THREE.Group()
     hinge.name = 'hinge-lid'
-    hinge.position.set(0, 0.46, -d * 0.525)
+    hinge.position.set(0, .362, -d / 2)
     hinge.userData = { animated: true, pivotRole: 'rear-hinge' }
     parent.add(hinge)
-    cube(resources, hinge, 'chest-lid', wood, [w * 1.04, 0.12, d * 1.05], [0, 0, d * 0.525])
-    cube(resources, parent, 'chest-band', dark, [0.06, 0.45, d * 1.05], [0, 0.25, 0], undefined, false)
-    cube(resources, parent, 'chest-latch', material(resources, 'brass', t.woodLight, { metalness: 0.35 }), [0.1, 0.12, 0.06], [0, 0.37, d * 0.56], undefined, false)
+    const vault = () => {
+      const profile = new THREE.Shape()
+      profile.moveTo(-.5, 0)
+      profile.lineTo(-.5, .2)
+      profile.quadraticCurveTo(0, 1.8, .5, .2)
+      profile.lineTo(.5, 0)
+      return new THREE.ExtrudeGeometry(profile, { depth: 1, bevelEnabled: false, curveSegments: 8 })
+        .rotateY(-Math.PI / 2).translate(.5, 0, 0)
+    }
+    part(resources, hinge, 'chest-lid', 'chest-vault', vault, timber, [w * 1.02, .19, d * 1.025], [0, 0, d / 2])
+    for (const x of [-w * .34, w * .34]) part(resources, hinge, 'chest-strap', 'chest-vault', vault, iron, [w * .084, .205, d * 1.06], [x, -.003, d / 2])
+    const latch = new THREE.Group()
+    latch.name = 'chest-latch'
+    latch.position.set(0, .038, d + .042)
+    hinge.add(latch)
+    cube(resources, latch, 'chest-clasp', brass, [.082, .16, .025], [0, -.057, 0])
+    sphere(resources, latch, 'chest-stud', iron, [.033, .033, .024], [0, -.095, .014])
   } else { add(0, 0, 1, 'crate'); if (shape === 'stack') { add(-0.22, 0.08, 0.76, 'crate'); add(0.23, 0.12, 0.76, 'crate') } }
 }
 
@@ -471,6 +526,38 @@ function buildFire(resources: Resources, parent: THREE.Group, t: Tones, kind: 'f
     else for (const x of [-0.2, 0.2]) cube(resources, parent, `${kind}-log`, material(resources, 'wood-dark', t.woodDark), [0.46, 0.1, 0.1], [x, 0.13, 0], [0, x > 0 ? 0.28 : -0.28, 0])
     rock(resources, parent, `${kind}-embers`, ember, [0.3, 0.18, 0.3], [0, 0.17, 0]); cone(resources, parent, `${kind}-flame`, flame, 0.23, 0.46, [0, 0.43, 0], false)
   }
+}
+
+/** В штольнях Асстохана часть светильников размечена в проходе, без стены.
+ * У них своя стойка. Центр света остаётся в исходной клетке. */
+function buildMineLight(owned: Resources, parent: THREE.Group, lantern: boolean) {
+  const iron = material(owned, 'mine-iron', '#393334', { metalness: .48, roughness: .53 })
+  const brass = material(owned, 'mine-brass', '#ab7740', { metalness: .56, roughness: .49 })
+  const wood = material(owned, 'mine-oak', '#694431')
+  const glass = material(owned, 'mine-glass', '#ffe4ad', { emissive: '#ffac44', emissiveIntensity: 2 })
+  round(owned, parent, 'lamp-foot', iron, .33, .07, [0, .035, 0])
+  round(owned, parent, 'lamp-plinth', brass, .23, .065, [0, .099, 0])
+  round(owned, parent, 'lamp-post', wood, .095, .79, [0, .495, 0])
+  for (const y of [.15, .76, .84]) round(owned, parent, 'lamp-band', iron, .125, .049, [0, y, 0])
+  const wick = new THREE.Object3D()
+  wick.name = 'flame-socket'
+  parent.add(wick)
+  if (lantern) {
+    for (const y of [.9, 1.17]) round(owned, parent, 'lamp-ring', brass, .29, .041, [0, y, 0])
+    round(owned, parent, 'lamp-glass', glass, .191, .24, [0, 1.035, 0])
+    for (let i = 0; i < 6; i++) {
+      const a = i * Math.PI / 3
+      round(owned, parent, 'lamp-rib', iron, .023, .26, [.117 * Math.sin(a), 1.035, .117 * Math.cos(a)])
+    }
+    cone(owned, parent, 'lamp-cap', iron, .34, .135, [0, 1.25, 0])
+    sphere(owned, parent, 'lamp-knob', brass, [.06, .08, .06], [0, 1.315, 0])
+    wick.position.y = 1.035
+  } else {
+    for (let i = 0; i < 4; i++) round(owned, parent, 'torch-basket', iron, .143 + .037 * i, .044, [0, .89 + .042 * i, 0])
+    round(owned, parent, 'torch-coals', glass, .192, .02, [0, 1.04, 0])
+    wick.position.y = 1.055
+  }
+  parent.userData.lightHeight = wick.position.y
 }
 
 function buildLight(resources: Resources, parent: THREE.Group, t: Tones, kind: 'wall-torch' | 'wall-lantern' | 'stand-light' | 'chandelier' | 'candle') {
@@ -1023,14 +1110,39 @@ function buildTempleCrypt(resources: Resources, parent: THREE.Group, layout: Lay
   else if (kind === 'crypt-niche') { for (const x of [-0.36, 0.36]) cube(resources, parent, 'niche-pillar', stone, [0.16, 0.8, 0.18], [x, 0.4, 0]); cube(resources, parent, 'niche-lintel', lightStone, [0.88, 0.16, 0.2], [0, 0.82, 0]) }
   else if (kind === 'mushroom-cluster') { for (const [x, z, s] of [[-0.18, 0, 0.7], [0.12, 0.04, 0.9], [0, -0.12, 0.58]] as Array<[number, number, number]>) { round(resources, parent, 'mushroom-stem', lightStone, 0.08 * s, 0.3 * s, [x, 0.15 * s, z]); sphere(resources, parent, 'mushroom-cap', cloth, [0.3 * s, 0.12 * s, 0.3 * s], [x, 0.34 * s, z], false) } }
   else if (kind === 'cave-pool') { flat(resources, parent, 'pool-edge', material(resources, 'earth', t.earth), width * 0.9, depth * 0.9); flat(resources, parent, 'pool-water', material(resources, 'water', t.water, { transparent: true, opacity: 0.76 }), width * 0.74, depth * 0.74, 0.04) }
-  else if (kind === 'ore-vein') for (const [x, y, z] of [[-0.16, 0.28, 0], [0, 0.43, 0], [0.15, 0.3, 0]] as Array<[number, number, number]>) rock(resources, parent, 'ore-chunk', material(resources, 'ore', t.woodLight, { metalness: 0.3 }), [0.14, 0.22, 0.08], [x, y, z])
+  else if (kind === 'ore-vein') {
+    // Металл выходит из породы. В основании жила связана с камнем даже
+    // посреди открытого пола, где нет вертикальной скалы.
+    const ore = material(resources, 'ore', '#be8247', { metalness: .55, roughness: .46 })
+    rock(resources, parent, 'ore-bed', stone, [.58, .26, .43], [0, .089, 0])
+    for (const [x, y, z, angle] of [[-.16, .15, .024, .67], [.012, .193, -.044, -.32], [.134, .127, .099, -.73]]) {
+      rock(resources, parent, 'ore-chunk', ore, [.122, .237, .12], [x, y, z]).rotation.z = angle
+    }
+  }
   else if (kind === 'roadside-shrine') { cube(resources, parent, 'shrine-base', stone, [0.65, 0.15, 0.38], [0, 0.08, 0]); for (const x of [-0.25, 0.25]) round(resources, parent, 'shrine-post', woodMaterial(t, resources), 0.08, 0.7, [x, 0.43, 0]); cone(resources, parent, 'shrine-roof', cloth, 0.8, 0.22, [0, 0.88, 0]) }
   else if (kind === 'temple-banner') {
     const height = 1.56 / layout.scale
     cube(resources, parent, 'temple-banner-cloth', cloth, [Math.max(.28, width), height * .69, .025], [0, height * .59, 0], undefined, false)
     round(resources, parent, 'temple-banner-pole', metal, .04, height, [-width * .48, height / 2, 0], false)
   }
-  else if (kind === 'cobweb') { for (const angle of [0, Math.PI / 4, Math.PI / 2, Math.PI * 3 / 4]) cube(resources, parent, 'cobweb-thread', material(resources, 'cobweb', t.stoneLight, { transparent: true, opacity: 0.55 }), [0.018, 0.018, 0.52], [0, 0.45, 0], [0, angle, 0], false) }
+  else if (kind === 'cobweb') {
+    // У отдельной паутинки нет стены-носителя. Нити закреплены на камнях
+    // осыпи и сходятся к провисшей середине.
+    const silk = material(resources, 'cobweb', '#ccc5b4', { transparent: true, opacity: .63 })
+    const hub = new THREE.Vector3(0, .119, 0)
+    const points = [[-.23, .21, -.061], [-.03, .015, -.16], [.23, .127, -.1], [.12, .031, .18], [-.08, .041, .21]]
+      .map(([x, y, z]) => new THREE.Vector3(x, y, z))
+    function strand(a: THREE.Vector3, b: THREE.Vector3) {
+      const mid = a.clone().lerp(b, .5)
+      const mesh = cube(resources, parent, 'cobweb-thread', silk, [.004, .004, a.distanceTo(b)], mid.toArray(), undefined, false)
+      mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), b.clone().sub(a).normalize())
+    }
+    points.forEach((point, i) => {
+      rock(resources, parent, 'web-anchor', stone, [.136, point.y * 1.56, .139], [point.x, point.y * .38, point.z])
+      strand(hub, point)
+      for (const k of [.31, .56, .78]) strand(hub.clone().lerp(point, k), hub.clone().lerp(points[(i + 1) % points.length], k))
+    })
+  }
   else { cube(resources, parent, 'banner-cloth', cloth, [Math.max(0.28, width), 0.7, 0.025], [0, 0.55, 0], undefined, false); round(resources, parent, 'banner-pole', metal, 0.04, 1.05, [-width * 0.48, 0.52, 0], false) }
 }
 
@@ -1154,21 +1266,53 @@ export function containerLidOf(object: THREE.Object3D | null | undefined): THREE
 
 export const CONTAINER_LID_OPEN_X = -Math.PI / 2
 
+/** Створки расходятся наружу, а навесная застёжка сначала отходит от корпуса. */
+export function poseContainer(hinge: THREE.Object3D, openness: number) {
+  if (hinge.userData.pivotRole === 'wardrobe-front-doors') {
+    const left = hinge.getObjectByName('wardrobe-door-left')
+    const right = hinge.getObjectByName('wardrobe-door-right')
+    if (left) left.rotation.y = -1.72 * openness
+    if (right) right.rotation.y = 1.72 * THREE.MathUtils.smoothstep(openness, .1, 1)
+    return
+  }
+  hinge.rotation.x = openness ? CONTAINER_LID_OPEN_X * openness : 0
+  const latch = hinge.getObjectByName('chest-latch')
+  if (latch) latch.rotation.x = -.9 * Math.sin(Math.PI * THREE.MathUtils.smoothstep(openness, 0, .55))
+}
+
 function applyContainerState(parent: THREE.Group, kind: string, state: string) {
-  if (kind !== 'chest' && kind !== 'sarcophagus') return
+  if (!['chest', 'sarcophagus', 'wardrobe', 'cupboard'].includes(kind)) return
   const hinge = animatedHingeOf(parent)
   if (!hinge) return
-  hinge.rotation.x = openContainerState(state) ? CONTAINER_LID_OPEN_X : 0
+  poseContainer(hinge, openContainerState(state) ? 1 : 0)
   // Крышка остаётся отдельным узлом и не сливается в общий экземплярный меш
   // (`batchEnvironmentMeshes`): доска откидывает её при смене состояния.
   hinge.userData.animated = true
   parent.userData.containerVisualState = openContainerState(state) ? 'open' : 'closed'
 }
 
+/** Вращение вокруг длинного ребра основания. Поднимаем центр на высоту
+ * опоры, иначе половина перевёрнутого стола уходит под пол. */
+export function poseToppled(model: THREE.Object3D, progress: number) {
+  const { axis, radius } = model.userData.topple
+  const angle = progress * Math.PI / 2
+  if (axis === 'x') model.rotation.x = angle
+  else model.rotation.z = angle
+  model.position.y = model.userData.topple.ground + Math.sin(angle) * radius
+  model.updateMatrixWorld(true)
+}
+
 function applyState(resources: Resources, parent: THREE.Group, layout: Layout, t: Tones, state: string) {
   if (state === 'toppled') {
-    // Поворот вокруг основания оставляет авторитетные XY и футпринт нетронутыми.
-    parent.rotation.z = 0.92
+    const yaw = parent.rotation.y
+    // Сначала наклон в местной системе, затем ориентация мебели в комнате.
+    parent.rotation.order = 'YXZ'
+    parent.rotation.y = 0
+    const box = new THREE.Box3().setFromObject(parent)
+    parent.rotation.y = yaw
+    const x = parent.position.x - box.min.x, z = box.max.z - parent.position.z
+    parent.userData.topple = { axis: x > z ? 'x' : 'z', radius: Math.max(0, Math.min(x, z)), ground: parent.position.y }
+    poseToppled(parent, 1)
   } else if (state === 'burned') {
     flat(resources, parent, 'burned-ash', material(resources, 'burned', t.shadow, { transparent: true, opacity: 0.72 }), layout.width * 0.78, layout.depth * 0.62, 0.035)
     rock(resources, parent, 'burned-ember', material(resources, 'burned-ember', t.ember, { emissive: t.ember, emissiveIntensity: 0.36 }), [0.12, 0.07, 0.12], [0.12, 0.09, 0])
@@ -1212,16 +1356,21 @@ function hideSpentFlame(parent: THREE.Object3D) {
 }
 
 /** Общий процедурный каталог окружения. Видимость и свет принадлежат вызывающему коду. */
-export function createEnvironmentModels(palette: BoardPalette, assets?: PropModelAssets | null, options: { seeThrough?: SeeThrough | null; storyFrescoAtlas?: THREE.Texture | null } = {}): { create: (prop: TacticalProp) => THREE.Group; dispose: () => void } {
+export function createEnvironmentModels(palette: BoardPalette, assets?: PropModelAssets | null, options: { seeThrough?: SeeThrough | null; storyFrescoAtlas?: THREE.Texture | null } = {}) {
   const owned = resources()
+  const varyPlant = woodlandVariation(owned)
   const t = tones(palette)
   let disposed = false
   return {
-    create(prop) {
+    dressGallery: (parent: THREE.Group, map: TacticalMap, darkness?: number) => dressGallery(owned, parent, map, darkness),
+    furnish: (map: TacticalMap, props: TacticalProp[], models: Map<string, THREE.Group>) => furnishInteriors(owned, map, props, models),
+    create(prop: TacticalProp) {
       if (disposed) throw new Error('Каталог моделей окружения уже освобождён')
       const layout = propVisualLayout(prop)
       const canonical = resolvePropAssetId(prop.assetId)
-      const castleThrone = canonical === 'royal_throne' && prop.id === 'astohan-forgotten-cliffs:throne'
+      const castleThrone = canonical === 'royal_throne' && (prop.id === 'astohan-forgotten-cliffs:throne' || prop.id === 'throne')
+      const councilTable = canonical === 'table_royal' && prop.id === 'war-table'
+        && !['toppled', 'burned', 'broken', 'destroyed'].includes(prop.state)
       const storyKind = storyPropKind(prop.id)
       const kind = storyKind ?? modelKindOf(canonical) ?? 'unknown'
       const group = new THREE.Group()
@@ -1248,10 +1397,21 @@ export function createEnvironmentModels(palette: BoardPalette, assets?: PropMode
       const qualityOverride = Boolean(entry && (PROCEDURAL_QUALITY_MODEL_KEYS.has(entry.key) || canonical === 'prayer_bench' && entry.key === 'q-bench'))
       const campfireStoneWithFlame = kind === 'campfire' && ['k-campfire_stones', 'style-kenney-campfire-stones'].includes(entry?.key ?? '')
         && !INACTIVE_CAMPFIRE_STATES.has(prop.state)
-      const useTemplate = !storyKind && Boolean(template) && !qualityOverride
+      // У цельных моделей Kenney нет отдельной крышки, а в стилизованном
+      // шкафу обе дверцы слиты. Для доступного контейнера строим подвижный
+      // вариант сразу, чтобы на открытии не подменять весь предмет.
+      const movingContainer = prop.interactive || prop.interaction?.kind === 'container' || prop.interactionKind === 'container' || openContainerState(prop.state)
+      const needsHinges = movingContainer && (kind === 'wardrobe' || kind === 'cupboard'
+        || ((kind === 'chest' || kind === 'sarcophagus') && !templateHinge))
+      const useTemplate = !storyKind && Boolean(template) && !qualityOverride && !needsHinges
         && (!openContainerState(prop.state) || Boolean(templateHinge))
       const stamp = !storyKind && !useTemplate && FLOOR_STAMP_KINDS.has(kind) ? assets?.stamps?.get(canonical) : undefined
-      if (useTemplate && template) {
+      const mineLight = !prop.mount && (kind === 'wall-torch' || kind === 'wall-lantern')
+        && /^(astohan-vulkanis-brazier|astohan-smugglers-cave):/u.test(prop.id)
+      if (mineLight) {
+        buildMineLight(owned, group, kind === 'wall-lantern')
+        group.userData.modelSource = 'procedural-story'
+      } else if (useTemplate && template) {
         const model = template.clone(true)
         model.updateMatrixWorld(true)
         const box = new THREE.Box3().setFromObject(model)
@@ -1294,6 +1454,7 @@ export function createEnvironmentModels(palette: BoardPalette, assets?: PropMode
         fitted.position.y = lift
         if (hung) group.userData.wallLift = lift
         group.add(fitted)
+        if (councilTable) addCouncilPapers(owned, group, size.x * fit, size.z * fit, group.userData.surfaceHeight)
         // Вариант с каменным кольцом — качественный GLB без языков пламени.
         // Добавляем только огонь, сохраняя саму модель, её выбор и габарит.
         if (campfireStoneWithFlame) {
@@ -1315,6 +1476,10 @@ export function createEnvironmentModels(palette: BoardPalette, assets?: PropMode
       } else if (kind === 'unknown') buildUnknown(owned, group, t)
       else {
         buildModel(owned, group, layout, t, kind, options.storyFrescoAtlas ?? null)
+        if (councilTable) {
+          const top = group.getObjectByName('table-top')
+          if (top) addCouncilPapers(owned, group, top.scale.x, top.scale.z, group.userData.surfaceHeight)
+        }
         if (storyKind) group.userData.modelSource = 'procedural-story'
         else if (qualityOverride) group.userData.modelSource = 'procedural-quality'
       }
@@ -1331,6 +1496,7 @@ export function createEnvironmentModels(palette: BoardPalette, assets?: PropMode
       }
       applyContainerState(group, kind, prop.state)
       if (prop.state === 'toppled' || prop.state === 'burned' || prop.state === 'broken') applyState(owned, group, layout, t, prop.state)
+      varyPlant(prop, group)
       if (options.seeThrough && CANOPY_ASSETS.has(canonical) && prop.state !== 'toppled') {
         const seeThrough = options.seeThrough
         group.traverse((object) => {

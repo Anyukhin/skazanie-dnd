@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
-import { spellCatalogInfo } from '../server/combat-spells.mjs'
+import { canonicalCombatSpellFor, spellCatalogInfo } from '../server/combat-spells.mjs'
+import { compileClientModules } from './kit/client-ts.mjs'
 
 const catalog = JSON.parse(await readFile(new URL('../data/dndsu-spells-0-6.json', import.meta.url), 'utf8'))
-const overrides = JSON.parse(await readFile(new URL('../data/dndsu-spell-mechanics-overrides.json', import.meta.url), 'utf8'))
 const [spellbook, detail, styles, combatSpells, dungeonMap] = await Promise.all([
   readFile(new URL('../src/Spellbook.tsx', import.meta.url), 'utf8'),
   readFile(new URL('../src/SpellDetail.tsx', import.meta.url), 'utf8'),
@@ -31,7 +31,7 @@ test('подробности выводят базовые характерис�
   assert.match(detail, /Усиление ячейкой более высокого круга не предусмотрено/u)
   assert.match(detail, /Заговор не использует ячейки/u)
   assert.match(detail, /Подробности карточки доступны для чтения/u)
-  assert.match(detail, /CombatIcon/u)
+  assert.match(detail, /<SpellCard spell=\{spell\}/u)
   assert.match(detail, /Эффект в игре/u)
   assert.match(detail, /damageTypeLabel/u)
   assert.match(detail, /conditionPresentation/u)
@@ -62,23 +62,28 @@ test('карточка заблокированного заклинания о�
   assert.match(styles, /white-space:\s*normal/u)
 })
 
-test('полный каталог даёт всем 439 карточкам тот же статус, что и серверный canonical helper', () => {
-  const statusFor = (spell) => overrides.spells[spell.id]?.mechanicsSupport
-    ?? (overrides.spells[spell.id] ? 'partial' : 'heuristic')
-  const counts = Object.groupBy(catalog.spells.map(statusFor), (status) => status)
-  const info = spellCatalogInfo()
+test('полный каталог и доступные герою заклинания совпадают с сервером в обеих редакциях', async () => {
+  const { modules: [client] } = await compileClientModules(['src/combat-spells.ts'], { args: ['src/phb-rules.d.ts'] })
   assert.equal(catalog.spells.length, 439)
-  assert.deepEqual({
-    verified: counts.verified?.length ?? 0,
-    partial: counts.partial?.length ?? 0,
-    heuristic: counts.heuristic?.length ?? 0,
-    'ruling-only': counts['ruling-only']?.length ?? 0,
-  }, {
-    verified: info.verifiedMechanics,
-    partial: info.partialMechanics,
-    heuristic: info.heuristicMechanics,
-    'ruling-only': info.rulingOnlyMechanics,
-  })
+  for (const edition of ['srd_5_2_1', 'dnd_5e_2014']) {
+    const cards = client.allCatalogCombatSpells([], edition)
+    const info = spellCatalogInfo(edition)
+    assert.deepEqual(cards.map(card => card.id), catalog.spells.map(spell => spell.id))
+    const statuses = ['verified', 'partial', 'heuristic', 'ruling-only']
+    assert.deepEqual(statuses.map(status => cards.filter(card => card.mechanicsSupport === status).length),
+      [info.verifiedMechanics, info.partialMechanics, info.heuristicMechanics, info.rulingOnlyMechanics])
+    const check = card => {
+      const expected = canonicalCombatSpellFor(card.id, edition)
+      assert.equal(card.mechanicsSupport, expected.mechanicsSupport, edition + ' ' + card.id)
+      assert.equal(card.mechanicsAccuracy, expected.mechanicsAccuracy, edition + ' ' + card.id)
+    }
+    cards.forEach(check)
+    for (const characterClass of ['wizard', 'bard', 'cleric', 'druid']) {
+      const available = client.fallbackCombatSpells({ characterClass, level: 12 }, edition)
+      assert.ok(available.length > 0)
+      available.forEach(check)
+    }
+  }
   assert.match(combatSpells, /const mechanicsSupport = projected\.mechanicsSupport[\s\S]*staticOverride\.mechanicsSupport/u)
   assert.match(combatSpells, /const components = projected\.components \?\? staticOverride\.components \?\? catalogSpell\.components/u)
   assert.match(dungeonMap, /const Spellbook = lazy\(\(\) => import\('\.\/Spellbook'\)/u)
@@ -87,15 +92,16 @@ test('полный каталог даёт всем 439 карточкам то�
 
 // Плейтест 2026-10-04, MG-03: плитка и панель параметров «Скорохода» писали
 // «5 фт», а книга — «Касание». Подпись дальности одна — `spellRangeLabel` из
-// карточки книги; футы остаются только в подсказке как мерка доски.
+// карточки книги; на карте числовую дальность показываем в метрах.
 test('плитка и панель параметров подписывают дальность тем же spellRangeLabel, что и книга', () => {
   const longstrider = catalog.spells.find((spell) => spell.id === 'longstrider')
   assert.equal(longstrider.rangeText, 'Касание')
   assert.equal(longstrider.range, 5, 'футы касания нужны доске, но не подписи')
   assert.match(detail, /\['Дистанция', spellRangeLabel\(spell\)\]/u)
   assert.match(dungeonMap, /import \{ spellRangeLabel \} from '\.\/SpellDetail'/u)
-  assert.match(dungeonMap, /<small>\{spell\.level \? `\$\{spell\.level\} круг` : 'заговор'\} · \{spellRangeLabel\(spell\)\}<\/small>/u)
-  assert.match(dungeonMap, /title=\{selectedSpellRange > 0 \? `Дальность на карте: \$\{selectedSpellRange\} фт` : 'Заклинание на себя'\}>\{spellRangeLabel\(selectedSpell\)\}<\/i>/u)
+  assert.match(dungeonMap, /<small>\{spell\.level \? `\$\{spell\.level\} круг` : 'заговор'\} · \{describe\(spellRangeLabel\(spell\)\)\}<\/small>/u)
+  assert.match(dungeonMap, /title=\{selectedSpellRange > 0 \? `Дальность на карте: \$\{distance\(selectedSpellRange\)\}` : 'Заклинание на себя'\}>\{describe\(spellRangeLabel\(selectedSpell\)\)\}<\/i>/u)
   assert.doesNotMatch(dungeonMap, /\{spellRange\(spell\)\} фт/u)
   assert.doesNotMatch(dungeonMap, />\{selectedSpellRange\} фт<\/i>/u)
+  assert.doesNotMatch(dungeonMap, />\{distance\(selectedSpellRange\)\}<\/i>/u)
 })

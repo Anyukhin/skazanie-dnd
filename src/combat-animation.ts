@@ -1,6 +1,7 @@
 import { normalizePublicLoadout } from '../server/equipment-visuals.mjs'
 import type { AreaGeometryVersion, BattleEvent, GameEvent, PublicLoadout } from './types'
 import { moveDurationMs, moveRoutePoints } from './move-steps'
+import { spellMotif, type SpellMotif } from './spell-motifs'
 import { spellEffectPalette, spellIdFromEffect, spellVisualProfile, systemPrefersReducedMotion, type MagicSchool, type SpellEffectDetail, type SpellEffectFamily } from './spell-effects'
 
 export type BoardPoint = { x: number; y: number }
@@ -85,6 +86,10 @@ type PhysicalAnimationCue =
       from: BoardPoint
       to: BoardPoint
       path: BoardPoint[]
+      forced?: boolean
+      sourceActorId?: string
+      thrownAlly?: boolean
+      jump?: boolean
     }
   | {
       kind: 'strike'
@@ -128,6 +133,8 @@ type PhysicalAnimationCue =
       kind: 'condition'
       targetId: string
       condition: string
+      sourceActorId?: string
+      resisted?: boolean
       label: string
     }
 
@@ -195,6 +202,8 @@ export type SpellAnimationCue = CombatAnimationPresentation & SpellAnimationCore
       from?: BoardPoint
       position?: BoardPoint
       channelType: 'cast' | 'healing' | 'summon' | 'teleport'
+      /** Одна звуковая реплика на все цели массового лечения. */
+      audioGroupId?: string
       amount?: number | null
     }
 )
@@ -274,7 +283,8 @@ export function shouldDeferDefeat(
 ): boolean {
   if ((activeCue?.kind === 'death' || activeCue?.kind === 'condition') && activeCue.targetId === actorId) return false
   const sequence = activeCue ? [activeCue, ...pendingCues] : pendingCues
-  return sequence.some((cue) => (cue.kind === 'strike' || cue.kind === 'impact' || cue.kind === 'death' || cue.kind === 'condition') && cue.targetId === actorId)
+  return sequence.some((cue) => (cue.kind === 'move' && cue.actorId === actorId && cue.thrownAlly === false)
+    || (cue.kind === 'strike' || cue.kind === 'impact' || cue.kind === 'death' || cue.kind === 'condition') && cue.targetId === actorId)
 }
 
 /** Не держим больше старых эффектов, чем игрок ещё способен связать с ходом. */
@@ -306,12 +316,13 @@ const CONDITION_LABELS: Record<string, string> = {
   paralyzed: 'Паралич',
   restrained: 'Опутан',
   grappled: 'Схвачен',
-  prone: 'Сбит с ног',
+  prone: 'Лежит',
   poisoned: 'Отравлен',
   blinded: 'Ослеплён',
   frightened: 'Испуган',
   charmed: 'Очарован',
   invisible: 'Невидим',
+  hidden: 'Скрыт',
   disengaged: 'Отход',
   dodging: 'Уклонение',
   raging: 'Ярость',
@@ -552,12 +563,24 @@ function monsterAreaCueFromEvent(event: GameEvent): SpellAnimationCue | null {
 
 /** Условный id эффекта для областей существ: палитру задаёт вид урона. */
 const MONSTER_AREA_VISUAL_ID = 'monster-area'
-/** Дыхание держится дольше заклинательной вспышки: это кульминация хода босса. */
 const MONSTER_AREA_DURATION_MS = 1200
 
-function burstDuration(spellId: string) {
-  // У шара есть две читаемые фазы: полёт и расширение до границы области.
-  return spellId === 'fireball' ? 1000 : BASE_DURATIONS.burst
+// Время до сжатия очереди. Вспышке хватает короткого такта, раскрытию крыльев,
+// орбите и подъёму частиц нужны дополнительные кадры. Число целей на темп
+// не влияет, поэтому журнал и событие с неполной геометрией идут одинаково.
+const SPELL_DURATION_MS = { beam: 1520, projectile: 1560, channel: 1640, aura: 1780, burst: 1820 }
+const MOVEMENT_EXTRA_MS: Record<SpellMotif['movement'], number> = {
+  pulse: 0, surge: 40, split: 100, fall: 150, gather: 190, bloom: 220, orbit: 260, rise: 300,
+}
+
+function spellDurationMs(spellId: string, kind: SpellAnimationCue['kind']) {
+  const id = spellIdFromEffect(spellId)
+  const motif = spellMotif(id)
+  if (!motif) return BASE_DURATIONS[kind]
+  // Полёт до центра и расширение купола, веер из нескольких стрел.
+  if (id === 'fireball') return 2400
+  if (id === 'magic-missile') return 1980
+  return Math.min(2400, SPELL_DURATION_MS[kind] + MOVEMENT_EXTRA_MS[motif.movement] + motif.power * 70)
 }
 
 function spellCueFromCast(event: GameEvent, confirmedProjectileCount?: number): SpellAnimationCue | null {
@@ -605,7 +628,7 @@ function spellCueFromCast(event: GameEvent, confirmedProjectileCount?: number): 
       // DamageApplied того же command_id; профиль каталога — только запасной путь.
       projectileCount: confirmedProjectileCount ?? profile.projectileCount ?? Math.max(1, targetIds.length),
       damageType: String(payload.damage_type ?? '') || undefined,
-      durationMs: BASE_DURATIONS.projectile,
+      durationMs: spellDurationMs(spellId, 'projectile'),
     }
   }
   if (profile.kind === 'burst') {
@@ -622,7 +645,7 @@ function spellCueFromCast(event: GameEvent, confirmedProjectileCount?: number): 
       geometryVersion: geometry.geometryVersion,
       gridOrigin: geometry.gridOrigin,
       damageType: String(payload.damage_type ?? '') || undefined,
-      durationMs: burstDuration(spellId),
+      durationMs: spellDurationMs(spellId, 'burst'),
     }
   }
   if (profile.kind === 'beam') {
@@ -633,7 +656,7 @@ function spellCueFromCast(event: GameEvent, confirmedProjectileCount?: number): 
       points: geometry.points,
       chain: profile.chain === true,
       damageType: String(payload.damage_type ?? '') || undefined,
-      durationMs: BASE_DURATIONS.beam,
+      durationMs: spellDurationMs(spellId, 'beam'),
     }
   }
   if (profile.kind === 'aura') {
@@ -644,7 +667,7 @@ function spellCueFromCast(event: GameEvent, confirmedProjectileCount?: number): 
       radiusFeet: profile.radiusFeet ?? Math.max(5, geometry.radiusFeet ?? 10),
       auraType: 'spell',
       active: true,
-      durationMs: BASE_DURATIONS.aura,
+      durationMs: spellDurationMs(spellId, 'aura'),
     }
   }
   return {
@@ -655,7 +678,7 @@ function spellCueFromCast(event: GameEvent, confirmedProjectileCount?: number): 
     position: geometry.center,
     channelType: family === 'teleport' ? 'teleport' : 'cast',
     ...(family === 'teleport' ? { presentationPhase: 'arrival' as const } : {}),
-    durationMs: BASE_DURATIONS.channel,
+    durationMs: spellDurationMs(spellId, 'channel'),
   }
 }
 
@@ -685,7 +708,7 @@ function enervationRepeatCueFromAction(event: GameEvent): SpellAnimationCue | nu
     school: beamProfile.school,
     chain: false,
     damageType: 'necrotic',
-    durationMs: BASE_DURATIONS.beam,
+    durationMs: spellDurationMs('enervation', 'beam'),
   }
 }
 
@@ -757,7 +780,7 @@ function beamAttackCueFromEvent(event: GameEvent): SpellAnimationCue | null {
     chain: false,
     damageType: String(payload.damage_type ?? payload.damageType ?? '') || undefined,
     targetOutcomes: Object.fromEntries(targetIds.map((targetId) => [targetId, outcome])),
-    durationMs: BASE_DURATIONS.beam,
+    durationMs: spellDurationMs(spellId, 'beam'),
   }
 }
 
@@ -787,7 +810,7 @@ function beamAttackCueFromBattleLog(event: BattleEvent): SpellAnimationCue | nul
     chain: false,
     damageType: event.damageType,
     targetOutcomes: Object.fromEntries(targetIds.map((targetId) => [targetId, outcome])),
-    durationMs: BASE_DURATIONS.beam,
+    durationMs: spellDurationMs(spellId, 'beam'),
   }
 }
 
@@ -843,6 +866,12 @@ type BattleLogVisualFields = {
 
 function battleLogVisual(event: BattleEvent) {
   return event as BattleEvent & BattleLogVisualFields
+}
+
+function healingAudioGroup(command: unknown, actor: unknown, spell: unknown) {
+  return command && actor && spell
+    ? { audioGroupId: JSON.stringify(['healing', command, actor, spell]) }
+    : {}
 }
 
 function battleLogCommandId(event: BattleEvent) {
@@ -913,7 +942,10 @@ export function combatAnimationCuesFromEvents(
   const spellCastByCommand = new Map<string, GameEvent>()
   const areaCommands = new Set<string>()
   const areaOriginsByCommand = new Map<string, BoardPoint>()
-  const teleportMovesByCommand = new Map<string, GameEvent>()
+  // У переноса со спутником в одной команде две разные точки прибытия.
+  const teleportKey = (event: GameEvent) => JSON.stringify([event.command_id, event.actor_id])
+  const teleportMovesByActor = new Map<string, GameEvent>()
+  const failedTeleports = new Set<string>()
   const spellTargetOutcomesByCommand = new Map<string, Record<string, AttackOutcome>>()
   const enervationRepeatCommands = new Set<string>()
   const beamAttacksByCommand = new Map<string, GameEvent[]>()
@@ -963,10 +995,13 @@ export function combatAnimationCuesFromEvents(
     }
     // Прерванное Контрзаклинанием заклинание пишет SpellCast с `countered`:
     // его эффекта не было, и рисовать его как сработавшее нельзя.
-    if (event.event_type === 'SpellCast' && event.command_id && event.payload?.countered !== true) spellCastByCommand.set(String(event.command_id), event)
+    if (event.event_type === 'SpellCast' && event.command_id && event.payload?.countered !== true && event.payload?.no_effect_reason !== 'magical-barrier') spellCastByCommand.set(String(event.command_id), event)
     if (event.event_type === 'SpellAreaCreated' && event.command_id) areaCommands.add(String(event.command_id))
     if (event.event_type === 'ActorMoved' && event.command_id && event.payload?.teleport === true) {
-      teleportMovesByCommand.set(String(event.command_id), event)
+      teleportMovesByActor.set(teleportKey(event), event)
+    }
+    if (event.event_type === 'DamageApplied' && event.command_id && event.payload?.trigger === 'teleport-collision') {
+      failedTeleports.add(String(event.command_id))
     }
     if (event.event_type === 'AttackResolved' && event.command_id && event.payload?.spell_id) {
       const commandId = String(event.command_id)
@@ -997,7 +1032,11 @@ export function combatAnimationCuesFromEvents(
     if (attacks.length > 1 || attacks.some((event) => String(event.command_id).includes(':beam:'))) multiBeamCommands.add(root)
   }
   const emittedHailBursts = new Set<string>()
+  const shoves = new Map(events.flatMap(event => event.event_type === 'CombatActionUsed'
+    && event.command_id && event.payload?.action_id === 'shove' ? [[event.command_id, event] as const] : []))
+  const shownShoves = new Set<string>()
 
+  const landings = new Map<string, string>()
   const cues: CombatAnimationCue[] = []
   for (const event of events) {
     const payload = event.payload ?? {}
@@ -1009,6 +1048,17 @@ export function combatAnimationCuesFromEvents(
     if (monsterArea) {
       cues.push(monsterArea)
       continue
+    }
+    // Проверка идёт до падения, а запись действия — после. Берём исход
+    // только из подтверждённого действия той же команды.
+    const shove = event.command_id && shoves.get(event.command_id)
+    if (shove && (event.event_type === 'ContestedCheckResolved' || event === shove)
+      && !shownShoves.has(eventId(shove)) && shove.actor_id && targetIdFor(shove)) {
+      shownShoves.add(eventId(shove))
+      const resisted = shove.payload?.success === false
+      cues.push({ id: eventId(shove), kind: 'condition', targetId: targetIdFor(shove),
+        sourceActorId: shove.actor_id, condition: 'shove', resisted,
+        label: resisted ? 'Устоял' : 'Толчок', durationMs: 440 })
     }
     if (event.event_type === 'CombatActionUsed') {
       const cue = enervationRepeatCueFromAction(event)
@@ -1040,7 +1090,7 @@ export function combatAnimationCuesFromEvents(
 
     if (event.event_type === 'ActorMoved') {
       if (payload.teleport === true) {
-        if (event.command_id && spellCastByCommand.has(String(event.command_id))) continue
+        if (event.command_id && spellCastByCommand.get(String(event.command_id))?.actor_id === actorId) continue
         const from = point(payload.from)
         const to = point(payload.to)
         if (!actorId || !to) continue
@@ -1057,7 +1107,7 @@ export function combatAnimationCuesFromEvents(
           school: profile.school,
           channelType: 'teleport',
           presentationPhase: 'arrival',
-          durationMs: BASE_DURATIONS.channel,
+          durationMs: spellDurationMs(spellId, 'channel'),
         })
         continue
       }
@@ -1068,27 +1118,36 @@ export function combatAnimationCuesFromEvents(
         ? payload.path.map(point).filter((step): step is BoardPoint => Boolean(step))
         : []
       const resolvedPath = path.length ? path : [to]
+      const thrown = payload.action_id === 'throw-creature' && payload.house_rule_id === 'throw-creature-v1'
+      if (thrown && (!payload.target_id || !payload.source_actor_id || typeof payload.ally !== 'boolean')) continue
+      if (thrown) landings.set(commandKey(event, String(payload.target_id)), payload.ally ? 'ConditionRemoved' : 'ConditionAdded')
+      const forced = thrown || payload.forced_movement === true
       cues.push({
         id: eventId(event),
         kind: 'move',
-        actorId,
+        actorId: thrown ? String(payload.target_id) : forced && targetId ? targetId : actorId,
+        ...(thrown ? { sourceActorId: String(payload.source_actor_id), thrownAlly: payload.ally === true } : {}),
         from,
         to,
         path: resolvedPath,
-        durationMs: moveDuration(resolvedPath, from, to),
+        ...(forced ? { forced: true } : {}),
+        ...(payload.movement_mode === 'long_jump' ? { jump: true } : {}),
+        durationMs: payload.movement_mode === 'long_jump' ? 880 : thrown ? 1250 : forced ? Math.max(420, moveDuration(resolvedPath, from, to)) : moveDuration(resolvedPath, from, to),
       })
       continue
     }
 
     if (event.event_type === 'SpellCast') {
-      if (payload.countered === true) continue
+      if (payload.countered === true || payload.no_effect_reason === 'magical-barrier') continue
       if (event.command_id && multiBeamCommands.has(beamCommandRoot(event.command_id))) continue
       const cue = spellCueFromCast(event, event.command_id ? projectileCountByCommand.get(String(event.command_id)) : undefined)
-      const teleportMove = event.command_id ? teleportMovesByCommand.get(String(event.command_id)) : undefined
+      if (event.command_id && failedTeleports.has(String(event.command_id))) continue
+      const teleportMove = event.command_id ? teleportMovesByActor.get(teleportKey(event)) : undefined
       const teleportPayload = teleportMove?.payload ?? {}
       const resolvedCue = cue?.kind === 'channel' && cue.channelType === 'teleport'
         ? {
             ...cue,
+            targetId: actorId,
             from: point(teleportPayload.from) ?? cue.from,
             position: point(teleportPayload.to) ?? cue.position,
           }
@@ -1138,7 +1197,7 @@ export function combatAnimationCuesFromEvents(
           geometryVersion,
           gridOrigin: gridOrigin ?? undefined,
           damageType: String(effect.damage_type ?? '') || undefined,
-          durationMs: burstDuration(spellId),
+          durationMs: spellDurationMs(spellId, 'burst'),
         })
       }
       continue
@@ -1180,7 +1239,7 @@ export function combatAnimationCuesFromEvents(
         spellId,
         school: profile.school,
         channelType: 'summon',
-        durationMs: BASE_DURATIONS.channel,
+        durationMs: spellDurationMs(spellId, 'channel'),
       })
       continue
     }
@@ -1246,7 +1305,7 @@ export function combatAnimationCuesFromEvents(
           originMode: 'point',
           sizeFeet: 5,
           damageType: 'piercing',
-          durationMs: BASE_DURATIONS.burst,
+          durationMs: spellDurationMs('hail-of-thorns', 'burst'),
         })
         emittedHailBursts.add(String(event.command_id))
       }
@@ -1292,12 +1351,21 @@ export function combatAnimationCuesFromEvents(
         spellId,
         school: profile.school,
         amount: safeAmount(payload.applied_amount),
+        ...healingAudioGroup(event.command_id, actorId, spellId),
         channelType: 'healing',
-        durationMs: BASE_DURATIONS.channel,
+        durationMs: spellDurationMs(spellId, 'channel'),
       })
       continue
     }
 
+    if (payload.condition === 'prone' && landings.get(commandKey(event)) === event.event_type) {
+      landings.delete(commandKey(event))
+      continue
+    }
+    if (event.event_type === 'ConditionRemoved' && payload.condition === 'prone' && targetId) {
+      cues.push({ id: eventId(event), kind: 'condition', targetId, condition: 'stand-up', label: 'Подъём', durationMs: 780 })
+      continue
+    }
     if (event.event_type === 'ConditionAdded') {
       const condition = String(payload.condition ?? '')
       // У Скорохода один сигнал наложения из SpellCast для всего набора целей.
@@ -1309,8 +1377,9 @@ export function combatAnimationCuesFromEvents(
         kind: 'condition',
         targetId,
         condition,
-        label: conditionLabel(condition),
-        durationMs: BASE_DURATIONS.condition,
+        label: condition === 'prone' && shove && shove.payload?.success === true && targetIdFor(shove) === targetId
+          ? 'Сбит с ног' : condition.startsWith('weapon-coated:') && payload.rider_damage_type === 'fire' ? 'Оружие в огне' : conditionLabel(condition),
+        durationMs: condition === 'prone' ? 660 : BASE_DURATIONS.condition,
       })
       continue
     }
@@ -1384,6 +1453,10 @@ export function combatAnimationCuesFromBattleLog(
         durationMs: BASE_DURATIONS.aura,
       })
     }
+    if (event.type === 'action' && event.actionId === 'shove' && event.actorId && event.targetId) {
+      cues.push({ id: String(event.id), kind: 'condition', targetId: event.targetId, sourceActorId: event.actorId,
+        condition: 'shove', label: 'Толчок', durationMs: 440 })
+    }
     if (event.type === 'move' && event.actorId && event.from && event.to) {
       if (battleLogVisual(event).teleport === true && teleportMoveIds.has(String(event.id))) continue
       if (battleLogVisual(event).teleport === true) {
@@ -1403,6 +1476,8 @@ export function combatAnimationCuesFromBattleLog(
         })
         continue
       }
+      const thrown = event.actionId === 'throw-creature'
+      if (thrown && (!event.sourceActorId || typeof event.ally !== 'boolean')) continue
       const path = event.path?.length ? event.path : [event.to]
       cues.push({
         id: String(event.id),
@@ -1411,7 +1486,9 @@ export function combatAnimationCuesFromBattleLog(
         from: event.from,
         to: event.to,
         path,
-        durationMs: moveDuration(path, event.from, event.to),
+        ...(thrown ? { forced: true, sourceActorId: event.sourceActorId, thrownAlly: event.ally } : {}),
+        ...(event.movementMode === 'long_jump' ? { jump: true } : {}),
+        durationMs: event.movementMode === 'long_jump' ? 880 : thrown ? 1250 : moveDuration(path, event.from, event.to),
       })
       continue
     }
@@ -1438,6 +1515,7 @@ export function combatAnimationCuesFromBattleLog(
       continue
     }
     if (event.type === 'spell' && event.actorId && event.spellId) {
+      if ((event as BattleEvent & { noEffectReason?: string }).noEffectReason === 'magical-barrier') continue
       const casterKey = `${event.actorId}|${event.spellId}`
       if (event.area) spellAreaCenterByCaster.set(casterKey, { x: event.area.x, y: event.area.y })
       else spellAreaCenterByCaster.delete(casterKey)
@@ -1462,7 +1540,7 @@ export function combatAnimationCuesFromBattleLog(
           spellId: event.spellId,
           school: profile.school,
           ...spellOutcomeFields,
-          durationMs: BASE_DURATIONS.projectile,
+          durationMs: spellDurationMs(event.spellId, 'projectile'),
         })
       } else if (profile.kind === 'burst') {
         cues.push({
@@ -1481,7 +1559,7 @@ export function combatAnimationCuesFromBattleLog(
           spellId: event.spellId,
           school: profile.school,
           ...spellOutcomeFields,
-          durationMs: burstDuration(event.spellId),
+          durationMs: spellDurationMs(event.spellId, 'burst'),
         })
       } else if (profile.kind === 'beam') {
         cues.push({
@@ -1496,7 +1574,7 @@ export function combatAnimationCuesFromBattleLog(
           spellId: event.spellId,
           school: profile.school,
           ...spellOutcomeFields,
-          durationMs: BASE_DURATIONS.beam,
+          durationMs: spellDurationMs(event.spellId, 'beam'),
         })
       } else if (profile.kind === 'aura') {
         cues.push({
@@ -1509,7 +1587,7 @@ export function combatAnimationCuesFromBattleLog(
           spellId: event.spellId,
           school: profile.school,
           ...spellOutcomeFields,
-          durationMs: BASE_DURATIONS.aura,
+          durationMs: spellDurationMs(event.spellId, 'aura'),
         })
       } else {
         const teleport = family === 'teleport'
@@ -1527,7 +1605,7 @@ export function combatAnimationCuesFromBattleLog(
           spellId: event.spellId,
           school: profile.school,
           ...spellOutcomeFields,
-          durationMs: BASE_DURATIONS.channel,
+          durationMs: spellDurationMs(event.spellId, 'channel'),
         }
         const departure = thunderStepDepartureCue(channel)
         cues.push(channel)
@@ -1614,8 +1692,9 @@ export function combatAnimationCuesFromBattleLog(
         spellId: event.spellId ?? '',
         school: profile.school,
         amount: safeAmount(event.healing),
+        ...healingAudioGroup(battleLogCommandId(event), event.actorId, event.spellId),
         channelType: 'healing',
-        durationMs: BASE_DURATIONS.channel,
+        durationMs: spellDurationMs(event.spellId ?? '', 'channel'),
       })
       continue
     }
@@ -1630,7 +1709,7 @@ export function combatAnimationCuesFromBattleLog(
         spellId: event.spellId ?? '',
         school: profile.school,
         channelType: 'summon',
-        durationMs: BASE_DURATIONS.channel,
+        durationMs: spellDurationMs(event.spellId ?? '', 'channel'),
       })
       continue
     }

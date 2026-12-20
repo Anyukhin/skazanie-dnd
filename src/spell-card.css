@@ -1,0 +1,73 @@
+.spell-reading {
+  --spell-metal: #ad8651;
+  --spell-ink: #e4d3bb;
+  position: relative; isolation: isolate; overflow-wrap: anywhere;
+  border: 1px solid var(--spell-metal); border-radius: 6px;
+  background: linear-gradient(118deg,#2c231b 0%, #211d19 42%, #191817 86%);
+  box-shadow: inset 0 0 0 2px #100d0b, inset 0 0 20px #0005;
+  color: var(--spell-ink); font: 400 calc(17px * var(--hud-text-scale,1))/1.31 var(--f-serif);
+  text-align: left;
+}
+.spell-reading-text { padding: 16px 19px 12px; display: flow-root; }
+.spell-reading-mark {
+  width: min(30%, 116px); aspect-ratio: 1; float: right; margin: -12px -15px 2px 6px;
+  mask-image: radial-gradient(ellipse at 51% 47%, #000 42%, transparent 72%);
+  mix-blend-mode: screen;
+}
+.spell-reading-mark .ribbon-glyph { filter: brightness(1.16) saturate(1.14) contrast(1.42); }
+.spell-reading-mark .ribbon-glyph-face { filter: blur(.8px); }
+.spell-reading-mark .combat-icon { width: 100%; height: 100%; }
+.spell-reading h2 { margin: 0; color: #fff3da; font: 600 1.59em/1.05 var(--f-serif); }
+.spell-reading-school { color: #cdaf86; margin-top: 3px; }
+.spell-reading-roll { --roll-color: #efca93; margin-top: 9px; color: #fff1dc; font-size: 1.17em; }
+.spell-reading-roll[data-damage=fire] { --roll-color: #ff9a55; }
+.spell-reading-roll:is([data-damage=cold],[data-damage=lightning],[data-damage=thunder]) { --roll-color: #92cdff; }
+.spell-reading-roll:is([data-damage=psychic],[data-damage=necrotic],[data-damage=force]) { --roll-color: #efaae3; }
+.spell-reading-roll[data-heal=true] { --roll-color: #89ddbc; }
+.spell-reading-roll b { font: 500 1.56em/1.1 var(--f-serif); font-variant-numeric: lining-nums; }
+.spell-reading-roll > span { display: flex; align-items: center; gap: 7px; color: var(--roll-color); font-size: .91em; }
+.spell-reading-roll .spell-face { flex: none; width: 27px; height: 27px; font: 700 12px var(--f-ui); }
+.spell-reading .spell-reading-text p { margin: 10px 0 0; color: #d3bb9c; font: inherit; }
+.spell-reading .spell-reading-text .spell-reading-success { color: #f0dfc7; }
+.spell-reading-line { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 15px; }
+.spell-reading-line > span { display: inline-flex; gap: 6px; align-items: center; min-width: 0; }
+.spell-reading-line svg, .spell-reading-upgrade > svg { width: 1em; height: 1em; flex: none; stroke-width: 1.8; }
+.spell-reading-effects { margin-top: 10px; }
+.spell-reading-effects svg { color: #deb174; }
+.spell-reading-upgrade { display: flex; gap: 7px; padding: 9px 18px; background: #100e0b99; color: #d2b998; }
+.spell-reading-upgrade > svg { margin-top: .13em; color: #ffdfa8; }
+.spell-reading-upgrade summary { color: #f4d2a0; cursor: pointer; }
+.spell-reading-measures { position: relative; padding: 10px 18px; border-top: 1px solid #ad865150; }
+.spell-reading-measures:empty { display: none; }
+.spell-reading-measures::before { content: ''; position: absolute; top: -3px; left: 50%; width: 5px; height: 5px; background: #ad8651; transform: rotate(45deg); }
+.spell-reading-measures svg { color: #d7c6ad; }
+.spell-reading .spell-reading-warning { color: #f3af97; font: 500 .94em/1.25 var(--f-ui); display: block; padding: 0 18px 10px; }
+.spell-reading-text .spell-reading-warning { padding: 5px 0 0; }
+.spell-reading-cost { padding: 10px 18px 11px; background: linear-gradient(#36283a66,#493052be); color: #fff2df; border-radius: 0 0 5px 5px; }
+.spell-reading-cost span:first-child svg { color: #82db98; fill: #487854; }
+.spell-reading-cost[data-casting=bonus_action] span:first-child svg { color: #ffad87; fill: #99563a; }
+.spell-reading-cost[data-casting=reaction] span:first-child svg { color: #d9b8ff; fill: #765497; }
+.spell-reading-cost span:nth-child(2) svg { color: #adf1ff; fill: #50c2ea; filter: drop-shadow(0 0 4px #61cfff88); }
+.spell-reading-cost small { color: #ddcdec; }
+.hud-tip.hud-tip-guide-panel.spell-reading-tip {
+  width: min(432px,calc(100vw - 16px)); z-index: 210; border: 0; padding: 0;
+  background: #191817; border-radius: 6px; box-shadow: 0 8px 26px #000b;
+}
+.spell-reading-tip .spell-reading-pin { padding: 4px 12px; color: #e5cda9; font: 500 15px/1.25 var(--f-ui); }
+.spell-reading-tip .hud-tip-guide-close { float: right; color: #fff1dc; cursor: pointer; }
+.spell-reading-tip .hud-tip-guide { padding: 0 15px 9px; }
+.spell-reading-tip[role=dialog] .spell-reading-pin { min-height: 34px; }
+.spellbook-catalog .spell-detail { padding: clamp(10px,1vw,16px); }
+.spellbook-catalog .spellbook-pools { padding: 9px 16px; }
+.spellbook-catalog .spell-detail-status { padding: 7px 10px; }
+.spellbook-catalog .spell-detail-status p { margin: 0; }
+.spellbook-catalog .spell-detail-status p + p { margin-top: 5px; }
+.spell-detail > details > summary { cursor: pointer; color: var(--acc2); padding: 14px 0; font: 600 1.12em var(--f-serif); }
+.spell-detail > details > summary:focus-visible { outline: 2px solid var(--acc2); }
+@media (max-width: 480px) {
+  .spell-reading { font-size: calc(16px * var(--hud-text-scale,1)); }
+  .spell-reading-text { padding: 12px; }
+  .spell-reading-mark { margin: -7px -8px 3px 4px; }
+  .spell-reading h2 { font-size: 1.38em; }
+  .spell-reading-measures, .spell-reading-cost, .spell-reading-upgrade { padding: 9px 12px; }
+}

@@ -1,10 +1,10 @@
 //! Сверка `spell_acceptance_audit` с эталоном JS (`fixtures/spell-acceptance-audit.json`,
-//! генератор `fixtures/gen-spell-acceptance-audit.mjs`) и перенос
+//! генератор `tests/spell_acceptance_audit_fixture.mjs`) и перенос
 //! `test/spell-acceptance-audit.test.mjs`.
 //!
 //! Отчёт читает файлы репозитория и Git: эталон снят в этом же дереве, и
 //! после правки зависимостей (сервер, клиент, тесты JS, данные, `package.json`)
-//! его нужно пересоздать: `node rust/crates/sk-combat-content/fixtures/gen-spell-acceptance-audit.mjs`.
+//! его нужно пересоздать: `node rust/crates/sk-combat-content/tests/spell_acceptance_audit_fixture.mjs`.
 //! Устаревший эталон сначала ловит `fixture_matches_working_tree` — с этой
 //! подсказкой, а не расхождением отчётов. `revision` и `workingTreeSha256` меняются с каждым коммитом —
 //! сверяется их форма, а значения подставляются из эталона.
@@ -59,7 +59,7 @@ fn fixture_matches_working_tree() {
     let stale_basic: Vec<&String> = current_basic.iter().filter(|(path, sha)| FIXTURE["basicFingerprints"].get(path.as_str()) != Some(*sha)).map(|(path, _)| path).collect();
     assert!(
         stale.is_empty() && stale_basic.is_empty(),
-        "эталон приёмки заклинаний устарел — изменились {:?} {:?}; пересоздайте: node rust/crates/sk-combat-content/fixtures/gen-spell-acceptance-audit.mjs",
+        "эталон приёмки заклинаний устарел — изменились {:?} {:?}; пересоздайте: node rust/crates/sk-combat-content/tests/spell_acceptance_audit_fixture.mjs",
         stale,
         stale_basic
     );
@@ -227,7 +227,13 @@ fn matrix_covers_catalog_without_acceptance() {
         assert!(array(&card["scenarios"]).iter().all(|scenario| scenario["status"] == "pending" && array(&scenario["evidence"]).is_empty()));
     }
     let unresolved: Vec<&Value> = array(&report["spells"]).iter().filter(|spell| spell["componentRequirements"]["material"]["unresolved"].as_bool() == Some(true)).collect();
-    assert_eq!(unresolved.len(), 13);
+    assert_eq!(unresolved.len(), 12);
+    let bond = array(&report["spells"]).iter().find(|spell| spell["spellId"] == "warding-bond").expect("Охраняющая связь");
+    let rings = &bond["componentRequirements"]["material"];
+    assert_eq!(rings["costGp"], 100);
+    assert_eq!(rings["consumed"], false);
+    assert_eq!(rings["focusSubstitutable"], false);
+    assert!(!unresolved.contains(&bond));
     let mut royalties: Vec<&str> = array(&report["summary"]["components"]["royaltyIds"]).iter().filter_map(Value::as_str).collect();
     royalties.sort();
     assert_eq!(royalties, ["gift-of-gab", "jims-glowing-coin", "jims-magic-missile"]);
@@ -257,4 +263,36 @@ fn export_without_history_keeps_inventory() {
     assert_eq!(report["summary"]["initialGroups"], json!({ "unavailable": 439 }));
     assert!(!array(&report["warnings"]).is_empty());
     assert!(array(&report["spells"]).iter().all(|spell| spell["baseline"]["supportStatus"].is_null()));
+}
+
+/// Сценарии пилота дополняют общую партию и требуют своих подтверждений.
+#[test]
+fn basic_receipt_requires_every_pilot_scenario() {
+    let report = audit("basic:current");
+    assert_eq!(report["ok"], true, "{}", report["problems"]);
+    assert_eq!(report["evidence"]["basicSpells"]["status"], "current");
+    let case = array(&FIXTURE["audits"]).iter().find(|case| case["name"] == "basic:current").unwrap();
+    let mut options = options_of(&case["options"]);
+    let cards = options.basic_evidence.as_mut().unwrap()["spells"].as_array_mut().unwrap();
+    let mut pilots = 0;
+    for pilot in array(&FIXTURE["fullSpells"]).iter().filter(|card| card["specification"]["status"] == "pilot-draft" && card["availability"]["supportStatus"] == "verified") {
+        pilots += 1;
+        let id = &pilot["spellId"];
+        let card = array(&report["spells"]).iter().find(|card| card["spellId"] == *id).unwrap();
+        assert_eq!(card["accepted"], true);
+        for required in array(&pilot["scenarios"]) {
+            let scenario = array(&card["scenarios"]).iter().find(|s| s["id"] == required["id"]).unwrap();
+            assert_eq!(scenario["dimension"], required["dimension"]);
+            assert_eq!(scenario["status"], "passed");
+            assert!(!array(&scenario["evidence"]).is_empty());
+        }
+        let receipt = cards.iter_mut().find(|card| card["spellId"] == *id).unwrap();
+        let omitted = &array(&pilot["scenarios"]).last().unwrap()["id"];
+        receipt["scenarios"].as_array_mut().unwrap().retain(|s| s["id"] != *omitted);
+    }
+    assert_eq!(pilots, 3);
+    let rejected = m::audit_spell_acceptance(options).unwrap();
+    assert_eq!(rejected["evidence"]["basicSpells"]["status"], "invalid");
+    assert_eq!(rejected["summary"]["accepted"], 0);
+    assert_eq!(array(&rejected["warnings"]).iter().filter(|w| w.as_str().is_some_and(|s| s.starts_with("Неполный набор сценариев "))).count(), pilots);
 }

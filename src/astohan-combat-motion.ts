@@ -1,8 +1,48 @@
 import type { BoardPoint, SpellAnimationCue } from './combat-animation'
 
 const CAST_GESTURE_SHARE = .2
-const CAST_GESTURE_MS = 120
 const clampProgress = (progress: number) => Math.max(0, Math.min(1, progress || 0))
+
+// При ускорении очереди плавно убираем длинный замах и замедление на краях.
+// Так у короткой реплики остаётся время на сам эффект.
+function fullTempo(cue: SpellAnimationCue) {
+  return cue.motion === 'reduced' ? 0 : clampProgress((cue.durationMs - 1000) / 600)
+}
+
+// Сила набирается постепенно, середина проходит быстрее, след медленно гаснет.
+// Обе половины имеют одинаковую скорость в точке встречи. Обратная степень
+// даёт точное время кадра, по которому назначается звук.
+function easePhase(value: number, power: number) {
+  return value < .5 ? .5 * (2 * value) ** power : 1 - .5 * (2 * (1 - value)) ** power
+}
+
+export function spellEffectFrame(cue: SpellAnimationCue, progress: number) {
+  return easePhase(clampProgress(progress), 1 + .5 * fullTempo(cue))
+}
+
+export function spellEffectTime(cue: SpellAnimationCue, frame: number) {
+  return easePhase(clampProgress(frame), 1 / (1 + .5 * fullTempo(cue)))
+}
+
+/** Видим только два положения переноса. Во время между ними есть след
+ * заклинания, но у фигуры нет промежуточного положения на клетках. */
+export function teleportFigureFrame(cue: Extract<SpellAnimationCue, { kind: 'channel' }>, phase: number, reduced = cue.motion === 'reduced') {
+  if (reduced) return { position: cue.position, alpha: 1 }
+  if (phase < .4) return { position: cue.from, alpha: clampProgress((.4 - phase) / .16) }
+  if (phase < .6) return { position: undefined, alpha: 0 }
+  return { position: cue.position, alpha: clampProgress((phase - .6) / .14) }
+}
+
+/** Моменты вылета и прибытия в цикле эффекта, общие для обеих досок и записи. */
+export function spellProjectileTiming(spellId: string, index = 0, count = 1) {
+  if (spellId === 'magic-missile') {
+    const lane = index / Math.max(1, count)
+    return { launch: .04 + .2 * lane, arrival: .46 + .26 * lane }
+  }
+  if (spellId === 'fire-bolt') return { launch: .05 + index * .05, arrival: .45 + index * .05 }
+  if (spellId === 'guiding-bolt') return { launch: .06 + index * .05, arrival: .32 + index * .05 }
+  return { launch: .025 + index * .025, arrival: .665 + index * .025 }
+}
 
 /** Доля такта до появления эффекта. Общая для позы 3D и звука. */
 export function combatCastGestureShare(cue: SpellAnimationCue, reduced = cue.motion === 'reduced') {
@@ -14,7 +54,8 @@ export function combatCastGestureShare(cue: SpellAnimationCue, reduced = cue.mot
     || (cue.kind === 'channel' && cue.channelType === 'teleport' && cue.presentationPhase === 'arrival' && !cue.from)) {
     return 0
   }
-  return Math.min(CAST_GESTURE_SHARE, CAST_GESTURE_MS / Math.max(1, cue.durationMs))
+  const gestureMs = 120 + 300 * fullTempo(cue)
+  return Math.min(CAST_GESTURE_SHARE, gestureMs / Math.max(1, cue.durationMs))
 }
 
 /** Жест занимает начало уже отведённого такта. Остаток проходит полный цикл эффекта. */
@@ -27,7 +68,7 @@ export function combatCastFrame(
   const gesture = combatCastGestureShare(cue, reduced)
   return frame < gesture
     ? { poseProgress: frame / gesture, effectProgress: null }
-    : { poseProgress: null, effectProgress: (frame - gesture) / (1 - gesture) }
+    : { poseProgress: null, effectProgress: reduced ? frame : spellEffectFrame(cue, (frame - gesture) / (1 - gesture)) }
 }
 
 /** Смещение в клетках и наклон в радианах в сторону от видимого источника удара. */

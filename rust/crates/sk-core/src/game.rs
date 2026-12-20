@@ -21,13 +21,27 @@ fn list<'a>(state: &'a Value, key: &str) -> &'a [Value] {
     state.get(key).and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[])
 }
 
+/// В локальном бою отдалённые герои остаются владельцами своих листов,
+/// но не являются существами боевой сцены. Для первого формата снимка
+/// распознаём лишь однозначный случай: у игрока нет ни мировой точки
+/// на поле, ни боевой точки, а до перехода он находился в мире.
+pub fn world_bystander(state: &Value, id: &str) -> bool {
+    let Some(field) = state.get("world_assault").filter(|v| v.is_object()) else { return false };
+    if let Some(excluded) = field.get("bystanders") {
+        return excluded.get(id).is_some();
+    }
+    let position = &state["mechanics"]["positions"][id];
+    !position["world"].is_object() && !position["combat_point"].is_object()
+        && field["positions"][id]["world"].is_object() && player_actor(state, id).is_some()
+}
+
 /// Все участники: герои, прочие, противники; при повторе id побеждает последний.
 pub fn list_actors(state: &Value) -> Vec<&Value> {
     let mut order: Vec<String> = Vec::new();
     let mut by_id: std::collections::HashMap<String, &Value> = std::collections::HashMap::new();
     for actor in list(state, "players").iter().chain(list(state, "actors")).chain(list(state, "enemies")) {
         let id = actor_id(actor);
-        if id.is_empty() {
+        if id.is_empty() || world_bystander(state, &id) {
             continue;
         }
         if !by_id.contains_key(&id) {
@@ -95,6 +109,7 @@ pub fn is_living_actor(actor: &Value) -> bool {
 
 /// `actorPosition(state, id)`.
 pub fn actor_position(state: &Value, id: &str) -> Option<Point> {
+    if world_bystander(state, id) { return None; }
     let actor = find_actor(state, id);
     let stored = state.get("mechanics").and_then(|m| m.get("positions")).and_then(|p| p.get(id));
     // `Number(stored?.x ?? actor?.x)`: `null` в обоих местах — это 0, как в JS.
@@ -219,6 +234,22 @@ pub fn resource_pool(state: &Value, id: &str, resource: &str) -> (i64, i64) {
 pub fn ability_modifier(actor: &Value, ability: &str) -> i64 {
     let score = safe_int(actor.get("abilities").and_then(|a| a.get(ability)), 10);
     crate::json::ability_modifier(score)
+}
+
+/// Только черты из серверного результата создания героя и повышений уровня.
+pub fn has_feat_for_ruleset(ruleset_id: &str, actor: Option<&Value>, id: &str) -> bool {
+    let Some(actor) = actor.filter(|_| ruleset_id == "dnd_5e_2014") else { return false };
+    let matches = |feat: &Value| feat.get("id").and_then(Value::as_str) == Some(id);
+    actor.pointer("/creationBenefits/feat").is_some_and(matches)
+        || match actor.get("levelFeats") {
+            Some(Value::Object(feats)) => feats.values().any(matches),
+            Some(Value::Array(feats)) => feats.iter().any(matches),
+            _ => false,
+        }
+}
+
+pub fn has_feat_2014(state: &Value, actor: Option<&Value>, id: &str) -> bool {
+    has_feat_for_ruleset(state.get("ruleset_id").and_then(Value::as_str).unwrap_or_default(), actor, id)
 }
 
 /// Используется ли редакция 2014.

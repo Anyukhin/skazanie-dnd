@@ -79,20 +79,20 @@ fn party_rule(error: sk_memory::party_decision::PartyDecisionError) -> sk_core::
     sk_core::RuleError::new(error.code, error.message)
 }
 
-fn normalize(state: &Value) -> Result<Value, Failure> {
-    Ok(sk_rules::normalize::normalize_campaign_state(state)?)
-}
-
 /// `latestCampaignState(campaignId, fallbackState)` (3013–3020): состояние
 /// журнала, а при любом сбое загрузки или нормализации — нормализованное
 /// запасное.
 pub fn latest_campaign_state(core: &GameCore, campaign_id: &str, fallback_state: Option<&Value>) -> Result<Value, Failure> {
+    Ok(latest_normalized_state(core, campaign_id, fallback_state)?.into_value())
+}
+
+/// Для проверок команды достаточно разделяемой головы журнала.
+pub(crate) fn latest_normalized_state(core: &GameCore, campaign_id: &str, fallback_state: Option<&Value>) -> Result<sk_rules::normalized::NormalizedState, Failure> {
     let _span = sk_store::perf::span("latest_campaign_state");
-    // Голова журнала уже нормализована (урок 4): копия — только своё значение.
-    let loaded = core.events.load(campaign_id, &LoadOptions::default()).map_err(Failure::from).and_then(|loaded| Ok(sk_rules::normalized::NormalizedState::from_loaded(&loaded)?.into_value()));
+    let loaded = core.events.load(campaign_id, &LoadOptions::default()).map_err(Failure::from).and_then(|loaded| Ok(sk_rules::normalized::NormalizedState::from_loaded(&loaded)?));
     match loaded {
         Ok(state) => Ok(state),
-        Err(_) => normalize(fallback_state.unwrap_or(&Value::Null)),
+        Err(_) => Ok(sk_rules::normalized::NormalizedState::normalize(fallback_state.unwrap_or(&Value::Null))?),
     }
 }
 
@@ -122,7 +122,8 @@ fn spread_object(value: &Value) -> Map<String, Value> {
 /// Состояние комнаты после полной проекции (`next`, 3418–3470).
 fn projected_room_state(room_state: &Value, engine_state: &Value, events: &[Value], journal_message: Option<&Value>, options: PersistOptions) -> Result<Value, Failure> {
     let mut messages = room_messages(room_state)?;
-    for candidate in journal_candidates_for(events, journal_message) {
+    let outcomes = crate::journal::street_outcomes(engine_state, events)?;
+    for candidate in journal_candidates_for(events, journal_message).into_iter().chain(outcomes) {
         let id = js::string(candidate.get("id"));
         if messages.iter().any(|message| js::string(message.get("id")) == id) {
             continue;
@@ -187,7 +188,7 @@ fn projected_room_state(room_state: &Value, engine_state: &Value, events: &[Valu
     if options.force_projector_refresh {
         next.insert("engine_mode".into(), Value::String("enforce".into()));
     }
-    normalize(&Value::Object(next))
+    Ok(sk_rules::normalize::normalize_campaign_state_owned(Value::Object(next))?)
 }
 
 /// `persistAuthoritativeProjection(campaignId, engineState, events,
@@ -225,7 +226,9 @@ pub fn persist_authoritative_projection(
         if proposed < current {
             // Комнату обогнала более свежая проекция: состояние отсюда не
             // пишется, но летопись этого хода — не состояние (плейтест 2026-10-10).
-            let appended = crate::journal::append_room_journal(core, campaign_id, &journal_candidates_for(events, journal_message))?;
+            let mut candidates = journal_candidates_for(events, journal_message);
+            candidates.extend(crate::journal::street_outcomes(engine_state, events)?);
+            let appended = crate::journal::append_room_journal(core, campaign_id, &candidates)?;
             return match appended {
                 Some(room) => Ok(Some(room)),
                 None => get_room(core, campaign_id).map(Some),
@@ -252,7 +255,7 @@ pub fn persist_authoritative_projection(
         let ack = comparison.matched.then(|| RoomProjectionAck { campaign_id: campaign_id.to_string(), projected_version: proposed_version, projection_hash: Some(comparison.projected_hash.clone()) });
         let (saved, acknowledged) = {
             let _span = sk_store::perf::span("persist.save_room");
-            crate::room::save_composed_room_with_ack(core, campaign_id, &next, room.version, ack)?
+            crate::room::save_composed_room_with_ack(core, campaign_id, next, room.version, ack)?
         };
         if !saved.conflict {
             if let Some(Err(error)) = acknowledged {
@@ -311,43 +314,59 @@ fn expiry_pending(state: &Value, now_ms: i64) -> Result<bool, Failure> {
     Ok(expiry.get("events").and_then(Value::as_array).is_some_and(|events| !events.is_empty()))
 }
 
-fn scenario_treaty_decision_pending(state: &Value) -> bool {
-    state["agentInteraction"].get("scenarioTreaty").is_some() && state["agentInteraction"]["status"] == "resolved"
-        && state["mechanics"]["campaign_lifecycle"]["status"] == "active"
-}
-
-/// Решённое голосование о развилке линии (`scenarioLine`, решение владельца
-/// Р17) ждёт исполнения сервером.
-fn scenario_line_decision_pending(state: &Value) -> bool {
-    state["agentInteraction"].get("scenarioLine").is_some() && state["agentInteraction"]["status"] == "resolved"
-        && state["mechanics"]["campaign_lifecycle"]["status"] == "active"
-}
-
-fn finish_scenario_treaty_decision(core: &GameCore, campaign_id: &str, state: &Value) -> Result<bool, Failure> {
-    if !scenario_treaty_decision_pending(state) {
-        return Ok(false);
+/// Одна и та же проверка после голоса, при чтении комнаты и после перезапуска.
+fn pending_scenario_decision(state: &Value) -> Option<(&'static str, &'static str)> {
+    let decision = &state["agentInteraction"];
+    if decision["status"] != "resolved" || state["mechanics"]["campaign_lifecycle"]["status"] != "active" {
+        return None;
     }
-    finish_resolved_decision(core, campaign_id, state, "scenario-treaty-decision", "ResolveScenarioTreatyDecision")
-}
-
-fn finish_scenario_line_decision(core: &GameCore, campaign_id: &str, state: &Value) -> Result<bool, Failure> {
-    if !scenario_line_decision_pending(state) {
-        return Ok(false);
+    if decision.get("scenarioTreaty").is_some() {
+        Some(("scenario-treaty-decision", "ResolveScenarioTreatyDecision"))
+    } else if decision.get("scenarioLine").is_some() {
+        Some(("scenario-line-decision", sk_scenario::scenario_lines::LINE_DECISION_COMMAND_TYPE))
+    } else if decision["crownTrial"]["schemaVersion"] == 1 {
+        Some(("crown-trial-decision", sk_rules::resolve::crown_trial::DECIDE))
+    } else if decision["levelTransition"]["schemaVersion"] == 1 {
+        Some(("level-transition-decision", sk_rules::scene::astohan::DECISION))
+    } else if decision["scenarioHostility"]["schemaVersion"] == 1 {
+        Some(("scenario-hostility-decision", sk_scenario::protected_npcs::HOSTILITY_DECISION_COMMAND))
+    } else {
+        None
     }
-    finish_resolved_decision(core, campaign_id, state, "scenario-line-decision", sk_scenario::scenario_lines::LINE_DECISION_COMMAND_TYPE)
 }
 
 /// Исполнить решённое голосование командой сервера `command_type` под ключом
 /// `<prefix>:<id решения>`: повтор ключа — прежний коммит.
-fn finish_resolved_decision(core: &GameCore, campaign_id: &str, state: &Value, prefix: &str, command_type: &str) -> Result<bool, Failure> {
+fn finish_resolved_decision(core: &GameCore, campaign_id: &str, state: &Value) -> Result<bool, Failure> {
+    let Some((prefix, command_type)) = pending_scenario_decision(state) else { return Ok(false) };
     let interaction_id = &state["agentInteraction"]["id"];
-    let key = format!("{prefix}:{}", js::s(Some(interaction_id)));
+    let base = format!("{prefix}:{}", js::s(Some(interaction_id)));
+    let mut key = base.clone();
+    let consumed = |event: &Value| event["event_type"] == "PartyDecisionConsumed" && &event["payload"]["interaction_id"] == interaction_id;
+    // У голоса и служебной команды общее пространство ключей. Если клиент
+    // занял ключ голосом, решение всё равно должно завершиться после рестарта.
+    if matches!(command_type, sk_rules::resolve::crown_trial::DECIDE | sk_scenario::protected_npcs::HOSTILITY_DECISION_COMMAND | sk_rules::scene::astohan::DECISION) {
+        let mut suffix = 0;
+        while let Some(previous) = core.events.get_by_idempotency_key(campaign_id, &key)? {
+            if previous.events.iter().any(consumed) {
+                return Ok(true);
+            }
+            suffix += 1;
+            key = format!("{base}:{suffix}");
+        }
+    }
     let commands = [json!({ "command_type": command_type, "interaction_id": interaction_id })];
     let journal = HookedJournal(&core.events);
+    let mut context = json!({ "isDirector": true });
+    if command_type == sk_scenario::protected_npcs::HOSTILITY_DECISION_COMMAND && state["world_assault_request"].is_object() {
+        let memberships = core.events.decision_memberships(campaign_id)?;
+        context["scenarioHostilityVoters"] = crate::access::unanimous_voter_snapshot_with(&memberships, campaign_id, state);
+        context["scenarioTreatyNow"] = json!(sk_core::clock::now_ms());
+    }
     let resolved = with_rules_plan(core, |resolve| AuthoritativeExecutor::new(&journal)
-        .execute_commands(campaign_id, &key, &commands, &json!({ "isDirector": true }), resolve))
+        .execute_commands(campaign_id, &key, &commands, &context, resolve))
         .map_err(executor_failure)?;
-    if !resolved.commit.events.iter().any(|event| event["event_type"] == "PartyDecisionConsumed" && &event["payload"]["interaction_id"] == interaction_id) {
+    if !resolved.commit.events.iter().any(consumed) {
         return Err(Failure::new("Ключ исполнения уже занят", Some("IDEMPOTENCY_CONFLICT")));
     }
     Ok(true)
@@ -359,7 +378,7 @@ fn reconcile_inner(core: &Rc<GameCore>, campaign_id: &str, now_ms: i64) -> Resul
     // комната совпадает с головой — голова читается по ссылке, без копии
     // состояния. Любое действие — прежний путь целиком.
     let quiet = core.events.inspect(campaign_id, &LoadOptions::default(), |state, _| -> Result<bool, Failure> {
-        Ok(!expiry_pending(state, now_ms)? && !sk_character::quest_decisions::quest_decision_pending(Some(state)) && !scenario_treaty_decision_pending(state) && !scenario_line_decision_pending(state))
+        Ok(!expiry_pending(state, now_ms)? && !sk_character::quest_decisions::quest_decision_pending(Some(state)) && pending_scenario_decision(state).is_none())
     })??;
     if quiet {
         let pending = core.events.pending_projection(campaign_id, false)?;
@@ -391,8 +410,7 @@ fn reconcile_inner(core: &Rc<GameCore>, campaign_id: &str, now_ms: i64) -> Resul
     let journal = HookedJournal(&core.events);
     let quest = with_rules_plan(core, |resolve| sk_character::quest_decisions::finish_quest_decision(&AuthoritativeExecutor::new(&journal), campaign_id, Some(&authoritative.state), resolve));
     if quest.map_err(|error| Failure::new(error.message().to_string(), Some(error.code())))?.is_some()
-        || finish_scenario_treaty_decision(core, campaign_id, &authoritative.state)?
-        || finish_scenario_line_decision(core, campaign_id, &authoritative.state)? {
+        || finish_resolved_decision(core, campaign_id, &authoritative.state)? {
         authoritative = load()?;
     }
     let pending = core.events.pending_projection(campaign_id, false)?;
@@ -492,9 +510,17 @@ pub async fn persist_interaction_projection(core: Rc<GameCore>, accounts: Arc<Ac
         decision_options.insert("policy".into(), policy);
     }
     let opened = sk_memory::party_decision::party_decision_opened_event(interaction, None, &Value::Object(decision_options)).map_err(party_failure)?;
-    let journal = HookedJournal(&core.events);
-    let executor = AuthoritativeExecutor::new(&journal);
-    let committed = executor.commit_derived(DerivedRequest::events(campaign_id, &idempotency_key, Producer::PartyDecision, vec![opened])).map_err(executor_failure)?;
+    // Пока читали членства, мог начаться бой или открыться другое решение.
+    let derive = |current: &Value, _: &sk_store::Loaded| {
+        if js::truthy(current.get("agentInteraction")) {
+            return Err(sk_core::RuleError::new("PARTY_DECISION_CONFLICT", "Сначала завершите текущее решение отряда"));
+        }
+        if interaction["type"] == "vote" {
+            sk_rules::validate::assert_scene_change_available(current)?;
+        }
+        Ok(vec![opened.clone()])
+    };
+    let committed = commit_derived_with(&core, campaign_id, &idempotency_key, Producer::PartyDecision, &derive)?;
     let Some(committed) = committed else { return Ok(None) };
     persist_authoritative_projection(&core, campaign_id, &committed.commit.state, &committed.commit.events, None, PersistOptions::default())
 }
@@ -559,10 +585,10 @@ pub fn reconcile_party_decision_presence(core: &Rc<GameCore>, campaign_id: &str)
 
 /// Хук «проекция записана» — бывший `onRoomSaved` (`store.mjs:438–470`).
 /// Подписчики: рассылка (С9), координатор боя и часы мира (С17), зацепки
-/// героев (С17). Хук — фоновая задача ядра: он получает свои копии и
+/// героев (С17). Хук — фоновая задача ядра: он получает общий снимок и
 /// исполняется **после** текущего отрезка коммитящего задания, как
 /// `queueMicrotask` (`index.mjs:2784, 2830–2836, 2882, 4269`).
-pub type ProjectionSavedHook = fn(Rc<GameCore>, String, Room) -> LocalFuture<()>;
+pub type ProjectionSavedHook = fn(Rc<GameCore>, String, Rc<Room>) -> LocalFuture<()>;
 
 /// `onRoomSaved(listener)`: подписать хук на каждую запись комнаты.
 pub fn subscribe_projection_saved(core: &GameCore, hook: ProjectionSavedHook) {
@@ -575,6 +601,12 @@ pub fn subscribe_projection_saved(core: &GameCore, hook: ProjectionSavedHook) {
 /// вызывающего не пересекаются с хуками. Запись комнаты зовёт её сама
 /// ([`crate::room::save_room`]) со списком из [`subscribe_projection_saved`].
 pub fn on_projection_saved(core: &Rc<GameCore>, campaign_id: &str, room: &Room, hooks: &[ProjectionSavedHook]) -> Result<(), CoreError> {
+    if hooks.is_empty() {
+        return Ok(());
+    }
+    // Три подписчика читают одну версию. Копию отделяем от ответа HTTP
+    // только один раз, до постановки задач, не перечитывая комнату позднее.
+    let room = Rc::new(room.clone());
     for hook in hooks {
         let future = hook(core.clone(), campaign_id.to_string(), room.clone());
         crate::core::spawn_in_context(async move {

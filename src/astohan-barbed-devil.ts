@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { carving, ink, gilt } from './astohan-carving'
 import { addAstohanJoint } from './astohan-figure-rig'
 
 type Point = [number, number, number]
@@ -12,6 +13,7 @@ const amber = '#ffd75d'
 /** Хамат с костяным гребнем, крючковатыми когтями и шипастым хвостом. */
 export function buildBarbedDevil() {
   const body = new THREE.Group()
+  const d = carving(body,.86)
   body.name = 'barbed-devil'
   const material = new THREE.MeshStandardMaterial({
     vertexColors: true,
@@ -131,5 +133,23 @@ export function buildBarbedDevil() {
   taper(tailTip, [.174, .024, -.24], [.171, .156, -.29], .043, 0, bone)
   taper(tailTip, [.232, .105, -.338], [.257, .285, -.335], .042, 0, bone)
 
-  return body
+  for(const s of [-1,1]) {
+    d.stroke(head,[s*.019,.193,.139],[s*.124,.234,.098],[s*.169,.329,-.039],.033,shadow,'#9b251e',gilt)
+    d.oval(head,[s*.078,.151,.169],[.006,.014,.006],ink)
+    d.oval(head,[s*.039,.106,.232],[.015,.009,.006],shadow)
+    for(let i=0;i<3;i++) {
+      d.stroke(head,[s*.074,.153-i*.044,.069],[s*.146,.159-i*.042,.057],[s*.246,.215-i*.081,-.026],
+        .039,shadow,'#b52e19','#faae45')
+      d.limb(head,[s*(.013+i*.02),.076,.221],[s*(.014+i*.019),.048,.226],.011,.002,'#a55b38',bone)
+    }
+    for(let i=0;i<5;i++) {
+      d.stroke(torso,[s*.178,.453-i*.075,.051],[s*.125,.421-i*.072,.199-i*.017],
+        [0,.374-i*.069,.242-i*.019],.039,shadow,i%2?'#7b261c':'#be411e','#fd992e')
+      d.stroke(torso,[s*.069,.448-i*.092,-.069],[s*.149,.459-i*.092,-.134],
+        [s*.264,.489-i*.091,-.206],.042,shadow,hide,gilt)
+    }
+  }
+  d.stroke(head,[0,.021,.149],[0,-.013,.192],[0,-.118,.197],.041,shadow,'#76261f',gilt)
+  d.rock(head,[0,.228,.134],[.024,.041,.014],amber)
+  return d.finish()
 }

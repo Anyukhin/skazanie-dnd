@@ -1,0 +1,57 @@
+.world-chest[open]{
+  position:fixed;inset:0 max(2.6vw,16px) 0 auto;margin:auto 0;
+  display:flex;flex-direction:column;width:min(408px,40vw);
+  max-width:calc(100vw - 24px);max-height:min(78dvh,720px);height:fit-content;
+  padding:0;overflow:hidden;border:1px solid #b78e54;border-radius:6px;
+  background:linear-gradient(154deg,#34271ced,#1c1714f7 32%,#120f0cf7);
+  color:var(--text);font:500 var(--fs-md,17px)/1.3 var(--f-ui);box-shadow:0 12px 52px #0e09087d,inset 0 0 0 3px #1a120b,inset 0 0 0 4px #725532;
+}
+.world-chest::backdrop{background:linear-gradient(90deg,transparent 36%,#140d094a 95%)}
+.world-chest > header,.world-chest > footer{flex:none;padding:17px 20px}
+.world-chest > header,.world-chest-load,.world-chest li,.world-chest-select,.world-chest-count,.world-chest-actions{display:flex;gap:10px;align-items:center}
+.world-chest > header{border-bottom:1px solid var(--frame);color:var(--acc2)}
+.world-chest h2{flex:1;margin:0;font:600 clamp(20px,1.6vw,26px)/1.1 var(--f-display);color:var(--text)}
+.world-chest ul{list-style:none;padding:3px 14px;margin:0;overflow:auto;min-height:0}
+.world-chest li{position:relative;padding:9px 5px}
+.world-chest .world-chest-select::after{content:'';position:absolute;inset:0}
+.world-chest .world-chest-count{position:relative;z-index:1}
+.world-chest-select,.world-chest-count,.loot-items li>button{user-select:none;touch-action:manipulation}
+.world-chest li:has(.world-chest-select:hover:enabled){background:#e5b46712}
+.world-chest .world-chest-quick{margin:0;color:var(--text2)}
+.world-chest li+li{border-top:1px solid color-mix(in srgb,var(--frame),transparent 30%)}
+.world-chest li[data-picked=true]{background:linear-gradient(90deg,#bd88361f,transparent)}
+.world-chest :is(.world-chest-close,.world-chest-select,.world-chest-count button){border:0;background:transparent;color:inherit;cursor:pointer;padding:0;font:inherit}
+.world-chest .world-chest-close,.world-chest-count button{width:32px;height:32px;display:grid;place-items:center}
+.world-chest .world-chest-select{flex:1;min-width:0;text-align:left}
+.world-chest :is(b,small){display:block;font:inherit}
+.world-chest li b{font:600 var(--fs-md,17px)/1.2 var(--f-serif);overflow-wrap:anywhere}
+.world-chest small{color:var(--text2);font-size:var(--fs-sm);margin-top:4px}
+.world-chest-icon{width:48px;height:48px;display:grid;place-items:center;position:relative;flex:none}
+.world-chest-icon img{width:100%;height:100%;object-fit:contain}
+.world-chest-icon svg[aria-label]{position:absolute;bottom:0;right:0;color:#ffdd91;stroke-width:3px;filter:drop-shadow(0 1px 2px black)}
+.world-chest-count{gap:4px;color:var(--acc2)}
+.world-chest-count output{font-variant-numeric:tabular-nums;min-width:19px;text-align:center}
+.world-chest .world-chest-count button{border:1px solid var(--frame);border-radius:3px}
+.world-chest button:hover:enabled{color:var(--acc2);border-color:var(--acc)}
+.world-chest button:focus-visible{outline:2px solid #e8ba70;outline-offset:1px}
+.world-chest button:disabled{opacity:.52;cursor:default}
+.world-chest > footer{border-top:1px solid var(--frame);display:grid;gap:12px}
+.world-chest-load{font-size:var(--fs-sm);color:var(--acc2)}
+.world-chest-load span{margin-left:auto;font-variant-numeric:tabular-nums}
+.world-chest-load b{max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.world-chest p{margin:0;color:#efcea1;font-size:var(--fs-sm)}
+.world-chest p[role=alert]{color:#ffac93}
+.world-chest .world-chest-empty{padding:32px 20px;font-size:var(--fs-md,17px)}
+.world-chest-actions{flex-wrap:wrap}
+.world-chest-actions button{flex:1 1 auto;min-height:39px}
+.game-area:has(.world-chest[open]) > :is(.ribbon-switch,.turn-rail){visibility:hidden}
+.open-world-party:has(.world-chest[open]) > :is(header,.world-party-rail){visibility:hidden}
+@media (max-width:900px){.world-chest[open]{width:min(380px,49vw)}}
+@media (max-width:680px){
+  .world-chest[open]{top:auto;bottom:10px;left:12px;right:12px;margin:0 auto;width:calc(100vw - 24px);max-height:58dvh}
+  .world-chest > header,.world-chest > footer{padding:13px 15px}
+  .world-chest-icon{width:37px;height:37px}
+  .world-chest-count{gap:2px}
+  .world-chest-actions button{padding-inline:6px}
+}
+@media(max-height:520px){.world-chest[open]{max-height:95dvh}.world-chest > header,.world-chest > footer{padding:10px 14px}}

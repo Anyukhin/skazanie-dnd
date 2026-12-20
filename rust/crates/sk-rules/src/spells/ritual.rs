@@ -56,6 +56,8 @@ fn book_has(book: &Value, spell_id: &str) -> bool {
 /// Заклинание есть в книге волшебника: выбор известных (книга) содержит его.
 /// Без выбора (`knownSpellIds` нет) книга — все доступные заклинания класса.
 fn in_spellbook(actor: Option<&Value>, spell_id: &str) -> bool {
+    let wizard = actor.and_then(|hero| sk_combat_content::combat_spells::class_spell_actor(hero, "wizard"));
+    let actor = wizard.as_ref().or(actor);
     let selection = sk_combat_content::combat_spells::normalized_spell_selections_for(actor);
     match selection.get("knownSpellIds").and_then(Value::as_array) {
         Some(ids) => ids.iter().any(|id| id.as_str() == Some(spell_id)),
@@ -175,6 +177,27 @@ mod tests {
         let srd = json!({ "ruleset_id": "srd_5_2_1", "players": [], "mechanics": {} });
         let card = ritual_spell_for(Some(&sorcerer), Some(&json!("comprehend-languages")), Some(&json!({ "rulesetId": "srd_5_2_1" }))).expect("известно");
         assert_eq!(code(assert_ritual_allowed(&srd, Some(&sorcerer), &card)), None);
+    }
+
+    #[test]
+    fn core_catalog_keeps_the_ritual_book_distinct_from_class_spells() {
+        let mut fighter = hero("fighter", &[], &[]);
+        fighter["creationBenefits"] = json!({"ritual_book": {"source": "ritual-caster", "class_key": "wizard", "ability": "int", "rituals": ["detect-magic"]}});
+        fighter["hp"] = json!(20);
+        fighter["maxHp"] = json!(20);
+        fighter["x"] = json!(0);
+        fighter["y"] = json!(0);
+        let mut state = state();
+        state["catalog_policy_id"] = json!(sk_ruleset::catalog_policy::PHB_2014_CORE);
+        state["players"] = json!([fighter]);
+        state["partyMemberIds"] = json!(["mira"]);
+        state["scene"] = json!({"turn":1,"cells":[{"x":0,"y":0,"type":"floor","revealed":true}]});
+        let context = crate::context::Context::from_json(&json!({"allowedActorIds":["mira"],"serverAuthoritativeCombat":true}));
+        let mut ids = crate::context::sequence_uuids("ritual");
+        let mut command = json!({"command_type":"CastSpell","actor_id":"mira","spell_id":"detect-magic","as_ritual":true,"server_authoritative":true});
+        crate::validate::validate_command(&command, &state, &context, &mut ids).expect("запись в книге даёт право на ритуал");
+        command["as_ritual"] = json!(false);
+        assert_eq!(crate::validate::validate_command(&command, &state, &context, &mut ids).unwrap_err().code(), Some("SPELL_NOT_AVAILABLE"));
     }
 
     #[test]

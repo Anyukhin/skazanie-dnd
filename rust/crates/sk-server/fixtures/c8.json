@@ -755,7 +755,7 @@
             "startingLocation": "Переправа",
             "openingSituation": "",
             "worldSummary": "Сказ о мосте — самостоятельный мир в необычной авторской эпохе, жанр: плутовская история про хитрость, долги и чужие тайны. Мост через реку сожгли",
-            "worldHistory": "Земли вокруг Переправа менялись задолго до появления героев. Мост через реку сожгли Теперь старые дороги, границы и забытые места снова определяют судьбы тех, кто здесь живёт.",
+            "worldHistory": "Земли вокруг Переправа менялись задолго до появления героев. Мост через реку сожгли Теперь старые дороги, границы и забытые места снова определяют судьбы тех, кто здесь живёт. Издавна здешний путь связывает «Керин» и «Зорово».",
             "generatedBy": "local-storyteller",
             "campaign_mode": "adventure",
             "arc": {
@@ -770,7 +770,7 @@
               "climax": "resolution"
             }
           },
-          "worldMap": "<sha256:eaefb40756ed7d5b5b7371aebc272beace81b14d350449a0caf18c8fac53f562:4090>",
+          "worldMap": "<sha256:bd0b58662f676cb55195b6b2145cbda0c0de51fdeea0b9dfcd3912451796b937:4546>",
           "state_version": 3,
           "ruleset_id": "srd_5_2_1",
           "ruleset_version": "5.2.1",
@@ -785,8 +785,8 @@
           "ruleset_locked_at": "<time>",
           "engine_mode": "enforce",
           "players": [
-            "<sha256:64118ec7457d7b983622b00ff274387cb6196376f9a3d9f02d875269cbce1658:14099>",
-            "<sha256:75f7e1bf7d193e864f6398e44bfb6a4d659bd6313e08525d48ca911aef3831de:13996>"
+            "<sha256:ac0758849b0d6cfd4b6a3c42366d54446f02a1f420708a4f0b3335d0b77c469a:14100>",
+            "<sha256:62477e6b86677bae010d6926fd95fb45595d0db126bc1c610f02e9fb744d73d1:13997>"
           ],
           "merchants": [
             {
@@ -912,11 +912,11 @@
             "defenses": {},
             "positions": {
               "hero-slot-1": {
-                "x": 1,
+                "x": 46,
                 "y": 22
               },
               "hero-slot-2": {
-                "x": 0,
+                "x": 45,
                 "y": 22
               }
             },
@@ -1043,13 +1043,13 @@
           "scene": {
             "title": "Точка пересечения",
             "location": "Переправа",
-            "location_id": "location-1-переправа",
+            "location_id": "location-1",
             "mood": "Атмосфера полна тайн и обещает открытия",
             "objective": "Расспросить местных и понять, что здесь на самом деле случилось",
             "turn": 1,
-            "cells": "<sha256:329384172276c2d8a083b3250aab34854343aa7912ab891c11ac9ed6249af99f:199357>",
-            "map": "<sha256:5be6884731461e85be4d661a378d903eb9bc41ab2953d275ecec0353c194250a:94896>",
-            "map_hash": "5be6884731461e85be4d661a378d903eb9bc41ab2953d275ecec0353c194250a"
+            "cells": "<sha256:e8ffbbec5ca312abd21f90eae5460f2e001e782ec9a3181a9196a18c8c7e56e2:199357>",
+            "map": "<sha256:68acfc94b35cfe5a150d5f0df3f04931d1d8601478a4f3854688e656d221701f:95136>",
+            "map_hash": "68acfc94b35cfe5a150d5f0df3f04931d1d8601478a4f3854688e656d221701f"
           },
           "worldMemory": {
             "schema_version": 2,
@@ -1110,6 +1110,19 @@
                 "predicate": "opening_narration",
                 "object": "Подтверждённый пролог сцены «Точка пересечения»",
                 "summary": "Охотница Евдокия Лисовая молча кивает отряду: она заметила их задолго до того, как они её. Сюда судьба приводит героев: двух героев, которым игроки ещё дадут имена и прошлое. Каким будет первый шаг, решает отряд.",
+                "visibility": "party",
+                "source_event_ids": [],
+                "source_command_id": "campaign-bootstrap:TALE-8",
+                "supersedes_fact_id": "",
+                "status": "active",
+                "recorded_at_minutes": 0
+              },
+              {
+                "id": "fact:opening:a29a24b0fa534205250e8640",
+                "subject_id": "location:72bbee5fca9ac7e4c86f3499",
+                "predicate": "opening_narration",
+                "object": "Подтверждённый пролог сцены «Точка пересечения»",
+                "summary": "Отсюда расходятся два пути. На западе — «Керин», на востоке — «Зорово».",
                 "visibility": "party",
                 "source_event_ids": [],
                 "source_command_id": "campaign-bootstrap:TALE-8",
@@ -1188,6 +1201,40 @@
                 "dossier": []
               },
               {
+                "id": "resident-3cf3f57641d92c5a",
+                "name": "Дан Фальк",
+                "role": "носильщик",
+                "location": "Переправа",
+                "public_summary": "Начинал посыльным. После первого разбитого груза сам вяжет стропы и просит расписку за каждый ящик. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Говорит быстро. О расстоянии судит по тому, сколько раз придётся остановиться с грузом. Обращается на вы даже в дружеском разговоре.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:carry",
+                  "male",
+                  "resident-pair"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-c4bd257fdb8ff40a",
+                "name": "Ян Лин",
+                "role": "следопыт",
+                "location": "Переправа",
+                "public_summary": "Когда-то заблудился со старой картой в руках. С тех пор проверяет тропы сам и наблюдает, какие следы остаются после дождя. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках. Выдерживает паузу перед любым обещанием.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:watch",
+                  "male",
+                  "resident-pair"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
                 "id": "starter-provisioner",
                 "name": "Мартен Рыжий",
                 "role": "Странствующий торговец припасами",
@@ -1206,7 +1253,13 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": 0
               },
+              "resident-c4bd257fdb8ff40a": {
+                "hero-slot-1": 0
+              },
               "starter-provisioner": {
+                "hero-slot-1": 0
+              },
+              "resident-3cf3f57641d92c5a": {
                 "hero-slot-1": 0
               }
             },
@@ -1214,7 +1267,13 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": "neutral"
               },
+              "resident-c4bd257fdb8ff40a": {
+                "hero-slot-1": "neutral"
+              },
               "starter-provisioner": {
+                "hero-slot-1": "neutral"
+              },
+              "resident-3cf3f57641d92c5a": {
                 "hero-slot-1": "neutral"
               }
             },
@@ -1226,14 +1285,52 @@
               "id": "npc-ff3e0e80b2f5-1",
               "name": "Евдокия Лисовая",
               "role": "охотница",
-              "location_id": "location-1-переправа",
-              "x": 32,
+              "location_id": "location-1",
+              "x": 16,
               "y": 7,
               "anchor_prop_id": "prop-161-table_long",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "idle",
+                "text": "Оглядывается по сторонам"
+              }
+            },
+            {
+              "id": "resident-3cf3f57641d92c5a",
+              "name": "Дан Фальк",
+              "role": "носильщик",
+              "location_id": "location-1",
+              "x": 46,
+              "y": 14,
+              "anchor_prop_id": "prop-68-rain_barrel",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "carry",
+                "text": "Поправляет поклажу"
+              }
+            },
+            {
+              "id": "resident-c4bd257fdb8ff40a",
+              "name": "Ян Лин",
+              "role": "следопыт",
+              "location_id": "location-1",
+              "x": 46,
+              "y": 15,
+              "anchor_prop_id": "prop-117-notice_board",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "watch",
+                "text": "Осматривает окрестности"
+              }
             }
           ],
           "loot_containers": {
@@ -1256,7 +1353,7 @@
             "donation_cp": 100,
             "prayer_dc": 12,
             "prayer_skill": "religion",
-            "location_id": "location-1-переправа",
+            "location_id": "location-1",
             "blessed": false,
             "available": true,
             "waits_minutes": 0,
@@ -1327,7 +1424,7 @@
             "weather_label": "Дождь",
             "weather_summary": "Дождь заливает глаза и смывает следы.",
             "biome": "plains",
-            "region_name": "Пепельные Долины",
+            "region_name": "Белые равнины",
             "indoors": false,
             "underground": false,
             "indicator": "Утро · Дождь",
@@ -1347,7 +1444,7 @@
               "weather_label": "Дождь",
               "weather_summary": "Дождь заливает глаза и смывает следы.",
               "biome": "plains",
-              "region_name": "Пепельные Долины",
+              "region_name": "Белые равнины",
               "indoors": false,
               "underground": false,
               "indicator": "Утро · Дождь",
@@ -1366,7 +1463,7 @@
               "weather_label": "Дождь",
               "weather_summary": "Дождь заливает глаза и смывает следы.",
               "biome": "plains",
-              "region_name": "Пепельные Долины",
+              "region_name": "Белые равнины",
               "indoors": false,
               "underground": false,
               "indicator": "Утро · Дождь",
@@ -1393,24 +1490,36 @@
               "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
+            },
+            "resident-c4bd257fdb8ff40a": {
+              "version": 2,
+              "profile": "rogue",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-3cf3f57641d92c5a": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
             }
           },
           "suggested_actions": [
-            {
-              "id": "letter:write",
-              "text": "Можно написать письмо: Хранители дороги — курьер возьмёт 110 мм"
-            },
             {
               "id": "npc:npc-ff3e0e80b2f5-1",
               "text": "Можно заговорить с кем-то из местных: Евдокия Лисовая (охотница)"
             },
             {
-              "id": "objective",
-              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
+              "id": "npc:resident-3cf3f57641d92c5a",
+              "text": "Можно заговорить с кем-то из местных: Дан Фальк (носильщик)"
             },
             {
-              "id": "exit",
-              "text": "Можно уйти из этого места через дверь"
+              "id": "npc:resident-c4bd257fdb8ff40a",
+              "text": "Можно заговорить с кем-то из местных: Ян Лин (следопыт)"
+            },
+            {
+              "id": "objective",
+              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
             }
           ]
         }
@@ -1464,7 +1573,7 @@
             "startingLocation": "Переправа",
             "openingSituation": "",
             "worldSummary": "Сказ о мосте — самостоятельный мир в необычной авторской эпохе, жанр: плутовская история про хитрость, долги и чужие тайны. Мост через реку сожгли",
-            "worldHistory": "Земли вокруг Переправа менялись задолго до появления героев. Мост через реку сожгли Теперь старые дороги, границы и забытые места снова определяют судьбы тех, кто здесь живёт.",
+            "worldHistory": "Земли вокруг Переправа менялись задолго до появления героев. Мост через реку сожгли Теперь старые дороги, границы и забытые места снова определяют судьбы тех, кто здесь живёт. Издавна здешний путь связывает «Керин» и «Зорово».",
             "generatedBy": "local-storyteller",
             "campaign_mode": "adventure",
             "arc": {
@@ -1479,7 +1588,7 @@
               "climax": "resolution"
             }
           },
-          "worldMap": "<sha256:eaefb40756ed7d5b5b7371aebc272beace81b14d350449a0caf18c8fac53f562:4090>",
+          "worldMap": "<sha256:bd0b58662f676cb55195b6b2145cbda0c0de51fdeea0b9dfcd3912451796b937:4546>",
           "state_version": 3,
           "ruleset_id": "srd_5_2_1",
           "ruleset_version": "5.2.1",
@@ -1494,8 +1603,8 @@
           "ruleset_locked_at": "<time>",
           "engine_mode": "enforce",
           "players": [
-            "<sha256:64118ec7457d7b983622b00ff274387cb6196376f9a3d9f02d875269cbce1658:14099>",
-            "<sha256:75f7e1bf7d193e864f6398e44bfb6a4d659bd6313e08525d48ca911aef3831de:13996>"
+            "<sha256:ac0758849b0d6cfd4b6a3c42366d54446f02a1f420708a4f0b3335d0b77c469a:14100>",
+            "<sha256:62477e6b86677bae010d6926fd95fb45595d0db126bc1c610f02e9fb744d73d1:13997>"
           ],
           "merchants": [
             {
@@ -1621,11 +1730,11 @@
             "defenses": {},
             "positions": {
               "hero-slot-1": {
-                "x": 1,
+                "x": 46,
                 "y": 22
               },
               "hero-slot-2": {
-                "x": 0,
+                "x": 45,
                 "y": 22
               }
             },
@@ -1752,13 +1861,13 @@
           "scene": {
             "title": "Точка пересечения",
             "location": "Переправа",
-            "location_id": "location-1-переправа",
+            "location_id": "location-1",
             "mood": "Атмосфера полна тайн и обещает открытия",
             "objective": "Расспросить местных и понять, что здесь на самом деле случилось",
             "turn": 1,
-            "cells": "<sha256:329384172276c2d8a083b3250aab34854343aa7912ab891c11ac9ed6249af99f:199357>",
-            "map": "<sha256:5be6884731461e85be4d661a378d903eb9bc41ab2953d275ecec0353c194250a:94896>",
-            "map_hash": "5be6884731461e85be4d661a378d903eb9bc41ab2953d275ecec0353c194250a"
+            "cells": "<sha256:e8ffbbec5ca312abd21f90eae5460f2e001e782ec9a3181a9196a18c8c7e56e2:199357>",
+            "map": "<sha256:68acfc94b35cfe5a150d5f0df3f04931d1d8601478a4f3854688e656d221701f:95136>",
+            "map_hash": "68acfc94b35cfe5a150d5f0df3f04931d1d8601478a4f3854688e656d221701f"
           },
           "worldMemory": {
             "schema_version": 2,
@@ -1819,6 +1928,19 @@
                 "predicate": "opening_narration",
                 "object": "Подтверждённый пролог сцены «Точка пересечения»",
                 "summary": "Охотница Евдокия Лисовая молча кивает отряду: она заметила их задолго до того, как они её. Сюда судьба приводит героев: двух героев, которым игроки ещё дадут имена и прошлое. Каким будет первый шаг, решает отряд.",
+                "visibility": "party",
+                "source_event_ids": [],
+                "source_command_id": "campaign-bootstrap:TALE-8",
+                "supersedes_fact_id": "",
+                "status": "active",
+                "recorded_at_minutes": 0
+              },
+              {
+                "id": "fact:opening:a29a24b0fa534205250e8640",
+                "subject_id": "location:72bbee5fca9ac7e4c86f3499",
+                "predicate": "opening_narration",
+                "object": "Подтверждённый пролог сцены «Точка пересечения»",
+                "summary": "Отсюда расходятся два пути. На западе — «Керин», на востоке — «Зорово».",
                 "visibility": "party",
                 "source_event_ids": [],
                 "source_command_id": "campaign-bootstrap:TALE-8",
@@ -1897,6 +2019,40 @@
                 "dossier": []
               },
               {
+                "id": "resident-3cf3f57641d92c5a",
+                "name": "Дан Фальк",
+                "role": "носильщик",
+                "location": "Переправа",
+                "public_summary": "Начинал посыльным. После первого разбитого груза сам вяжет стропы и просит расписку за каждый ящик. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Говорит быстро. О расстоянии судит по тому, сколько раз придётся остановиться с грузом. Обращается на вы даже в дружеском разговоре.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:carry",
+                  "male",
+                  "resident-pair"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-c4bd257fdb8ff40a",
+                "name": "Ян Лин",
+                "role": "следопыт",
+                "location": "Переправа",
+                "public_summary": "Когда-то заблудился со старой картой в руках. С тех пор проверяет тропы сам и наблюдает, какие следы остаются после дождя. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках. Выдерживает паузу перед любым обещанием.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:watch",
+                  "male",
+                  "resident-pair"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
                 "id": "starter-provisioner",
                 "name": "Мартен Рыжий",
                 "role": "Странствующий торговец припасами",
@@ -1915,7 +2071,13 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": 0
               },
+              "resident-c4bd257fdb8ff40a": {
+                "hero-slot-1": 0
+              },
               "starter-provisioner": {
+                "hero-slot-1": 0
+              },
+              "resident-3cf3f57641d92c5a": {
                 "hero-slot-1": 0
               }
             },
@@ -1923,7 +2085,13 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": "neutral"
               },
+              "resident-c4bd257fdb8ff40a": {
+                "hero-slot-1": "neutral"
+              },
               "starter-provisioner": {
+                "hero-slot-1": "neutral"
+              },
+              "resident-3cf3f57641d92c5a": {
                 "hero-slot-1": "neutral"
               }
             },
@@ -1935,14 +2103,52 @@
               "id": "npc-ff3e0e80b2f5-1",
               "name": "Евдокия Лисовая",
               "role": "охотница",
-              "location_id": "location-1-переправа",
-              "x": 32,
+              "location_id": "location-1",
+              "x": 16,
               "y": 7,
               "anchor_prop_id": "prop-161-table_long",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "idle",
+                "text": "Оглядывается по сторонам"
+              }
+            },
+            {
+              "id": "resident-3cf3f57641d92c5a",
+              "name": "Дан Фальк",
+              "role": "носильщик",
+              "location_id": "location-1",
+              "x": 46,
+              "y": 14,
+              "anchor_prop_id": "prop-68-rain_barrel",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "carry",
+                "text": "Поправляет поклажу"
+              }
+            },
+            {
+              "id": "resident-c4bd257fdb8ff40a",
+              "name": "Ян Лин",
+              "role": "следопыт",
+              "location_id": "location-1",
+              "x": 46,
+              "y": 15,
+              "anchor_prop_id": "prop-117-notice_board",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "watch",
+                "text": "Осматривает окрестности"
+              }
             }
           ],
           "loot_containers": {
@@ -1965,7 +2171,7 @@
             "donation_cp": 100,
             "prayer_dc": 12,
             "prayer_skill": "religion",
-            "location_id": "location-1-переправа",
+            "location_id": "location-1",
             "blessed": false,
             "available": true,
             "waits_minutes": 0,
@@ -2036,7 +2242,7 @@
             "weather_label": "Дождь",
             "weather_summary": "Дождь заливает глаза и смывает следы.",
             "biome": "plains",
-            "region_name": "Пепельные Долины",
+            "region_name": "Белые равнины",
             "indoors": false,
             "underground": false,
             "indicator": "Утро · Дождь",
@@ -2056,7 +2262,7 @@
               "weather_label": "Дождь",
               "weather_summary": "Дождь заливает глаза и смывает следы.",
               "biome": "plains",
-              "region_name": "Пепельные Долины",
+              "region_name": "Белые равнины",
               "indoors": false,
               "underground": false,
               "indicator": "Утро · Дождь",
@@ -2075,7 +2281,7 @@
               "weather_label": "Дождь",
               "weather_summary": "Дождь заливает глаза и смывает следы.",
               "biome": "plains",
-              "region_name": "Пепельные Долины",
+              "region_name": "Белые равнины",
               "indoors": false,
               "underground": false,
               "indicator": "Утро · Дождь",
@@ -2102,24 +2308,36 @@
               "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
+            },
+            "resident-c4bd257fdb8ff40a": {
+              "version": 2,
+              "profile": "rogue",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-3cf3f57641d92c5a": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
             }
           },
           "suggested_actions": [
-            {
-              "id": "letter:write",
-              "text": "Можно написать письмо: Хранители дороги — курьер возьмёт 110 мм"
-            },
             {
               "id": "npc:npc-ff3e0e80b2f5-1",
               "text": "Можно заговорить с кем-то из местных: Евдокия Лисовая (охотница)"
             },
             {
-              "id": "objective",
-              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
+              "id": "npc:resident-3cf3f57641d92c5a",
+              "text": "Можно заговорить с кем-то из местных: Дан Фальк (носильщик)"
             },
             {
-              "id": "exit",
-              "text": "Можно уйти из этого места через дверь"
+              "id": "npc:resident-c4bd257fdb8ff40a",
+              "text": "Можно заговорить с кем-то из местных: Ян Лин (следопыт)"
+            },
+            {
+              "id": "objective",
+              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
             }
           ]
         }
@@ -2188,7 +2406,7 @@
             "startingLocation": "Переправа",
             "openingSituation": "",
             "worldSummary": "Сказ о мосте — самостоятельный мир в необычной авторской эпохе, жанр: плутовская история про хитрость, долги и чужие тайны. Мост через реку сожгли",
-            "worldHistory": "Земли вокруг Переправа менялись задолго до появления героев. Мост через реку сожгли Теперь старые дороги, границы и забытые места снова определяют судьбы тех, кто здесь живёт.",
+            "worldHistory": "Земли вокруг Переправа менялись задолго до появления героев. Мост через реку сожгли Теперь старые дороги, границы и забытые места снова определяют судьбы тех, кто здесь живёт. Издавна здешний путь связывает «Керин» и «Зорово».",
             "generatedBy": "local-storyteller",
             "campaign_mode": "adventure",
             "arc": {
@@ -2203,7 +2421,7 @@
               "climax": "resolution"
             }
           },
-          "worldMap": "<sha256:eaefb40756ed7d5b5b7371aebc272beace81b14d350449a0caf18c8fac53f562:4090>",
+          "worldMap": "<sha256:bd0b58662f676cb55195b6b2145cbda0c0de51fdeea0b9dfcd3912451796b937:4546>",
           "state_version": 4,
           "ruleset_id": "srd_5_2_1",
           "ruleset_version": "5.2.1",
@@ -2219,8 +2437,8 @@
           "ruleset_locked_at": "<time>",
           "engine_mode": "enforce",
           "players": [
-            "<sha256:64118ec7457d7b983622b00ff274387cb6196376f9a3d9f02d875269cbce1658:14099>",
-            "<sha256:75f7e1bf7d193e864f6398e44bfb6a4d659bd6313e08525d48ca911aef3831de:13996>"
+            "<sha256:ac0758849b0d6cfd4b6a3c42366d54446f02a1f420708a4f0b3335d0b77c469a:14100>",
+            "<sha256:62477e6b86677bae010d6926fd95fb45595d0db126bc1c610f02e9fb744d73d1:13997>"
           ],
           "merchants": [
             {
@@ -2346,11 +2564,11 @@
             "defenses": {},
             "positions": {
               "hero-slot-1": {
-                "x": 1,
+                "x": 46,
                 "y": 22
               },
               "hero-slot-2": {
-                "x": 0,
+                "x": 45,
                 "y": 22
               }
             },
@@ -2477,13 +2695,13 @@
           "scene": {
             "title": "Точка пересечения",
             "location": "Переправа",
-            "location_id": "location-1-переправа",
+            "location_id": "location-1",
             "mood": "Атмосфера полна тайн и обещает открытия",
             "objective": "Расспросить местных и понять, что здесь на самом деле случилось",
             "turn": 1,
-            "cells": "<sha256:329384172276c2d8a083b3250aab34854343aa7912ab891c11ac9ed6249af99f:199357>",
-            "map": "<sha256:5be6884731461e85be4d661a378d903eb9bc41ab2953d275ecec0353c194250a:94896>",
-            "map_hash": "5be6884731461e85be4d661a378d903eb9bc41ab2953d275ecec0353c194250a"
+            "cells": "<sha256:e8ffbbec5ca312abd21f90eae5460f2e001e782ec9a3181a9196a18c8c7e56e2:199357>",
+            "map": "<sha256:68acfc94b35cfe5a150d5f0df3f04931d1d8601478a4f3854688e656d221701f:95136>",
+            "map_hash": "68acfc94b35cfe5a150d5f0df3f04931d1d8601478a4f3854688e656d221701f"
           },
           "worldMemory": {
             "schema_version": 2,
@@ -2544,6 +2762,19 @@
                 "predicate": "opening_narration",
                 "object": "Подтверждённый пролог сцены «Точка пересечения»",
                 "summary": "Охотница Евдокия Лисовая молча кивает отряду: она заметила их задолго до того, как они её. Сюда судьба приводит героев: двух героев, которым игроки ещё дадут имена и прошлое. Каким будет первый шаг, решает отряд.",
+                "visibility": "party",
+                "source_event_ids": [],
+                "source_command_id": "campaign-bootstrap:TALE-8",
+                "supersedes_fact_id": "",
+                "status": "active",
+                "recorded_at_minutes": 0
+              },
+              {
+                "id": "fact:opening:a29a24b0fa534205250e8640",
+                "subject_id": "location:72bbee5fca9ac7e4c86f3499",
+                "predicate": "opening_narration",
+                "object": "Подтверждённый пролог сцены «Точка пересечения»",
+                "summary": "Отсюда расходятся два пути. На западе — «Керин», на востоке — «Зорово».",
                 "visibility": "party",
                 "source_event_ids": [],
                 "source_command_id": "campaign-bootstrap:TALE-8",
@@ -2622,6 +2853,40 @@
                 "dossier": []
               },
               {
+                "id": "resident-3cf3f57641d92c5a",
+                "name": "Дан Фальк",
+                "role": "носильщик",
+                "location": "Переправа",
+                "public_summary": "Начинал посыльным. После первого разбитого груза сам вяжет стропы и просит расписку за каждый ящик. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Говорит быстро. О расстоянии судит по тому, сколько раз придётся остановиться с грузом. Обращается на вы даже в дружеском разговоре.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:carry",
+                  "male",
+                  "resident-pair"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-c4bd257fdb8ff40a",
+                "name": "Ян Лин",
+                "role": "следопыт",
+                "location": "Переправа",
+                "public_summary": "Когда-то заблудился со старой картой в руках. С тех пор проверяет тропы сам и наблюдает, какие следы остаются после дождя. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках. Выдерживает паузу перед любым обещанием.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:watch",
+                  "male",
+                  "resident-pair"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
                 "id": "starter-provisioner",
                 "name": "Мартен Рыжий",
                 "role": "Странствующий торговец припасами",
@@ -2640,7 +2905,13 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": 0
               },
+              "resident-c4bd257fdb8ff40a": {
+                "hero-slot-1": 0
+              },
               "starter-provisioner": {
+                "hero-slot-1": 0
+              },
+              "resident-3cf3f57641d92c5a": {
                 "hero-slot-1": 0
               }
             },
@@ -2648,7 +2919,13 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": "neutral"
               },
+              "resident-c4bd257fdb8ff40a": {
+                "hero-slot-1": "neutral"
+              },
               "starter-provisioner": {
+                "hero-slot-1": "neutral"
+              },
+              "resident-3cf3f57641d92c5a": {
                 "hero-slot-1": "neutral"
               }
             },
@@ -2660,14 +2937,52 @@
               "id": "npc-ff3e0e80b2f5-1",
               "name": "Евдокия Лисовая",
               "role": "охотница",
-              "location_id": "location-1-переправа",
-              "x": 32,
+              "location_id": "location-1",
+              "x": 16,
               "y": 7,
               "anchor_prop_id": "prop-161-table_long",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "idle",
+                "text": "Оглядывается по сторонам"
+              }
+            },
+            {
+              "id": "resident-3cf3f57641d92c5a",
+              "name": "Дан Фальк",
+              "role": "носильщик",
+              "location_id": "location-1",
+              "x": 46,
+              "y": 14,
+              "anchor_prop_id": "prop-68-rain_barrel",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "carry",
+                "text": "Поправляет поклажу"
+              }
+            },
+            {
+              "id": "resident-c4bd257fdb8ff40a",
+              "name": "Ян Лин",
+              "role": "следопыт",
+              "location_id": "location-1",
+              "x": 46,
+              "y": 15,
+              "anchor_prop_id": "prop-117-notice_board",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "watch",
+                "text": "Осматривает окрестности"
+              }
             }
           ],
           "loot_containers": {
@@ -2690,7 +3005,7 @@
             "donation_cp": 100,
             "prayer_dc": 12,
             "prayer_skill": "religion",
-            "location_id": "location-1-переправа",
+            "location_id": "location-1",
             "blessed": false,
             "available": true,
             "waits_minutes": 0,
@@ -2761,7 +3076,7 @@
             "weather_label": "Дождь",
             "weather_summary": "Дождь заливает глаза и смывает следы.",
             "biome": "plains",
-            "region_name": "Пепельные Долины",
+            "region_name": "Белые равнины",
             "indoors": false,
             "underground": false,
             "indicator": "Утро · Дождь",
@@ -2781,7 +3096,7 @@
               "weather_label": "Дождь",
               "weather_summary": "Дождь заливает глаза и смывает следы.",
               "biome": "plains",
-              "region_name": "Пепельные Долины",
+              "region_name": "Белые равнины",
               "indoors": false,
               "underground": false,
               "indicator": "Утро · Дождь",
@@ -2800,7 +3115,7 @@
               "weather_label": "Дождь",
               "weather_summary": "Дождь заливает глаза и смывает следы.",
               "biome": "plains",
-              "region_name": "Пепельные Долины",
+              "region_name": "Белые равнины",
               "indoors": false,
               "underground": false,
               "indicator": "Утро · Дождь",
@@ -2827,24 +3142,36 @@
               "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
+            },
+            "resident-c4bd257fdb8ff40a": {
+              "version": 2,
+              "profile": "rogue",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-3cf3f57641d92c5a": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
             }
           },
           "suggested_actions": [
-            {
-              "id": "letter:write",
-              "text": "Можно написать письмо: Хранители дороги — курьер возьмёт 110 мм"
-            },
             {
               "id": "npc:npc-ff3e0e80b2f5-1",
               "text": "Можно заговорить с кем-то из местных: Евдокия Лисовая (охотница)"
             },
             {
-              "id": "objective",
-              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
+              "id": "npc:resident-3cf3f57641d92c5a",
+              "text": "Можно заговорить с кем-то из местных: Дан Фальк (носильщик)"
             },
             {
-              "id": "exit",
-              "text": "Можно уйти из этого места через дверь"
+              "id": "npc:resident-c4bd257fdb8ff40a",
+              "text": "Можно заговорить с кем-то из местных: Ян Лин (следопыт)"
+            },
+            {
+              "id": "objective",
+              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
             }
           ]
         }
@@ -3332,7 +3659,7 @@
             "startingLocation": "Переправа",
             "openingSituation": "",
             "worldSummary": "Сказ о мосте — самостоятельный мир в необычной авторской эпохе, жанр: плутовская история про хитрость, долги и чужие тайны. Мост через реку сожгли",
-            "worldHistory": "Земли вокруг Переправа менялись задолго до появления героев. Мост через реку сожгли Теперь старые дороги, границы и забытые места снова определяют судьбы тех, кто здесь живёт.",
+            "worldHistory": "Земли вокруг Переправа менялись задолго до появления героев. Мост через реку сожгли Теперь старые дороги, границы и забытые места снова определяют судьбы тех, кто здесь живёт. Издавна здешний путь связывает «Керин» и «Зорово».",
             "generatedBy": "local-storyteller",
             "campaign_mode": "adventure",
             "arc": {
@@ -3347,7 +3674,7 @@
               "climax": "resolution"
             }
           },
-          "worldMap": "<sha256:cd3a353e096bc66476972f7270d0770c236fdfca96647e4be0e743578e8b01b5:4124>",
+          "worldMap": "<sha256:4c26be49b2f3aa3130012c2584bbf8ace43aa37352d8484436cb6de8a0eb39fb:4602>",
           "worldMemory": {
             "schema_version": 2,
             "entities": [
@@ -3407,6 +3734,19 @@
                 "predicate": "opening_narration",
                 "object": "Подтверждённый пролог сцены «Точка пересечения»",
                 "summary": "Охотница Евдокия Лисовая молча кивает отряду: она заметила их задолго до того, как они её. Сюда судьба приводит героев: двух героев, которым игроки ещё дадут имена и прошлое. Каким будет первый шаг, решает отряд.",
+                "visibility": "party",
+                "source_event_ids": [],
+                "source_command_id": "campaign-bootstrap:TALE-8",
+                "supersedes_fact_id": "",
+                "status": "active",
+                "recorded_at_minutes": 0
+              },
+              {
+                "id": "fact:opening:a29a24b0fa534205250e8640",
+                "subject_id": "location:72bbee5fca9ac7e4c86f3499",
+                "predicate": "opening_narration",
+                "object": "Подтверждённый пролог сцены «Точка пересечения»",
+                "summary": "Отсюда расходятся два пути. На западе — «Керин», на востоке — «Зорово».",
                 "visibility": "party",
                 "source_event_ids": [],
                 "source_command_id": "campaign-bootstrap:TALE-8",
@@ -3490,13 +3830,88 @@
                 "known_fact_ids": [
                   "fact:opening:e212926bf13ed8e111ebd253",
                   "fact:opening:d0cbc5a88ccff52e17ff6136",
-                  "fact:opening:526cd0d2bcf03316f6b7593c"
+                  "fact:opening:526cd0d2bcf03316f6b7593c",
+                  "fact:opening:a29a24b0fa534205250e8640"
                 ],
                 "social_dcs": {},
                 "visibility": "party",
                 "available": true,
                 "tags": [
                   "faction:faction-ff3e0e80b2f5"
+                ],
+                "schedule": [],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-3cf3f57641d92c5a",
+                "name": "Дан Фальк",
+                "role": "носильщик",
+                "location": "Переправа",
+                "location_id": "location-1",
+                "public_summary": "Начинал посыльным. После первого разбитого груза сам вяжет стропы и просит расписку за каждый ящик. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Говорит быстро. О расстоянии судит по тому, сколько раз придётся остановиться с грузом. Обращается на вы даже в дружеском разговоре.",
+                "speech_profile": {
+                  "pace": "быстро, короткими фразами",
+                  "lexicon": "предметные слова из роли «носильщик»",
+                  "mannerism": "Обращается на вы даже в дружеском разговоре."
+                },
+                "goals": [
+                  "Разнести тюки до смены караула",
+                  "Справиться своими силами."
+                ],
+                "beliefs": [
+                  "Кто принимает груз, тот и отвечает за него"
+                ],
+                "known_fact_ids": [],
+                "social_dcs": {},
+                "visibility": "gm_only",
+                "reveal_on_presence": true,
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:carry",
+                  "male",
+                  "anchor:prop-68-rain_barrel",
+                  "station:46,14",
+                  "resident-pair"
+                ],
+                "schedule": [],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-c4bd257fdb8ff40a",
+                "name": "Ян Лин",
+                "role": "следопыт",
+                "location": "Переправа",
+                "location_id": "location-1",
+                "public_summary": "Когда-то заблудился со старой картой в руках. С тех пор проверяет тропы сам и наблюдает, какие следы остаются после дождя. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках. Выдерживает паузу перед любым обещанием.",
+                "speech_profile": {
+                  "pace": "ровно, фразами средней длины",
+                  "lexicon": "предметные слова из роли «следопыт»",
+                  "mannerism": "Выдерживает паузу перед любым обещанием."
+                },
+                "goals": [
+                  "Найти обратную дорогу до темноты",
+                  "Добиться ясного ответа без намёков."
+                ],
+                "beliefs": [
+                  "Чернила на карте не поспевают за переменами на земле"
+                ],
+                "known_fact_ids": [],
+                "social_dcs": {},
+                "visibility": "gm_only",
+                "reveal_on_presence": true,
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:watch",
+                  "male",
+                  "anchor:prop-117-notice_board",
+                  "station:46,15",
+                  "resident-pair"
                 ],
                 "schedule": [],
                 "inventory": [],
@@ -3558,8 +3973,8 @@
           "ruleset_locked_at": "<time>",
           "engine_mode": "enforce",
           "players": [
-            "<sha256:64118ec7457d7b983622b00ff274387cb6196376f9a3d9f02d875269cbce1658:14099>",
-            "<sha256:b0339fc8328b13eb2a318699714f7e21410615d77c39635e6551ff81af9a6147:14101>"
+            "<sha256:ac0758849b0d6cfd4b6a3c42366d54446f02a1f420708a4f0b3335d0b77c469a:14100>",
+            "<sha256:eb149a66416a5fe273965409d0e19af1c68b4d3910c1bc5bdb9bf6999b2a1cb4:14102>"
           ],
           "merchants": [
             {
@@ -3736,11 +4151,11 @@
             "concentration": {},
             "positions": {
               "hero-slot-1": {
-                "x": 1,
+                "x": 46,
                 "y": 22
               },
               "hero-slot-2": {
-                "x": 0,
+                "x": 45,
                 "y": 22
               }
             },
@@ -3828,7 +4243,7 @@
           "scene": {
             "title": "Точка пересечения",
             "location": "Переправа",
-            "location_id": "location-1-переправа",
+            "location_id": "location-1",
             "mood": "Атмосфера полна тайн и обещает открытия",
             "objective": "Расспросить местных и понять, что здесь на самом деле случилось",
             "turn": 1,
@@ -3839,25 +4254,55 @@
                 "label": "Второй этаж"
               }
             ],
-            "map": "<sha256:a0d422e3663501621fa7cefcbb1a88e5273a07dfb566159fb7d9a9500a170e8c:94896>",
-            "cells": "<sha256:71a13713c0eef47507e2a038c7fa5b1a3789f1a1f02aab77d88d948d200cbdbe:203997>"
+            "map": "<sha256:b6ac04b9d616d06b9aa781f0bebabbf8a9e9a2fcb67713cf18a8136592f74639:95136>",
+            "cells": "<sha256:9fef0a16eeb01bdeeb19cb0fae4f2c18e4b0858557b1b8085dba4d21ab1f7b68:203975>"
           },
           "npc_world": {
             "schema_version": 3,
             "placements": [
               {
                 "npc_id": "npc-ff3e0e80b2f5-1",
-                "location_id": "location-1-переправа",
-                "x": 32,
+                "location_id": "location-1",
+                "x": 16,
                 "y": 7,
                 "anchor_prop_id": "prop-161-table_long",
                 "placement_reason": "role-suitable-post",
                 "policy_id": "skazanie:npc-world-v1",
                 "source_event_id": "bootstrap-npc-ff3e0e80b2f527d786af6af9-1"
+              },
+              {
+                "npc_id": "resident-3cf3f57641d92c5a",
+                "location_id": "location-1",
+                "x": 46,
+                "y": 14,
+                "anchor_prop_id": "prop-68-rain_barrel",
+                "placement_reason": "role-suitable-post",
+                "policy_id": "skazanie:npc-world-v1",
+                "source_event_id": "bootstrap-resident-1"
+              },
+              {
+                "npc_id": "resident-c4bd257fdb8ff40a",
+                "location_id": "location-1",
+                "x": 46,
+                "y": 15,
+                "anchor_prop_id": "prop-117-notice_board",
+                "placement_reason": "role-suitable-post",
+                "policy_id": "skazanie:npc-world-v1",
+                "source_event_id": "bootstrap-resident-2"
               }
             ],
             "vitals": {
               "npc-ff3e0e80b2f5-1": {
+                "hp": 4,
+                "max_hp": 4,
+                "alive": true
+              },
+              "resident-c4bd257fdb8ff40a": {
+                "hp": 4,
+                "max_hp": 4,
+                "alive": true
+              },
+              "resident-3cf3f57641d92c5a": {
                 "hp": 4,
                 "max_hp": 4,
                 "alive": true
@@ -3878,14 +4323,15 @@
             ],
             "history": []
           },
+          "resident_policy_id": "skazanie:residents-v1",
           "ruleset_selection_locked": false,
           "actors": [],
           "economyLog": [],
           "locationMaps": {
-            "location-1-переправа": {
+            "location-1": {
               "version": 1,
-              "cells": "<sha256:71a13713c0eef47507e2a038c7fa5b1a3789f1a1f02aab77d88d948d200cbdbe:203997>",
-              "map": "<sha256:ec4a4461c32c85b5c8d06871f927735f7e69f32882771776d7124b826d1c3cfc:78285>"
+              "cells": "<sha256:9fef0a16eeb01bdeeb19cb0fae4f2c18e4b0858557b1b8085dba4d21ab1f7b68:203975>",
+              "map": "<sha256:3c76f3910a28e6d1c1781410df12a16b534b928e05e6e482948817230b281dbf:78345>"
             }
           },
           "world_deeds": {
@@ -4001,7 +4447,7 @@
             "donation_cp": 100,
             "prayer_dc": 12,
             "prayer_skill": "religion",
-            "location_id": "location-1-переправа",
+            "location_id": "location-1",
             "blessed": false,
             "available": true,
             "waits_minutes": 0,
@@ -4049,6 +4495,18 @@
               "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
+            },
+            "resident-c4bd257fdb8ff40a": {
+              "version": 2,
+              "profile": "rogue",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-3cf3f57641d92c5a": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
             }
           },
           "scene_npcs": [
@@ -4056,14 +4514,52 @@
               "id": "npc-ff3e0e80b2f5-1",
               "name": "Евдокия Лисовая",
               "role": "охотница",
-              "location_id": "location-1-переправа",
-              "x": 32,
+              "location_id": "location-1",
+              "x": 16,
               "y": 7,
               "anchor_prop_id": "prop-161-table_long",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "idle",
+                "text": "Оглядывается по сторонам"
+              }
+            },
+            {
+              "id": "resident-3cf3f57641d92c5a",
+              "name": "Дан Фальк",
+              "role": "носильщик",
+              "location_id": "location-1",
+              "x": 46,
+              "y": 14,
+              "anchor_prop_id": "prop-68-rain_barrel",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "carry",
+                "text": "Поправляет поклажу"
+              }
+            },
+            {
+              "id": "resident-c4bd257fdb8ff40a",
+              "name": "Ян Лин",
+              "role": "следопыт",
+              "location_id": "location-1",
+              "x": 46,
+              "y": 15,
+              "anchor_prop_id": "prop-117-notice_board",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "watch",
+                "text": "Осматривает окрестности"
+              }
             }
           ],
           "lockpicking": {
@@ -4087,7 +4583,7 @@
             "weather_label": "Дождь",
             "weather_summary": "Дождь заливает глаза и смывает следы.",
             "biome": "plains",
-            "region_name": "Пепельные Долины",
+            "region_name": "Белые равнины",
             "indoors": false,
             "underground": false,
             "indicator": "Утро · Дождь",
@@ -4107,7 +4603,7 @@
               "weather_label": "Дождь",
               "weather_summary": "Дождь заливает глаза и смывает следы.",
               "biome": "plains",
-              "region_name": "Пепельные Долины",
+              "region_name": "Белые равнины",
               "indoors": false,
               "underground": false,
               "indicator": "Утро · Дождь",
@@ -4126,7 +4622,7 @@
               "weather_label": "Дождь",
               "weather_summary": "Дождь заливает глаза и смывает следы.",
               "biome": "plains",
-              "region_name": "Пепельные Долины",
+              "region_name": "Белые равнины",
               "indoors": false,
               "underground": false,
               "indicator": "Утро · Дождь",
@@ -4137,20 +4633,20 @@
           },
           "suggested_actions": [
             {
-              "id": "letter:write",
-              "text": "Можно написать письмо: Хранители дороги — курьер возьмёт 110 мм"
-            },
-            {
               "id": "npc:npc-ff3e0e80b2f5-1",
               "text": "Можно заговорить с кем-то из местных: Евдокия Лисовая (охотница)"
             },
             {
-              "id": "objective",
-              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
+              "id": "npc:resident-3cf3f57641d92c5a",
+              "text": "Можно заговорить с кем-то из местных: Дан Фальк (носильщик)"
             },
             {
-              "id": "exit",
-              "text": "Можно уйти из этого места через дверь"
+              "id": "npc:resident-c4bd257fdb8ff40a",
+              "text": "Можно заговорить с кем-то из местных: Ян Лин (следопыт)"
+            },
+            {
+              "id": "objective",
+              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
             }
           ]
         }
@@ -4204,7 +4700,7 @@
             "startingLocation": "Переправа",
             "openingSituation": "",
             "worldSummary": "Сказ о мосте — самостоятельный мир в необычной авторской эпохе, жанр: плутовская история про хитрость, долги и чужие тайны. Мост через реку сожгли",
-            "worldHistory": "Земли вокруг Переправа менялись задолго до появления героев. Мост через реку сожгли Теперь старые дороги, границы и забытые места снова определяют судьбы тех, кто здесь живёт.",
+            "worldHistory": "Земли вокруг Переправа менялись задолго до появления героев. Мост через реку сожгли Теперь старые дороги, границы и забытые места снова определяют судьбы тех, кто здесь живёт. Издавна здешний путь связывает «Керин» и «Зорово».",
             "generatedBy": "local-storyteller",
             "campaign_mode": "adventure",
             "arc": {
@@ -4219,7 +4715,7 @@
               "climax": "resolution"
             }
           },
-          "worldMap": "<sha256:cd3a353e096bc66476972f7270d0770c236fdfca96647e4be0e743578e8b01b5:4124>",
+          "worldMap": "<sha256:4c26be49b2f3aa3130012c2584bbf8ace43aa37352d8484436cb6de8a0eb39fb:4602>",
           "worldMemory": {
             "schema_version": 2,
             "entities": [
@@ -4279,6 +4775,19 @@
                 "predicate": "opening_narration",
                 "object": "Подтверждённый пролог сцены «Точка пересечения»",
                 "summary": "Охотница Евдокия Лисовая молча кивает отряду: она заметила их задолго до того, как они её. Сюда судьба приводит героев: двух героев, которым игроки ещё дадут имена и прошлое. Каким будет первый шаг, решает отряд.",
+                "visibility": "party",
+                "source_event_ids": [],
+                "source_command_id": "campaign-bootstrap:TALE-8",
+                "supersedes_fact_id": "",
+                "status": "active",
+                "recorded_at_minutes": 0
+              },
+              {
+                "id": "fact:opening:a29a24b0fa534205250e8640",
+                "subject_id": "location:72bbee5fca9ac7e4c86f3499",
+                "predicate": "opening_narration",
+                "object": "Подтверждённый пролог сцены «Точка пересечения»",
+                "summary": "Отсюда расходятся два пути. На западе — «Керин», на востоке — «Зорово».",
                 "visibility": "party",
                 "source_event_ids": [],
                 "source_command_id": "campaign-bootstrap:TALE-8",
@@ -4362,13 +4871,88 @@
                 "known_fact_ids": [
                   "fact:opening:e212926bf13ed8e111ebd253",
                   "fact:opening:d0cbc5a88ccff52e17ff6136",
-                  "fact:opening:526cd0d2bcf03316f6b7593c"
+                  "fact:opening:526cd0d2bcf03316f6b7593c",
+                  "fact:opening:a29a24b0fa534205250e8640"
                 ],
                 "social_dcs": {},
                 "visibility": "party",
                 "available": true,
                 "tags": [
                   "faction:faction-ff3e0e80b2f5"
+                ],
+                "schedule": [],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-3cf3f57641d92c5a",
+                "name": "Дан Фальк",
+                "role": "носильщик",
+                "location": "Переправа",
+                "location_id": "location-1",
+                "public_summary": "Начинал посыльным. После первого разбитого груза сам вяжет стропы и просит расписку за каждый ящик. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Говорит быстро. О расстоянии судит по тому, сколько раз придётся остановиться с грузом. Обращается на вы даже в дружеском разговоре.",
+                "speech_profile": {
+                  "pace": "быстро, короткими фразами",
+                  "lexicon": "предметные слова из роли «носильщик»",
+                  "mannerism": "Обращается на вы даже в дружеском разговоре."
+                },
+                "goals": [
+                  "Разнести тюки до смены караула",
+                  "Справиться своими силами."
+                ],
+                "beliefs": [
+                  "Кто принимает груз, тот и отвечает за него"
+                ],
+                "known_fact_ids": [],
+                "social_dcs": {},
+                "visibility": "gm_only",
+                "reveal_on_presence": true,
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:carry",
+                  "male",
+                  "anchor:prop-68-rain_barrel",
+                  "station:46,14",
+                  "resident-pair"
+                ],
+                "schedule": [],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-c4bd257fdb8ff40a",
+                "name": "Ян Лин",
+                "role": "следопыт",
+                "location": "Переправа",
+                "location_id": "location-1",
+                "public_summary": "Когда-то заблудился со старой картой в руках. С тех пор проверяет тропы сам и наблюдает, какие следы остаются после дождя. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках. Выдерживает паузу перед любым обещанием.",
+                "speech_profile": {
+                  "pace": "ровно, фразами средней длины",
+                  "lexicon": "предметные слова из роли «следопыт»",
+                  "mannerism": "Выдерживает паузу перед любым обещанием."
+                },
+                "goals": [
+                  "Найти обратную дорогу до темноты",
+                  "Добиться ясного ответа без намёков."
+                ],
+                "beliefs": [
+                  "Чернила на карте не поспевают за переменами на земле"
+                ],
+                "known_fact_ids": [],
+                "social_dcs": {},
+                "visibility": "gm_only",
+                "reveal_on_presence": true,
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:watch",
+                  "male",
+                  "anchor:prop-117-notice_board",
+                  "station:46,15",
+                  "resident-pair"
                 ],
                 "schedule": [],
                 "inventory": [],
@@ -4430,8 +5014,8 @@
           "ruleset_locked_at": "<time>",
           "engine_mode": "enforce",
           "players": [
-            "<sha256:64118ec7457d7b983622b00ff274387cb6196376f9a3d9f02d875269cbce1658:14099>",
-            "<sha256:b0339fc8328b13eb2a318699714f7e21410615d77c39635e6551ff81af9a6147:14101>"
+            "<sha256:ac0758849b0d6cfd4b6a3c42366d54446f02a1f420708a4f0b3335d0b77c469a:14100>",
+            "<sha256:eb149a66416a5fe273965409d0e19af1c68b4d3910c1bc5bdb9bf6999b2a1cb4:14102>"
           ],
           "merchants": [
             {
@@ -4608,11 +5192,11 @@
             "concentration": {},
             "positions": {
               "hero-slot-1": {
-                "x": 1,
+                "x": 46,
                 "y": 22
               },
               "hero-slot-2": {
-                "x": 0,
+                "x": 45,
                 "y": 22
               }
             },
@@ -4700,7 +5284,7 @@
           "scene": {
             "title": "Точка пересечения",
             "location": "Переправа",
-            "location_id": "location-1-переправа",
+            "location_id": "location-1",
             "mood": "Атмосфера полна тайн и обещает открытия",
             "objective": "Расспросить местных и понять, что здесь на самом деле случилось",
             "turn": 1,
@@ -4711,25 +5295,55 @@
                 "label": "Второй этаж"
               }
             ],
-            "map": "<sha256:a0d422e3663501621fa7cefcbb1a88e5273a07dfb566159fb7d9a9500a170e8c:94896>",
-            "cells": "<sha256:71a13713c0eef47507e2a038c7fa5b1a3789f1a1f02aab77d88d948d200cbdbe:203997>"
+            "map": "<sha256:b6ac04b9d616d06b9aa781f0bebabbf8a9e9a2fcb67713cf18a8136592f74639:95136>",
+            "cells": "<sha256:9fef0a16eeb01bdeeb19cb0fae4f2c18e4b0858557b1b8085dba4d21ab1f7b68:203975>"
           },
           "npc_world": {
             "schema_version": 3,
             "placements": [
               {
                 "npc_id": "npc-ff3e0e80b2f5-1",
-                "location_id": "location-1-переправа",
-                "x": 32,
+                "location_id": "location-1",
+                "x": 16,
                 "y": 7,
                 "anchor_prop_id": "prop-161-table_long",
                 "placement_reason": "role-suitable-post",
                 "policy_id": "skazanie:npc-world-v1",
                 "source_event_id": "bootstrap-npc-ff3e0e80b2f527d786af6af9-1"
+              },
+              {
+                "npc_id": "resident-3cf3f57641d92c5a",
+                "location_id": "location-1",
+                "x": 46,
+                "y": 14,
+                "anchor_prop_id": "prop-68-rain_barrel",
+                "placement_reason": "role-suitable-post",
+                "policy_id": "skazanie:npc-world-v1",
+                "source_event_id": "bootstrap-resident-1"
+              },
+              {
+                "npc_id": "resident-c4bd257fdb8ff40a",
+                "location_id": "location-1",
+                "x": 46,
+                "y": 15,
+                "anchor_prop_id": "prop-117-notice_board",
+                "placement_reason": "role-suitable-post",
+                "policy_id": "skazanie:npc-world-v1",
+                "source_event_id": "bootstrap-resident-2"
               }
             ],
             "vitals": {
               "npc-ff3e0e80b2f5-1": {
+                "hp": 4,
+                "max_hp": 4,
+                "alive": true
+              },
+              "resident-c4bd257fdb8ff40a": {
+                "hp": 4,
+                "max_hp": 4,
+                "alive": true
+              },
+              "resident-3cf3f57641d92c5a": {
                 "hp": 4,
                 "max_hp": 4,
                 "alive": true
@@ -4750,14 +5364,15 @@
             ],
             "history": []
           },
+          "resident_policy_id": "skazanie:residents-v1",
           "ruleset_selection_locked": false,
           "actors": [],
           "economyLog": [],
           "locationMaps": {
-            "location-1-переправа": {
+            "location-1": {
               "version": 1,
-              "cells": "<sha256:71a13713c0eef47507e2a038c7fa5b1a3789f1a1f02aab77d88d948d200cbdbe:203997>",
-              "map": "<sha256:ec4a4461c32c85b5c8d06871f927735f7e69f32882771776d7124b826d1c3cfc:78285>"
+              "cells": "<sha256:9fef0a16eeb01bdeeb19cb0fae4f2c18e4b0858557b1b8085dba4d21ab1f7b68:203975>",
+              "map": "<sha256:3c76f3910a28e6d1c1781410df12a16b534b928e05e6e482948817230b281dbf:78345>"
             }
           },
           "world_deeds": {
@@ -4873,7 +5488,7 @@
             "donation_cp": 100,
             "prayer_dc": 12,
             "prayer_skill": "religion",
-            "location_id": "location-1-переправа",
+            "location_id": "location-1",
             "blessed": false,
             "available": true,
             "waits_minutes": 0,
@@ -4921,6 +5536,18 @@
               "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
+            },
+            "resident-c4bd257fdb8ff40a": {
+              "version": 2,
+              "profile": "rogue",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-3cf3f57641d92c5a": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
             }
           },
           "scene_npcs": [
@@ -4928,14 +5555,52 @@
               "id": "npc-ff3e0e80b2f5-1",
               "name": "Евдокия Лисовая",
               "role": "охотница",
-              "location_id": "location-1-переправа",
-              "x": 32,
+              "location_id": "location-1",
+              "x": 16,
               "y": 7,
               "anchor_prop_id": "prop-161-table_long",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "idle",
+                "text": "Оглядывается по сторонам"
+              }
+            },
+            {
+              "id": "resident-3cf3f57641d92c5a",
+              "name": "Дан Фальк",
+              "role": "носильщик",
+              "location_id": "location-1",
+              "x": 46,
+              "y": 14,
+              "anchor_prop_id": "prop-68-rain_barrel",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "carry",
+                "text": "Поправляет поклажу"
+              }
+            },
+            {
+              "id": "resident-c4bd257fdb8ff40a",
+              "name": "Ян Лин",
+              "role": "следопыт",
+              "location_id": "location-1",
+              "x": 46,
+              "y": 15,
+              "anchor_prop_id": "prop-117-notice_board",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "watch",
+                "text": "Осматривает окрестности"
+              }
             }
           ],
           "lockpicking": {
@@ -4959,7 +5624,7 @@
             "weather_label": "Дождь",
             "weather_summary": "Дождь заливает глаза и смывает следы.",
             "biome": "plains",
-            "region_name": "Пепельные Долины",
+            "region_name": "Белые равнины",
             "indoors": false,
             "underground": false,
             "indicator": "Утро · Дождь",
@@ -4979,7 +5644,7 @@
               "weather_label": "Дождь",
               "weather_summary": "Дождь заливает глаза и смывает следы.",
               "biome": "plains",
-              "region_name": "Пепельные Долины",
+              "region_name": "Белые равнины",
               "indoors": false,
               "underground": false,
               "indicator": "Утро · Дождь",
@@ -4998,7 +5663,7 @@
               "weather_label": "Дождь",
               "weather_summary": "Дождь заливает глаза и смывает следы.",
               "biome": "plains",
-              "region_name": "Пепельные Долины",
+              "region_name": "Белые равнины",
               "indoors": false,
               "underground": false,
               "indicator": "Утро · Дождь",
@@ -5009,20 +5674,20 @@
           },
           "suggested_actions": [
             {
-              "id": "letter:write",
-              "text": "Можно написать письмо: Хранители дороги — курьер возьмёт 110 мм"
-            },
-            {
               "id": "npc:npc-ff3e0e80b2f5-1",
               "text": "Можно заговорить с кем-то из местных: Евдокия Лисовая (охотница)"
             },
             {
-              "id": "objective",
-              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
+              "id": "npc:resident-3cf3f57641d92c5a",
+              "text": "Можно заговорить с кем-то из местных: Дан Фальк (носильщик)"
             },
             {
-              "id": "exit",
-              "text": "Можно уйти из этого места через дверь"
+              "id": "npc:resident-c4bd257fdb8ff40a",
+              "text": "Можно заговорить с кем-то из местных: Ян Лин (следопыт)"
+            },
+            {
+              "id": "objective",
+              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
             }
           ]
         }
@@ -5262,7 +5927,7 @@
             "startingLocation": "Переправа",
             "openingSituation": "",
             "worldSummary": "Сказ о мосте — самостоятельный мир в необычной авторской эпохе, жанр: плутовская история про хитрость, долги и чужие тайны. Мост через реку сожгли",
-            "worldHistory": "Земли вокруг Переправа менялись задолго до появления героев. Мост через реку сожгли Теперь старые дороги, границы и забытые места снова определяют судьбы тех, кто здесь живёт.",
+            "worldHistory": "Земли вокруг Переправа менялись задолго до появления героев. Мост через реку сожгли Теперь старые дороги, границы и забытые места снова определяют судьбы тех, кто здесь живёт. Издавна здешний путь связывает «Керин» и «Зорово».",
             "generatedBy": "local-storyteller",
             "campaign_mode": "adventure",
             "arc": {
@@ -5278,7 +5943,7 @@
             },
             "arc_chain": true
           },
-          "worldMap": "<sha256:eaefb40756ed7d5b5b7371aebc272beace81b14d350449a0caf18c8fac53f562:4090>",
+          "worldMap": "<sha256:bd0b58662f676cb55195b6b2145cbda0c0de51fdeea0b9dfcd3912451796b937:4546>",
           "state_version": 8,
           "ruleset_id": "srd_5_2_1",
           "ruleset_version": "5.2.1",
@@ -5294,8 +5959,8 @@
           "ruleset_locked_at": "<time>",
           "engine_mode": "enforce",
           "players": [
-            "<sha256:64118ec7457d7b983622b00ff274387cb6196376f9a3d9f02d875269cbce1658:14099>",
-            "<sha256:75f7e1bf7d193e864f6398e44bfb6a4d659bd6313e08525d48ca911aef3831de:13996>"
+            "<sha256:ac0758849b0d6cfd4b6a3c42366d54446f02a1f420708a4f0b3335d0b77c469a:14100>",
+            "<sha256:62477e6b86677bae010d6926fd95fb45595d0db126bc1c610f02e9fb744d73d1:13997>"
           ],
           "merchants": [
             {
@@ -5421,11 +6086,11 @@
             "defenses": {},
             "positions": {
               "hero-slot-1": {
-                "x": 1,
+                "x": 46,
                 "y": 22
               },
               "hero-slot-2": {
-                "x": 0,
+                "x": 45,
                 "y": 22
               }
             },
@@ -5551,13 +6216,13 @@
           "scene": {
             "title": "Точка пересечения",
             "location": "Переправа",
-            "location_id": "location-1-переправа",
+            "location_id": "location-1",
             "mood": "Атмосфера полна тайн и обещает открытия",
             "objective": "Расспросить местных и понять, что здесь на самом деле случилось",
             "turn": 1,
-            "cells": "<sha256:329384172276c2d8a083b3250aab34854343aa7912ab891c11ac9ed6249af99f:199357>",
-            "map": "<sha256:5be6884731461e85be4d661a378d903eb9bc41ab2953d275ecec0353c194250a:94896>",
-            "map_hash": "5be6884731461e85be4d661a378d903eb9bc41ab2953d275ecec0353c194250a"
+            "cells": "<sha256:e8ffbbec5ca312abd21f90eae5460f2e001e782ec9a3181a9196a18c8c7e56e2:199357>",
+            "map": "<sha256:68acfc94b35cfe5a150d5f0df3f04931d1d8601478a4f3854688e656d221701f:95136>",
+            "map_hash": "68acfc94b35cfe5a150d5f0df3f04931d1d8601478a4f3854688e656d221701f"
           },
           "worldMemory": {
             "schema_version": 2,
@@ -5618,6 +6283,19 @@
                 "predicate": "opening_narration",
                 "object": "Подтверждённый пролог сцены «Точка пересечения»",
                 "summary": "Охотница Евдокия Лисовая молча кивает отряду: она заметила их задолго до того, как они её. Сюда судьба приводит героев: двух героев, которым игроки ещё дадут имена и прошлое. Каким будет первый шаг, решает отряд.",
+                "visibility": "party",
+                "source_event_ids": [],
+                "source_command_id": "campaign-bootstrap:TALE-8",
+                "supersedes_fact_id": "",
+                "status": "active",
+                "recorded_at_minutes": 0
+              },
+              {
+                "id": "fact:opening:a29a24b0fa534205250e8640",
+                "subject_id": "location:72bbee5fca9ac7e4c86f3499",
+                "predicate": "opening_narration",
+                "object": "Подтверждённый пролог сцены «Точка пересечения»",
+                "summary": "Отсюда расходятся два пути. На западе — «Керин», на востоке — «Зорово».",
                 "visibility": "party",
                 "source_event_ids": [],
                 "source_command_id": "campaign-bootstrap:TALE-8",
@@ -5696,6 +6374,40 @@
                 "dossier": []
               },
               {
+                "id": "resident-3cf3f57641d92c5a",
+                "name": "Дан Фальк",
+                "role": "носильщик",
+                "location": "Переправа",
+                "public_summary": "Начинал посыльным. После первого разбитого груза сам вяжет стропы и просит расписку за каждый ящик. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Говорит быстро. О расстоянии судит по тому, сколько раз придётся остановиться с грузом. Обращается на вы даже в дружеском разговоре.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:carry",
+                  "male",
+                  "resident-pair"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-c4bd257fdb8ff40a",
+                "name": "Ян Лин",
+                "role": "следопыт",
+                "location": "Переправа",
+                "public_summary": "Когда-то заблудился со старой картой в руках. С тех пор проверяет тропы сам и наблюдает, какие следы остаются после дождя. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках. Выдерживает паузу перед любым обещанием.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:watch",
+                  "male",
+                  "resident-pair"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
                 "id": "starter-provisioner",
                 "name": "Мартен Рыжий",
                 "role": "Странствующий торговец припасами",
@@ -5714,7 +6426,13 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": 0
               },
+              "resident-c4bd257fdb8ff40a": {
+                "hero-slot-1": 0
+              },
               "starter-provisioner": {
+                "hero-slot-1": 0
+              },
+              "resident-3cf3f57641d92c5a": {
                 "hero-slot-1": 0
               }
             },
@@ -5722,7 +6440,13 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": "neutral"
               },
+              "resident-c4bd257fdb8ff40a": {
+                "hero-slot-1": "neutral"
+              },
               "starter-provisioner": {
+                "hero-slot-1": "neutral"
+              },
+              "resident-3cf3f57641d92c5a": {
                 "hero-slot-1": "neutral"
               }
             },
@@ -5734,14 +6458,52 @@
               "id": "npc-ff3e0e80b2f5-1",
               "name": "Евдокия Лисовая",
               "role": "охотница",
-              "location_id": "location-1-переправа",
-              "x": 32,
+              "location_id": "location-1",
+              "x": 16,
               "y": 7,
               "anchor_prop_id": "prop-161-table_long",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "idle",
+                "text": "Оглядывается по сторонам"
+              }
+            },
+            {
+              "id": "resident-3cf3f57641d92c5a",
+              "name": "Дан Фальк",
+              "role": "носильщик",
+              "location_id": "location-1",
+              "x": 46,
+              "y": 14,
+              "anchor_prop_id": "prop-68-rain_barrel",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "carry",
+                "text": "Поправляет поклажу"
+              }
+            },
+            {
+              "id": "resident-c4bd257fdb8ff40a",
+              "name": "Ян Лин",
+              "role": "следопыт",
+              "location_id": "location-1",
+              "x": 46,
+              "y": 15,
+              "anchor_prop_id": "prop-117-notice_board",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "watch",
+                "text": "Осматривает окрестности"
+              }
             }
           ],
           "loot_containers": {
@@ -5764,7 +6526,7 @@
             "donation_cp": 100,
             "prayer_dc": 12,
             "prayer_skill": "religion",
-            "location_id": "location-1-переправа",
+            "location_id": "location-1",
             "blessed": false,
             "available": true,
             "waits_minutes": 0,
@@ -5835,7 +6597,7 @@
             "weather_label": "Дождь",
             "weather_summary": "Дождь заливает глаза и смывает следы.",
             "biome": "plains",
-            "region_name": "Пепельные Долины",
+            "region_name": "Белые равнины",
             "indoors": false,
             "underground": false,
             "indicator": "Утро · Дождь",
@@ -5855,7 +6617,7 @@
               "weather_label": "Дождь",
               "weather_summary": "Дождь заливает глаза и смывает следы.",
               "biome": "plains",
-              "region_name": "Пепельные Долины",
+              "region_name": "Белые равнины",
               "indoors": false,
               "underground": false,
               "indicator": "Утро · Дождь",
@@ -5874,7 +6636,7 @@
               "weather_label": "Дождь",
               "weather_summary": "Дождь заливает глаза и смывает следы.",
               "biome": "plains",
-              "region_name": "Пепельные Долины",
+              "region_name": "Белые равнины",
               "indoors": false,
               "underground": false,
               "indicator": "Утро · Дождь",
@@ -5901,24 +6663,36 @@
               "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
+            },
+            "resident-c4bd257fdb8ff40a": {
+              "version": 2,
+              "profile": "rogue",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-3cf3f57641d92c5a": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
             }
           },
           "suggested_actions": [
-            {
-              "id": "letter:write",
-              "text": "Можно написать письмо: Хранители дороги — курьер возьмёт 110 мм"
-            },
             {
               "id": "npc:npc-ff3e0e80b2f5-1",
               "text": "Можно заговорить с кем-то из местных: Евдокия Лисовая (охотница)"
             },
             {
-              "id": "objective",
-              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
+              "id": "npc:resident-3cf3f57641d92c5a",
+              "text": "Можно заговорить с кем-то из местных: Дан Фальк (носильщик)"
             },
             {
-              "id": "exit",
-              "text": "Можно уйти из этого места через дверь"
+              "id": "npc:resident-c4bd257fdb8ff40a",
+              "text": "Можно заговорить с кем-то из местных: Ян Лин (следопыт)"
+            },
+            {
+              "id": "objective",
+              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
             }
           ]
         }
@@ -6026,7 +6800,7 @@
             "startingLocation": "Переправа",
             "openingSituation": "",
             "worldSummary": "Сказ о мосте — самостоятельный мир в необычной авторской эпохе, жанр: плутовская история про хитрость, долги и чужие тайны. Мост через реку сожгли",
-            "worldHistory": "Земли вокруг Переправа менялись задолго до появления героев. Мост через реку сожгли Теперь старые дороги, границы и забытые места снова определяют судьбы тех, кто здесь живёт.",
+            "worldHistory": "Земли вокруг Переправа менялись задолго до появления героев. Мост через реку сожгли Теперь старые дороги, границы и забытые места снова определяют судьбы тех, кто здесь живёт. Издавна здешний путь связывает «Керин» и «Зорово».",
             "generatedBy": "local-storyteller",
             "campaign_mode": "adventure",
             "arc": {
@@ -6042,7 +6816,7 @@
             },
             "arc_chain": true
           },
-          "worldMap": "<sha256:eaefb40756ed7d5b5b7371aebc272beace81b14d350449a0caf18c8fac53f562:4090>",
+          "worldMap": "<sha256:bd0b58662f676cb55195b6b2145cbda0c0de51fdeea0b9dfcd3912451796b937:4546>",
           "state_version": 9,
           "ruleset_id": "srd_5_2_1",
           "ruleset_version": "5.2.1",
@@ -6058,8 +6832,8 @@
           "ruleset_locked_at": "<time>",
           "engine_mode": "enforce",
           "players": [
-            "<sha256:64118ec7457d7b983622b00ff274387cb6196376f9a3d9f02d875269cbce1658:14099>",
-            "<sha256:75f7e1bf7d193e864f6398e44bfb6a4d659bd6313e08525d48ca911aef3831de:13996>"
+            "<sha256:ac0758849b0d6cfd4b6a3c42366d54446f02a1f420708a4f0b3335d0b77c469a:14100>",
+            "<sha256:62477e6b86677bae010d6926fd95fb45595d0db126bc1c610f02e9fb744d73d1:13997>"
           ],
           "merchants": [
             {
@@ -6185,11 +6959,11 @@
             "defenses": {},
             "positions": {
               "hero-slot-1": {
-                "x": 1,
+                "x": 46,
                 "y": 22
               },
               "hero-slot-2": {
-                "x": 0,
+                "x": 45,
                 "y": 22
               }
             },
@@ -6315,13 +7089,13 @@
           "scene": {
             "title": "Точка пересечения",
             "location": "Переправа",
-            "location_id": "location-1-переправа",
+            "location_id": "location-1",
             "mood": "Атмосфера полна тайн и обещает открытия",
             "objective": "Расспросить местных и понять, что здесь на самом деле случилось",
             "turn": 1,
-            "cells": "<sha256:329384172276c2d8a083b3250aab34854343aa7912ab891c11ac9ed6249af99f:199357>",
-            "map": "<sha256:5be6884731461e85be4d661a378d903eb9bc41ab2953d275ecec0353c194250a:94896>",
-            "map_hash": "5be6884731461e85be4d661a378d903eb9bc41ab2953d275ecec0353c194250a"
+            "cells": "<sha256:e8ffbbec5ca312abd21f90eae5460f2e001e782ec9a3181a9196a18c8c7e56e2:199357>",
+            "map": "<sha256:68acfc94b35cfe5a150d5f0df3f04931d1d8601478a4f3854688e656d221701f:95136>",
+            "map_hash": "68acfc94b35cfe5a150d5f0df3f04931d1d8601478a4f3854688e656d221701f"
           },
           "worldMemory": {
             "schema_version": 2,
@@ -6382,6 +7156,19 @@
                 "predicate": "opening_narration",
                 "object": "Подтверждённый пролог сцены «Точка пересечения»",
                 "summary": "Охотница Евдокия Лисовая молча кивает отряду: она заметила их задолго до того, как они её. Сюда судьба приводит героев: двух героев, которым игроки ещё дадут имена и прошлое. Каким будет первый шаг, решает отряд.",
+                "visibility": "party",
+                "source_event_ids": [],
+                "source_command_id": "campaign-bootstrap:TALE-8",
+                "supersedes_fact_id": "",
+                "status": "active",
+                "recorded_at_minutes": 0
+              },
+              {
+                "id": "fact:opening:a29a24b0fa534205250e8640",
+                "subject_id": "location:72bbee5fca9ac7e4c86f3499",
+                "predicate": "opening_narration",
+                "object": "Подтверждённый пролог сцены «Точка пересечения»",
+                "summary": "Отсюда расходятся два пути. На западе — «Керин», на востоке — «Зорово».",
                 "visibility": "party",
                 "source_event_ids": [],
                 "source_command_id": "campaign-bootstrap:TALE-8",
@@ -6460,6 +7247,40 @@
                 "dossier": []
               },
               {
+                "id": "resident-3cf3f57641d92c5a",
+                "name": "Дан Фальк",
+                "role": "носильщик",
+                "location": "Переправа",
+                "public_summary": "Начинал посыльным. После первого разбитого груза сам вяжет стропы и просит расписку за каждый ящик. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Говорит быстро. О расстоянии судит по тому, сколько раз придётся остановиться с грузом. Обращается на вы даже в дружеском разговоре.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:carry",
+                  "male",
+                  "resident-pair"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-c4bd257fdb8ff40a",
+                "name": "Ян Лин",
+                "role": "следопыт",
+                "location": "Переправа",
+                "public_summary": "Когда-то заблудился со старой картой в руках. С тех пор проверяет тропы сам и наблюдает, какие следы остаются после дождя. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках. Выдерживает паузу перед любым обещанием.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:watch",
+                  "male",
+                  "resident-pair"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
                 "id": "starter-provisioner",
                 "name": "Мартен Рыжий",
                 "role": "Странствующий торговец припасами",
@@ -6478,7 +7299,13 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": 0
               },
+              "resident-c4bd257fdb8ff40a": {
+                "hero-slot-1": 0
+              },
               "starter-provisioner": {
+                "hero-slot-1": 0
+              },
+              "resident-3cf3f57641d92c5a": {
                 "hero-slot-1": 0
               }
             },
@@ -6486,7 +7313,13 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": "neutral"
               },
+              "resident-c4bd257fdb8ff40a": {
+                "hero-slot-1": "neutral"
+              },
               "starter-provisioner": {
+                "hero-slot-1": "neutral"
+              },
+              "resident-3cf3f57641d92c5a": {
                 "hero-slot-1": "neutral"
               }
             },
@@ -6498,14 +7331,52 @@
               "id": "npc-ff3e0e80b2f5-1",
               "name": "Евдокия Лисовая",
               "role": "охотница",
-              "location_id": "location-1-переправа",
-              "x": 32,
+              "location_id": "location-1",
+              "x": 16,
               "y": 7,
               "anchor_prop_id": "prop-161-table_long",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "idle",
+                "text": "Оглядывается по сторонам"
+              }
+            },
+            {
+              "id": "resident-3cf3f57641d92c5a",
+              "name": "Дан Фальк",
+              "role": "носильщик",
+              "location_id": "location-1",
+              "x": 46,
+              "y": 14,
+              "anchor_prop_id": "prop-68-rain_barrel",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "carry",
+                "text": "Поправляет поклажу"
+              }
+            },
+            {
+              "id": "resident-c4bd257fdb8ff40a",
+              "name": "Ян Лин",
+              "role": "следопыт",
+              "location_id": "location-1",
+              "x": 46,
+              "y": 15,
+              "anchor_prop_id": "prop-117-notice_board",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "watch",
+                "text": "Осматривает окрестности"
+              }
             }
           ],
           "loot_containers": {
@@ -6528,7 +7399,7 @@
             "donation_cp": 100,
             "prayer_dc": 12,
             "prayer_skill": "religion",
-            "location_id": "location-1-переправа",
+            "location_id": "location-1",
             "blessed": false,
             "available": true,
             "waits_minutes": 0,
@@ -6599,7 +7470,7 @@
             "weather_label": "Дождь",
             "weather_summary": "Дождь заливает глаза и смывает следы.",
             "biome": "plains",
-            "region_name": "Пепельные Долины",
+            "region_name": "Белые равнины",
             "indoors": false,
             "underground": false,
             "indicator": "Утро · Дождь",
@@ -6619,7 +7490,7 @@
               "weather_label": "Дождь",
               "weather_summary": "Дождь заливает глаза и смывает следы.",
               "biome": "plains",
-              "region_name": "Пепельные Долины",
+              "region_name": "Белые равнины",
               "indoors": false,
               "underground": false,
               "indicator": "Утро · Дождь",
@@ -6638,7 +7509,7 @@
               "weather_label": "Дождь",
               "weather_summary": "Дождь заливает глаза и смывает следы.",
               "biome": "plains",
-              "region_name": "Пепельные Долины",
+              "region_name": "Белые равнины",
               "indoors": false,
               "underground": false,
               "indicator": "Утро · Дождь",
@@ -6665,24 +7536,36 @@
               "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
+            },
+            "resident-c4bd257fdb8ff40a": {
+              "version": 2,
+              "profile": "rogue",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-3cf3f57641d92c5a": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
             }
           },
           "suggested_actions": [
-            {
-              "id": "letter:write",
-              "text": "Можно написать письмо: Хранители дороги — курьер возьмёт 110 мм"
-            },
             {
               "id": "npc:npc-ff3e0e80b2f5-1",
               "text": "Можно заговорить с кем-то из местных: Евдокия Лисовая (охотница)"
             },
             {
-              "id": "objective",
-              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
+              "id": "npc:resident-3cf3f57641d92c5a",
+              "text": "Можно заговорить с кем-то из местных: Дан Фальк (носильщик)"
             },
             {
-              "id": "exit",
-              "text": "Можно уйти из этого места через дверь"
+              "id": "npc:resident-c4bd257fdb8ff40a",
+              "text": "Можно заговорить с кем-то из местных: Ян Лин (следопыт)"
+            },
+            {
+              "id": "objective",
+              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
             }
           ]
         }
@@ -6723,14 +7606,15 @@
           "paused_at": "<time>",
           "concluded_at": "<time>",
           "archived_at": null,
-          "epilogue": "История «Сказ о мосте» завершена. Последняя цель: Расспросить местных и понять, что здесь на самом деле случилось. Финальная глава развернулась в месте «Переправа». Подтверждённые последствия: Мост через реку сожгли; Переправа. Атмосфера полна тайн и обещает открытия; Охотница Евдокия Лисовая молча кивает отряду: она заметила их задолго до того, как они её. Сюда судьба приводит героев: двух героев, которым игроки ещё дадут имена и прошлое. Каким будет первый шаг, решает отряд. Путь пролёг через: Переправа, Переправа. В летописи мира остаются: Место героя 1, Место героя 2.",
+          "epilogue": "История «Сказ о мосте» завершена. Последняя цель: Расспросить местных и понять, что здесь на самом деле случилось. Финальная глава развернулась в месте «Переправа». Подтверждённые последствия: Мост через реку сожгли; Переправа. Атмосфера полна тайн и обещает открытия; Охотница Евдокия Лисовая молча кивает отряду: она заметила их задолго до того, как они её. Сюда судьба приводит героев: двух героев, которым игроки ещё дадут имена и прошлое. Каким будет первый шаг, решает отряд; Отсюда расходятся два пути. На западе — «Керин», на востоке — «Зорово». Путь пролёг через: Переправа, Переправа. В летописи мира остаются: Место героя 1, Место героя 2.",
           "epilogue_fact_keys": [
             "hero:hero-slot-1",
             "hero:hero-slot-2",
             "world_fact:fact:opening:e212926bf13ed8e111ebd253",
             "world_fact:fact:opening:d0cbc5a88ccff52e17ff6136",
             "world_fact:fact:opening:526cd0d2bcf03316f6b7593c",
-            "location:location-1-переправа",
+            "world_fact:fact:opening:a29a24b0fa534205250e8640",
+            "location:location-1",
             "location:location:72bbee5fca9ac7e4c86f3499"
           ],
           "changed_by": "<uuid>"
@@ -6768,7 +7652,7 @@
             "startingLocation": "Переправа",
             "openingSituation": "",
             "worldSummary": "Сказ о мосте — самостоятельный мир в необычной авторской эпохе, жанр: плутовская история про хитрость, долги и чужие тайны. Мост через реку сожгли",
-            "worldHistory": "Земли вокруг Переправа менялись задолго до появления героев. Мост через реку сожгли Теперь старые дороги, границы и забытые места снова определяют судьбы тех, кто здесь живёт.",
+            "worldHistory": "Земли вокруг Переправа менялись задолго до появления героев. Мост через реку сожгли Теперь старые дороги, границы и забытые места снова определяют судьбы тех, кто здесь живёт. Издавна здешний путь связывает «Керин» и «Зорово».",
             "generatedBy": "local-storyteller",
             "campaign_mode": "adventure",
             "arc": {
@@ -6784,7 +7668,7 @@
             },
             "arc_chain": true
           },
-          "worldMap": "<sha256:eaefb40756ed7d5b5b7371aebc272beace81b14d350449a0caf18c8fac53f562:4090>",
+          "worldMap": "<sha256:bd0b58662f676cb55195b6b2145cbda0c0de51fdeea0b9dfcd3912451796b937:4546>",
           "state_version": 11,
           "ruleset_id": "srd_5_2_1",
           "ruleset_version": "5.2.1",
@@ -6800,8 +7684,8 @@
           "ruleset_locked_at": "<time>",
           "engine_mode": "enforce",
           "players": [
-            "<sha256:64118ec7457d7b983622b00ff274387cb6196376f9a3d9f02d875269cbce1658:14099>",
-            "<sha256:75f7e1bf7d193e864f6398e44bfb6a4d659bd6313e08525d48ca911aef3831de:13996>"
+            "<sha256:ac0758849b0d6cfd4b6a3c42366d54446f02a1f420708a4f0b3335d0b77c469a:14100>",
+            "<sha256:62477e6b86677bae010d6926fd95fb45595d0db126bc1c610f02e9fb744d73d1:13997>"
           ],
           "merchants": [
             {
@@ -6927,11 +7811,11 @@
             "defenses": {},
             "positions": {
               "hero-slot-1": {
-                "x": 1,
+                "x": 46,
                 "y": 22
               },
               "hero-slot-2": {
-                "x": 0,
+                "x": 45,
                 "y": 22
               }
             },
@@ -6957,14 +7841,15 @@
               "paused_at": "<time>",
               "concluded_at": "<time>",
               "archived_at": null,
-              "epilogue": "История «Сказ о мосте» завершена. Последняя цель: Расспросить местных и понять, что здесь на самом деле случилось. Финальная глава развернулась в месте «Переправа». Подтверждённые последствия: Мост через реку сожгли; Переправа. Атмосфера полна тайн и обещает открытия; Охотница Евдокия Лисовая молча кивает отряду: она заметила их задолго до того, как они её. Сюда судьба приводит героев: двух героев, которым игроки ещё дадут имена и прошлое. Каким будет первый шаг, решает отряд. Путь пролёг через: Переправа, Переправа. В летописи мира остаются: Место героя 1, Место героя 2.",
+              "epilogue": "История «Сказ о мосте» завершена. Последняя цель: Расспросить местных и понять, что здесь на самом деле случилось. Финальная глава развернулась в месте «Переправа». Подтверждённые последствия: Мост через реку сожгли; Переправа. Атмосфера полна тайн и обещает открытия; Охотница Евдокия Лисовая молча кивает отряду: она заметила их задолго до того, как они её. Сюда судьба приводит героев: двух героев, которым игроки ещё дадут имена и прошлое. Каким будет первый шаг, решает отряд; Отсюда расходятся два пути. На западе — «Керин», на востоке — «Зорово». Путь пролёг через: Переправа, Переправа. В летописи мира остаются: Место героя 1, Место героя 2.",
               "epilogue_fact_keys": [
                 "hero:hero-slot-1",
                 "hero:hero-slot-2",
                 "world_fact:fact:opening:e212926bf13ed8e111ebd253",
                 "world_fact:fact:opening:d0cbc5a88ccff52e17ff6136",
                 "world_fact:fact:opening:526cd0d2bcf03316f6b7593c",
-                "location:location-1-переправа",
+                "world_fact:fact:opening:a29a24b0fa534205250e8640",
+                "location:location-1",
                 "location:location:72bbee5fca9ac7e4c86f3499"
               ],
               "changed_by": "<uuid>"
@@ -7065,148 +7950,15 @@
           "scene": {
             "title": "Точка пересечения",
             "location": "Переправа",
-            "location_id": "location-1-переправа",
+            "location_id": "location-1",
             "mood": "Атмосфера полна тайн и обещает открытия",
             "objective": "Расспросить местных и понять, что здесь на самом деле случилось",
             "turn": 1,
-            "cells": "<sha256:329384172276c2d8a083b3250aab34854343aa7912ab891c11ac9ed6249af99f:199357>",
-            "map": "<sha256:5be6884731461e85be4d661a378d903eb9bc41ab2953d275ecec0353c194250a:94896>",
-            "map_hash": "5be6884731461e85be4d661a378d903eb9bc41ab2953d275ecec0353c194250a"
+            "cells": "<sha256:e8ffbbec5ca312abd21f90eae5460f2e001e782ec9a3181a9196a18c8c7e56e2:199357>",
+            "map": "<sha256:68acfc94b35cfe5a150d5f0df3f04931d1d8601478a4f3854688e656d221701f:95136>",
+            "map_hash": "68acfc94b35cfe5a150d5f0df3f04931d1d8601478a4f3854688e656d221701f"
           },
-          "worldMemory": {
-            "schema_version": 2,
-            "entities": [
-              {
-                "id": "location:72bbee5fca9ac7e4c86f3499",
-                "kind": "location",
-                "name": "Переправа",
-                "summary": "Атмосфера полна тайн и обещает открытия",
-                "aliases": [],
-                "visibility": "party",
-                "tags": [
-                  "visited"
-                ]
-              },
-              {
-                "id": "faction-ff3e0e80b2f5",
-                "kind": "faction",
-                "name": "Хранители дороги",
-                "summary": "Небольшое объединение проводников и дозорных, защищающее пути между поселениями.",
-                "aliases": [],
-                "visibility": "party",
-                "tags": [
-                  "starter-faction"
-                ]
-              }
-            ],
-            "facts": [
-              {
-                "id": "fact:opening:e212926bf13ed8e111ebd253",
-                "subject_id": "location:72bbee5fca9ac7e4c86f3499",
-                "predicate": "opening_narration",
-                "object": "Подтверждённый пролог сцены «Точка пересечения»",
-                "summary": "Мост через реку сожгли.",
-                "visibility": "party",
-                "source_event_ids": [],
-                "source_command_id": "campaign-bootstrap:TALE-8",
-                "supersedes_fact_id": "",
-                "status": "active",
-                "recorded_at_minutes": 0
-              },
-              {
-                "id": "fact:opening:d0cbc5a88ccff52e17ff6136",
-                "subject_id": "location:72bbee5fca9ac7e4c86f3499",
-                "predicate": "opening_narration",
-                "object": "Подтверждённый пролог сцены «Точка пересечения»",
-                "summary": "Переправа. Атмосфера полна тайн и обещает открытия.",
-                "visibility": "party",
-                "source_event_ids": [],
-                "source_command_id": "campaign-bootstrap:TALE-8",
-                "supersedes_fact_id": "",
-                "status": "active",
-                "recorded_at_minutes": 0
-              },
-              {
-                "id": "fact:opening:526cd0d2bcf03316f6b7593c",
-                "subject_id": "location:72bbee5fca9ac7e4c86f3499",
-                "predicate": "opening_narration",
-                "object": "Подтверждённый пролог сцены «Точка пересечения»",
-                "summary": "Охотница Евдокия Лисовая молча кивает отряду: она заметила их задолго до того, как они её. Сюда судьба приводит героев: двух героев, которым игроки ещё дадут имена и прошлое. Каким будет первый шаг, решает отряд.",
-                "visibility": "party",
-                "source_event_ids": [],
-                "source_command_id": "campaign-bootstrap:TALE-8",
-                "supersedes_fact_id": "",
-                "status": "active",
-                "recorded_at_minutes": 0
-              }
-            ],
-            "relationships": [],
-            "quests": [
-              {
-                "id": "quest:chapter:1",
-                "title": "Расспросить местных и понять, что здесь на самом деле случилось",
-                "summary": "Мост через реку сожгли",
-                "status": "active",
-                "visibility": "party",
-                "entity_ids": [
-                  "location:72bbee5fca9ac7e4c86f3499"
-                ],
-                "objectives": [
-                  "Расспросить местных и понять, что здесь на самом деле случилось"
-                ],
-                "clock": {
-                  "current": 0,
-                  "max": 2,
-                  "label": "Цель сцены",
-                  "triggered": false
-                },
-                "recorded_at_minutes": 0
-              },
-              {
-                "id": "quest-ff3e0e80b2f5",
-                "title": "Расспросить местных и понять, что здесь на самом деле случилось",
-                "summary": "Мост через реку сожгли",
-                "status": "active",
-                "visibility": "party",
-                "entity_ids": [
-                  "faction-ff3e0e80b2f5"
-                ],
-                "objectives": [
-                  "Расспросить местных и понять, что здесь на самом деле случилось"
-                ],
-                "clock": {
-                  "current": 0,
-                  "max": 4,
-                  "label": "Прогресс расследования",
-                  "triggered": false
-                },
-                "recorded_at_minutes": 0
-              }
-            ],
-            "threads": [],
-            "epistemic_claims": [],
-            "summaries": [
-              {
-                "id": "campaign-summary:a8ed10f2e60e696c3fe39c0b",
-                "kind": "session",
-                "title": "Сказ о мосте",
-                "summary": "История «Сказ о мосте» завершена. Последняя цель: Расспросить местных и понять, что здесь на самом деле случилось. Финальная глава развернулась в месте «Переправа». Подтверждённые последствия: Мост через реку сожгли; Переправа. Атмосфера полна тайн и обещает открытия; Охотница Евдокия Лисовая молча кивает отряду: она заметила их задолго до того, как они её. Сюда судьба приводит героев: двух героев, которым игроки ещё дадут имена и прошлое. Каким будет первый шаг, решает отряд. Путь пролёг через: Переправа, Переправа. В летописи мира остаются: Место героя 1, Место героя 2.",
-                "visibility": "party",
-                "entity_ids": [],
-                "thread_ids": [],
-                "source_event_ids": [
-                  "campaign-lifecycle:a8ed10f2e60e696c3fe39c0b"
-                ],
-                "source_command_id": "campaign-lifecycle:complete-paused",
-                "recorded_at_minutes": 0
-              }
-            ],
-            "knowledge": {
-              "hero-slot-1": []
-            },
-            "knowledge_revealed": [],
-            "knowledge_ledger": []
-          },
+          "worldMemory": "<sha256:5b27d13d8b7a2860d3c7cc6a4a5eb063a4ba43e37243aa1c3c0a20e18b11705c:4149>",
           "social": {
             "schema_version": 4,
             "npcs": [
@@ -7220,6 +7972,40 @@
                 "available": true,
                 "tags": [
                   "faction:faction-ff3e0e80b2f5"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-3cf3f57641d92c5a",
+                "name": "Дан Фальк",
+                "role": "носильщик",
+                "location": "Переправа",
+                "public_summary": "Начинал посыльным. После первого разбитого груза сам вяжет стропы и просит расписку за каждый ящик. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Говорит быстро. О расстоянии судит по тому, сколько раз придётся остановиться с грузом. Обращается на вы даже в дружеском разговоре.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:carry",
+                  "male",
+                  "resident-pair"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-c4bd257fdb8ff40a",
+                "name": "Ян Лин",
+                "role": "следопыт",
+                "location": "Переправа",
+                "public_summary": "Когда-то заблудился со старой картой в руках. С тех пор проверяет тропы сам и наблюдает, какие следы остаются после дождя. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках. Выдерживает паузу перед любым обещанием.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:watch",
+                  "male",
+                  "resident-pair"
                 ],
                 "inventory": [],
                 "dossier": []
@@ -7243,7 +8029,13 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": 0
               },
+              "resident-c4bd257fdb8ff40a": {
+                "hero-slot-1": 0
+              },
               "starter-provisioner": {
+                "hero-slot-1": 0
+              },
+              "resident-3cf3f57641d92c5a": {
                 "hero-slot-1": 0
               }
             },
@@ -7251,7 +8043,13 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": "neutral"
               },
+              "resident-c4bd257fdb8ff40a": {
+                "hero-slot-1": "neutral"
+              },
               "starter-provisioner": {
+                "hero-slot-1": "neutral"
+              },
+              "resident-3cf3f57641d92c5a": {
                 "hero-slot-1": "neutral"
               }
             },
@@ -7263,14 +8061,52 @@
               "id": "npc-ff3e0e80b2f5-1",
               "name": "Евдокия Лисовая",
               "role": "охотница",
-              "location_id": "location-1-переправа",
-              "x": 32,
+              "location_id": "location-1",
+              "x": 16,
               "y": 7,
               "anchor_prop_id": "prop-161-table_long",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "idle",
+                "text": "Оглядывается по сторонам"
+              }
+            },
+            {
+              "id": "resident-3cf3f57641d92c5a",
+              "name": "Дан Фальк",
+              "role": "носильщик",
+              "location_id": "location-1",
+              "x": 46,
+              "y": 14,
+              "anchor_prop_id": "prop-68-rain_barrel",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "carry",
+                "text": "Поправляет поклажу"
+              }
+            },
+            {
+              "id": "resident-c4bd257fdb8ff40a",
+              "name": "Ян Лин",
+              "role": "следопыт",
+              "location_id": "location-1",
+              "x": 46,
+              "y": 15,
+              "anchor_prop_id": "prop-117-notice_board",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "watch",
+                "text": "Осматривает окрестности"
+              }
             }
           ],
           "loot_containers": {
@@ -7293,7 +8129,7 @@
             "donation_cp": 100,
             "prayer_dc": 12,
             "prayer_skill": "religion",
-            "location_id": "location-1-переправа",
+            "location_id": "location-1",
             "blessed": false,
             "available": true,
             "waits_minutes": 0,
@@ -7364,7 +8200,7 @@
             "weather_label": "Дождь",
             "weather_summary": "Дождь заливает глаза и смывает следы.",
             "biome": "plains",
-            "region_name": "Пепельные Долины",
+            "region_name": "Белые равнины",
             "indoors": false,
             "underground": false,
             "indicator": "Утро · Дождь",
@@ -7384,7 +8220,7 @@
               "weather_label": "Дождь",
               "weather_summary": "Дождь заливает глаза и смывает следы.",
               "biome": "plains",
-              "region_name": "Пепельные Долины",
+              "region_name": "Белые равнины",
               "indoors": false,
               "underground": false,
               "indicator": "Утро · Дождь",
@@ -7403,7 +8239,7 @@
               "weather_label": "Дождь",
               "weather_summary": "Дождь заливает глаза и смывает следы.",
               "biome": "plains",
-              "region_name": "Пепельные Долины",
+              "region_name": "Белые равнины",
               "indoors": false,
               "underground": false,
               "indicator": "Утро · Дождь",
@@ -7430,24 +8266,36 @@
               "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
+            },
+            "resident-c4bd257fdb8ff40a": {
+              "version": 2,
+              "profile": "rogue",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-3cf3f57641d92c5a": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
             }
           },
           "suggested_actions": [
-            {
-              "id": "letter:write",
-              "text": "Можно написать письмо: Хранители дороги — курьер возьмёт 110 мм"
-            },
             {
               "id": "npc:npc-ff3e0e80b2f5-1",
               "text": "Можно заговорить с кем-то из местных: Евдокия Лисовая (охотница)"
             },
             {
-              "id": "objective",
-              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
+              "id": "npc:resident-3cf3f57641d92c5a",
+              "text": "Можно заговорить с кем-то из местных: Дан Фальк (носильщик)"
             },
             {
-              "id": "exit",
-              "text": "Можно уйти из этого места через дверь"
+              "id": "npc:resident-c4bd257fdb8ff40a",
+              "text": "Можно заговорить с кем-то из местных: Ян Лин (следопыт)"
+            },
+            {
+              "id": "objective",
+              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
             }
           ]
         }
@@ -7749,7 +8597,7 @@
             "startingLocation": "Переправа",
             "openingSituation": "",
             "worldSummary": "Сказ о мосте — самостоятельный мир в необычной авторской эпохе, жанр: плутовская история про хитрость, долги и чужие тайны. Мост через реку сожгли",
-            "worldHistory": "Земли вокруг Переправа менялись задолго до появления героев. Мост через реку сожгли Теперь старые дороги, границы и забытые места снова определяют судьбы тех, кто здесь живёт.",
+            "worldHistory": "Земли вокруг Переправа менялись задолго до появления героев. Мост через реку сожгли Теперь старые дороги, границы и забытые места снова определяют судьбы тех, кто здесь живёт. Издавна здешний путь связывает «Керин» и «Зорово».",
             "generatedBy": "local-storyteller",
             "campaign_mode": "adventure",
             "arc": {
@@ -7765,7 +8613,7 @@
             },
             "arc_chain": true
           },
-          "worldMap": "<sha256:eaefb40756ed7d5b5b7371aebc272beace81b14d350449a0caf18c8fac53f562:4090>",
+          "worldMap": "<sha256:bd0b58662f676cb55195b6b2145cbda0c0de51fdeea0b9dfcd3912451796b937:4546>",
           "state_version": 13,
           "ruleset_id": "srd_5_2_1",
           "ruleset_version": "5.2.1",
@@ -7781,8 +8629,8 @@
           "ruleset_locked_at": "<time>",
           "engine_mode": "enforce",
           "players": [
-            "<sha256:64118ec7457d7b983622b00ff274387cb6196376f9a3d9f02d875269cbce1658:14099>",
-            "<sha256:75f7e1bf7d193e864f6398e44bfb6a4d659bd6313e08525d48ca911aef3831de:13996>"
+            "<sha256:ac0758849b0d6cfd4b6a3c42366d54446f02a1f420708a4f0b3335d0b77c469a:14100>",
+            "<sha256:62477e6b86677bae010d6926fd95fb45595d0db126bc1c610f02e9fb744d73d1:13997>"
           ],
           "merchants": [
             {
@@ -7908,11 +8756,11 @@
             "defenses": {},
             "positions": {
               "hero-slot-1": {
-                "x": 1,
+                "x": 46,
                 "y": 22
               },
               "hero-slot-2": {
-                "x": 0,
+                "x": 45,
                 "y": 22
               }
             },
@@ -7938,14 +8786,15 @@
               "paused_at": "<time>",
               "concluded_at": "<time>",
               "archived_at": null,
-              "epilogue": "История «Сказ о мосте» завершена. Последняя цель: Расспросить местных и понять, что здесь на самом деле случилось. Финальная глава развернулась в месте «Переправа». Подтверждённые последствия: Мост через реку сожгли; Переправа. Атмосфера полна тайн и обещает открытия; Охотница Евдокия Лисовая молча кивает отряду: она заметила их задолго до того, как они её. Сюда судьба приводит героев: двух героев, которым игроки ещё дадут имена и прошлое. Каким будет первый шаг, решает отряд. Путь пролёг через: Переправа, Переправа. В летописи мира остаются: Место героя 1, Место героя 2.",
+              "epilogue": "История «Сказ о мосте» завершена. Последняя цель: Расспросить местных и понять, что здесь на самом деле случилось. Финальная глава развернулась в месте «Переправа». Подтверждённые последствия: Мост через реку сожгли; Переправа. Атмосфера полна тайн и обещает открытия; Охотница Евдокия Лисовая молча кивает отряду: она заметила их задолго до того, как они её. Сюда судьба приводит героев: двух героев, которым игроки ещё дадут имена и прошлое. Каким будет первый шаг, решает отряд; Отсюда расходятся два пути. На западе — «Керин», на востоке — «Зорово». Путь пролёг через: Переправа, Переправа. В летописи мира остаются: Место героя 1, Место героя 2.",
               "epilogue_fact_keys": [
                 "hero:hero-slot-1",
                 "hero:hero-slot-2",
                 "world_fact:fact:opening:e212926bf13ed8e111ebd253",
                 "world_fact:fact:opening:d0cbc5a88ccff52e17ff6136",
                 "world_fact:fact:opening:526cd0d2bcf03316f6b7593c",
-                "location:location-1-переправа",
+                "world_fact:fact:opening:a29a24b0fa534205250e8640",
+                "location:location-1",
                 "location:location:72bbee5fca9ac7e4c86f3499"
               ],
               "changed_by": "<uuid>"
@@ -8047,148 +8896,15 @@
           "scene": {
             "title": "Точка пересечения",
             "location": "Переправа",
-            "location_id": "location-1-переправа",
+            "location_id": "location-1",
             "mood": "Атмосфера полна тайн и обещает открытия",
             "objective": "Расспросить местных и понять, что здесь на самом деле случилось",
             "turn": 1,
-            "cells": "<sha256:329384172276c2d8a083b3250aab34854343aa7912ab891c11ac9ed6249af99f:199357>",
-            "map": "<sha256:5be6884731461e85be4d661a378d903eb9bc41ab2953d275ecec0353c194250a:94896>",
-            "map_hash": "5be6884731461e85be4d661a378d903eb9bc41ab2953d275ecec0353c194250a"
+            "cells": "<sha256:e8ffbbec5ca312abd21f90eae5460f2e001e782ec9a3181a9196a18c8c7e56e2:199357>",
+            "map": "<sha256:68acfc94b35cfe5a150d5f0df3f04931d1d8601478a4f3854688e656d221701f:95136>",
+            "map_hash": "68acfc94b35cfe5a150d5f0df3f04931d1d8601478a4f3854688e656d221701f"
           },
-          "worldMemory": {
-            "schema_version": 2,
-            "entities": [
-              {
-                "id": "location:72bbee5fca9ac7e4c86f3499",
-                "kind": "location",
-                "name": "Переправа",
-                "summary": "Атмосфера полна тайн и обещает открытия",
-                "aliases": [],
-                "visibility": "party",
-                "tags": [
-                  "visited"
-                ]
-              },
-              {
-                "id": "faction-ff3e0e80b2f5",
-                "kind": "faction",
-                "name": "Хранители дороги",
-                "summary": "Небольшое объединение проводников и дозорных, защищающее пути между поселениями.",
-                "aliases": [],
-                "visibility": "party",
-                "tags": [
-                  "starter-faction"
-                ]
-              }
-            ],
-            "facts": [
-              {
-                "id": "fact:opening:e212926bf13ed8e111ebd253",
-                "subject_id": "location:72bbee5fca9ac7e4c86f3499",
-                "predicate": "opening_narration",
-                "object": "Подтверждённый пролог сцены «Точка пересечения»",
-                "summary": "Мост через реку сожгли.",
-                "visibility": "party",
-                "source_event_ids": [],
-                "source_command_id": "campaign-bootstrap:TALE-8",
-                "supersedes_fact_id": "",
-                "status": "active",
-                "recorded_at_minutes": 0
-              },
-              {
-                "id": "fact:opening:d0cbc5a88ccff52e17ff6136",
-                "subject_id": "location:72bbee5fca9ac7e4c86f3499",
-                "predicate": "opening_narration",
-                "object": "Подтверждённый пролог сцены «Точка пересечения»",
-                "summary": "Переправа. Атмосфера полна тайн и обещает открытия.",
-                "visibility": "party",
-                "source_event_ids": [],
-                "source_command_id": "campaign-bootstrap:TALE-8",
-                "supersedes_fact_id": "",
-                "status": "active",
-                "recorded_at_minutes": 0
-              },
-              {
-                "id": "fact:opening:526cd0d2bcf03316f6b7593c",
-                "subject_id": "location:72bbee5fca9ac7e4c86f3499",
-                "predicate": "opening_narration",
-                "object": "Подтверждённый пролог сцены «Точка пересечения»",
-                "summary": "Охотница Евдокия Лисовая молча кивает отряду: она заметила их задолго до того, как они её. Сюда судьба приводит героев: двух героев, которым игроки ещё дадут имена и прошлое. Каким будет первый шаг, решает отряд.",
-                "visibility": "party",
-                "source_event_ids": [],
-                "source_command_id": "campaign-bootstrap:TALE-8",
-                "supersedes_fact_id": "",
-                "status": "active",
-                "recorded_at_minutes": 0
-              }
-            ],
-            "relationships": [],
-            "quests": [
-              {
-                "id": "quest:chapter:1",
-                "title": "Расспросить местных и понять, что здесь на самом деле случилось",
-                "summary": "Мост через реку сожгли",
-                "status": "active",
-                "visibility": "party",
-                "entity_ids": [
-                  "location:72bbee5fca9ac7e4c86f3499"
-                ],
-                "objectives": [
-                  "Расспросить местных и понять, что здесь на самом деле случилось"
-                ],
-                "clock": {
-                  "current": 0,
-                  "max": 2,
-                  "label": "Цель сцены",
-                  "triggered": false
-                },
-                "recorded_at_minutes": 0
-              },
-              {
-                "id": "quest-ff3e0e80b2f5",
-                "title": "Расспросить местных и понять, что здесь на самом деле случилось",
-                "summary": "Мост через реку сожгли",
-                "status": "active",
-                "visibility": "party",
-                "entity_ids": [
-                  "faction-ff3e0e80b2f5"
-                ],
-                "objectives": [
-                  "Расспросить местных и понять, что здесь на самом деле случилось"
-                ],
-                "clock": {
-                  "current": 0,
-                  "max": 4,
-                  "label": "Прогресс расследования",
-                  "triggered": false
-                },
-                "recorded_at_minutes": 0
-              }
-            ],
-            "threads": [],
-            "epistemic_claims": [],
-            "summaries": [
-              {
-                "id": "campaign-summary:a8ed10f2e60e696c3fe39c0b",
-                "kind": "session",
-                "title": "Сказ о мосте",
-                "summary": "История «Сказ о мосте» завершена. Последняя цель: Расспросить местных и понять, что здесь на самом деле случилось. Финальная глава развернулась в месте «Переправа». Подтверждённые последствия: Мост через реку сожгли; Переправа. Атмосфера полна тайн и обещает открытия; Охотница Евдокия Лисовая молча кивает отряду: она заметила их задолго до того, как они её. Сюда судьба приводит героев: двух героев, которым игроки ещё дадут имена и прошлое. Каким будет первый шаг, решает отряд. Путь пролёг через: Переправа, Переправа. В летописи мира остаются: Место героя 1, Место героя 2.",
-                "visibility": "party",
-                "entity_ids": [],
-                "thread_ids": [],
-                "source_event_ids": [
-                  "campaign-lifecycle:a8ed10f2e60e696c3fe39c0b"
-                ],
-                "source_command_id": "campaign-lifecycle:complete-paused",
-                "recorded_at_minutes": 0
-              }
-            ],
-            "knowledge": {
-              "hero-slot-1": []
-            },
-            "knowledge_revealed": [],
-            "knowledge_ledger": []
-          },
+          "worldMemory": "<sha256:5b27d13d8b7a2860d3c7cc6a4a5eb063a4ba43e37243aa1c3c0a20e18b11705c:4149>",
           "social": {
             "schema_version": 4,
             "npcs": [
@@ -8202,6 +8918,40 @@
                 "available": true,
                 "tags": [
                   "faction:faction-ff3e0e80b2f5"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-3cf3f57641d92c5a",
+                "name": "Дан Фальк",
+                "role": "носильщик",
+                "location": "Переправа",
+                "public_summary": "Начинал посыльным. После первого разбитого груза сам вяжет стропы и просит расписку за каждый ящик. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Говорит быстро. О расстоянии судит по тому, сколько раз придётся остановиться с грузом. Обращается на вы даже в дружеском разговоре.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:carry",
+                  "male",
+                  "resident-pair"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-c4bd257fdb8ff40a",
+                "name": "Ян Лин",
+                "role": "следопыт",
+                "location": "Переправа",
+                "public_summary": "Когда-то заблудился со старой картой в руках. С тех пор проверяет тропы сам и наблюдает, какие следы остаются после дождя. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках. Выдерживает паузу перед любым обещанием.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:watch",
+                  "male",
+                  "resident-pair"
                 ],
                 "inventory": [],
                 "dossier": []
@@ -8225,7 +8975,13 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": 0
               },
+              "resident-c4bd257fdb8ff40a": {
+                "hero-slot-1": 0
+              },
               "starter-provisioner": {
+                "hero-slot-1": 0
+              },
+              "resident-3cf3f57641d92c5a": {
                 "hero-slot-1": 0
               }
             },
@@ -8233,7 +8989,13 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": "neutral"
               },
+              "resident-c4bd257fdb8ff40a": {
+                "hero-slot-1": "neutral"
+              },
               "starter-provisioner": {
+                "hero-slot-1": "neutral"
+              },
+              "resident-3cf3f57641d92c5a": {
                 "hero-slot-1": "neutral"
               }
             },
@@ -8245,14 +9007,52 @@
               "id": "npc-ff3e0e80b2f5-1",
               "name": "Евдокия Лисовая",
               "role": "охотница",
-              "location_id": "location-1-переправа",
-              "x": 32,
+              "location_id": "location-1",
+              "x": 16,
               "y": 7,
               "anchor_prop_id": "prop-161-table_long",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "idle",
+                "text": "Оглядывается по сторонам"
+              }
+            },
+            {
+              "id": "resident-3cf3f57641d92c5a",
+              "name": "Дан Фальк",
+              "role": "носильщик",
+              "location_id": "location-1",
+              "x": 46,
+              "y": 14,
+              "anchor_prop_id": "prop-68-rain_barrel",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "carry",
+                "text": "Поправляет поклажу"
+              }
+            },
+            {
+              "id": "resident-c4bd257fdb8ff40a",
+              "name": "Ян Лин",
+              "role": "следопыт",
+              "location_id": "location-1",
+              "x": 46,
+              "y": 15,
+              "anchor_prop_id": "prop-117-notice_board",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "watch",
+                "text": "Осматривает окрестности"
+              }
             }
           ],
           "loot_containers": {
@@ -8275,7 +9075,7 @@
             "donation_cp": 100,
             "prayer_dc": 12,
             "prayer_skill": "religion",
-            "location_id": "location-1-переправа",
+            "location_id": "location-1",
             "blessed": false,
             "available": true,
             "waits_minutes": 0,
@@ -8346,7 +9146,7 @@
             "weather_label": "Дождь",
             "weather_summary": "Дождь заливает глаза и смывает следы.",
             "biome": "plains",
-            "region_name": "Пепельные Долины",
+            "region_name": "Белые равнины",
             "indoors": false,
             "underground": false,
             "indicator": "Утро · Дождь",
@@ -8366,7 +9166,7 @@
               "weather_label": "Дождь",
               "weather_summary": "Дождь заливает глаза и смывает следы.",
               "biome": "plains",
-              "region_name": "Пепельные Долины",
+              "region_name": "Белые равнины",
               "indoors": false,
               "underground": false,
               "indicator": "Утро · Дождь",
@@ -8385,7 +9185,7 @@
               "weather_label": "Дождь",
               "weather_summary": "Дождь заливает глаза и смывает следы.",
               "biome": "plains",
-              "region_name": "Пепельные Долины",
+              "region_name": "Белые равнины",
               "indoors": false,
               "underground": false,
               "indicator": "Утро · Дождь",
@@ -8412,24 +9212,36 @@
               "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
+            },
+            "resident-c4bd257fdb8ff40a": {
+              "version": 2,
+              "profile": "rogue",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-3cf3f57641d92c5a": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
             }
           },
           "suggested_actions": [
-            {
-              "id": "letter:write",
-              "text": "Можно написать письмо: Хранители дороги — курьер возьмёт 110 мм"
-            },
             {
               "id": "npc:npc-ff3e0e80b2f5-1",
               "text": "Можно заговорить с кем-то из местных: Евдокия Лисовая (охотница)"
             },
             {
-              "id": "objective",
-              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
+              "id": "npc:resident-3cf3f57641d92c5a",
+              "text": "Можно заговорить с кем-то из местных: Дан Фальк (носильщик)"
             },
             {
-              "id": "exit",
-              "text": "Можно уйти из этого места через дверь"
+              "id": "npc:resident-c4bd257fdb8ff40a",
+              "text": "Можно заговорить с кем-то из местных: Ян Лин (следопыт)"
+            },
+            {
+              "id": "objective",
+              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
             }
           ]
         }
@@ -8484,14 +9296,15 @@
           "paused_at": "<time>",
           "concluded_at": "<time>",
           "archived_at": "<time>",
-          "epilogue": "История «Сказ о мосте» завершена. Последняя цель: Расспросить местных и понять, что здесь на самом деле случилось. Финальная глава развернулась в месте «Переправа». Подтверждённые последствия: Мост через реку сожгли; Переправа. Атмосфера полна тайн и обещает открытия; Охотница Евдокия Лисовая молча кивает отряду: она заметила их задолго до того, как они её. Сюда судьба приводит героев: двух героев, которым игроки ещё дадут имена и прошлое. Каким будет первый шаг, решает отряд. Путь пролёг через: Переправа, Переправа. В летописи мира остаются: Место героя 1, Место героя 2.",
+          "epilogue": "История «Сказ о мосте» завершена. Последняя цель: Расспросить местных и понять, что здесь на самом деле случилось. Финальная глава развернулась в месте «Переправа». Подтверждённые последствия: Мост через реку сожгли; Переправа. Атмосфера полна тайн и обещает открытия; Охотница Евдокия Лисовая молча кивает отряду: она заметила их задолго до того, как они её. Сюда судьба приводит героев: двух героев, которым игроки ещё дадут имена и прошлое. Каким будет первый шаг, решает отряд; Отсюда расходятся два пути. На западе — «Керин», на востоке — «Зорово». Путь пролёг через: Переправа, Переправа. В летописи мира остаются: Место героя 1, Место героя 2.",
           "epilogue_fact_keys": [
             "hero:hero-slot-1",
             "hero:hero-slot-2",
             "world_fact:fact:opening:e212926bf13ed8e111ebd253",
             "world_fact:fact:opening:d0cbc5a88ccff52e17ff6136",
             "world_fact:fact:opening:526cd0d2bcf03316f6b7593c",
-            "location:location-1-переправа",
+            "world_fact:fact:opening:a29a24b0fa534205250e8640",
+            "location:location-1",
             "location:location:72bbee5fca9ac7e4c86f3499"
           ],
           "changed_by": "<uuid>"
@@ -8529,7 +9342,7 @@
             "startingLocation": "Переправа",
             "openingSituation": "",
             "worldSummary": "Сказ о мосте — самостоятельный мир в необычной авторской эпохе, жанр: плутовская история про хитрость, долги и чужие тайны. Мост через реку сожгли",
-            "worldHistory": "Земли вокруг Переправа менялись задолго до появления героев. Мост через реку сожгли Теперь старые дороги, границы и забытые места снова определяют судьбы тех, кто здесь живёт.",
+            "worldHistory": "Земли вокруг Переправа менялись задолго до появления героев. Мост через реку сожгли Теперь старые дороги, границы и забытые места снова определяют судьбы тех, кто здесь живёт. Издавна здешний путь связывает «Керин» и «Зорово».",
             "generatedBy": "local-storyteller",
             "campaign_mode": "adventure",
             "arc": {
@@ -8545,7 +9358,7 @@
             },
             "arc_chain": true
           },
-          "worldMap": "<sha256:eaefb40756ed7d5b5b7371aebc272beace81b14d350449a0caf18c8fac53f562:4090>",
+          "worldMap": "<sha256:bd0b58662f676cb55195b6b2145cbda0c0de51fdeea0b9dfcd3912451796b937:4546>",
           "state_version": 14,
           "ruleset_id": "srd_5_2_1",
           "ruleset_version": "5.2.1",
@@ -8561,8 +9374,8 @@
           "ruleset_locked_at": "<time>",
           "engine_mode": "enforce",
           "players": [
-            "<sha256:64118ec7457d7b983622b00ff274387cb6196376f9a3d9f02d875269cbce1658:14099>",
-            "<sha256:75f7e1bf7d193e864f6398e44bfb6a4d659bd6313e08525d48ca911aef3831de:13996>"
+            "<sha256:ac0758849b0d6cfd4b6a3c42366d54446f02a1f420708a4f0b3335d0b77c469a:14100>",
+            "<sha256:62477e6b86677bae010d6926fd95fb45595d0db126bc1c610f02e9fb744d73d1:13997>"
           ],
           "merchants": [
             {
@@ -8688,11 +9501,11 @@
             "defenses": {},
             "positions": {
               "hero-slot-1": {
-                "x": 1,
+                "x": 46,
                 "y": 22
               },
               "hero-slot-2": {
-                "x": 0,
+                "x": 45,
                 "y": 22
               }
             },
@@ -8718,14 +9531,15 @@
               "paused_at": "<time>",
               "concluded_at": "<time>",
               "archived_at": "<time>",
-              "epilogue": "История «Сказ о мосте» завершена. Последняя цель: Расспросить местных и понять, что здесь на самом деле случилось. Финальная глава развернулась в месте «Переправа». Подтверждённые последствия: Мост через реку сожгли; Переправа. Атмосфера полна тайн и обещает открытия; Охотница Евдокия Лисовая молча кивает отряду: она заметила их задолго до того, как они её. Сюда судьба приводит героев: двух героев, которым игроки ещё дадут имена и прошлое. Каким будет первый шаг, решает отряд. Путь пролёг через: Переправа, Переправа. В летописи мира остаются: Место героя 1, Место героя 2.",
+              "epilogue": "История «Сказ о мосте» завершена. Последняя цель: Расспросить местных и понять, что здесь на самом деле случилось. Финальная глава развернулась в месте «Переправа». Подтверждённые последствия: Мост через реку сожгли; Переправа. Атмосфера полна тайн и обещает открытия; Охотница Евдокия Лисовая молча кивает отряду: она заметила их задолго до того, как они её. Сюда судьба приводит героев: двух героев, которым игроки ещё дадут имена и прошлое. Каким будет первый шаг, решает отряд; Отсюда расходятся два пути. На западе — «Керин», на востоке — «Зорово». Путь пролёг через: Переправа, Переправа. В летописи мира остаются: Место героя 1, Место героя 2.",
               "epilogue_fact_keys": [
                 "hero:hero-slot-1",
                 "hero:hero-slot-2",
                 "world_fact:fact:opening:e212926bf13ed8e111ebd253",
                 "world_fact:fact:opening:d0cbc5a88ccff52e17ff6136",
                 "world_fact:fact:opening:526cd0d2bcf03316f6b7593c",
-                "location:location-1-переправа",
+                "world_fact:fact:opening:a29a24b0fa534205250e8640",
+                "location:location-1",
                 "location:location:72bbee5fca9ac7e4c86f3499"
               ],
               "changed_by": "<uuid>"
@@ -8826,148 +9640,15 @@
           "scene": {
             "title": "Точка пересечения",
             "location": "Переправа",
-            "location_id": "location-1-переправа",
+            "location_id": "location-1",
             "mood": "Атмосфера полна тайн и обещает открытия",
             "objective": "Расспросить местных и понять, что здесь на самом деле случилось",
             "turn": 1,
-            "cells": "<sha256:329384172276c2d8a083b3250aab34854343aa7912ab891c11ac9ed6249af99f:199357>",
-            "map": "<sha256:5be6884731461e85be4d661a378d903eb9bc41ab2953d275ecec0353c194250a:94896>",
-            "map_hash": "5be6884731461e85be4d661a378d903eb9bc41ab2953d275ecec0353c194250a"
+            "cells": "<sha256:e8ffbbec5ca312abd21f90eae5460f2e001e782ec9a3181a9196a18c8c7e56e2:199357>",
+            "map": "<sha256:68acfc94b35cfe5a150d5f0df3f04931d1d8601478a4f3854688e656d221701f:95136>",
+            "map_hash": "68acfc94b35cfe5a150d5f0df3f04931d1d8601478a4f3854688e656d221701f"
           },
-          "worldMemory": {
-            "schema_version": 2,
-            "entities": [
-              {
-                "id": "location:72bbee5fca9ac7e4c86f3499",
-                "kind": "location",
-                "name": "Переправа",
-                "summary": "Атмосфера полна тайн и обещает открытия",
-                "aliases": [],
-                "visibility": "party",
-                "tags": [
-                  "visited"
-                ]
-              },
-              {
-                "id": "faction-ff3e0e80b2f5",
-                "kind": "faction",
-                "name": "Хранители дороги",
-                "summary": "Небольшое объединение проводников и дозорных, защищающее пути между поселениями.",
-                "aliases": [],
-                "visibility": "party",
-                "tags": [
-                  "starter-faction"
-                ]
-              }
-            ],
-            "facts": [
-              {
-                "id": "fact:opening:e212926bf13ed8e111ebd253",
-                "subject_id": "location:72bbee5fca9ac7e4c86f3499",
-                "predicate": "opening_narration",
-                "object": "Подтверждённый пролог сцены «Точка пересечения»",
-                "summary": "Мост через реку сожгли.",
-                "visibility": "party",
-                "source_event_ids": [],
-                "source_command_id": "campaign-bootstrap:TALE-8",
-                "supersedes_fact_id": "",
-                "status": "active",
-                "recorded_at_minutes": 0
-              },
-              {
-                "id": "fact:opening:d0cbc5a88ccff52e17ff6136",
-                "subject_id": "location:72bbee5fca9ac7e4c86f3499",
-                "predicate": "opening_narration",
-                "object": "Подтверждённый пролог сцены «Точка пересечения»",
-                "summary": "Переправа. Атмосфера полна тайн и обещает открытия.",
-                "visibility": "party",
-                "source_event_ids": [],
-                "source_command_id": "campaign-bootstrap:TALE-8",
-                "supersedes_fact_id": "",
-                "status": "active",
-                "recorded_at_minutes": 0
-              },
-              {
-                "id": "fact:opening:526cd0d2bcf03316f6b7593c",
-                "subject_id": "location:72bbee5fca9ac7e4c86f3499",
-                "predicate": "opening_narration",
-                "object": "Подтверждённый пролог сцены «Точка пересечения»",
-                "summary": "Охотница Евдокия Лисовая молча кивает отряду: она заметила их задолго до того, как они её. Сюда судьба приводит героев: двух героев, которым игроки ещё дадут имена и прошлое. Каким будет первый шаг, решает отряд.",
-                "visibility": "party",
-                "source_event_ids": [],
-                "source_command_id": "campaign-bootstrap:TALE-8",
-                "supersedes_fact_id": "",
-                "status": "active",
-                "recorded_at_minutes": 0
-              }
-            ],
-            "relationships": [],
-            "quests": [
-              {
-                "id": "quest:chapter:1",
-                "title": "Расспросить местных и понять, что здесь на самом деле случилось",
-                "summary": "Мост через реку сожгли",
-                "status": "active",
-                "visibility": "party",
-                "entity_ids": [
-                  "location:72bbee5fca9ac7e4c86f3499"
-                ],
-                "objectives": [
-                  "Расспросить местных и понять, что здесь на самом деле случилось"
-                ],
-                "clock": {
-                  "current": 0,
-                  "max": 2,
-                  "label": "Цель сцены",
-                  "triggered": false
-                },
-                "recorded_at_minutes": 0
-              },
-              {
-                "id": "quest-ff3e0e80b2f5",
-                "title": "Расспросить местных и понять, что здесь на самом деле случилось",
-                "summary": "Мост через реку сожгли",
-                "status": "active",
-                "visibility": "party",
-                "entity_ids": [
-                  "faction-ff3e0e80b2f5"
-                ],
-                "objectives": [
-                  "Расспросить местных и понять, что здесь на самом деле случилось"
-                ],
-                "clock": {
-                  "current": 0,
-                  "max": 4,
-                  "label": "Прогресс расследования",
-                  "triggered": false
-                },
-                "recorded_at_minutes": 0
-              }
-            ],
-            "threads": [],
-            "epistemic_claims": [],
-            "summaries": [
-              {
-                "id": "campaign-summary:a8ed10f2e60e696c3fe39c0b",
-                "kind": "session",
-                "title": "Сказ о мосте",
-                "summary": "История «Сказ о мосте» завершена. Последняя цель: Расспросить местных и понять, что здесь на самом деле случилось. Финальная глава развернулась в месте «Переправа». Подтверждённые последствия: Мост через реку сожгли; Переправа. Атмосфера полна тайн и обещает открытия; Охотница Евдокия Лисовая молча кивает отряду: она заметила их задолго до того, как они её. Сюда судьба приводит героев: двух героев, которым игроки ещё дадут имена и прошлое. Каким будет первый шаг, решает отряд. Путь пролёг через: Переправа, Переправа. В летописи мира остаются: Место героя 1, Место героя 2.",
-                "visibility": "party",
-                "entity_ids": [],
-                "thread_ids": [],
-                "source_event_ids": [
-                  "campaign-lifecycle:a8ed10f2e60e696c3fe39c0b"
-                ],
-                "source_command_id": "campaign-lifecycle:complete-paused",
-                "recorded_at_minutes": 0
-              }
-            ],
-            "knowledge": {
-              "hero-slot-1": []
-            },
-            "knowledge_revealed": [],
-            "knowledge_ledger": []
-          },
+          "worldMemory": "<sha256:5b27d13d8b7a2860d3c7cc6a4a5eb063a4ba43e37243aa1c3c0a20e18b11705c:4149>",
           "social": {
             "schema_version": 4,
             "npcs": [
@@ -8981,6 +9662,40 @@
                 "available": true,
                 "tags": [
                   "faction:faction-ff3e0e80b2f5"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-3cf3f57641d92c5a",
+                "name": "Дан Фальк",
+                "role": "носильщик",
+                "location": "Переправа",
+                "public_summary": "Начинал посыльным. После первого разбитого груза сам вяжет стропы и просит расписку за каждый ящик. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Говорит быстро. О расстоянии судит по тому, сколько раз придётся остановиться с грузом. Обращается на вы даже в дружеском разговоре.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:carry",
+                  "male",
+                  "resident-pair"
+                ],
+                "inventory": [],
+                "dossier": []
+              },
+              {
+                "id": "resident-c4bd257fdb8ff40a",
+                "name": "Ян Лин",
+                "role": "следопыт",
+                "location": "Переправа",
+                "public_summary": "Когда-то заблудился со старой картой в руках. С тех пор проверяет тропы сам и наблюдает, какие следы остаются после дождя. Знает несколько старых дорожных песен и вечно путает последние куплеты.",
+                "voice": "Сначала называет примету, затем объясняет, что она значит. Осторожен в догадках. Выдерживает паузу перед любым обещанием.",
+                "available": true,
+                "tags": [
+                  "resident",
+                  "activity:watch",
+                  "male",
+                  "resident-pair"
                 ],
                 "inventory": [],
                 "dossier": []
@@ -9004,7 +9719,13 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": 0
               },
+              "resident-c4bd257fdb8ff40a": {
+                "hero-slot-1": 0
+              },
               "starter-provisioner": {
+                "hero-slot-1": 0
+              },
+              "resident-3cf3f57641d92c5a": {
                 "hero-slot-1": 0
               }
             },
@@ -9012,7 +9733,13 @@
               "npc-ff3e0e80b2f5-1": {
                 "hero-slot-1": "neutral"
               },
+              "resident-c4bd257fdb8ff40a": {
+                "hero-slot-1": "neutral"
+              },
               "starter-provisioner": {
+                "hero-slot-1": "neutral"
+              },
+              "resident-3cf3f57641d92c5a": {
                 "hero-slot-1": "neutral"
               }
             },
@@ -9024,14 +9751,52 @@
               "id": "npc-ff3e0e80b2f5-1",
               "name": "Евдокия Лисовая",
               "role": "охотница",
-              "location_id": "location-1-переправа",
-              "x": 32,
+              "location_id": "location-1",
+              "x": 16,
               "y": 7,
               "anchor_prop_id": "prop-161-table_long",
               "stance": "neutral",
               "alive": true,
               "health_status": "unharmed",
-              "can_start_combat": false
+              "can_start_combat": false,
+              "activity": {
+                "kind": "idle",
+                "text": "Оглядывается по сторонам"
+              }
+            },
+            {
+              "id": "resident-3cf3f57641d92c5a",
+              "name": "Дан Фальк",
+              "role": "носильщик",
+              "location_id": "location-1",
+              "x": 46,
+              "y": 14,
+              "anchor_prop_id": "prop-68-rain_barrel",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "carry",
+                "text": "Поправляет поклажу"
+              }
+            },
+            {
+              "id": "resident-c4bd257fdb8ff40a",
+              "name": "Ян Лин",
+              "role": "следопыт",
+              "location_id": "location-1",
+              "x": 46,
+              "y": 15,
+              "anchor_prop_id": "prop-117-notice_board",
+              "stance": "neutral",
+              "alive": true,
+              "health_status": "unharmed",
+              "can_start_combat": false,
+              "activity": {
+                "kind": "watch",
+                "text": "Осматривает окрестности"
+              }
             }
           ],
           "loot_containers": {
@@ -9054,7 +9819,7 @@
             "donation_cp": 100,
             "prayer_dc": 12,
             "prayer_skill": "religion",
-            "location_id": "location-1-переправа",
+            "location_id": "location-1",
             "blessed": false,
             "available": true,
             "waits_minutes": 0,
@@ -9125,7 +9890,7 @@
             "weather_label": "Дождь",
             "weather_summary": "Дождь заливает глаза и смывает следы.",
             "biome": "plains",
-            "region_name": "Пепельные Долины",
+            "region_name": "Белые равнины",
             "indoors": false,
             "underground": false,
             "indicator": "Утро · Дождь",
@@ -9145,7 +9910,7 @@
               "weather_label": "Дождь",
               "weather_summary": "Дождь заливает глаза и смывает следы.",
               "biome": "plains",
-              "region_name": "Пепельные Долины",
+              "region_name": "Белые равнины",
               "indoors": false,
               "underground": false,
               "indicator": "Утро · Дождь",
@@ -9164,7 +9929,7 @@
               "weather_label": "Дождь",
               "weather_summary": "Дождь заливает глаза и смывает следы.",
               "biome": "plains",
-              "region_name": "Пепельные Долины",
+              "region_name": "Белые равнины",
               "indoors": false,
               "underground": false,
               "indicator": "Утро · Дождь",
@@ -9191,24 +9956,36 @@
               "profile": "warrior",
               "equipment": "unknown",
               "loadout": {}
+            },
+            "resident-c4bd257fdb8ff40a": {
+              "version": 2,
+              "profile": "rogue",
+              "equipment": "unknown",
+              "loadout": {}
+            },
+            "resident-3cf3f57641d92c5a": {
+              "version": 2,
+              "profile": "warrior",
+              "equipment": "unknown",
+              "loadout": {}
             }
           },
           "suggested_actions": [
-            {
-              "id": "letter:write",
-              "text": "Можно написать письмо: Хранители дороги — курьер возьмёт 110 мм"
-            },
             {
               "id": "npc:npc-ff3e0e80b2f5-1",
               "text": "Можно заговорить с кем-то из местных: Евдокия Лисовая (охотница)"
             },
             {
-              "id": "objective",
-              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
+              "id": "npc:resident-3cf3f57641d92c5a",
+              "text": "Можно заговорить с кем-то из местных: Дан Фальк (носильщик)"
             },
             {
-              "id": "exit",
-              "text": "Можно уйти из этого места через дверь"
+              "id": "npc:resident-c4bd257fdb8ff40a",
+              "text": "Можно заговорить с кем-то из местных: Ян Лин (следопыт)"
+            },
+            {
+              "id": "objective",
+              "text": "Цель отряда: Расспросить местных и понять, что здесь на самом деле случилось"
             }
           ]
         }
@@ -9256,14 +10033,15 @@
           "paused_at": "<time>",
           "concluded_at": "<time>",
           "archived_at": "<time>",
-          "epilogue": "История «Сказ о мосте» завершена. Последняя цель: Расспросить местных и понять, что здесь на самом деле случилось. Финальная глава развернулась в месте «Переправа». Подтверждённые последствия: Мост через реку сожгли; Переправа. Атмосфера полна тайн и обещает открытия; Охотница Евдокия Лисовая молча кивает отряду: она заметила их задолго до того, как они её. Сюда судьба приводит героев: двух героев, которым игроки ещё дадут имена и прошлое. Каким будет первый шаг, решает отряд. Путь пролёг через: Переправа, Переправа. В летописи мира остаются: Место героя 1, Место героя 2.",
+          "epilogue": "История «Сказ о мосте» завершена. Последняя цель: Расспросить местных и понять, что здесь на самом деле случилось. Финальная глава развернулась в месте «Переправа». Подтверждённые последствия: Мост через реку сожгли; Переправа. Атмосфера полна тайн и обещает открытия; Охотница Евдокия Лисовая молча кивает отряду: она заметила их задолго до того, как они её. Сюда судьба приводит героев: двух героев, которым игроки ещё дадут имена и прошлое. Каким будет первый шаг, решает отряд; Отсюда расходятся два пути. На западе — «Керин», на востоке — «Зорово». Путь пролёг через: Переправа, Переправа. В летописи мира остаются: Место героя 1, Место героя 2.",
           "epilogue_fact_keys": [
             "hero:hero-slot-1",
             "hero:hero-slot-2",
             "world_fact:fact:opening:e212926bf13ed8e111ebd253",
             "world_fact:fact:opening:d0cbc5a88ccff52e17ff6136",
             "world_fact:fact:opening:526cd0d2bcf03316f6b7593c",
-            "location:location-1-переправа",
+            "world_fact:fact:opening:a29a24b0fa534205250e8640",
+            "location:location-1",
             "location:location:72bbee5fca9ac7e4c86f3499"
           ],
           "changed_by": "<uuid>"
@@ -9430,14 +10208,15 @@
           "reason": "complete",
           "changed_by": "<uuid>",
           "occurred_at": "<time>",
-          "epilogue": "История «Сказ о мосте» завершена. Последняя цель: Расспросить местных и понять, что здесь на самом деле случилось. Финальная глава развернулась в месте «Переправа». Подтверждённые последствия: Мост через реку сожгли; Переправа. Атмосфера полна тайн и обещает открытия; Охотница Евдокия Лисовая молча кивает отряду: она заметила их задолго до того, как они её. Сюда судьба приводит героев: двух героев, которым игроки ещё дадут имена и прошлое. Каким будет первый шаг, решает отряд. Путь пролёг через: Переправа, Переправа. В летописи мира остаются: Место героя 1, Место героя 2.",
+          "epilogue": "История «Сказ о мосте» завершена. Последняя цель: Расспросить местных и понять, что здесь на самом деле случилось. Финальная глава развернулась в месте «Переправа». Подтверждённые последствия: Мост через реку сожгли; Переправа. Атмосфера полна тайн и обещает открытия; Охотница Евдокия Лисовая молча кивает отряду: она заметила их задолго до того, как они её. Сюда судьба приводит героев: двух героев, которым игроки ещё дадут имена и прошлое. Каким будет первый шаг, решает отряд; Отсюда расходятся два пути. На западе — «Керин», на востоке — «Зорово». Путь пролёг через: Переправа, Переправа. В летописи мира остаются: Место героя 1, Место героя 2.",
           "epilogue_fact_keys": [
             "hero:hero-slot-1",
             "hero:hero-slot-2",
             "world_fact:fact:opening:e212926bf13ed8e111ebd253",
             "world_fact:fact:opening:d0cbc5a88ccff52e17ff6136",
             "world_fact:fact:opening:526cd0d2bcf03316f6b7593c",
-            "location:location-1-переправа",
+            "world_fact:fact:opening:a29a24b0fa534205250e8640",
+            "location:location-1",
             "location:location:72bbee5fca9ac7e4c86f3499"
           ]
         }
@@ -9451,7 +10230,7 @@
             "id": "campaign-summary:a8ed10f2e60e696c3fe39c0b",
             "kind": "session",
             "title": "Сказ о мосте",
-            "summary": "История «Сказ о мосте» завершена. Последняя цель: Расспросить местных и понять, что здесь на самом деле случилось. Финальная глава развернулась в месте «Переправа». Подтверждённые последствия: Мост через реку сожгли; Переправа. Атмосфера полна тайн и обещает открытия; Охотница Евдокия Лисовая молча кивает отряду: она заметила их задолго до того, как они её. Сюда судьба приводит героев: двух героев, которым игроки ещё дадут имена и прошлое. Каким будет первый шаг, решает отряд. Путь пролёг через: Переправа, Переправа. В летописи мира остаются: Место героя 1, Место героя 2.",
+            "summary": "История «Сказ о мосте» завершена. Последняя цель: Расспросить местных и понять, что здесь на самом деле случилось. Финальная глава развернулась в месте «Переправа». Подтверждённые последствия: Мост через реку сожгли; Переправа. Атмосфера полна тайн и обещает открытия; Охотница Евдокия Лисовая молча кивает отряду: она заметила их задолго до того, как они её. Сюда судьба приводит героев: двух героев, которым игроки ещё дадут имена и прошлое. Каким будет первый шаг, решает отряд; Отсюда расходятся два пути. На западе — «Керин», на востоке — «Зорово». Путь пролёг через: Переправа, Переправа. В летописи мира остаются: Место героя 1, Место героя 2.",
             "visibility": "party",
             "entity_ids": [],
             "thread_ids": [],

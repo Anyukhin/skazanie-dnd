@@ -117,6 +117,9 @@ pub fn npc_fights_by_rules(state: &Value, npc_id: &str) -> bool {
 /// огненный шар по тронному залу, брошенная склянка. `None` — среди
 /// задетых таких нет.
 pub fn protected_npc_harm_refusal<E: From<sk_core::RuleError>>(state: &Value, npc_ids: &[String]) -> Option<E> {
+    if npc_ids.iter().any(|id| sk_scenario::protected_npcs::requires_hostility_decision(state, id)) {
+        return Some(crate::pause::rule("Чтобы начать бой с Аресом, предложите отряду напасть на него. До единогласного решения короля нельзя задеть.", "SCENARIO_HOSTILITY_CONFIRMATION_REQUIRED"));
+    }
     let id = npc_ids.iter().find(|id| sk_scenario::protected_npcs::scenario_npc_protected(state, id))?;
     let name = state.get("social").and_then(|social| social.get("npcs")).and_then(Value::as_array).and_then(|npcs| npcs.iter().find(|npc| js::s(npc.get("id")) == *id)).map(|npc| js::s(npc.get("name"))).unwrap_or_default();
     Some(crate::pause::rule(sk_scenario::protected_npcs::protected_npc_refusal(&name), sk_scenario::protected_npcs::PROTECTED_NPC_CODE))
@@ -127,7 +130,7 @@ pub fn protected_npc_harm_refusal<E: From<sk_core::RuleError>>(state: &Value, np
 /// союзника под управлением сервера не срывается: мирное лицо из области
 /// просто выпадает.
 pub fn spare_protected_npcs<E: From<sk_core::RuleError>>(state: &Value, actor_id: &str, targets: Vec<sk_npc_world::npc_positioning::NpcTarget>) -> Result<Vec<sk_npc_world::npc_positioning::NpcTarget>, E> {
-    let protected = |target: &sk_npc_world::npc_positioning::NpcTarget| sk_scenario::protected_npcs::scenario_npc_protected(state, &js::string(target.npc.get("id")));
+    let protected = |target: &sk_npc_world::npc_positioning::NpcTarget| sk_scenario::protected_npcs::protected_from_incidental_harm(state, &js::string(target.npc.get("id")));
     if !targets.iter().any(protected) {
         return Ok(targets);
     }

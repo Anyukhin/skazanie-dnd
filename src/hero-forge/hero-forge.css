@@ -1,0 +1,63 @@
+/* Общая сцена создания и развития. Разметка других экранов не наследует тему. */
+.hero-forge.hero-forge {
+  --hf-gold:#edc681; --hf-title:#ffe9bb; --hf-text:#f5e5c7; --hf-muted:#d1b993;
+  --hf-rule:#b9884e82; --hf-accent:#ab542d;
+  --hf-panel:linear-gradient(140deg,#301e12ed,#150f0bf2 55%,#21140de8);
+  --cw-text:var(--hf-text); --cw-secondary:var(--hf-muted); --cw-heading:var(--hf-title);
+  --cw-rule:var(--hf-rule); --cw-accent-text:var(--hf-gold); --cw-link:#f0ca82;
+  --cw-paper:#19110d; --cw-sunken:#140d09; --cw-raised:#2a1b10; --cw-selected:#4e3019;
+  width:100%; height:100%; min-height:0; display:grid; overflow:hidden;
+  grid-template: auto minmax(0,1fr) auto / minmax(0,1fr);
+  color:var(--hf-text); color-scheme:dark; font:500 17px/1.3 var(--f-ui);
+  background:linear-gradient(90deg,#120c09a8,transparent 45%,transparent 55%,#140d08a8),
+    url('./hero-bg.png') center / cover no-repeat, #160f0c;
+}
+.hero-forge :is(.hf-header,.hf-footer) {
+  grid-column:1/-1; display:flex; align-items:center; justify-content:space-between;
+  min-width:0; gap:12px; padding:12px 2vw; position:relative;
+  background:linear-gradient(#130c08e8,#22140ee8),url('/assets/styles/stylized/materials/wood/color.jpg') center / 520px;
+  box-shadow:0 3px 20px #080501ab; border:0;
+}
+.hero-forge .hf-header { grid-row:1; border-bottom:1px solid var(--hf-rule) }
+.hero-forge .hf-footer { grid-row:3; border-top:1px solid var(--hf-rule) }
+.hero-forge .hf-body {
+  grid-area:2/1; display:grid; grid-template-columns:minmax(305px,31%) minmax(0,1fr) minmax(275px,26%);
+  grid-template-rows:minmax(0,1fr); min-height:0; min-width:0; gap:1.2vw; padding:2vh 2vw;
+}
+.hero-forge .hf-body > :is(.hf-options,.hf-summary) {
+  grid-area:auto; min-width:0; min-height:0; overflow:auto; padding:clamp(14px,1.3vw,26px);
+  border:1px solid var(--hf-rule); background:var(--hf-panel);
+  box-shadow:inset 0 0 0 4px #0e09077a,inset 0 0 0 5px #a4815038,0 6px 24px #0c0705ac;
+  scrollbar-color:#916b3e #1b120c; scrollbar-width:thin;
+}
+.hero-forge .hf-stage { position:relative; isolation:isolate; min-width:0; min-height:0; align-self:stretch }
+.hero-forge .hf-stage::before {
+  content:''; pointer-events:none; position:absolute; z-index:-1; left:50%; top:4%; transform:translateX(-50%);
+  width:min(98%,60vh); aspect-ratio:1; border:1px solid #ffe0a250; border-radius:50%;
+  outline:1px solid #ffe0a263; outline-offset:8px;
+  background:repeating-conic-gradient(#ffe0a260 0 .4deg,transparent .4deg 3deg);
+  mask-image:radial-gradient(closest-side,transparent 93%,#000 94% 98%,transparent 99%);
+}
+.hero-forge .hf-section-title,.hf-banner strong,.hf-detail>strong,.hf-compare-top strong {
+  font:700 clamp(24px,1.9vw,36px)/1.08 'Cormorant SC',Georgia,serif; color:var(--hf-title,#ffe9bb);
+}
+.hero-forge .hf-button,.hf-compare .hf-button,.hf-reading .hf-button {
+  --hf-cut:polygon(9px 0,calc(100% - 9px) 0,100% 9px,100% calc(100% - 9px),calc(100% - 9px) 100%,9px 100%,0 calc(100% - 9px),0 9px);
+  position:relative; isolation:isolate; clip-path:var(--hf-cut); background:#ac824c; border:0;
+  display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:40px;
+  padding:8px 22px; color:var(--hf-title,#ffe9bb); font:600 18px/1.2 var(--f-serif); cursor:pointer;
+}
+:is(.hero-forge,.hf-compare,.hf-reading) .hf-button::before {
+  content:''; position:absolute; inset:1px; z-index:-1; clip-path:inherit; background:linear-gradient(#3d281d,#21140d);
+}
+.hero-forge .hf-button.is-primary { background:#f1c17d }
+.hero-forge .hf-button.is-primary::before { background:linear-gradient(#97472b,#5f2215); box-shadow:inset 0 0 0 3px #330d0961,inset 0 0 0 4px #ffe4a932 }
+.hero-forge .hf-button:not(:disabled):is(:hover,:focus-visible) { filter:brightness(1.3); background:#ffdf9a }
+.hero-forge .hf-button:disabled { opacity:.53; cursor:not-allowed }
+@media(max-width:900px) {
+  .hero-forge :is(.hf-header,.hf-footer) { flex-wrap:wrap; padding:8px 12px; gap:7px }
+  .hero-forge .hf-body { display:flex; flex-direction:column; overflow:auto; gap:12px; padding:12px }
+  .hero-forge .hf-body > :is(.hf-options,.hf-summary) { flex:none; overflow:visible }
+  .hero-forge .hf-stage { flex:0 0 clamp(260px,43vh,480px); background:url('./hero-bg.png') center 43%/auto 120% }
+  .hero-forge .hf-button { font-size:16px; padding:7px 14px }
+}

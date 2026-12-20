@@ -15,7 +15,7 @@ fn command_type(v: &Validation<'_>) -> String {
 }
 
 /// Глаголы объекта сцены (7857).
-const SCENE_OBJECT_INTENTS: [&str; 8] = ["inspect", "open", "lockpick", "take", "use", "topple", "ignite", "pray"];
+const SCENE_OBJECT_INTENTS: [&str; 11] = ["strike", "inspect", "open", "lockpick", "take", "use", "topple", "ignite", "pray", "sit", "stand"];
 
 /// Блок 54 (6998–7001): с баррикадой работает дееспособный живой.
 pub fn check_barricade_actor(v: &mut Validation<'_>) -> Step {
@@ -41,6 +41,9 @@ pub fn check_scene_object(v: &mut Validation<'_>) -> Step {
     let intent = v.command.get("intent").and_then(Value::as_str);
     if !intent.is_some_and(|intent| SCENE_OBJECT_INTENTS.contains(&intent)) {
         return Err(rule("Неизвестный способ взаимодействия с объектом сцены", "SCENE_OBJECT_INTENT_NOT_ALLOWED"));
+    }
+    if v.command["prop_id"] == crate::resolve::alarm::ROPE {
+        return crate::resolve::alarm::validate(v);
     }
     if intent == Some("pray") && game::combat_active(v.state) {
         return Err(rule("Посреди боя благословений не раздают", "BLESSING_DURING_COMBAT"));

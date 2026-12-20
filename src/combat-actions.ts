@@ -1,6 +1,8 @@
+import twinnedSpells from '../rust/crates/sk-combat-content/src/twinned_spells.json'
+import modernSubclasses from '../data/subclasses-2024.json'
 import catalogPayload from '../data/dndsu-class-actions-1-12.json'
 import buildRules from '../data/dndsu-class-build-rules-1-12.json'
-import type { CombatAction, Player } from './types'
+import type { CatalogPolicy, CombatAction, Player } from './types'
 
 const defaultPartialActionNote = 'Сервер исполняет только формализованную часть способности; остальные свойства пока представлены маркером.'
 
@@ -141,12 +143,23 @@ function optionalFeatureSelected(player: Player, featureId: string) {
   return !optional || player.selectedFeatureIds.includes(featureId)
 }
 
-export function subclassOptionsFor(player?: Player) {
+export function subclassOptionsFor(player?: Player, policy?: CatalogPolicy) {
   const classKey = playerClassKey(player)
-  return classKey ? generatedClasses.get(classKey)?.subclasses ?? [] : []
+  if (player?.subclassCatalogVersion === modernSubclasses.version) return modernSubclasses.options.filter(entry => entry.classKey === classKey)
+  const options = classKey ? generatedClasses.get(classKey)?.subclasses ?? [] : []
+  return policy ? options.filter((option) => policy.subclass_ids.includes(option.id)) : options
 }
 
-export function classFeatureCatalogFor(player?: Player, includeLocked = false, rulesetId = 'srd_5_2_1'): CatalogAction[] {
+/** В описании заклинания подклассы записаны подписями «домен жизни (жрец)».
+ * Сопоставляем их только для чтения, право выбора выше проверяется по id. */
+export function spellSubclassLabels(policy: CatalogPolicy) {
+  const allowed = new Set(policy.subclass_ids)
+  return new Set([...generatedClasses.values()].flatMap((entry) => entry.subclasses
+    .filter((option) => allowed.has(option.id))
+    .map((option) => `${option.name} (${entry.label})`.toLocaleLowerCase('ru'))))
+}
+
+export function classFeatureCatalogFor(player?: Player, includeLocked = false, rulesetId = 'srd_5_2_1', policy?: CatalogPolicy): CatalogAction[] {
   const classKey = playerClassKey(player)
   const catalog = classKey ? generatedClasses.get(classKey) : undefined
   const level = Math.max(1, Math.min(12, Number(player?.level) || 1))
@@ -160,13 +173,14 @@ export function classFeatureCatalogFor(player?: Player, includeLocked = false, r
   }))
   const entries = [...generatedEntries, ...passiveEntries]
   return [...new Map(entries.map((entry) => [entry.id, entry])).values()]
+    .filter((entry) => !policy || policy.class_action_ids.includes(entry.id))
     .filter((entry) => (!entry.subclass || normalizedName(entry.subclass) === selectedSubclass) && (includeLocked || level >= Number(entry.minimumLevel ?? 1)))
     .map((entry) => structuredClone(entry))
 }
 
 const common: CombatAction[] = [
   { id: 'stand-up', name: 'Встать', category: 'common', target: 'self', actionType: 'free', range: 0, description: 'Потратить половину скорости и прекратить состояние «сбит с ног».' },
-  { id: 'break-free', name: 'Высвободиться', category: 'common', target: 'self', actionType: 'action', range: 0, description: 'Проверка Силы против Сл удерживающего эффекта, чтобы прекратить опутывание.' },
+  { id: 'break-free', name: 'Высвободиться', category: 'common', target: 'self', actionType: 'action', range: 0, description: 'Чтобы вырваться из клешни, герой использует Атлетику или Акробатику с лучшим бонусом. Против опутывания нужна проверка Силы.' },
   { id: 'steady-nerves', name: 'Совладать с собой', category: 'common', target: 'self', actionType: 'action', range: 0, description: 'Проверка Мудрости против Сл «Гневной кары», чтобы прекратить испуг, или спасбросок действием против «Неудержимой пляски Отто».' },
   { id: 'extinguish-self', name: 'Потушить пламя', category: 'common', target: 'self', actionType: 'action', range: 0, description: 'Потушить на себе пламя «Пылающей кары».' },
   { id: 'extinguish-ally', name: 'Потушить союзника', category: 'common', target: 'ally', actionType: 'action', range: 5, description: 'Потушить пламя «Пылающей кары» на соседнем союзнике.' },
@@ -179,7 +193,7 @@ const common: CombatAction[] = [
   { id: 'awaken', name: 'Разбудить', category: 'common', target: 'ally', actionType: 'action', range: 5, description: 'Разбудить союзника рядом и снять с него «Усыпление» или «Гипнотический узор».' },
   { id: 'grapple', name: 'Захват', category: 'common', target: 'enemy', actionType: 'action', range: 5, description: 'Состязание Атлетики; при успехе цель схвачена.' },
   { id: 'shove', name: 'Толчок', category: 'common', target: 'enemy', actionType: 'action', range: 5, description: 'Состязание Силы: при успехе цель сбита с ног.' },
-  { id: 'ready', name: 'Подготовка', category: 'common', target: 'self', actionType: 'action', range: 0, description: 'Подготовить действие и условие для реакции.', mechanicsSupport: 'partial', supportNote: 'Сервер фиксирует подготовку до следующего хода; настройка условия и автоматический запуск реакции пока не реализованы.' },
+  { id: 'ready', name: 'Подготовка', category: 'common', target: 'self', actionType: 'action', range: 0, description: 'Выберите условие и подготовьте атаку или заклинание до начала следующего хода.', mechanicsSupport: 'partial', supportNote: 'Подготовка с выбором условия доступна в боях по правилам 2014 года.' },
   { id: 'search', name: 'Поиск', category: 'common', target: 'self', actionType: 'action', range: 0, description: 'Проверка Мудрости (Восприятие).' },
 ]
 
@@ -222,7 +236,7 @@ export function fallbackCombatActions(player: Player): CombatAction[] {
       { id: 'heightened-spell', name: 'Усиленное заклинание', category: 'class', target: 'self', actionType: 'free', range: 0, resource: 'sorcery_points', cost: 3, description: 'Первая цель следующего заклинания спасается с помехой.' },
       { id: 'quickened-spell', name: 'Ускоренное заклинание', category: 'class', target: 'self', actionType: 'free', range: 0, resource: 'sorcery_points', cost: 2, description: 'Следующее заклинание накладывается бонусным действием.' },
       { id: 'subtle-spell', name: 'Неуловимое заклинание', category: 'class', target: 'self', actionType: 'free', range: 0, resource: 'sorcery_points', cost: 1, description: 'Следующее заклинание не требует слов и жестов.' },
-      { id: 'twinned-spell', name: 'Удвоенное заклинание', category: 'class', target: 'self', actionType: 'free', range: 0, resource: 'sorcery_points', cost: 1, description: 'Следующее одноцелевое заклинание может выбрать вторую цель.' },
+      { id: 'twinned-spell', name: 'Удвоенное заклинание', category: 'class', target: 'self', actionType: 'free', range: 0, resource: 'sorcery_points', cost: 1, mechanicsSupport: 'partial', supportNote: 'Только поддержанные одноцелевые заклинания 2014 года. Выберите двух разных видимых существ.', description: 'Удвойте заклинание при выборе целей. Стоимость в очках чародейства равна кругу ячейки, для заговора — 1.', effect: { kind: 'twinned_spell', spell_ids: twinnedSpells } },
       { id: 'seeking-spell', name: 'Ищущее заклинание', category: 'class', target: 'self', actionType: 'free', range: 0, resource: 'sorcery_points', cost: 2, description: 'Перебросить промах атакой заклинанием.' },
       { id: 'transmuted-spell', name: 'Преобразованное заклинание', category: 'class', target: 'self', actionType: 'free', range: 0, resource: 'sorcery_points', cost: 1, description: 'Изменить стихийный тип урона следующего заклинания.' },
     ]
@@ -241,6 +255,9 @@ export function fallbackCombatActions(player: Player): CombatAction[] {
   const classKey = playerClassKey(player)
   const catalog = classKey ? generatedClasses.get(classKey) : undefined
   const selectedSubclass = normalizedName(player.subclass)
+  if (player.subclassProgressionVersion === 1 && classKey === 'bard' && selectedSubclass === 'коллегия доблести' && level >= 6) {
+    result.push({ id: 'extra-attack', name: 'Дополнительная атака', category: 'class', target: 'enemy', actionType: 'action', range: 600, requiresWeapon: true, description: 'Дважды атаковать оружием действием Атака.' })
+  }
   const existingNames = new Set(result.map((entry) => normalizedName(entry.name)))
   for (const entry of catalog?.actions ?? []) {
     if (entry.minimumLevel && level < entry.minimumLevel) continue

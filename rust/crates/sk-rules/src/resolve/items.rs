@@ -214,6 +214,9 @@ pub fn use_item(r: &mut Resolve<'_>) -> Flow {
             source_item: Some(&item),
         })?;
     }
+    if kind_is("goodberry") {
+        super::spell::goodberry::eat(r, &item)?;
+    }
     if kind_is("healing") {
         let visibility = visibility_or(&command, "party");
         let purpose = format!("item:{}:healing", js::string(item.get("id")));
@@ -222,7 +225,12 @@ pub fn use_item(r: &mut Resolve<'_>) -> Flow {
         r.events.push(event_from(&command, "DieRolled", Some(roll.clone()), Some(&json!([]))));
         let target = game::find_actor(&state, &target_id);
         let before = target.map_or(0, game::actor_hp);
-        let healed = js::safe_int(roll.get("total"), 0).max(0);
+        let healed = if game::uses_2014(&state) {
+            let healing = crate::damage::resolved_healing_roll(&state, &target_id, profile.get("expression"), roll.get("total"));
+            js::safe_int(healing.get("amount"), 0)
+        } else {
+            js::safe_int(roll.get("total"), 0).max(0)
+        };
         let after = actor_max_hp(target).min(before + healed);
         let mut payload = Map::new();
         payload.insert("requested_amount".into(), json!(healed));
@@ -265,7 +273,17 @@ pub fn use_item(r: &mut Resolve<'_>) -> Flow {
         insert_present(&mut payload, "source_actor", command.get("actor_id"));
         payload.insert("rider_damage".into(), Value::String(js::string(profile.get("rider_damage"))));
         payload.insert("rider_damage_type".into(), Value::String(string_or(profile.get("rider_damage_type"), "poison")));
-        payload.insert("rider_source_name".into(), Value::String(js::string(item.get("name"))));
+        if profile["house_rule_id"] == "surface-dip-v1" {
+            let name = if profile["rider_damage_type"] == "fire" { "Огонь" } else { "Яд" };
+            payload.insert("rider_source_name".into(), json!(name));
+            payload.insert("house_rule_id".into(), profile["house_rule_id"].clone());
+            let started = crate::world_clock::world_time_seconds(&state);
+            payload.insert("timing_version".into(), json!(2));
+            payload.insert("started_at_seconds".into(), js::num(started));
+            payload.insert("expires_at_seconds".into(), js::num(started + 18.0));
+        } else {
+            payload.insert("rider_source_name".into(), Value::String(js::string(item.get("name"))));
+        }
         r.events.push(event_from(&command_with_rules(&command, &[rule_ids::CONDITIONS]), "ConditionAdded", Some(Value::Object(payload)), Some(&actor_targets(&command))));
     }
     if kind_is("knight_tear") {

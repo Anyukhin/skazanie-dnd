@@ -122,7 +122,7 @@ test('ловушки прочтения: барьер и дверь, угроз�
   // Удар по сюжетному мирному лицу — нападение без боя; «что дальше» — шаг Режиссёра.
   {
     const { say } = await fresh()
-    const blow = await say('Бью короля Ареса')
+    const blow = await say('Бью маршала Ивару')
     assert.equal(blow.free_action_outcome, 'npc_assault', String(blow.narration))
     assert.ok(types(blow).includes('NpcAssaulted'))
     assert.ok(!types(blow).includes('CombatStarted'), 'боя нет')

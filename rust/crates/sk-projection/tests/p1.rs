@@ -168,6 +168,7 @@ fn calls_match_js() {
     let mut failures = Vec::new();
     let mut leak_cases = 0;
     let mut neighbor = Vec::new();
+    let mut dump = Vec::new();
     for (index, entry) in cases.iter().enumerate() {
         let name = entry["fn"].as_str().unwrap_or("");
         let got = run(name, &args(entry));
@@ -179,6 +180,9 @@ fn calls_match_js() {
             continue;
         }
         if let Some(mismatch) = compare(entry, &got) {
+            if let Ok(Some(value)) = &got {
+                dump.push(format!("{index}\t{}", js::stringify(value)));
+            }
             failures.push(format!("#{index} {name} [{}]: {mismatch}", entry.get("test").and_then(Value::as_str).unwrap_or("")));
             continue;
         }
@@ -190,6 +194,10 @@ fn calls_match_js() {
                 failures.push(format!("#{index} {name}: утечки {leaks:?}, в JS {expected:?}"));
             }
         }
+    }
+    // Сверки calls и corpus идут параллельно, у каждой свой файл.
+    if let Ok(path) = std::env::var("SK_FIXTURE_DUMP") {
+        let _ = std::fs::write(format!("{path}.calls"), dump.join("\n"));
     }
     assert!(leak_cases >= 40, "случаев с проверкой утечек: {leak_cases}");
     assert!(neighbor.len() <= 7, "исключений соседних модулей больше известных: {neighbor:?}");

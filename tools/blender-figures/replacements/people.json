@@ -1,0 +1,161 @@
+{
+  "models": [
+    {
+      "sourceUrl": "/assets/models/quaternius/actors-b892de8fd4f015796032/skeleton.glb",
+      "sourceSha256": "1eb29b0ced14b7feb52acd780f9069d0ba2cecac05ec3d4a136672584785c020",
+      "sha256": "0c442dde57389d19ab9a0e90f27b734a46896a4bbd9aabc645f9fcc0630a4fdf",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "creatures/skeleton-quaternius/skeleton-quaternius.glb",
+      "blendSha256": "ef821ef95aba2c48c42ac06bd0cb64e57e40fa7c915735401967a3bf23195fba"
+    },
+    {
+      "sourceUrl": "/assets/models/kaykit/characters-1d877e478221c89c84d8/skeleton-warrior.glb",
+      "sourceSha256": "18df91e535a342aa3334d0d70c8bab510dcc6bc430dda262ecbe6aff26888bba",
+      "sha256": "8a1e436867280410ccf0804b09cba61b5784ebf9b3405bce645ad4da162fb572",
+      "targets": [
+        "game"
+      ],
+      "file": "creatures/kaykit-skeleton-warrior/kaykit-skeleton-warrior.glb",
+      "blendSha256": "bc91dd0d78a1b0307d4229dad511a8178ef129087cd1e7d7ac783eeead413ca3"
+    },
+    {
+      "sourceUrl": "/assets/models/kaykit/characters-1d877e478221c89c84d8/skeleton-rogue.glb",
+      "sourceSha256": "7abf7d853816b4e95abebaf661c05ad8af652cd41a092566bf3c2500903ed196",
+      "sha256": "f60d9bff071f95a3d53c45c2c8865b23cc1c1e7ab24c624e58a2203dab1eb435",
+      "targets": [
+        "game"
+      ],
+      "file": "creatures/kaykit-skeleton-rogue/kaykit-skeleton-rogue.glb",
+      "blendSha256": "f6fe378f385e277d8952d7ea67c99a0e8581cb9de4dbde41b8c0a3dd633aac01"
+    },
+    {
+      "sourceUrl": "/assets/models/kaykit/characters-1d877e478221c89c84d8/skeleton-mage.glb",
+      "sourceSha256": "447e81e0254926821423323ac5f35db076f41a14052bb93938d5080fd63c5afb",
+      "sha256": "1a2decf40f8e5019fa759a4fffca9eee54f27f9da0b69e387360586ee78bd3b1",
+      "targets": [
+        "game"
+      ],
+      "file": "creatures/kaykit-skeleton-mage/kaykit-skeleton-mage.glb",
+      "blendSha256": "e257a40399d8de1271f41cb266ce33de6dd7dbd2ea171ec7d746ec3fd5b819b9"
+    },
+    {
+      "sourceUrl": "/assets/models/kaykit/characters-1d877e478221c89c84d8/skeleton-minion.glb",
+      "sourceSha256": "85a5ff872b6bacbbd0fdde1c6eb583611277d4380eaf690417c6f47b31fe97b4",
+      "sha256": "a44c0ac9ce0d74df9f049dec97308b0cd90a6011be08622398a1d1e3bd15d195",
+      "targets": [
+        "game"
+      ],
+      "file": "creatures/kaykit-skeleton-minion/kaykit-skeleton-minion.glb",
+      "blendSha256": "984a9ef16c9f6fe6a675ab1875eb268fa77d8135e1229f1ad4656e670b800a0c"
+    },
+    {
+      "sourceUrl": "/assets/models/quaternius/actors-b892de8fd4f015796032/beast.glb",
+      "sourceSha256": "58ae3923bbdbbc47476798d0ce0440ad5e920d74ae8abb69b98a184e57c1066c",
+      "sha256": "5c3ecd082e95429b1ef1d24e4141c7cfa56e83ad4931f6c36b9d056472675b08",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "creatures/wolf/wolf.glb",
+      "blendSha256": "a86d8ac6fa10ddc4e75f4e7246178e585ab2af5f015648dc318a306edc0a9433"
+    },
+    {
+      "sourceUrl": "/assets/models/cethiel/dragon-hd-7177312bcc7c9183dd3e/dragon.glb",
+      "sourceSha256": "7177312bcc7c9183dd3ea461a2501077fdf8bd0081e944e6cad08721ae3971f2",
+      "sha256": "5524f62746b3ad802cedec6820627fc3c6d1bf73f56579c6297dc30e732ee9b9",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "creatures/dragon/dragon.glb",
+      "blendSha256": "075610d7c55b24b58481a37d7ddc28c23ad8d1ca4ab89ebbf3b995c7bdd3d5e8"
+    },
+    {
+      "sourceUrl": "/assets/models/quaternius/actors-b892de8fd4f015796032/goblin.glb",
+      "sourceSha256": "a41685c29902240bafac4fd44ed41dd2936c604090c8de94e1bf64c4584d46c7",
+      "sha256": "d155ad3107ae1c84e85b52ccc53c23dc822f176125c533a893403fc28ce4bdcc",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "creatures/goblin-quaternius/goblin-quaternius.glb",
+      "blendSha256": "cc074df40142400e9a41925c039c67061500be33d1d522628f2f6f100f1bf7f5"
+    },
+    {
+      "sourceUrl": "/assets/models/kaykit/skeleton-warrior.glb",
+      "sourceSha256": "0d2770f8373a05176fe9931ca3bb2a2800bf63ae0cb30c7d8e62815cea92a505",
+      "sha256": "98dfa440b95b4d207701ab34cff93f0f534a1312198fa674548cd17a3a8904a4",
+      "targets": [
+        "game"
+      ],
+      "file": "creatures/skeleton/skeleton.glb",
+      "blendSha256": "26b69e58b8151f3a4db02297b2a7dc5c7b080d9c86d3eb6588f58dcb37d7cf6d"
+    },
+    {
+      "sourceUrl": "/assets/models/quaternius/creatures-f8d551f588fb7c5ee928/rat.glb",
+      "sourceSha256": "be73e296ccb3273f4b14cad0019dcf534f7c78a4189714b2f0679eb6165df9b3",
+      "sha256": "fdaaa9c33478621d2f044cfbaa4bb13b3abc5e1852bffe9215cbeae35df2043d",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "creatures/rat/rat.glb",
+      "blendSha256": "267c0c63f905183d57d3b971e8cb3b4e12a89912721e733351f609d7f7a4801c"
+    },
+    {
+      "sourceUrl": "/assets/models/quaternius/creatures-f8d551f588fb7c5ee928/spider.glb",
+      "sourceSha256": "ba567cbef4471886983f0c9bc54d8cf8606d59228a869a6d42fe4f717fe44f3a",
+      "sha256": "e9dd0e745b68c1bd718ba0247c8389872498ce7fd2e5f4adecee9f38ca232b72",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "creatures/spider/spider.glb",
+      "blendSha256": "62e986446b610202b70ef2eca0b6d8d771ea4eb3ed9cabae800e9478b2e42681"
+    },
+    {
+      "sourceUrl": "/assets/models/quaternius/creatures-f8d551f588fb7c5ee928/wasp.glb",
+      "sourceSha256": "42610743c042237020b8e2eb31cf59e60dbae42b011d8a8bdb2485215bd5fb24",
+      "sha256": "27dd9fd5f7cc4deba20ca482a74e214993e0c6d090866a538b858f10e322eb7a",
+      "targets": [
+        "game"
+      ],
+      "file": "creatures/wasp/wasp.glb",
+      "blendSha256": "617acd3e74dbf9208c4732bd1131c955fc82ba08ba8c21bbcca0e42779217705"
+    },
+    {
+      "sourceUrl": "/assets/models/quaternius/creatures-f8d551f588fb7c5ee928/frog.glb",
+      "sourceSha256": "73f37002d8a679e35fb6df9fe08272df14d6444d626a56ba437b2591177e1827",
+      "sha256": "74bd9b81ea0d84544c86e63176396c3e04204043a31933d14fdbac046ed68ff5",
+      "targets": [
+        "game"
+      ],
+      "file": "creatures/frog/frog.glb",
+      "blendSha256": "a4783c378eb0d2e1ee142a85aaf1c21c4d99cf91754df3ba7f2f0cbe2e469405"
+    },
+    {
+      "sourceUrl": "/assets/models/quaternius/creatures-f8d551f588fb7c5ee928/snake.glb",
+      "sourceSha256": "d77be86973f41ab907f4ea8ec84450f387c679ebce11e702edbd4a506e5482b8",
+      "sha256": "a9dd9a6e72eb61c3f69e175e30f0451aabb846658d588309e9376b12ace23055",
+      "targets": [
+        "game"
+      ],
+      "file": "creatures/snake/snake.glb",
+      "blendSha256": "8ab4a426cafb93364c0333bd2ea0d4b46733cc08c30a2e3ba526b1df6aedd6b5"
+    },
+    {
+      "sourceUrl": "/assets/models/cethiel/dragon-15190f872082e85af253/dragon.glb",
+      "sourceSha256": "15190f872082e85af253437c767c083da4ea321a8cb914203d2325271cfa2eef",
+      "sha256": "0e134127b0352ee3df3eccb008a6398c8819c1719cf0e617cee57161d45a33df",
+      "targets": [
+        "game",
+        "bestiary"
+      ],
+      "file": "creatures/red-dragon/red-dragon.glb",
+      "blendSha256": "687ab34127043254199764041262baa9d154ce052709881b732b586252d45f0f"
+    }
+  ]
+}

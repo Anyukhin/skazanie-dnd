@@ -24,12 +24,13 @@ use sk_chargen::starter_kit::{
     starter_kit_2024_preview,
     validate_complete_background_choices, with_starter_kit, StarterKitError, StarterKitOptions, STARTER_KIT_2024_POLICY,
 };
+use sk_combat_content::subclasses_2024;
 use sk_combat_content::combat_actions::{
-    combat_class_catalog_info, combat_resource_maximums_for, combat_resource_recovery_for, normalized_combat_subclass_for, ClassResourceOptions, ONE_ON_SHORT_REST,
+    combat_class_catalog_info, combat_resource_maximums_for, combat_resource_recovery_for, normalized_character_subclass_for, ClassResourceOptions, ONE_ON_SHORT_REST,
 };
 use sk_combat_content::combat_spells::{combat_spells_for, normalized_spell_selections_for, spell_selection_rules_for, spell_slot_maximums_for};
 use sk_core::{js, text};
-use sk_heroes::character_creation_phb::{phb_creation_catalog, phb_first_level_spells, resolve_phb_creation, PhbCreationError, PHB_FIGHTING_STYLES};
+use sk_heroes::character_creation_phb::{creation_spell_card, subclass_first_level_spells, phb_creation_catalog, phb_first_level_spells, resolve_phb_creation_import, PhbCreationError, PHB_FIGHTING_STYLES};
 use sk_items::item_catalog::ITEM_ARMOR_PROFILES;
 use sk_items_life::item_lifecycle::{active_item_effect_totals, ItemLifecycleError};
 use sk_ruleset::backgrounds::{
@@ -37,10 +38,10 @@ use sk_ruleset::backgrounds::{
     with_background_benefits, BackgroundError,
 };
 use sk_ruleset::character_creation_catalog::{
-    character_creation_policy_for, default_species_choices, origin_bonus_profile_for, resolve_species_choices, species_benefits_for, species_option_for,
+    character_creation_policy_for, default_species_choices_import, origin_bonus_profile_for, resolve_species_choices_import, species_benefits_for_import, species_option_for,
     validate_species_origin_bonuses,
 };
-use sk_ruleset::character_creation_class_options::class_option_for;
+use sk_ruleset::character_creation_class_options::{additional_subclasses, class_option_for};
 use sk_ruleset::character_progression::{
     ability_score_choice_levels_for, catalog_skill_id, character_class_key, class_build_catalog_info, class_skill_rule_for, feature_choice_groups_for,
     normalized_class_skill_proficiencies, normalized_selected_feature_ids, skill_ability,
@@ -124,6 +125,8 @@ const DEFAULT_BASE_SPEED: i64 = 30;
 const UNCLAIMED_CHARACTER_ROLE: &str = "Герой ещё не создан · ур. 1";
 const DEFAULT_SOURCE_RULE: &str = "srd_5_2_1:resources:spending";
 
+mod multiclass;
+
 const HIT_DICE: [(&str, i64); 12] = [
     ("barbarian", 12),
     ("bard", 8),
@@ -157,7 +160,8 @@ const SAVING_THROW_PROFICIENCIES: [(&str, [&str; 2]); 12] = [
 const ABILITY_GENERATION_FIELDS: [&str; 8] = ["policyId", "policyVersion", "method", "baseScores", "originBonusProfileId", "originBonuses", "speciesOptionId", "rollId"];
 
 const IMPORT_TOP_LEVEL_V1: [&str; 3] = ["schema", "schema_version", "character"];
-const IMPORT_CHARACTER_V1: [&str; 30] = [
+const IMPORT_CHARACTER_V1: [&str; 31] = [
+    "appearanceV1",
     "phbCreation",
     "character",
     "name",
@@ -733,7 +737,11 @@ fn validate_ability_generation(source: Option<&Value>, abilities: &Abilities, op
     let origin_bonuses = ability_score_map(field("originBonuses"), "character.abilityGeneration.originBonuses", 0, 10)?;
     let expected_bonuses = sorted_numbers(&array_of(bonus_profile.get("bonuses")).iter().map(|value| js::number(Some(value))).collect::<Vec<_>>());
     let actual_bonuses = sorted_numbers(&origin_bonuses.0.iter().filter(|value| **value != 0).map(|value| *value as f64).collect::<Vec<_>>());
-    if numbers_json(&actual_bonuses) != numbers_json(&expected_bonuses) {
+    let alternate = bonus_profile.get("alternate_bonuses").is_some_and(|values| {
+        let scores = sorted_numbers(&array_of(Some(values)).iter().map(|value| js::number(Some(value))).collect::<Vec<_>>());
+        numbers_json(&actual_bonuses) == numbers_json(&scores)
+    });
+    if !alternate && numbers_json(&actual_bonuses) != numbers_json(&expected_bonuses) {
         return invalid("Бонусы происхождения не соответствуют выбранному серверному профилю", "IMPORT_ABILITY_BUDGET_INVALID");
     }
     let Some(species_option) = species_option_for(&js::s(field("speciesOptionId")), ruleset_id)? else {
@@ -814,6 +822,8 @@ pub fn character_creation_catalog(ruleset_id: &str) -> LifecycleResult<Value> {
             Some(phb) if js::number(phb.get("subclass_level")) == 1.0 && phb.get("subclass_level").is_some_and(Value::is_number) => Value::Array(
                 array_of(phb.get("subclass_options"))
                     .iter()
+                    .cloned()
+                    .chain(additional_subclasses(&key).cloned())
                     .map(|entry| {
                         let mut item = Map::new();
                         put(&mut item, "id", entry.get("id"));
@@ -822,6 +832,7 @@ pub fn character_creation_catalog(ruleset_id: &str) -> LifecycleResult<Value> {
                     })
                     .collect(),
             ),
+            _ if !is_2014 => Value::Array(subclasses_2024::for_class(&key).cloned().collect()),
             _ => class_option.get("subclassOptions").cloned().unwrap_or(Value::Null),
         };
         let class_skills = match &skill_rule {
@@ -886,7 +897,11 @@ pub fn character_creation_catalog(ruleset_id: &str) -> LifecycleResult<Value> {
         put(&mut entry, "id", class_option.get("classKey"));
         put(&mut entry, "label", class_option.get("label"));
         put(&mut entry, "source_url", class_option.get("sourceUrl"));
-        put(&mut entry, "subclass_level", class_option.get("subclassLevel"));
+        if is_2014 {
+            put(&mut entry, "subclass_level", class_option.get("subclassLevel"));
+        } else {
+            entry.insert("subclass_level".into(), int(subclasses_2024::LEVEL));
+        }
         // Предпросмотр мастера (хиты 1 уровня, спасброски) берёт числа отсюда,
         // а не из своей копии таблиц: лист всё равно пересчитывает сервер
         // (`server/character-lifecycle.mjs:398`, #190).
@@ -921,6 +936,15 @@ pub fn character_creation_catalog(ruleset_id: &str) -> LifecycleResult<Value> {
                 Value::Object(item)
             })
             .collect();
+        for class in phb.get_mut("classes").and_then(Value::as_array_mut).into_iter().flatten() {
+            let id = js::s(class.get("id"));
+            if let Some(options) = class.get_mut("subclass_options").and_then(Value::as_array_mut) {
+                options.extend(additional_subclasses(&id).cloned());
+            }
+        }
+        if let Some(spells) = phb.get_mut("spells").and_then(Value::as_array_mut) {
+            spells.extend(subclass_first_level_spells()?.iter().map(creation_spell_card));
+        }
         phb.insert("skills".into(), Value::Array(skill_names));
         catalog.insert("phb".into(), Value::Object(phb));
     }
@@ -1040,7 +1064,10 @@ pub fn normalized_hit_point_increases(actor: Option<&Value>, level: Option<i64>,
     if items.len() as i64 > (level - 1).max(0) {
         return invalid("hit_point_increases содержит больше уровней, чем герой уже получил", "INVALID_HIT_POINT_HISTORY");
     }
-    items.iter().enumerate().map(|(index, entry)| integer(Some(entry), &format!("hit_point_increases.{index}"), 1, hit_die, None)).collect()
+    items.iter().enumerate().map(|(index, entry)| {
+        let die = prop(actor, "classHistory").and_then(|h|h.get(index+1)).and_then(Value::as_str).and_then(multiclass::die).unwrap_or(hit_die);
+        integer(Some(entry), &format!("hit_point_increases.{index}"), 1, die, None)
+    }).collect()
 }
 
 /// `deriveMaximumHitPoints(actor, { level, abilities })`.
@@ -1116,14 +1143,16 @@ pub fn derive_armor_class(actor: Option<&Value>, abilities: Option<&Abilities>, 
     };
     let profiles = normalized_armor_profiles(armor_profiles)?;
     let key = class_key(actor);
+    let defense_class = array_of(prop(actor, "classHistory")).iter().filter_map(Value::as_str)
+        .find(|key| matches!(*key, "barbarian" | "monk")).or(key.as_deref());
     let dexterity = modifier_of(abilities.get("dex")) as f64;
     let equipped = equipped_armor_entries(actor, profiles);
     let kind = |entry: &ArmorEntry<'_>, expected: &str| is_str(entry.profile.get("kind"), expected);
     let unarmored_base = if js::truthy(path(actor, &["creationBenefits", "unarmored_armor_class"])) {
         js::number(path(actor, &["creationBenefits", "unarmored_armor_class", "base"])) + dexterity
-    } else if key.as_deref() == Some("barbarian") {
+    } else if defense_class == Some("barbarian") {
         10.0 + dexterity + modifier_of(abilities.get("con")) as f64
-    } else if key.as_deref() == Some("monk") && !equipped.iter().any(|entry| kind(entry, "shield")) {
+    } else if defense_class == Some("monk") && !equipped.iter().any(|entry| kind(entry, "shield")) {
         10.0 + dexterity + modifier_of(abilities.get("wis")) as f64
     } else if key.as_deref() == Some("warlock") && normalized_selected_feature_ids(actor).iter().any(|id| id == "armor-of-shadows") {
         13.0 + dexterity
@@ -1247,7 +1276,7 @@ fn with_value<T>(fields: &mut Map<String, Value>, read: impl FnOnce(&Value) -> T
 fn canonical_character_choices(actor: Map<String, Value>) -> Canonical {
     let mut candidate = actor;
     let mut unset = Vec::new();
-    let subclass = with_value(&mut candidate, |actor| normalized_combat_subclass_for(Some(actor)));
+    let subclass = with_value(&mut candidate, |actor| normalized_character_subclass_for(Some(actor)));
     if candidate.contains_key("subclass") {
         match subclass {
             Some(subclass) => {
@@ -1537,8 +1566,12 @@ pub fn missing_character_creation_choice(actor: Option<&Value>, options: Option<
     let catalog = combat_class_catalog_info();
     let class_info = array_of(catalog.get("classes")).iter().find(|entry| key.as_deref().is_some_and(|key| is_str(entry.get("classKey"), key)));
     if let Some(class_info) = class_info {
-        let subclass_level = js::number(Some(nullish(class_info.get("subclassLevel"), Some(&json!(1))).unwrap_or(&json!(1))));
-        if (normalized_level(prop(actor, "level"))? as f64) >= subclass_level && js::number(class_info.get("subclasses")) > 0.0 && normalized_combat_subclass_for(actor).is_none() {
+        let subclass_level = if subclasses_2024::active(actor) {
+            subclasses_2024::LEVEL as f64
+        } else {
+            js::number(Some(nullish(class_info.get("subclassLevel"), Some(&json!(1))).unwrap_or(&json!(1))))
+        };
+        if (normalized_level(prop(actor, "level"))? as f64) >= subclass_level && js::number(class_info.get("subclasses")) > 0.0 && normalized_character_subclass_for(actor).is_none() {
             return Ok(Some("Выберите подкласс".into()));
         }
     }
@@ -1650,18 +1683,21 @@ pub fn validate_level_up_command(command: Option<&Value>, state: Option<&Value>,
     } else {
         "milestone"
     };
-    let hit_die = hit_die_for(Some(actor));
+    let advancement = multiclass::advance(actor, command, state, creation_level_up, current_level)?;
+    let hit_die = advancement.as_ref().and_then(|v| v["class_id"].as_str()).and_then(multiclass::die).unwrap_or_else(||hit_die_for(Some(actor)));
     let raw_roll = nullish(command.get("hit_point_roll"), command.get("hitPointRoll"));
     let hit_point_roll = if js::present(raw_roll) { integer(raw_roll, "hit_point_roll", 1, hit_die, None)? } else { fixed_hit_point_increase(hit_die) };
     let hit_point_policy = if js::present(raw_roll) { "server_roll" } else { "fixed_average" };
     let before = derive_maximum_hit_points(Some(actor), Some(current_level), None)?;
-    let mut increases = normalized_hit_point_increases(Some(actor), Some(current_level), Some(hit_die))?;
+    let mut increases = normalized_hit_point_increases(Some(actor), Some(current_level), None)?;
+    if advancement.is_some() { increases.resize((current_level - 1) as usize, fixed_hit_point_increase(hit_die_for(Some(actor)))); }
     increases.push(hit_point_roll);
     let mut after_actor = spread_of(Some(actor));
+    multiclass::apply(&mut after_actor, advancement.as_ref());
     after_actor.insert("level".into(), int(next_level));
     after_actor.insert("hitPointIncreases".into(), Value::Array(increases.into_iter().map(int).collect()));
     let after = derive_maximum_hit_points(Some(&Value::Object(after_actor)), Some(next_level), None)?;
-    Ok(json!({
+    let mut result = json!({
         "command_type": "LevelUp",
         "actor_id": actor_id,
         "target_id": actor_id,
@@ -1679,7 +1715,12 @@ pub fn validate_level_up_command(command: Option<&Value>, state: Option<&Value>,
         "max_hp_after": after["value"],
         "source_rule_ids": command_source_rules(command, DEFAULT_SOURCE_RULE),
         "visibility": "party",
-    }))
+    });
+    if let Some(data) = advancement {
+        result["multiclass"] = data;
+        result["source_rule_ids"] = json!(["phb_2014:chapter_6:multiclassing"]);
+    }
+    Ok(result)
 }
 
 /// `[...(command.source_rule_ids ?? [fallback])]`.
@@ -1706,6 +1747,7 @@ pub fn level_up_event(command: Option<&Value>) -> LifecycleResult<Value> {
     for key in ["hit_die", "hit_point_roll", "hit_point_policy", "max_hp_before", "max_hp_after"] {
         put(&mut payload, key, field(key));
     }
+    put(&mut payload, "multiclass", field("multiclass"));
     payload.insert("resource_grant_version".into(), int(1));
     let mut event = Map::new();
     event.insert("event_type".into(), json!("CharacterLeveledUp"));
@@ -1750,6 +1792,31 @@ pub fn validate_character_import_command(command: Option<&Value>, state: Option<
     if js::is_true(actor.get("characterSetupRequired")) && !strict_eq(parsed.patch.get("level"), Some(&int(1))) {
         return invalid("Новый герой должен начинать с первого уровня; последующие уровни проходят по одному в мастере подготовки", "IMPORT_LEVEL_MUST_START_AT_ONE");
     }
+    // Прежние события не содержат вид гения. Новый герой выбирает его
+    // до проверки расширенного списка, старые записи читаются как прежде.
+    if ruleset_id == DND_2014_RULESET_ID && js::is_true(actor.get("characterSetupRequired")) {
+        let choices = path(parsed.creation.as_ref(), &["value", "classChoices"]);
+        if is_str(prop(choices, "subclass"), "warlock-geniy") && prop(choices, "genie_kind").and_then(Value::as_str).is_none() {
+            return invalid("Выберите вид гения для расширенного списка заклинаний", "IMPORT_PHB_CHOICES_INVALID");
+        }
+    }
+    if state.is_some_and(sk_ruleset::catalog_policy::active) {
+        // В patch нет вычисленных даров. Для проверки политики берём
+        // проверенный сервером итог создания, никогда не поля клиента.
+        let mut hero = Value::Object(parsed.patch.clone());
+        if let Some(benefits) = prop(parsed.creation.as_ref(), "benefits") {
+            hero["creationBenefits"] = benefits.clone();
+        }
+        if !sk_combat_content::combat_spells::core_policy::subclass_allowed(&hero)
+            || array_of(hero.get("selectedFeatureIds")).iter().filter_map(Value::as_str).any(|id| !sk_ruleset::catalog_policy::FEATURES.contains(&id))
+        {
+            return invalid("Этот подкласс или особенность недоступны в базовой кампании 2014 года", "CHARACTER_CHOICE_NOT_ALLOWED");
+        }
+        let spells = array_of(hero.get("knownSpellIds")).iter().chain(array_of(hero.get("preparedSpellIds")));
+        if spells.filter_map(Value::as_str).any(|id| !sk_combat_content::combat_spells::core_policy::spell_allowed(&hero, id)) {
+            return invalid("В листе есть заклинание вне доступного герою списка Книги игрока 2014 года", "SPELL_SELECTION_NOT_ALLOWED");
+        }
+    }
     let starter_catalog = starter_equipment_catalog_for(&ruleset_id, false);
     let species_policy = character_creation_policy_for(&ruleset_id)?;
     let is_2014 = ruleset_id == DND_2014_RULESET_ID;
@@ -1775,6 +1842,14 @@ pub fn validate_character_import_command(command: Option<&Value>, state: Option<
     result.insert("actor_id".into(), json!(actor_id));
     result.insert("target_id".into(), json!(actor_id));
     result.insert("target_ids".into(), json!([actor_id]));
+    // Версию назначает сервер при заполнении нового места. Прежние
+    // события и импорт готового листа продолжают использовать старый набор.
+    if ruleset_id == "srd_5_2_1" && js::is_true(actor.get("characterSetupRequired")) {
+        if parsed.patch.get("subclass").is_some_and(|value| js::truthy(Some(value))) {
+            return invalid("В редакции 2024 подкласс выбирают на третьем уровне", "CHARACTER_CHOICE_NOT_ALLOWED");
+        }
+        result.insert("subclass_catalog_version".into(), json!(subclasses_2024::VERSION));
+    }
     result.insert("document".into(), parsed.document.clone());
     result.insert("patch".into(), Value::Object(parsed.patch.clone()));
     if js::truthy(parsed.creation.as_ref()) {
@@ -1883,11 +1958,17 @@ pub fn character_import_event(command: Option<&Value>) -> LifecycleResult<Value>
     payload.insert("schema".into(), json!(CHARACTER_IMPORT_SCHEMA));
     payload.insert("schema_version".into(), int(CHARACTER_IMPORT_SCHEMA_VERSION));
     payload.insert("ruleset_id".into(), defined(field("ruleset_id")).cloned().unwrap_or_else(|| json!(LEGACY_DEFAULT_RULESET_ID)));
+    if is_str(field("subclass_catalog_version"), subclasses_2024::VERSION) {
+        payload.insert("subclass_catalog_version".into(), json!(subclasses_2024::VERSION));
+    }
     payload.insert("starter_equipment_policy_id".into(), or_null("starter_equipment_policy_id"));
     payload.insert("starter_equipment_policy_version".into(), or_null("starter_equipment_policy_version"));
     payload.insert("species_policy_version".into(), or_null("species_policy_version"));
     payload.insert("patch".into(), field("patch").cloned().unwrap_or(Value::Null));
     if js::truthy(field("creation_result")) {
+        if is_str(field("ruleset_id"), DND_2014_RULESET_ID) {
+            payload.insert("phb_equipment_revision".into(), int(2));
+        }
         payload.insert("phb_creation_result".into(), field("creation_result").cloned().unwrap_or(Value::Null));
     }
     let mut event = Map::new();
@@ -1976,7 +2057,7 @@ fn apply_import(next: &Value, actor: &Value, payload: &Value, event_ruleset_id: 
     let was_character_slot = js::is_true(actor.get("characterSetupRequired"));
     let ability_generation = patch.get("abilityGeneration").filter(|value| js::truthy(Some(value)));
     let mut species_benefits = match ability_generation {
-        Some(generation) => species_benefits_for(&js::s(generation.get("speciesOptionId")), event_ruleset_id, patch.get("speciesChoices"))?,
+        Some(generation) => species_benefits_for_import(&js::s(generation.get("speciesOptionId")), event_ruleset_id, patch.get("speciesChoices"), true)?,
         None => None,
     };
     let version_source = nullish(field("species_policy_version"), path(ability_generation, &["policyVersion"]));
@@ -2004,6 +2085,9 @@ fn apply_import(next: &Value, actor: &Value, payload: &Value, event_ruleset_id: 
         None
     };
     let mut merged = spread_of(Some(actor));
+    if event_ruleset_id == "srd_5_2_1" && is_str(field("subclass_catalog_version"), subclasses_2024::VERSION) {
+        merged.insert("subclassCatalogVersion".into(), json!(subclasses_2024::VERSION));
+    }
     for (key, value) in patch {
         merged.insert(key.clone(), value.clone());
     }
@@ -2087,6 +2171,9 @@ fn apply_import(next: &Value, actor: &Value, payload: &Value, event_ruleset_id: 
             recorded: true,
         };
         updated = with_starter_kit(Some(&Value::Object(base)), &options)?;
+        if event_ruleset_id == DND_2014_RULESET_ID && field("phb_equipment_revision").and_then(Value::as_i64) == Some(2) {
+            sk_chargen::starter_kit::complete_phb_inventory(&mut updated);
+        }
         set_initials(&mut updated)?;
     }
     let sheet = derive_character_sheet(Some(&updated), Some(&json!({ "rulesetId": event_ruleset_id })))?;
@@ -2148,14 +2235,23 @@ fn apply_level_up(next: &Value, actor: &Value, payload: &Value, event_ruleset_id
     if level_after != previous_level + 1 {
         return invalid("Событие LevelUp должно повышать уровень ровно на один", "LEVEL_UP_STEP_INVALID");
     }
-    let hit_die = hit_die_for(Some(actor));
+    let advancement = field("multiclass");
+    let hit_die = advancement.and_then(|v|v["class_id"].as_str()).and_then(multiclass::die).unwrap_or_else(||hit_die_for(Some(actor)));
     let roll = integer(field("hit_point_roll"), "event.hit_point_roll", 1, hit_die, None)?;
     let experience_fallback = defined(actor.get("experience")).cloned().unwrap_or_else(|| int(0));
     let experience = integer(field("experience"), "event.experience", 0, MAX_EXPERIENCE, Some(&experience_fallback))?;
-    let mut increases = normalized_hit_point_increases(Some(actor), Some(previous_level), Some(hit_die))?;
+    let mut increases = normalized_hit_point_increases(Some(actor), Some(previous_level), None)?;
+    if advancement.is_some() { increases.resize((previous_level - 1) as usize, fixed_hit_point_increase(hit_die_for(Some(actor)))); }
     increases.push(roll);
     let mut updated = spread_of(Some(actor));
+    multiclass::apply(&mut updated, advancement);
     updated.insert("level".into(), int(level_after));
+    if field("subclass_progression_version").and_then(Value::as_i64) == Some(1) {
+        updated.insert("subclassProgressionVersion".into(), int(1));
+    }
+    if field("bard_secrets_version").and_then(Value::as_i64) == Some(1) {
+        updated.insert("bardSecrets".into(), json!({}));
+    }
     updated.insert("experience".into(), int(experience));
     updated.insert("hitPointIncreases".into(), Value::Array(increases.into_iter().map(int).collect()));
     let mut updated = Value::Object(updated);
@@ -2286,7 +2382,7 @@ fn resolve_import_phb(source: &mut Map<String, Value>, class_id: &str, options: 
     let mut phb = if options.allow_legacy_ability_policy && js::truthy(options.recorded_creation) {
         options.recorded_creation.cloned()
     } else {
-        resolve_phb_creation(Some(&source_value))?
+        resolve_phb_creation_import(Some(&source_value), options.allow_legacy_ability_policy)?
     };
     if js::truthy(phb.as_ref()) {
         let creation = source.get("phbCreation");
@@ -2402,12 +2498,12 @@ pub fn parse_character_import(raw: Option<&Value>, options: &ImportOptions<'_>) 
         }
         let raw_species_choices = match defined(source.get("speciesChoices")) {
             Some(value) => value.clone(),
-            None => default_species_choices(&option_id, ruleset_id)?.filter(|value| !value.is_null()).unwrap_or_else(|| json!({})),
+            None => default_species_choices_import(&option_id, ruleset_id, options.allow_legacy_ability_policy)?.filter(|value| !value.is_null()).unwrap_or_else(|| json!({})),
         };
         if !raw_species_choices.is_object() {
             return invalid("speciesChoices должен быть объектом", "IMPORT_SPECIES_CHOICE_INVALID");
         }
-        let resolved = resolve_species_choices(&option_id, Some(&raw_species_choices), ruleset_id)?;
+        let resolved = resolve_species_choices_import(&option_id, Some(&raw_species_choices), ruleset_id, options.allow_legacy_ability_policy)?;
         if !js::truthy(resolved.get("ok")) {
             return invalid(js::s(resolved.get("reason")), "IMPORT_SPECIES_CHOICE_INVALID");
         }
@@ -2432,7 +2528,7 @@ pub fn parse_character_import(raw: Option<&Value>, options: &ImportOptions<'_>) 
                 }
             }
         }
-        resolved_species_benefits = species_benefits_for(&option_id, ruleset_id, choices.as_ref())?;
+        resolved_species_benefits = species_benefits_for_import(&option_id, ruleset_id, choices.as_ref(), options.allow_legacy_ability_policy)?;
     }
     let mut provisional = Map::new();
     if phb_present {
@@ -2454,7 +2550,16 @@ pub fn parse_character_import(raw: Option<&Value>, options: &ImportOptions<'_>) 
     let class_skills = unique_in_order(unique_identifiers(Some(&list("classSkillProficiencies")), "character.classSkillProficiencies", 100)?.iter().map(|id| catalog_skill_id(Some(&json!(id)))).collect());
     let selected_features = unique_identifiers(Some(&list("selectedFeatureIds")), "character.selectedFeatureIds", 100)?;
     let known_spells = unique_identifiers(Some(&list("knownSpellIds")), "character.knownSpellIds", 100)?;
-    let prepared_spells = unique_identifiers(Some(&list("preparedSpellIds")), "character.preparedSpellIds", 100)?;
+    let mut prepared_spells = unique_identifiers(Some(&list("preparedSpellIds")), "character.preparedSpellIds", 100)?;
+    // В прежних событиях повтор мог занимать место. При replay исходный
+    // выбор и записанное распределение мест должны остаться прежними.
+    if phb_present && class_id == "cleric" && !options.allow_legacy_ability_policy {
+        if let Some(benefits) = provisional.get("creationBenefits") {
+            if let Err(message) = sk_combat_content::combat_spells::exclude_domain_grants(benefits, &known_spells, &mut prepared_spells) {
+                return invalid(message, "IMPORT_PHB_SPELL_COUNT_INVALID");
+            }
+        }
+    }
     provisional.insert("classSkillProficiencies".into(), strings(&class_skills));
     provisional.insert("selectedFeatureIds".into(), strings(&selected_features));
     provisional.insert("knownSpellIds".into(), strings(&known_spells));
@@ -2481,7 +2586,7 @@ pub fn parse_character_import(raw: Option<&Value>, options: &ImportOptions<'_>) 
         let mut rules_actor = provisional.clone();
         rules_actor.insert("abilities".into(), abilities.to_value());
         let rules = spell_selection_rules_for(Some(&Value::Object(rules_actor)));
-        let selected: Vec<Value> = phb_first_level_spells()?.into_iter().filter(|spell| spell.get("id").and_then(Value::as_str).is_some_and(|id| known_spells.iter().any(|known| known == id))).collect();
+        let selected: Vec<Value> = phb_first_level_spells()?.into_iter().chain(subclass_first_level_spells()?).filter(|spell| spell.get("id").and_then(Value::as_str).is_some_and(|id| known_spells.iter().any(|known| known == id))).collect();
         if let Some(rules) = &rules {
             let cantrips = selected.iter().filter(|spell| strict_eq(spell.get("level"), Some(&int(0)))).count() as f64;
             if cantrips != rules.cantrips {
@@ -2516,6 +2621,11 @@ pub fn parse_character_import(raw: Option<&Value>, options: &ImportOptions<'_>) 
     }
     if !derived_species.is_empty() {
         canonical.insert("species".into(), Value::String(derived_species));
+    }
+    if let Some(look) = source.get("appearanceV1") {
+        sk_chargen::hero_appearance::validate(look, ability_generation.as_ref())
+            .map_err(|message| CharacterLifecycleError::invalid(message, "IMPORT_APPEARANCE_INVALID"))?;
+        canonical.insert("appearanceV1".into(), look.clone());
     }
     if ability_generation.is_some() {
         canonical.insert("speciesChoices".into(), defined(source.get("speciesChoices")).cloned().unwrap_or_else(|| json!({})));

@@ -23,6 +23,9 @@ docs
 eval/*
 !eval/combat-lab.mjs
 tools
+!tools/open-world/
+!tools/open-world/**
+tools/open-world/*.blend
 test
 local-ca
 compose.override.yaml

@@ -1,4 +1,5 @@
 import { createLibraryLeaf } from './board3d-library-leaf'
+import { houseStyle } from './board3d-facades'
 import * as THREE from 'three'
 import { wallSideCell, zoneOfCell } from './board-render'
 import { isMasonryCell, isRockCell } from './board3d-landscape'
@@ -43,6 +44,24 @@ export function doorState(map: TacticalMap, edge: TacticalEdge): TacticalDoorSta
   const door = map.doors.find((entry) => entry.id === edge.doorId
     || (entry.x === edge.x && entry.y === edge.y && entry.dir === edge.dir))
   return door?.state ?? 'closed'
+}
+
+/** Только авторские проёмы галереи. Две петли у внешних косяков
+ * соответствуют двум серверным рёбрам, в центре нет третьей стойки. */
+export function galleryDoor(map: TacticalMap, edge: TacticalEdge) {
+  if (map.locationId !== 'astohan-stormberg' || map.levelIndex !== 0 || map.width !== 24 || map.height !== 18
+    || map.seed !== 'authored-tactical:astohan-stormberg:v1') return
+  if (edge.dir === 's' && edge.y === 13 && (
+    edge.x === 11 && edge.doorId === 'ares-gallery-entrance-west'
+    || edge.x === 12 && edge.doorId === 'ares-gallery-entrance-east'
+  )) {
+    const east = edge.x === 12
+    return { east, pivot: east ? .4 : -.4, posts: [east ? .45 : -.45], width: .899, height: 1.81 }
+  }
+  if (edge.dir === 'e' && edge.y === 8 && (
+    edge.x === 6 && edge.doorId === 'ares-west-study'
+    || edge.x === 16 && edge.doorId === 'ares-east-archive'
+  )) return { east: false, pivot: -.4, posts: [-.45, .45], width: .8, height: 1.59 }
 }
 
 export function edgeCenter(edge: TacticalEdge) {
@@ -93,7 +112,10 @@ const STONE_TINTS: Record<string, string> = {
  * иначе материал. Таблица та же по смыслу, что `wallTextureKeyForSide` 2D-доски.
  */
 export function wallLookFor(map: TacticalMap, side: TacticalCell | null | undefined): WallLook {
-  switch (zoneOfCell(map, side)?.wall) {
+  const zone = zoneOfCell(map, side)
+  const house = side?.revealed && houseStyle(map, zone)
+  if (house) return { kind: house.barn ? 'planks' : 'masonry', body: house.body, tint: house.tint }
+  switch (zone?.wall) {
     case 'brick': return { kind: 'masonry', body: 'brick', tint: '#ffffff' }
     case 'fortress': return { kind: 'masonry', body: 'fortress', tint: '#ffffff' }
     case 'fachwerk': return { kind: 'fachwerk', body: 'plaster', tint: '#f4efe6' }
@@ -256,6 +278,34 @@ export function createUvLookMaterial(pack: GraphicsStylePack, look: string, opti
     metalness: maps.orm ? spec.metalness : 0,
   })
   material.name = `roof:${look}`
+  if (look === 'shingles') {
+    // У деревянной кровли волокна идут вверх по скату (U). Черепица
+    // отдельного материала уже имеет швы, её второй раз не размечаем.
+    const repeat = lookRepeat(pack, look)
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.boardShingles = { value: new THREE.Vector2(repeat.v / .29, repeat.u / .235) }
+      shader.fragmentShader = 'uniform vec2 boardShingles;\n' + shader.fragmentShader.replace('#include <map_fragment>', `
+        #include <map_fragment>
+        vec2 courses = vMapUv.yx * boardShingles;
+        // Мелкие швы уходят на дальнем плане до появления муара.
+        vec2 footprint = fwidth(courses);
+        float detail = 1. - smoothstep(.16, .64, max(footprint.x, footprint.y));
+        courses.x += .5 * mod(floor(courses.y), 2.);
+        vec2 plank = floor(courses);
+        vec2 local = fract(courses);
+        float variation = fract(52.982 * fract(dot(plank, vec2(.06711, .00584))));
+        float crack = min(local.x, 1. - local.x);
+        float lip = local.y - .055 * pow(1. - 2. * crack, 6.);
+        float seam = smoothstep(.005, .07, crack) * smoothstep(.0, .08, lip);
+        float face = (.94 + .24 * variation) * (1. - .42 * smoothstep(.48, 1., local.y));
+        face += .26 * (1. - smoothstep(.055, .15, lip));
+        diffuseColor.rgb *= mix(.88, mix(.32, face, seam), detail);
+        float value = dot(diffuseColor.rgb, vec3(.2126, .7152, .0722));
+        diffuseColor.rgb = mix(diffuseColor.rgb, value * vec3(.66, .84, 1.), .36);
+      `)
+    }
+    material.customProgramCacheKey = () => 'board3d-roof-shingles-v1'
+  }
   return material
 }
 
@@ -780,7 +830,8 @@ export function buildStyledEdges(map: TacticalMap, pack: GraphicsStylePack, opti
       addLibraryPortal(frame)
       const state = doorState(map, edge)
       const { centerY, radius } = libraryPortalMetrics(H)
-      const leaf = createLibraryLeaf(state, edge.dir === 'e', centerY, radius, materialFor('planks', true), materialFor('iron', false), leafGeometry)
+      const leaf = createLibraryLeaf(state, edge.dir === 'e', centerY, radius, materialFor('planks', true), materialFor('iron', false), leafGeometry,
+        edge.doorId && options.liveDoors?.has(edge.doorId) ? edge.doorId : undefined)
       leaf.name = `door-leaf:${edge.x},${edge.y},${edge.dir}:${state}`
       const pivot = new THREE.Group()
       pivot.applyMatrix4(frame)
@@ -801,8 +852,12 @@ export function buildStyledEdges(map: TacticalMap, pack: GraphicsStylePack, opti
     }
     const state = doorState(map, edge)
     // Коробка двери: брусья по бокам и притолока, как у Door Frame Quaternius.
-    for (const side of [-1, 1]) box(frame, 'timber', [side * .28, H / 2, 0], [.1, H, T + .04], TIMBER, undefined, false, 'doors')
-    box(frame, 'timber', [0, H - .05, 0], [.66, .1, T + .05], TIMBER, undefined, false, 'doors')
+    const gallery = galleryDoor(map, edge)
+    const frameHeight = gallery ? gallery.height + .105 : H
+    for (const offset of gallery?.posts ?? [-.28, .28]) {
+      box(frame, 'timber', [offset, frameHeight / 2, 0], [.1, frameHeight, T + .04], TIMBER, undefined, false, 'doors')
+    }
+    box(frame, 'timber', [0, frameHeight - .05, 0], [gallery ? 1 : .66, .1, T + .05], TIMBER, undefined, false, 'doors')
     const leafHeight = H - .13
     const leaf = (matrix: THREE.Matrix4, part: [number, number, number], size: [number, number, number], look: string, color: string | THREE.Color, rotation?: [number, number, number], swap = false, target = 'doors') => {
       add('box', look, matrix.clone().multiply(local(part, size, rotation)), color, swap, target)
@@ -814,23 +869,42 @@ export function buildStyledEdges(map: TacticalMap, pack: GraphicsStylePack, opti
       }
       for (const y of [.17, leafHeight - .17]) leaf(matrix, [0, y, 0], [.5, .045, .075], 'iron', IRON, undefined, false, target)
       for (const side of [-1, 1]) {
-        add('ring', 'iron', matrix.clone().multiply(local([.15, leafHeight * .48, side * .05], [.034, .034, .034])), IRON, false, target)
+        leaf(matrix, [.15, leafHeight * .48 + .034, side * .046], [.052, .043, .048], 'iron', IRON, undefined, false, target)
+        if (target === 'doors') add('ring', 'iron', matrix.clone().multiply(local([.15, leafHeight * .48, side * .05], [.034, .034, .034])), IRON, false, target)
         if (locked) leaf(matrix, [.15, leafHeight * .48 - .075, side * .05], [.06, .07, .03], 'iron', '#8a6a3a', undefined, false, target)
       }
     }
-    if (edge.doorId && options.liveDoors?.has(edge.doorId) && state !== 'broken') {
+    if (edge.doorId && (gallery || options.liveDoors?.has(edge.doorId)) && state !== 'broken') {
       // Створка в движении: петля — в начале координат узла, доска
       // поворачивает `door-swing-leaf` от закрытой (0) к `openYaw`.
-      const openSign = edge.dir === 's' ? 1 : -1
+      const openSign = edge.dir === 's' && !gallery?.east ? 1 : -1
       const target = `door-live:${edge.doorId}`
       leafPieces(new THREE.Matrix4().makeTranslation(.25, 0, 0), state === 'locked', target)
       const pivot = new THREE.Group()
       pivot.name = `door-swing:${edge.doorId}`
-      pivot.applyMatrix4(frame.clone().multiply(new THREE.Matrix4().makeTranslation(-.25, 0, 0)))
+      pivot.applyMatrix4(frame.clone().multiply(new THREE.Matrix4().makeTranslation(gallery?.pivot ?? -.25, 0, 0)))
+      if (gallery?.east) pivot.rotateY(Math.PI)
       const swing = new THREE.Group()
       swing.name = 'door-swing-leaf'
+      if (gallery) swing.scale.set(gallery.width / .5, gallery.height / leafHeight, 1)
       swing.userData = { animated: true, openYaw: -openSign * Math.PI / 2 }
       swing.rotation.y = state === 'open' ? -openSign * Math.PI / 2 : 0
+      // У движущейся двери каждое кольцо свободно подвешено за верх.
+      // Неподвижные кольца по-прежнему рисуются одним общим мешем.
+      const ring = createShape('ring')
+      leafGeometry.add(ring)
+      for (const side of [-1, 1]) {
+        const hook = new THREE.Group()
+        hook.name = 'door-pull'
+        hook.position.set(.4, leafHeight * .48 + .034, side * .05)
+        hook.userData.side = side
+        const handle = new THREE.Mesh(ring, materialFor('iron', false))
+        handle.scale.setScalar(.034)
+        handle.position.y = -.034
+        handle.castShadow = true
+        hook.add(handle)
+        swing.add(hook)
+      }
       pivot.add(swing)
       liveLeaves.set(target, { pivot, swing })
     } else if (state === 'open') {

@@ -1,4 +1,7 @@
 import * as THREE from 'three'
+import { wingLayer } from './spell-showcase-wings'
+import { radiance } from './spell-showcase-radiance'
+import type { SpellEffectDetail } from './spell-effects'
 import type { SpellMotif } from './spell-motifs'
 import { additive, batch, clamp01, easeOutCubic, glow, smoothstep, type resources } from './spell-showcase-kit'
 
@@ -7,7 +10,7 @@ type Knot = [x: number, y: number, radius: number, z?: number]
 
 /**
  * У штриха есть хребет и два полупрозрачных края. Ширина меняется вдоль
- * изгиба, ребро подсвечено. Все перья крыла или звенья цепи входят в одну
+ * изгиба, ребро подсвечено. Все прожилки листа или звенья цепи входят в одну
  * геометрию, все её повторы у всех целей укладываются в один InstancedMesh.
  */
 function strokeGeometry(shape: SpellMotif['shape']) {
@@ -20,7 +23,9 @@ function strokeGeometry(shape: SpellMotif['shape']) {
       const width = radius / (Math.hypot(dx, dy) || 1)
       const j = positions.length / 3
       positions.push(x - dy * width, y + dx * width, z, x, y, z + radius * .8, x + dy * width, y - dx * width, z)
-      colors.push(.09, .09, .09, 1, 1, 1, .34, .34, .34)
+      const t = i / (path.length - 1)
+      const level = .66 + .34 * Math.sin(Math.PI * t)
+      colors.push(.013, .018, .03, level, level, level, .24, .19, .12)
       if (i) indices.push(j - 3, j - 2, j, j, j - 2, j + 1, j - 2, j - 1, j + 1, j + 1, j - 1, j + 2)
     }
   }
@@ -29,13 +34,18 @@ function strokeGeometry(shape: SpellMotif['shape']) {
   }
   switch (shape) {
     case 'petal':
-      sweep([[0, -.55, 0], [0, -.22, .21, .12], [0, .17, .33, .16], [0, .39, .2, .07], [0, .5, 0, -.08]])
+      curve(12, t => [.09 * Math.sin(t * Math.PI), t - .55,
+        .32 * Math.sin(Math.PI * t ** 1.34) ** .68, .18 * Math.sin(Math.PI * t) - .07 * t])
+      curve(9, t => [.09 * Math.sin(t * Math.PI), t - .55, .023 * (1 - t), .4 * Math.sin(Math.PI * t) - .07 * t])
       break
     case 'feather':
-      sweep([[-.24, -.66, .018], [-.08, -.22, .032], [.11, .26, .024], [.16, .64, 0]])
-      for (let i = 0; i < 5; i++) {
-        const x = -.12 + .068 * i, y = -.35 + .16 * i
-        sweep([[x - .1, y + .33, 0], [x, y, .085], [x + .27, y + .19, 0, .1]])
+      curve(15, t => [-.24 + .46 * t + .074 * Math.sin(t * Math.PI), 1.3 * t - .66, .026 * (1 - .75 * t), .14 * Math.sin(Math.PI * t)])
+      for (let i = 0; i < 9; i++) {
+        const t = .16 + .076 * i, arch = Math.sin(t * Math.PI)
+        const x = -.24 + .46 * t + .074 * arch, y = 1.3 * t - .66
+        const w = .24 * arch
+        sweep([[x - .72 * w, y + .31, 0], [x - .54 * w, y + .16, .05, .06], [x, y, .052, .14 * arch],
+          [x + .79 * w, y + .085, .046, .12], [x + 1.27 * w, y + .24, 0, .04]])
       }
       break
     case 'vine':
@@ -75,15 +85,6 @@ function strokeGeometry(shape: SpellMotif['shape']) {
         sweep([[0, 0, .06], [x * .12, y * .12, .078], [x * .5, y * .74, 0, .1]])
       }
       break
-    case 'wing':
-      // Перья расходятся веером от общего плеча. В профиль виден изгиб,
-      // сверху — раздельные концы маховых перьев.
-      for (let i = 0; i < 5; i++) {
-        const reach = 1.26 - i * .15, fan = .78 - i * .21
-        sweep([[0, -.2, .015], [0, -.03 + fan * .25, .085, .34],
-          [0, fan * .68, .082, reach * .74], [0, fan, 0, reach]])
-      }
-      break
     case 'gate':
       sweep([[-.49, -.77, 0], [-.49, .24, .08], [-.35, .55, .082], [0, .75, .1, .1], [.35, .55, .082], [.49, .24, .08], [.49, -.77, 0]])
       break
@@ -102,30 +103,31 @@ function strokeGeometry(shape: SpellMotif['shape']) {
 }
 
 /** Только уже проверенные точки формы. Запаздывание считается в долях familyBeat. */
-export type MotifAnchor = { feet: THREE.Vector3; width?: number; delay?: number; strength?: number }
+export type MotifAnchor = { feet: THREE.Vector3; width?: number; delay?: number; strength?: number; yaw?: number }
 
 export function motifLayer(
   rig: Pick<ReturnType<typeof resources>, 'track' | 'material'> & { group: THREE.Group },
-  motif: SpellMotif, color: string, anchors: readonly MotifAnchor[],
+  motif: SpellMotif, color: string, anchors: readonly MotifAnchor[], detail: SpellEffectDetail = 'full',
 ) {
   const { shape, movement, count, power } = motif
+  if (shape === 'wing') return wingLayer(rig, anchors, motif, detail)
   const material = rig.material(additive(glow(color, 1.4), shape === 'veil' ? .44 : .72, {
     vertexColors: true, side: THREE.DoubleSide,
   }))
   material.forceSinglePass = true
   const layer = batch(rig.group, rig.track(strokeGeometry(shape)), material, count * anchors.length)
+  const haze = detail === 'minimal' ? null : radiance(rig.group, rig, count * anchors.length, color, .14)
   const position = new THREE.Vector3(), rotation = new THREE.Quaternion(), euler = new THREE.Euler()
-  const size = (.58 + power * .065) * (count === 1 ? 1.34 : count >= 6 ? .76 : 1)
-  const wing = shape === 'wing'
+  const size = (.75 + power * .078) * (count === 1 ? 1.34 : count >= 6 ? .81 : 1)
   return (progress: number) => {
     for (let target = 0; target < anchors.length; target++) {
       const { feet, width = 1, delay = 0, strength = 1 } = anchors[target]
       const scale = Math.max(1, width * .8)
       for (let i = 0; i < count; i++) {
         const slot = target * count + i
-        const stagger = movement === 'split' || wing ? 0 : .085 * i / count
+        const stagger = movement === 'split' ? 0 : .085 * i / count
         const t = clamp01((progress - delay - stagger) / Math.max(.15, .95 - delay - stagger))
-        if (t <= 0 || t >= 1) { layer.hide(slot); continue }
+        if (t <= 0 || t >= 1) { layer.hide(slot); haze?.hide(slot); continue }
         const open = smoothstep(0, .29, t), close = smoothstep(.62, 1, t)
         const arc = Math.sin(Math.PI * t)
         const spread = easeOutCubic(t)
@@ -156,6 +158,11 @@ export function motifLayer(
             break
           case 'fall':
             height = 2.17 - 1.84 * smoothstep(0, .74, t)
+            if (shape === 'chain') {
+              radius = 1.04 - .67 * smoothstep(.14, .67, t)
+              height += .62
+              angle += .66 * open
+            }
             radius += .24 * (1 - t)
             pitch = .4
             length = .65 + .62 * arc
@@ -176,16 +183,16 @@ export function motifLayer(
           case 'split':
             angle += (i % 2 ? -1 : 1) * .32 * open
             height += (i % 2 ? -1 : 1) * .3 * open
-            radius = .14 + .62 * open + .32 * close
+            radius = .14 + .76 * open + .32 * close
+            if (shape === 'spiral') {
+              // Из памяти поднимаются нити и скручиваются обратно к вискам.
+              radius *= 1 - .78 * smoothstep(.46, .88, t)
+              height += .44 + .34 * arc
+              angle += 2.8 * t
+              pitch = -.8 + 1.7 * t
+            }
             roll = (i % 2 ? -1 : 1) * .64 * arc
             break
-        }
-        if (wing) {
-          // При разрыве две пары раскрываются вразнобой, при парении
-          // широкие взмахи чередуются с короткой паузой в верхней точке.
-          angle = Math.PI / 2 + i * TAU / count + (movement === 'split' ? .74 * open : 0)
-          radius = movement === 'split' ? .12 + .25 * open : .18
-          pitch = movement === 'split' ? (i % 2 ? .5 : -.74) * open : -.18 + .52 * Math.sin(t * TAU)
         }
         if (shape === 'fang' && movement === 'bloom') {
           // Из земли выходят когти и загибаются к центру круга призыва.
@@ -201,9 +208,12 @@ export function motifLayer(
         position.set(feet.x + Math.sin(angle) * radius * scale, feet.y + height * scale, feet.z + Math.cos(angle) * radius * scale)
         rotation.setFromEuler(euler.set(pitch, angle, roll, 'YXZ'))
         const s = scale * size * (.36 + .64 * open) * (1 - .45 * close)
-        layer.place(slot, position, s, s * length, s, open * (1 - close) * strength, rotation)
+        const level = open * (1 - close) * strength
+        layer.place(slot, position, s, s * length, s, level, rotation)
+        haze?.place(slot, position, s * .69, s * length * .92, s * .66, level, rotation)
       }
     }
     layer.commit()
+    haze?.commit()
   }
 }

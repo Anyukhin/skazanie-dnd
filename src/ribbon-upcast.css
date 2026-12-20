@@ -1,0 +1,67 @@
+.hud-slotbar.ribbon-gems {
+  overflow-x: auto;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+}
+.game-area .hud-tray .hud-slotbar.ribbon-gems .hud-slot:not(.concentration) {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  min-width: 32px;
+  height: 34px;
+  padding: 1px 5px 3px;
+  color: #ffeac1;
+  font: 700 12px/12px var(--f-display);
+  text-shadow: 0 1px 2px #000;
+}
+.hud-slotbar.ribbon-gems .hud-slot:is(:hover, :focus-visible) {
+  outline: 1px solid #d5b16a;
+  outline-offset: -1px;
+}
+.slot-gems {
+  display: grid;
+  grid-template-columns: repeat(2, 8px);
+  gap: 2px;
+  min-height: 8px;
+  justify-content: center;
+}
+.slot-gems:has(i:only-child) { grid-template-columns: 8px; }
+.slot-gems:has(i:nth-child(5)) { grid-template-columns: repeat(3, 8px); }
+.slot-gems i {
+  width: 8px;
+  height: 8px;
+  background: linear-gradient(140deg, #f8ffff, #77e7ff 42%, #38a0cf);
+  box-shadow: inset 0 0 0 1px #b5efff88, 0 0 5px #46bcffac;
+  border-radius: 1px;
+}
+.pact .slot-gems i {
+  background: linear-gradient(140deg, #fff4ff, #f49bff 42%, #c139d9);
+  box-shadow: 0 0 5px #df40f7;
+}
+.slot-gems i.off {
+  background: #10191e;
+  box-shadow: inset 0 0 0 1px #637988;
+}
+.slot-gems i.spend {
+  outline: 1px dashed #ffe1a6;
+  outline-offset: 1px;
+  background: #357994;
+}
+.hud-upcast.ribbon-circles {
+  width: min(270px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 10px;
+  border-color: #927342;
+  border-radius: 4px;
+}
+.ribbon-circles .hud-upcast-list button {
+  grid-template-columns: 26px 1fr auto;
+  min-height: 34px;
+  height: auto;
+  padding: 6px 9px;
+}
+.ribbon-circles .hud-upcast-list button b { color: #96e5ff; }
+.ribbon-circles .hud-upcast-list button:focus-visible { outline: 2px solid #ffe1a6; outline-offset: -2px; }

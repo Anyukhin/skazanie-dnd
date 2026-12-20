@@ -679,15 +679,15 @@ fn validate_character_creation_catalogs(root: &LexPath) -> Result<Value> {
     let mut problems: Vec<String> = Vec::new();
     let classic = origins.get("dnd_5e_2014");
     let modern = origins.get("srd_5_2_1");
-    if !is_num(opt_prop(classic, "species_options"), 15.0) || !is_str(opt_prop(classic, "bonus_source"), "species") {
-        problems.push("2014 must expose 14 core race/subrace options plus variant human with species-owned ability bonuses".into());
+    if !is_num(opt_prop(classic, "species_options"), 73.0) || !is_str(opt_prop(classic, "bonus_source"), "species") {
+        problems.push("2014 must expose 73 race/subrace options with species-owned ability bonuses".into());
     }
     let classic_backgrounds_info = backgrounds.get("dnd_5e_2014");
     if !is_num(opt_prop(classic_backgrounds_info, "backgrounds"), 13.0) || !is_num(opt_prop(classic_backgrounds_info, "ability_modes"), 0.0) {
         problems.push("2014 must expose 13 backgrounds without background ability modes".into());
     }
-    if !is_str(opt_prop(modern, "bonus_source"), "background") {
-        problems.push("2024 background-owned ability bonuses changed".into());
+    if !is_num(opt_prop(modern, "species_options"), 40.0) || !is_str(opt_prop(modern, "bonus_source"), "background") {
+        problems.push("2024 must expose 40 species records with background-owned ability bonuses".into());
     }
     let classic_origins = sk_ruleset::character_creation_catalog::character_creation_policy_for("dnd_5e_2014").map_err(|error| ContentIntegrityFailure::Type(format!("{error:?}")))?;
     let starter_classes = prop(Some(&starter), "classes")?;

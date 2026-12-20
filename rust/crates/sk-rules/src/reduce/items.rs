@@ -239,13 +239,21 @@ pub(super) fn item_lifecycle_event(state: &mut Value, event: &Event) -> Reduced 
     }
     let equip = matches!(event.event_type.as_str(), "ItemEquipped" | "ItemUnequipped");
     let action = s(combat_action);
-    if equip && matches!(action.as_str(), "object_interaction" | "action") && combat_active(state) {
+    if equip && matches!(action.as_str(), "object_interaction" | "action" | "paired_weapon") && combat_active(state) {
         if combat_action.and_then(Value::as_str) == Some("object_interaction") {
             let key = unchecked_actor_key(event);
             let economy = economy_of(state, &key);
             set_economy(state, &key, with(&economy, json!({ "object_interaction": false })));
-        } else {
+        } else if action == "action" {
             spend_combat_economy(state, event.actor_id.as_deref().unwrap_or_default(), "action", false, false);
+        }
+        let key = unchecked_actor_key(event);
+        let mut economy = economy_of(state, &key);
+        if let Some(pair) = payload.get("dual_weapon_interaction") {
+            economy["dual_weapon_interaction"] = pair.clone();
+            set_economy(state, &key, economy);
+        } else if economy.as_object_mut().and_then(|map| map.shift_remove("dual_weapon_interaction")).is_some() {
+            set_economy(state, &key, economy);
         }
     }
     Ok(())
@@ -384,6 +392,11 @@ pub(super) fn item_granted(state: &mut Value, event: &Event) -> Reduced {
     if event.event_schema_version.is_some_and(|version| version >= 2) {
         refresh_player_derived_state(state, std::slice::from_ref(&target))?;
     }
+    if event.payload["theft_receipt_version"] == 1 && item["origin"] == "stolen" && item["id"].is_string() {
+        let receipt = Entry::new().set("type", "stolen_receipt").set("actorId", target)
+            .set("itemId", item["id"].clone()).build();
+        crate::journal::append_economy_log(state, event, receipt);
+    }
     if truthy(event.payload.get("source_npc_id")) {
         state["npc_world"] = super::social::apply_npc_world(state, event);
     }
@@ -406,6 +419,11 @@ pub(super) fn loot_container_event(state: &mut Value, event: &Event) -> Reduced 
         let field = |key: &str| container.and_then(|container| container.get(key));
         Entry::new()
             .set("type", "loot-container")
+            .opt("thrownItem", payload.get("thrown_item").filter(|flight| flight["schema_version"] == 1).map(|flight| json!({
+                "owner_id": flight["owner_id"], "container_id": flight["container_id"],
+                "origin": flight["origin"], "origin_point": flight["origin_point"],
+                "position": flight["position"], "combat_point": flight["combat_point"],
+            })))
             .set("containerId", s(field("id")))
             .set("containerKind", s(field("kind")))
             .set("containerName", s(field("name")))

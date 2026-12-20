@@ -2456,6 +2456,9 @@
       "action-dice-roll-2",
       "action-dice-roll-3"
     ],
+    "alarm:bell": [
+      "sig-shatter-ring"
+    ],
     "turn:start": [
       "action-turn-start-1"
     ],

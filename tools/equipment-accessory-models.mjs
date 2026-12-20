@@ -327,8 +327,9 @@ function buildFocus(key, variant) {
     const root = new THREE.Group()
     part(root, 'brooch', (front) => {
       torus(front, 'amulet-chain', 0.12, 0.008, [0, 0.05, 0], p.brass, [0, 0, 0])
-      cylinder(front, 'amulet-medallion', 0.055, 0.055, 0.018, [0, -0.075, 0.02], p.brass, 16, [Math.PI / 2, 0, 0])
-      solarRune(front, 'amulet-sun', [0, -0.075, 0.045], .047, p.steelLight)
+      torus(front, 'amulet-bail', .016, .005, [0, -.064, .009], p.brass, [0, Math.PI / 2, 0])
+      cylinder(front, 'amulet-medallion', .055, .055, .018, [0, -.108, .02], p.brass, 16, [Math.PI / 2, 0, 0])
+      solarRune(front, 'amulet-sun', [0, -.108, .032], .047, p.steelLight)
     })
     return finish(root, key, variant)
   }
@@ -336,37 +337,52 @@ function buildFocus(key, variant) {
   if (key === 'arcane-crystal') {
     cylinder(grip, 'crystal-handle', 0.027, 0.033, 0.18, [0, 0.09, 0], p.leather, 8)
     dodecahedron(grip, 'crystal-focus', [0.12, 0.2, 0.1], [0, 0.27, 0], p.gem)
-    for (const side of [-1, 1]) dodecahedron(grip, 'crystal-splinter', [0.05, 0.13, 0.05], [side * 0.07, 0.23, 0], p.gem)
+    torus(grip, 'crystal-collar', .036, .01, [0, .173, 0], p.brass)
+    for (const side of [-1, 1]) {
+      dodecahedron(grip, 'crystal-splinter', [.05, .13, .05], [side * .045, .222, 0], p.gem).rotation.z = -side * .47
+    }
   } else if (key === 'arcane-orb') {
     cylinder(grip, 'orb-handle', 0.03, 0.038, 0.17, [0, 0.085, 0], p.leather, 10)
     torus(grip, 'orb-cradle', 0.1, 0.014, [0, 0.25, 0], p.brass, [0, 0, 0])
-    for (const side of [-1, 1]) cylinder(grip, 'orb-cradle-arm', .012, .012, .16, [side * .075, .2, 0], p.brass, 6, [0, 0, side * .5])
+    for (const side of [-1, 1]) tube(grip, 'orb-cradle-arm', [[0, .118, 0], [side * .08, .167, 0], [side * .105, .25, 0]], .011, p.brass, 8)
     sphere(grip, 'orb-focus', [0.18, 0.18, 0.18], [0, 0.25, 0], p.gem)
   } else if (key === 'arcane-rod') {
     cylinder(grip, 'rod-shaft', 0.035, 0.045, 0.48, [0, 0.24, 0], p.wood, 10)
     for (const y of [0.04, 0.18, 0.36]) torus(grip, 'rod-band', 0.042, 0.009, [0, y, 0], p.brass)
+    cylinder(grip, 'rod-setting', .049, .035, .043, [0, .476, 0], p.brass)
     dodecahedron(grip, 'rod-focus', [0.09, 0.12, 0.09], [0, 0.52, 0], p.gem)
   } else if (key === 'druidic-mistletoe') {
-    tube(grip, 'mistletoe-stem', [[0, 0, 0], [0, 0.17, 0], [-0.05, 0.31, 0.01], [0, 0.43, 0]], 0.018, p.wood, 10, 6)
-    for (const [x, y, angle] of [[-.09, .2, -.65], [.08, .27, .7], [-.07, .36, -.6], [.08, .4, .65]]) {
-      mesh(grip, 'mistletoe-leaf', new THREE.SphereGeometry(0.5, 8, 5), p.clothLight, [x, y, 0], [0, 0, angle], [.12, .035, .055])
+    const leaf = material('leaf', '#698444')
+    tube(grip, 'mistletoe-stem', [[0, -.046, 0], [0, .076, 0], [-.025, .142, 0], [.004, .206, 0]], .009, p.wood, 10, 6)
+    for (const [x, y, angle] of [[0, .076, .38], [-.025, .142, .46], [.004, .206, .85]]) {
+      for (const side of [-1, 1]) {
+        const center = [x + side * .046 * Math.cos(angle), y + .046 * Math.sin(angle), 0]
+        mesh(grip, 'mistletoe-leaf', new THREE.SphereGeometry(.5, 8, 5), leaf, center, [0, 0, side * angle], [.11, .034, .019])
+      }
+      for (const side of [-1, 1]) sphere(grip, 'mistletoe-berry', [.025, .025, .025], [x + side * .011, y + .006, .012], p.bone)
     }
-    for (const x of [-.035, 0, .035]) sphere(grip, 'mistletoe-berry', [.025, .025, .025], [x, .32, .035], p.steelLight)
   } else if (key === 'druidic-totem') {
     cylinder(grip, 'totem-handle', 0.035, 0.045, 0.25, [0, 0.125, 0], p.woodDark, 8)
     cylinder(grip, 'totem-body', 0.08, 0.065, 0.21, [0, 0.35, 0], p.wood, 8)
-    sphere(grip, 'totem-head', [.09, .085, .08], [0, .49, 0], p.woodLight)
-    for (const side of [-1, 1]) mesh(grip, 'totem-antler', new THREE.ConeGeometry(.025, .13, 6), p.bone, [side * .075, .57, 0], [0, 0, side * .45])
+    for (const y of [.27, .424]) torus(grip, 'totem-binding', y === .27 ? .066 : .078, .008, [0, y, 0], p.leatherDark)
+    sphere(grip, 'totem-head', [.13, .122, .106], [0, .49, 0], p.woodLight)
+    sphere(grip, 'totem-muzzle', [.069, .057, .082], [0, .469, .054], p.woodDark)
+    for (const side of [-1, 1]) {
+      sphere(grip, 'totem-eye', [.017, .017, .017], [side * .031, .505, .044], p.leatherDark)
+      tube(grip, 'totem-antler', [[side * .033, .52, 0], [side * .084, .574, 0], [side * .087, .65, 0]], .012, p.bone, 8)
+      tube(grip, 'totem-tine', [[side * .083, .579, 0], [side * .121, .591, 0], [side * .14, .633, 0]], .009, p.bone, 6)
+    }
   } else if (key === 'holy-emblem') {
     cylinder(grip, 'emblem-handle', .035, .045, .18, [0, .09, 0], p.leather, 8)
     cylinder(grip, 'emblem-disc', .17, .17, .025, [0, .28, 0], p.steel, 16, [Math.PI / 2, 0, 0])
     torus(grip, 'emblem-rim', .145, .015, [0, .28, .02], p.brass, [0, 0, 0])
-    solarRune(grip, 'emblem-mark', [0, .28, .045], .115, p.steelLight)
+    solarRune(grip, 'emblem-mark', [0, .28, .016], .115, p.brass)
   } else if (key === 'holy-reliquary') {
     cylinder(grip, 'reliquary-handle', .035, .045, .18, [0, .09, 0], p.leather, 8)
     box(grip, 'reliquary-case', [.2, .25, .11], [0, .3, 0], p.brass)
-    box(grip, 'reliquary-door', [.14, .18, .015], [0, .3, .063], p.steelDark)
-    solarRune(grip, 'reliquary-sun', [0, .3, .085], .08, p.steelLight)
+    box(grip, 'reliquary-door', [.14, .18, .017], [0, .3, .062], p.steelDark)
+    solarRune(grip, 'reliquary-sun', [0, .3, .074], .08, p.steelLight)
+    for (const y of [.24, .36]) box(grip, 'reliquary-hinge', [.022, .028, .018], [-.07, y, .069], p.brass)
     dodecahedron(grip, 'reliquary-relic', [.055, .075, .035], [0, .3, .085], p.gem)
     mesh(grip, 'reliquary-roof', new THREE.ConeGeometry(.15, .12, 4), p.brass, [0, .485, 0], [0, Math.PI / 4, 0])
   }
@@ -377,51 +393,130 @@ function stringLine(parent, name, from, to, value) {
   return tube(parent, name, [from, to], 0.004, value, 3, 4)
 }
 
+// Раструб раскрывается от узкой трубки. Внутреннюю стенку видно и с торца.
+function bell(parent, key, point, tilt, radius, length, value, rim) {
+  const mouth = new THREE.Group()
+  mouth.position.set(...point)
+  mouth.rotation.z = tilt
+  parent.add(mouth)
+  const section = [[.3, 0], [.38, .5], [.62, .83], [1, 1], [.9, 1], [.54, .83], [.29, .5], [.21, 0]]
+  const profile = section.map(([r, y]) => new THREE.Vector2(radius * r, length * y))
+  const geometry = new THREE.LatheGeometry(profile, 16)
+  geometry.normalizeNormals()
+  mesh(mouth, key + '-bell', geometry, value)
+  torus(mouth, key + '-lip', radius * .95, .006, [0, length, 0], rim)
+}
+
+function buildStrings(grip, key, p) {
+  const viol = key === 'viol'
+  // Выемки под смычок на виоле. У лютни плавный грушевидный контур и выпуклая спинка.
+  const side = viol
+    ? [[.04, -.5], [.108, -.465], [.126, -.41], [.113, -.36], [.08, -.347], [.063, -.313], [.073, -.282], [.105, -.26], [.102, -.21], [.07, -.176], [.025, -.14]]
+    : [[.05, -.45], [.109, -.415], [.14, -.358], [.142, -.305], [.118, -.24], [.077, -.18], [.028, -.118]]
+  const outline = [...side, ...side.toReversed().map(([x, y]) => [-x, y])]
+  extrudedShape(grip, key + '-body', outline, .064, viol ? p.wood : p.woodLight)
+  if (viol) {
+    for (const sign of [-1, 1]) {
+      tube(grip, 'viol-soundhole', [[.055 * sign, -.27, .04], [.043 * sign, -.28, .04], [.05 * sign, -.35, .04], [.038 * sign, -.36, .04]], .006, p.woodDark, 9)
+    }
+    box(grip, 'viol-tailpiece', [.055, .087, .016], [0, -.449, .043], p.woodDark)
+  } else {
+    sphere(grip, 'lute-bowl', [.263, .28, .18], [0, -.309, -.032], p.wood)
+    cylinder(grip, 'lute-soundhole', .052, .052, .009, [0, -.265, .039], p.woodDark, 16, [Math.PI / 2, 0, 0])
+    torus(grip, 'lute-rosette', .051, .007, [0, -.265, .045], p.bone, [0, 0, 0])
+  }
+  const bridgeY = viol ? -.379 : -.366
+  box(grip, key + '-bridge', [.123, .016, .029], [0, bridgeY, .049], viol ? p.bone : p.woodDark)
+  box(grip, key + '-neck', [.059, .295, .045], [0, -.018, .008], p.woodDark)
+  box(grip, key + '-fingerboard', [.063, .333, .016], [0, -.047, .035], p.leatherDark)
+  for (const y of [-.137, -.108, -.076, -.04, 0, .046, .1]) box(grip, key + '-fret', [.066, .005, .006], [0, y, .044], p.bone)
+  box(grip, key + '-pegbox', [.062, .119, .052], [0, .165, viol ? .012 : -.011], p.wood, [viol ? 0 : -.55, 0, 0])
+  for (const sign of [-1, 1]) {
+    for (const y of [.137, .167, .197]) {
+      cylinder(grip, key + '-peg', .012, .012, .053, [sign * .046, y, viol ? .012 : -.011 - (y - .165) * .6], p.bone, 8, [0, 0, Math.PI / 2])
+    }
+  }
+  if (viol) sphere(grip, 'viol-scroll', [.084, .081, .074], [0, .229, .01], p.woodLight)
+  for (const x of [-.025, -.015, -.005, .005, .015, .025]) {
+    stringLine(grip, key + '-string', [x * 1.55, bridgeY, .062], [x, .104, .046], p.bone)
+  }
+}
+
 function buildInstrument(key, variant) {
   const p = palette(variant)
   const { root, grip } = heldRoot(key)
   if (key === 'bagpipes') {
-    sphere(grip, 'bagpipes-bag', [.18, .25, .13], [0, .23, 0], p.cloth)
-    for (const [index, x] of [-.1, 0, .1].entries()) cylinder(grip, `bagpipes-drone-${index + 1}`, .018, .025, .48 + index * .05, [x, .52, 0], p.wood, 8)
-    tube(grip, 'bagpipes-blowpipe', [[.13, .29, 0], [.25, .4, 0], [.28, .52, 0]], .018, p.woodLight, 8, 6)
-  } else if (key === 'drum') {
-    cylinder(grip, 'drum-shell', .18, .18, .24, [0, .2, 0], p.wood, 16, [Math.PI / 2, 0, 0])
-    for (const z of [-.12, .12]) cylinder(grip, 'drum-head', .175, .175, .018, [0, .2, z], p.bone, 16, [Math.PI / 2, 0, 0])
-    for (const x of [-.13, 0, .13]) stringLine(grip, 'drum-lacing', [x, .04, -.13], [-x, .36, .13], p.leather)
-  } else if (key === 'dulcimer') {
-    extrudedShape(grip, 'dulcimer-body', [[-.2, 0], [.2, 0], [.14, .34], [-.14, .34]], .08, p.wood, [0, .08, 0])
-    for (const x of [-.1, -.05, 0, .05, .1]) stringLine(grip, 'dulcimer-string', [x, .1, .05], [x * .7, .37, .05], p.steelLight)
-  } else if (key === 'flute') {
-    cylinder(grip, 'flute-body', .022, .022, .62, [0, .31, 0], p.steelLight, 12)
-    for (const y of [.12, .2, .28, .36, .44, .52]) sphere(grip, 'flute-hole', [.012, .007, .012], [0, y, .022], p.steelDark)
-  } else if (key === 'lute' || key === 'viol') {
-    const bowed = key === 'viol'
-    sphere(grip, `${key}-body`, [.2, .25, .085], [0, .2, 0], bowed ? p.woodDark : p.wood)
-    sphere(grip, `${key}-waist`, [.13, .16, .09], [0, .4, 0], p.woodLight)
-    cylinder(grip, `${key}-neck`, .035, .045, .38, [0, .65, 0], p.woodDark, 8)
-    box(grip, `${key}-pegbox`, [.1, .14, .08], [0, .88, 0], p.wood)
-    for (const x of [-.025, 0, .025]) stringLine(grip, `${key}-string`, [x, .08, .09], [x, .9, .045], p.steelLight)
-  } else if (key === 'lyre') {
-    cylinder(grip, 'lyre-base', .05, .07, .24, [0, .12, 0], p.woodDark, 8)
-    tube(grip, 'lyre-frame-left', [[0, .2, 0], [-.18, .35, 0], [-.16, .65, 0]], .035, p.wood, 10, 7)
-    tube(grip, 'lyre-frame-right', [[0, .2, 0], [.18, .35, 0], [.16, .65, 0]], .035, p.wood, 10, 7)
-    cylinder(grip, 'lyre-crossbar', .03, .03, .36, [0, .65, 0], p.brass, 8, [0, 0, Math.PI / 2])
-    for (const x of [-.1, -.05, 0, .05, .1]) stringLine(grip, 'lyre-string', [x * .5, .24, 0], [x, .65, 0], p.steelLight)
-  } else if (key === 'horn') {
-    tube(grip, 'horn-body', [[0, 0, 0], [0, .18, 0], [.08, .34, 0], [.24, .44, 0]], .035, p.brass, 12, 8)
-    torus(grip, 'horn-bell', .09, .025, [.25, .45, 0], p.brass, [0, Math.PI / 2, 0])
-    cylinder(grip, 'horn-mouthpiece', .018, .026, .09, [0, -.035, 0], p.steelLight, 8)
-    torus(grip, 'horn-grip-band', .045, .009, [0, .13, 0], p.leather)
-  } else if (key === 'pan-flute') {
-    for (let index = 0; index < 7; index += 1) {
-      const x = (index - 3) * .045
-      cylinder(grip, 'pan-flute-pipe', .018, .018, .26 + index * .035, [x, .13 + index * .0175, 0], p.woodLight, 8)
+    sphere(grip, 'bagpipes-bag', [.325, .215, .175], [0, .206, 0], p.cloth)
+    tube(grip, 'bagpipes-seam', [[-.15, .20, 0], [-.08, .123, .023], [.065, .116, .025], [.15, .20, 0]], .009, p.clothLight)
+    cylinder(grip, 'bagpipes-chanter', .019, .026, .254, [0, .007, 0], p.woodDark)
+    for (const [index, x] of [-.096, -.029, .038].entries()) {
+      const length = .35 - index * .062
+      cylinder(grip, 'bagpipes-drone-' + (index + 1), .016, .022, length, [x, .25 + length / 2, 0], p.woodDark, 8)
+      for (const y of [.31, .245 + length]) cylinder(grip, 'bagpipes-ferrule', .026, .026, .027, [x, y, 0], p.bone, 8)
     }
-    box(grip, 'pan-flute-bind', [.34, .055, .055], [0, .12, 0], p.leather)
-  } else if (key === 'shawm') {
-    cylinder(grip, 'shawm-body', .025, .035, .52, [0, .26, 0], p.wood, 10)
-    mesh(grip, 'shawm-bell', new THREE.ConeGeometry(.085, .15, 12, 1, true), p.woodLight, [0, .59, 0])
-    for (const y of [.16, .24, .32, .4]) sphere(grip, 'shawm-hole', [.014, .008, .014], [0, y, .03], p.steelDark)
+    tube(grip, 'bagpipes-blowpipe', [[.092, .255, 0], [.156, .326, 0], [.18, .425, 0]], .017, p.woodLight, 8, 6)
+    cylinder(grip, 'bagpipes-mouthpiece', .009, .02, .055, [.184, .44, 0], p.bone, 8, [0, 0, -.2])
+  } else if (key === 'drum') {
+    cylinder(grip, 'drum-shell', .15, .15, .19, [0, .153, 0], p.wood, 20, [Math.PI / 2, 0, 0])
+    for (const z of [-.095, .095]) {
+      cylinder(grip, 'drum-head', .148, .148, .016, [0, .153, z], p.bone, 20, [Math.PI / 2, 0, 0])
+      torus(grip, 'drum-hoop', .15, .014, [0, .153, z], p.leatherDark, [0, 0, 0])
+    }
+    const knot = (i) => [.156 * Math.sin(i * Math.PI / 8), .153 + .156 * Math.cos(i * Math.PI / 8), i % 2 ? -.095 : .095]
+    for (let i = 0; i < 16; i++) stringLine(grip, 'drum-lacing', knot(i), knot(i + 1), p.bone)
+    tube(grip, 'drum-handle', [[0, .008, -.095], [0, -.025, 0], [0, .008, .095]], .015, p.leather)
+  } else if (key === 'dulcimer') {
+    extrudedShape(grip, 'dulcimer-body', [[-.244, 0], [.244, 0], [.166, .262], [-.166, .262]], .066, p.wood)
+    for (const sign of [-1, 1]) {
+      cylinder(grip, 'dulcimer-soundhole', .031, .031, .01, [sign * .083, .136, .037], p.woodDark, 12, [Math.PI / 2, 0, 0])
+      box(grip, 'dulcimer-rail', [.029, .27, .029], [sign * .197, .13, .045], p.woodLight, [0, 0, sign * .284])
+      box(grip, 'dulcimer-bridge', [.01, .215, .019], [sign * .027, .13, .046], p.bone)
+    }
+    for (let i = 0; i < 9; i++) {
+      const x = .226 - .008 * i
+      const y = .03 + .025 * i
+      stringLine(grip, 'dulcimer-string', [-x, y, .056], [x, y, .056], p.bone)
+    }
+  } else if (key === 'flute' || key === 'shawm') {
+    const reed = key === 'shawm'
+    const radius = reed ? .024 : .016
+    cylinder(grip, key + '-body', radius, radius, .43, [0, .05, 0], reed ? p.wood : p.woodLight, 12)
+    for (const y of [-.103, -.06, -.017, .045, .088, .131]) {
+      cylinder(grip, key + '-hole', .007, .007, .005, [0, y, radius], p.woodDark, 8, [Math.PI / 2, 0, 0])
+    }
+    for (const y of [-.152, .17, .254]) torus(grip, key + '-band', radius, .005, [0, y, 0], p.brass)
+    if (reed) {
+      bell(grip, key, [0, .254, 0], 0, .076, .114, p.woodLight, p.brass)
+      for (const side of [-1, 1]) box(grip, 'shawm-reed', [.019, .066, .006], [0, -.192, side * .005], p.bone, [side * .08, 0, 0])
+    } else {
+      sphere(grip, 'flute-embouchure', [.023, .017, .008], [0, .219, .016], p.woodDark)
+    }
+  } else if (key === 'lute' || key === 'viol') {
+    buildStrings(grip, key, p)
+  } else if (key === 'lyre') {
+    cylinder(grip, 'lyre-base', .044, .031, .155, [0, .02, 0], p.woodDark, 8)
+    sphere(grip, 'lyre-resonator', [.28, .145, .095], [0, .125, 0], p.woodLight)
+    for (const side of [-1, 1]) {
+      tube(grip, 'lyre-frame', [[side * .076, .116, 0], [side * .149, .249, 0], [side * .124, .407, 0]], .023, p.wood, 10, 7)
+      sphere(grip, 'lyre-knob', [.059, .08, .058], [side * .124, .407, 0], p.brass)
+    }
+    cylinder(grip, 'lyre-crossbar', .017, .017, .286, [0, .39, 0], p.woodLight, 8, [0, 0, Math.PI / 2])
+    box(grip, 'lyre-bridge', [.133, .016, .02], [0, .124, .047], p.woodDark)
+    for (let i = -3; i <= 3; i++) stringLine(grip, 'lyre-string', [i * .018, .124, .054], [i * .029, .39, .012], p.bone)
+  } else if (key === 'horn') {
+    tube(grip, 'horn-body', [[0, -.08, 0], [0, .064, 0], [.05, .186, 0], [.141, .25, 0]], .025, p.brass, 12, 10)
+    bell(grip, key, [.13, .244, 0], -1.06, .092, .145, p.brass, p.bone)
+    cylinder(grip, 'horn-mouthpiece', .017, .026, .056, [0, -.098, 0], p.steelLight, 8)
+    cylinder(grip, 'horn-grip', .03, .03, .107, [0, 0, 0], p.leather)
+    for (const y of [-.053, .053]) torus(grip, 'horn-grip-band', .029, .006, [0, y, 0], p.brass)
+  } else if (key === 'pan-flute') {
+    for (let index = 0; index < 7; index++) {
+      const x = (index - 3) * .031
+      const length = .136 + index * .032
+      cylinder(grip, 'pan-flute-pipe', .015, .015, length, [x, .086 - length / 2, 0], index % 2 ? p.woodLight : p.bone, 8)
+      cylinder(grip, 'pan-flute-bore', .011, .011, .002, [x, .086, 0], p.woodDark, 8)
+    }
+    for (const y of [0, .042]) box(grip, 'pan-flute-bind', [.223, .019, .035], [0, y, 0], p.leather)
   }
   return finish(root, key, variant)
 }
